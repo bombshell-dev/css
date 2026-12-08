@@ -1,0 +1,13 @@
+name: Preview
+
+on:
+  workflow_dispatch:
+  pull_request:
+
+jobs:
+  preview:
+    if: github.repository_owner == 'bombshell-dev'
+    uses: bombshell-dev/automation/.github/workflows/preview.yml@655ca52a65f643d8593705129155291df68287fe
+    secrets: inherit
+    with:
+      publish: '.'

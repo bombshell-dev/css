@@ -1,0 +1,6 @@
+// Linear-memory loads and stores as bare instructions. Memory.default.getX(p) also evaluates Memory.default, a
+// nullable global the start function sets, as a dropped ref.as_non_null that wasm-opt cannot remove. Only reserve
+// (engine/main.zena) reads Memory.default, which is what makes zena declare the module's memory.
+
+@intrinsic('i32.load8_u')
+export declare function getU8(ptr: i32): i32;
