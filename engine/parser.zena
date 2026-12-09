@@ -1,27 +1,354 @@
-// Slice A: the stylesheet parser. STUB: it writes only the sheet node.
+// Slice A: the stylesheet parser, per CSS Syntax 3 §5.5 (editor's draft: "consume a stylesheet's contents", "consume
+// an at-rule", "consume a qualified rule", "consume a block's contents", "consume a declaration"), which includes
+// CSS Nesting's style rules inside style rules and nested declarations rules.
 //
-// Contract (docs/contracts.md#a-stylesheet-parser): parses the whole token buffer as a stylesheet, per CSS Syntax 3
-// §5 "parse a stylesheet" with CSS Nesting's "parse a block's contents", into R_RULE nodes (layout.zena's NODE_*).
-// Preludes and declaration values stay token ranges; the parser never interprets them.
-import { setI32 } from './mem.zena';
-import { regClear, regPush } from './region.zena';
+// It reads the token buffer and writes R_RULE nodes (layout.zena's NODE_*; docs/contracts.md#slice-a-stylesheet-parser).
+// Preludes and declaration values stay token ranges, whitespace-trimmed: [first, end) with leading whitespace dropped
+// first, so an empty range sits after any whitespace it skipped. The parser checks syntax only. Every rule and
+// declaration is "valid in the current context", so the spec's invalid rule error never happens, and every at-rule's
+// block is parsed as a block's contents whatever its name; which children an at-rule may hold is the grammar's
+// question, answered by the integration step. In every block, declarations before the first rule are the block's own
+// children (NK_DECL); each later run of declarations is wrapped in an NK_NESTED_DECLS node, whose name, range and
+// block are -1. The unicode-range descriptor's re-tokenization is left to whoever compiles the value.
+//
+// The spec recurses; this walks the input once in a loop. The open blocks are the open rule nodes, so the block stack
+// is the chain of NODE_PARENT links, and the state of a block a nested rule returns to is fixed: its last child is the
+// rule, a rule has been seen, and no nested declarations node is open. Skipping a component value tracks its open
+// brackets on a stack kept past the last node in R_RULE, dropped before the next node is written.
+//
+// Trying a declaration first and reparsing as a rule (consume a block's contents) is done with the spec's early
+// exits (its implementation note): a failed declaration is discarded with the input restored, so no work spent on it
+// is kept, and an attempt stops as soon as its outcome is certain. One shape still costs time quadratic in its depth,
+// as the spec's does: a value that starts with a {}-block and then fails (`a:{a:{...} b} b`) is scanned once as a
+// declaration and again as a rule at every level.
+//
+// The editor's draft's block's contents returns at `}` or EOF without appending the declarations it holds, which
+// would drop the last declarations of every block. Earlier drafts and browsers keep them, and so does this.
+import { getU8, getI32, setI32, divU } from './mem.zena';
+import { regBase, regLen, regClear, regPush } from './region.zena';
 import {
-  R_RULE, NODE_SIZE, NODE_KIND, NODE_PARENT, NODE_CHILD, NODE_NEXT, NODE_NAME, NODE_FIRST, NODE_END, NODE_BLOCK,
-  NK_SHEET,
+  IN_BASE, R_RULE, NODE_SIZE, NODE_KIND, NODE_PARENT, NODE_CHILD, NODE_NEXT, NODE_NAME, NODE_FIRST, NODE_END,
+  NODE_BLOCK, NK_SHEET, NK_QUALIFIED, NK_AT, NK_DECL, NK_NESTED_DECLS, NF_IMPORTANT,
 } from './layout.zena';
-import { tokCount } from './tokens.zena';
+import {
+  K_EOF, K_WHITESPACE, K_IDENT, K_FUNCTION, K_AT_KEYWORD, K_DELIM, K_CDO, K_CDC, K_COLON, K_SEMICOLON, K_LBRACKET,
+  K_RBRACKET, K_LPAREN, K_RPAREN, K_LBRACE, K_RBRACE,
+} from './tokenizer.zena';
+import { tokCount, tokKind, tokStart, tokValAddr, tokValLen } from './tokens.zena';
+
+// The block being parsed (a node index; 0 is the sheet), its last child, whether a rule is among its children, and
+// its open nested declarations node with that node's last child (-1: none).
+var cur: i32 = 0;
+var last: i32 = -1;
+var seen: boolean = false;
+var wrap: i32 = -1;
+var wlast: i32 = -1;
+
+// The next token to read.
+var pos: i32 = 0;
+
+// A trimmed range's bounds, set by trim().
+var tFirst: i32 = 0;
+var tEnd: i32 = 0;
 
 // Parses the token buffer into R_RULE and returns the node count. Node 0 is the sheet, whose range is every token.
 export function parseStylesheet(): i32 {
   regClear(R_RULE);
+  node(NK_SHEET, -1, -1, -1, 0, tokCount() - 1, -1);
+  cur = 0;
+  last = -1;
+  seen = false;
+  wrap = -1;
+  wlast = -1;
+  pos = 0;
+  while (true) {
+    let k = tokKind(pos);
+    if (k == K_EOF) break;
+    if (cur == 0) {
+      // Consume a stylesheet's contents.
+      if (k == K_WHITESPACE || k == K_CDO || k == K_CDC) {
+        pos = pos + 1;
+      } else if (k == K_AT_KEYWORD) {
+        atRule(false);
+      } else {
+        qualifiedRule(false);
+      }
+    } else {
+      // Consume a block's contents.
+      if (k == K_WHITESPACE || k == K_SEMICOLON) {
+        pos = pos + 1;
+      } else if (k == K_RBRACE) {
+        pos = pos + 1;
+        let closed = cur;
+        cur = getI32(addr(closed) + NODE_PARENT);
+        ruleAdded(closed);
+      } else if (k == K_AT_KEYWORD) {
+        atRule(true);
+      } else if (!declaration()) {
+        qualifiedRule(true);
+      }
+    }
+  }
+  return nodeCount();
+}
+
+function nodeCount(): i32 {
+  return divU(regLen(R_RULE), NODE_SIZE);
+}
+
+function addr(n: i32): i32 {
+  return regBase(R_RULE) + n * NODE_SIZE;
+}
+
+// Writes a node after prev, its previous sibling (-1: it is parent's first child), and returns its index.
+function node(kind: i32, parent: i32, prev: i32, name: i32, first: i32, end: i32, block: i32): i32 {
+  let n = nodeCount();
   let p = regPush(R_RULE, NODE_SIZE);
-  setI32(p + NODE_KIND, NK_SHEET);
-  setI32(p + NODE_PARENT, -1);
+  setI32(p + NODE_KIND, kind);
+  setI32(p + NODE_PARENT, parent);
   setI32(p + NODE_CHILD, -1);
   setI32(p + NODE_NEXT, -1);
-  setI32(p + NODE_NAME, -1);
-  setI32(p + NODE_FIRST, 0);
-  setI32(p + NODE_END, tokCount() - 1);
-  setI32(p + NODE_BLOCK, -1);
-  return 1;
+  setI32(p + NODE_NAME, name);
+  setI32(p + NODE_FIRST, first);
+  setI32(p + NODE_END, end);
+  setI32(p + NODE_BLOCK, block);
+  if (parent >= 0) {
+    if (prev < 0) {
+      setI32(addr(parent) + NODE_CHILD, n);
+    } else {
+      setI32(addr(prev) + NODE_NEXT, n);
+    }
+  }
+  return n;
+}
+
+// Writes a rule as the current block's next child.
+function rule(kind: i32, name: i32, first: i32, end: i32, block: i32): i32 {
+  trim(first, end);
+  let n = node(kind, cur, last, name, tFirst, tEnd, block);
+  ruleAdded(n);
+  return n;
+}
+
+// The current block's state after rule n became its last child: later declarations go in a fresh nested declarations
+// node.
+function ruleAdded(n: i32): void {
+  last = n;
+  seen = true;
+  wrap = -1;
+}
+
+// Makes rule n, just written, the current block.
+function open(n: i32): void {
+  cur = n;
+  last = -1;
+  seen = false;
+  wrap = -1;
+}
+
+function isWs(i: i32): boolean {
+  return tokKind(i) == K_WHITESPACE;
+}
+
+function trim(first: i32, end: i32): void {
+  var a = first;
+  var b = end;
+  while (a < b && isWs(a)) a = a + 1;
+  while (b > a && isWs(b - 1)) b = b - 1;
+  tFirst = a;
+  tEnd = b;
+}
+
+// The token that closes a block opened by token kind k, or -1 when k opens none.
+function closer(k: i32): i32 {
+  if (k == K_LBRACE) return K_RBRACE;
+  if (k == K_LBRACKET) return K_RBRACKET;
+  if (k == K_LPAREN || k == K_FUNCTION) return K_RPAREN;
+  return -1;
+}
+
+// Consume a component value starting at token i; returns the index after it. A block or function runs to its closing
+// token or EOF (which is not consumed). A closing token of another kind inside it is an ordinary token.
+function skipComponent(i: i32): i32 {
+  var want = closer(tokKind(i));
+  if (want < 0) return i + 1;
+  // The closing tokens of the enclosing open blocks, from depth 0, past the nodes in R_RULE.
+  let base = regLen(R_RULE);
+  var room = 0;
+  var depth = 0;
+  var j = i + 1;
+  while (true) {
+    let k = tokKind(j);
+    if (k == K_EOF) break;
+    j = j + 1;
+    if (k == want) {
+      if (depth == 0) break;
+      depth = depth - 1;
+      want = getI32(regBase(R_RULE) + base + depth * 4);
+    } else {
+      let c = closer(k);
+      if (c >= 0) {
+        if (depth == room) {
+          regPush(R_RULE, 4);
+          room = room + 1;
+        }
+        setI32(regBase(R_RULE) + base + depth * 4, want);
+        depth = depth + 1;
+        want = c;
+      }
+    }
+  }
+  if (room > 0) {
+    regClear(R_RULE);
+    regPush(R_RULE, base);
+  }
+  return j;
+}
+
+// Consume an at-rule at pos, an at-keyword. A rule with a block becomes the current block.
+function atRule(nested: boolean): void {
+  let name = pos;
+  var j = pos + 1;
+  while (true) {
+    let k = tokKind(j);
+    if (k == K_SEMICOLON) {
+      rule(NK_AT, name, name + 1, j, -1);
+      pos = j + 1;
+      return;
+    }
+    if (k == K_EOF || (k == K_RBRACE && nested)) {
+      rule(NK_AT, name, name + 1, j, -1);
+      pos = j;
+      return;
+    }
+    if (k == K_LBRACE) {
+      open(rule(NK_AT, name, name + 1, j, j));
+      pos = j + 1;
+      return;
+    }
+    if (k == K_RBRACE) {
+      j = j + 1;
+    } else {
+      j = skipComponent(j);
+    }
+  }
+}
+
+// Whether the prelude [first, end) starts with an ident whose value starts with "--" followed by a colon, ignoring
+// whitespace.
+function customLike(first: i32, end: i32): boolean {
+  var i = first;
+  while (i < end && isWs(i)) i = i + 1;
+  if (i == end || tokKind(i) != K_IDENT || !dashed(i)) return false;
+  i = i + 1;
+  while (i < end && isWs(i)) i = i + 1;
+  return i < end && tokKind(i) == K_COLON;
+}
+
+// Whether ident token i is a custom property name: its value starts with "--".
+function dashed(i: i32): boolean {
+  let p = tokValAddr(i);
+  return tokValLen(i) >= 2 && getU8(p) == 45 && getU8(p + 1) == 45;
+}
+
+// Consume a qualified rule at pos; nested, it stops at `;` (the stop token) or `}`. A rule becomes the current block.
+function qualifiedRule(nested: boolean): void {
+  let first = pos;
+  var j = pos;
+  while (true) {
+    let k = tokKind(j);
+    if (k == K_EOF || (nested && (k == K_SEMICOLON || k == K_RBRACE))) {
+      pos = j;
+      return;
+    }
+    if (k == K_LBRACE) {
+      // A prelude like `--x:hover` is a custom property, never a rule. Nested, this can't happen: such a prelude parsed
+      // as a declaration, which can't fail for a custom property, so the spec's consume the remnants of a bad
+      // declaration is never reached.
+      if (customLike(first, j)) {
+        pos = skipComponent(j);
+        return;
+      }
+      open(rule(NK_QUALIFIED, -1, first, j, j));
+      pos = j + 1;
+      return;
+    }
+    if (k == K_RBRACE) {
+      j = j + 1;
+    } else {
+      j = skipComponent(j);
+    }
+  }
+}
+
+function isBang(i: i32): boolean {
+  return tokKind(i) == K_DELIM && getU8(IN_BASE + tokStart(i)) == 33;
+}
+
+// Whether ident token i is "important", ASCII case-insensitively. Every byte compared is a letter, so x | 32 matches
+// exactly the letter and its uppercase.
+function isImportant(i: i32): boolean {
+  if (tokKind(i) != K_IDENT || tokValLen(i) != 9) return false;
+  let p = tokValAddr(i);
+  return (getU8(p) | 32) == 105 && (getU8(p + 1) | 32) == 109 && (getU8(p + 2) | 32) == 112 &&
+    (getU8(p + 3) | 32) == 111 && (getU8(p + 4) | 32) == 114 && (getU8(p + 5) | 32) == 116 &&
+    (getU8(p + 6) | 32) == 97 && (getU8(p + 7) | 32) == 110 && (getU8(p + 8) | 32) == 116;
+}
+
+// Consume a declaration at pos (nested). On success writes it, leaves pos at the token that ended it (`;`, `}` or EOF)
+// and returns true; otherwise returns false with pos unchanged, which is the spec's restored mark.
+function declaration(): boolean {
+  let name = pos;
+  if (tokKind(name) != K_IDENT) return false;
+  var j = name + 1;
+  while (isWs(j)) j = j + 1;
+  if (tokKind(j) != K_COLON) return false;
+  j = j + 1;
+  while (isWs(j)) j = j + 1;
+  let first = j;
+  let custom = dashed(name);
+  // The value's non-whitespace top-level component values: how many, whether one is a {}-block, and where the last
+  // two start.
+  var count = 0;
+  var brace = false;
+  var prev = -1;
+  var lastc = -1;
+  while (true) {
+    let k = tokKind(j);
+    if (k == K_EOF || k == K_SEMICOLON || k == K_RBRACE) break;
+    if (k != K_WHITESPACE) {
+      if (k == K_LBRACE && !custom) {
+        // A {}-block is allowed only as the whole value, so anything before it fails the declaration.
+        if (count > 0) return false;
+        brace = true;
+      }
+      count = count + 1;
+      prev = lastc;
+      lastc = j;
+      // After a leading {}-block only `!important` may follow.
+      if (brace && (count > 3 || (count == 2 && !isBang(j)) || (count == 3 && !isImportant(j)))) return false;
+    }
+    j = skipComponent(j);
+  }
+  var end = j;
+  var flags = 0;
+  if (count >= 2 && isImportant(lastc) && isBang(prev)) {
+    flags = NF_IMPORTANT;
+    end = prev;
+    count = count - 2;
+  }
+  if (brace && count > 1) return false;
+  trim(first, end);
+  if (seen) {
+    if (wrap < 0) {
+      wrap = node(NK_NESTED_DECLS, cur, last, -1, -1, -1, -1);
+      last = wrap;
+      wlast = -1;
+    }
+    wlast = node(NK_DECL | (flags << 8), wrap, wlast, name, tFirst, tEnd, -1);
+  } else {
+    last = node(NK_DECL | (flags << 8), cur, last, name, tFirst, tEnd, -1);
+  }
+  pos = j;
+  return true;
 }
