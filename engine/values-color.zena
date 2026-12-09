@@ -40,8 +40,9 @@ import {
 } from './values-core.zena';
 import {
   parseMath, typeOf, numToken, setChannelIdents, channelIdents, channelIndex, putChannel, CH_SET_RGB, CH_SET_HSL,
-  CH_SET_HWB, CH_SET_LAB, CH_SET_LCH, CH_SET_XYZ, CH_SET_ALPHA, M_CALC,
+  CH_SET_HWB, CH_SET_LAB, CH_SET_LCH, CH_SET_XYZ, CH_SET_ALPHA,
 } from './values-math.zena';
+import { M_CALC } from './values-math-ops.zena';
 import {
   CS_HSL, CS_HWB, CS_LAB, CS_LCH, CS_OKLAB, CS_OKLCH, CS_XYZ_D50, CS_XYZ_D65, CS_P3_LINEAR, CS_SRGB_LINEAR,
   normHue,

@@ -202,7 +202,9 @@ with the properties the corpus and `@clack/ui` use. Canonical values in scope:
 - keywords as atoms
 - strings and urls
 - comma- and space-separated lists
-- `calc()` as a tree
+- math functions as trees (CSS Values 4 and 5: `calc()`, `min()` to `exp()`, `progress()`, `calc-mix()`, `random()`,
+  `sibling-index()`, `sibling-count()`, `calc-size()`), type-checked and simplified at parse time
+  (`engine/values-math.zena`, `engine/values-math-simplify.zena`)
 
 A value with `var()`, `env()` or `attr()` is stored unparsed, as its own copy of the text.
 
@@ -332,7 +334,8 @@ only CSS-wide keywords and substitutions, and drop any other value; typed
 `attr()`, `inherit()` and `if()` are invalid. Values are computed values (`engine/cascade-compute.zena`): lengths in px
 against the element's font size, line height and the root's (each node keeps them in `R_CNODE`) and the viewport
 (`ENV`), math simplified by CSS Values 4 §10.10 with percentages kept, integers rounded and values clamped to the
-property's range, font-size, line-height, font-weight, border widths and spacing keywords computed. A record that
+property's range, `random()` keyed per CSS Values 5 §9.4 and `sibling-index()` read from the tree, `<position>` as a
+horizontal and vertical pair, font-size, line-height, font-weight, border widths and spacing keywords computed. A record that
 reads a viewport unit makes the next viewport change restyle everything. Colors are as written.
 
 **Records** (`engine/cascade-record.zena` documents the layout): one per element, shared by every element whose record

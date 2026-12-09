@@ -62,7 +62,7 @@ import { cdProp, cdValue, cdName, ensureInput } from './cascade-expand.zena';
 import { O_UA } from './cascade-sheets.zena';
 import {
   regOf, regInherits, regUniversal, regSortedCount, regSorted, regName, computeRegistered, computeInitial,
-  CR_CYCLE, propertyGuard, matchedUrl, syntaxMatch, numericValue, numType, numValue,
+  CR_CYCLE, propertyGuard, matchedUrl, syntaxMatch, numericValue, numType, numValue, conditionBegin,
 } from './cascade-property.zena';
 import { compileMediaQueryList, evalMedia, evalSupports } from './conditions.zena';
 
@@ -1936,6 +1936,7 @@ function rangeOp(reg: i32, a: i32, b: i32): i32 {
 
 // `a op b` or `a op b op c`.
 function styleRange(reg: i32, a: i32, b: i32): i32 {
+  conditionBegin();
   let o1 = rangeOp(reg, a, b);
   let k1 = rangeKind;
   let l1 = rangeLen;

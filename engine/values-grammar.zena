@@ -31,7 +31,7 @@ import {
   putList, valNew, valAddr, header, valMark, valReset, valKind, valWord, valFlags, valSetWord, push, stackTop,
   stackCut, stackAt, closeOf, compEnd, skipWS, tokIs, wordIndex, unitOf, unitType, lower,
 } from './values-core.zena';
-import { mathOp, parseMath, typeOf, numToken } from './values-math.zena';
+import { mathOp, parseMath, parseCalcSize, CS_AUTO, CS_CONTENT, setMathInteger, typeOf, numToken } from './values-math.zena';
 import { parseColor } from './values-color.zena';
 import { parseImage, parseUrlSet, matchSpan, spanRecord } from './values-image.zena';
 import { PROPS, TYPES, RESERVED, ALIASES } from './values-data.zena';
@@ -623,6 +623,8 @@ function memoSet(n: i32, p: i32, pick: i32): void {
 // ---- Matching ----
 
 var lim: i32 = 0;
+// The property whose grammar is being matched.
+var matching: i32 = -1;
 // The first token of the list being matched: the value's, or a function's or block's arguments.
 var listFirst: i32 = 0;
 // A comma between groups, on the item stack.
@@ -643,14 +645,17 @@ export function matchProperty(id: i32, first: i32, end: i32): i32 {
   let saveCapturing = capturing;
   let saveNcap = ncap;
   let saveFirst = listFirst;
+  let saveMatching = matching;
   lim = end;
   listFirst = first;
+  matching = id;
   memoEpoch = memoEpoch + 1;
   capturing = propExpandKind(id) == 99;
   var r = m(root(props[id]), first);
   if (r >= 0) r = skipWS(r, end);
   lim = saveLim;
   listFirst = saveFirst;
+  matching = saveMatching;
   if (r != end) {
     capturing = saveCapturing;
     ncap = saveNcap;
@@ -754,7 +759,10 @@ function m(n: i32, p: i32): i32 {
   }
   if (kind == G_ANY || kind == G_ALL) return some(b, p, kind == G_ALL);
   if (kind == G_MULT || kind == G_HASH) return repeat(b, p, kind == G_HASH, pool[b + 3]);
-  if (kind == G_REF) return m(root(pool[b + 1]), p);
+  if (kind == G_REF) {
+    if (pool[b + 1] == calcSizeLine()) return calcSize(p);
+    return m(root(pool[b + 1]), p);
+  }
   if (kind == G_PROP) {
     let from = stackTop();
     let r = m(root(props[pool[b + 1]]), p);
@@ -1096,6 +1104,7 @@ function typed(ty: i32, lo: i32, hi: i32, q: i32): i32 {
     }
     if (ty != TY_ZERO && mathOp(q) >= 0) {
       let mark = valMark();
+      setMathInteger(ty == TY_INTEGER);
       let r = parseMath(q, lim, basisOf(ty));
       if (r >= 0 && accepts(ty, typeOf(r))) return r;
       valReset(mark);
@@ -1149,6 +1158,63 @@ function typed(ty: i32, lo: i32, hi: i32, q: i32): i32 {
   }
   if (ty == TY_FUNCTION && k != K_FUNCTION) return -1;
   return generic(q, lim);
+}
+
+// The type line named name, or -1.
+function ruleNamed(name: String): i32 {
+  let n = name.length;
+  var line = nprops;
+  while (line < lines) {
+    let b = line * ENT_SIZE;
+    if (ent[b + 2] == 2 && ent[b + 1] == n) {
+      var j = 0;
+      while (j < n && getU8(ent[b] + j) == name.getByteAt(j)) j = j + 1;
+      if (j == n) return line;
+    }
+    line = line + 1;
+  }
+  return -1;
+}
+
+// CSS Values 5's calc-size(), parsed by values-math.zena where a grammar names <calc-size()>. Its basis may be any
+// sizing keyword the property takes; the table's <size-keyword> lists them all, so `auto` is checked against the
+// property's own grammar, as is flex-basis's `content`.
+var calcSizeAt: i32 = -2;
+
+function calcSizeLine(): i32 {
+  if (calcSizeAt == -2) calcSizeAt = ruleNamed('calc-size()');
+  return calcSizeAt;
+}
+
+function calcSize(p: i32): i32 {
+  let q = skipWS(p, lim);
+  if (q >= lim) return -1;
+  var own = 0;
+  if (takesWord(matching, 'auto')) own = own | CS_AUTO;
+  if (takesWord(matching, 'content')) own = own | CS_CONTENT;
+  let r = parseCalcSize(q, lim, own);
+  if (r < 0) return -1;
+  push(r);
+  return compEnd(q, lim);
+}
+
+// Whether property id's grammar has keyword w as a word of its own.
+function takesWord(id: i32, w: String): boolean {
+  if (id < 0) return false;
+  let b = props[id] * ENT_SIZE;
+  let s = ent[b + 5];
+  let n = ent[b + 6];
+  let k = w.length;
+  var i = 0;
+  while (i + k <= n) {
+    if ((i == 0 || getU8(s + i - 1) == 32) && (i + k == n || getU8(s + i + k) == 32)) {
+      var j = 0;
+      while (j < k && getU8(s + i + j) == w.getByteAt(j)) j = j + 1;
+      if (j == k) return true;
+    }
+    i = i + 1;
+  }
+  return false;
 }
 
 // The record for any component value at token q: what it looks like, without a grammar.

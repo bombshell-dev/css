@@ -18,8 +18,10 @@ import {
 } from './values-core.zena';
 import {
   M_CALC, M_SUM, M_NEGATE, M_PRODUCT, M_INVERT, M_MIN, M_MAX, M_CLAMP, M_ROUND, M_MOD, M_REM, M_ABS, M_SIGN, M_SIN,
-  M_COS, M_TAN, M_ASIN, M_ACOS, M_ATAN, M_ATAN2, M_POW, M_SQRT, M_HYPOT, M_LOG, M_EXP,
-} from './values-math.zena';
+  M_COS, M_TAN, M_ASIN, M_ACOS, M_ATAN, M_ATAN2, M_POW, M_SQRT, M_HYPOT, M_LOG, M_EXP, M_PROGRESS, M_CALC_SIZE,
+} from './values-math-ops.zena';
+import { simplify } from './values-math-simplify.zena';
+import { R_VAL } from './layout.zena';
 import {
   sqrt, abs, floor, exp, log, pow, sin, cos, tan, asin, acos, atan, atan2, PI,
 } from './values-color-math.zena';
@@ -196,6 +198,24 @@ function kid(off: i32, i: i32): i32 {
   return rw(off, 2 + i);
 }
 
+// Whether resolveColor is running (the element's context is set), not the parser.
+var computing: boolean = false;
+
+// progress(), calc-mix(), random(), sibling-index() and sibling-count() (CSS Values 5): values-math-simplify.zena
+// folds them against the element's context, at computed-value time and for a record in R_VAL only.
+function valuesFive(off: i32): f64 {
+  if (!computing || rReg != R_VAL || rBase != 0) {
+    bad = true;
+    return 0.0;
+  }
+  let s = simplify(off);
+  if (kindOf(s) != V_NUM) {
+    bad = true;
+    return 0.0;
+  }
+  return ev(s);
+}
+
 function ev(off: i32): f64 {
   let k = kindOf(off);
   if (k == V_NUM) {
@@ -224,6 +244,7 @@ function ev(off: i32): f64 {
   }
   let op = subOf(off);
   let n = rw(off, 1);
+  if (op >= M_PROGRESS && op < M_CALC_SIZE) return valuesFive(off);
   if (op == M_CALC) return ev(kid(off, 0));
   if (op == M_NEGATE) return -ev(kid(off, 0));
   if (op == M_INVERT) return 1.0 / ev(kid(off, 0));
@@ -681,13 +702,16 @@ export var outCol: Col = new Col();
 export function resolveColor(reg: i32, base: i32, off: i32): boolean {
   let sr = rReg;
   let sb = rBase;
+  let sc = computing;
   rReg = reg;
   rBase = base;
+  computing = true;
   failed = false;
   bound = false;
   var c = resolve(off);
   rReg = sr;
   rBase = sb;
+  computing = sc;
   if (failed) return false;
   if ((c.space == CS_HSL || c.space == CS_HWB) && (c.none & 15) == 0) {
     let legacy = c.none & LEGACY;

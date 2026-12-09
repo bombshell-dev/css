@@ -71,7 +71,8 @@ import {
   lineHeightRecord, fontWeightOf, isWidthProp, styleHidesAt, mediumWidth, lhKind, lhValue, widthPairs, nWidthPairs,
   P_FONT_SIZE, P_LINE_HEIGHT, P_FONT_WEIGHT, defaultInitial,
 } from './cascade-compute.zena';
-import { mkNum, viewportUsed } from './cascade-compute-calc.zena';
+import { mkNum, viewportUsed } from './values-math-simplify.zena';
+import { setElementContext } from './cascade-compute-calc.zena';
 import { U_NONE, U_PX } from './values-core.zena';
 
 // Per node: its record, flags, and the font metrics its children's values resolve against: computed font size,
@@ -381,6 +382,7 @@ function computeElement(el: i32): i32 {
   let parent = styleParent(el);
   curParentRec = recOf(parent);
   curFlags = 0;
+  setElementContext(el);
   let vmark = valMark();
   let cmark = cdCount();
   orderBuild(el);
