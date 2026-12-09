@@ -1,0 +1,1921 @@
+/* oxlint-disable max-classes-per-file, bombshell-dev/max-params, bombshell-dev/no-generic-error -- the DOM's interfaces are one module, and their signatures and the TypeErrors they throw are WebIDL's. */
+// A test DOM over slice G's tree store, enough for the upstream WPT CSS suites: the store is the tree (every read
+// goes to it), DOM objects are views over node ids, and stylesheets come from <style> elements through the CSSOM in
+// src/cssom/. Not a product: it exists so WPT exercises the real store, matcher and cascade.
+import { serialize } from '@bomb.sh/html/sink';
+import { parseFragment as parseFragmentTree } from '@bomb.sh/html';
+import type { ChildNode as HtmlNode } from '@bomb.sh/html';
+import { computedStyle } from '../../src/cssom/computed.ts';
+import type { ComputeHost } from '../../src/cssom/computed.ts';
+import { serializeMedia } from '../../src/cssom/compile.ts';
+import { CSS } from '../../src/cssom/css.ts';
+import { CSSStyleDeclaration, loadDecls } from '../../src/cssom/declaration.ts';
+import { Engine, Origin } from '../../src/cssom/engine.ts';
+import { indexed } from '../../src/cssom/indexed.ts';
+import { createSheet, setSheetOwner, sheetText } from '../../src/cssom/rules.ts';
+import type { CSSStyleSheet } from '../../src/cssom/rules.ts';
+import { Tree } from '../../src/tree-source.ts';
+import { addListener, dispatch, removeListener } from './events.ts';
+
+export const HTML_NS = 'http://www.w3.org/1999/xhtml';
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const MATHML_NS = 'http://www.w3.org/1998/Math/MathML';
+const K_DOCUMENT = 0;
+const K_FRAGMENT = 1;
+const K_ELEMENT = 2;
+const K_TEXT = 3;
+const K_COMMENT = 4;
+const K_DOCTYPE = 5;
+const K_PI = 6;
+
+// A small user-agent sheet: what CSS tests read back most (display), so computed values look like a browser's.
+const UA_SHEET = `
+html, address, blockquote, body, center, dialog, div, figure, figcaption, footer, form, header, hr, legend, listing,
+main, p, plaintext, pre, search, xmp, article, aside, h1, h2, h3, h4, h5, h6, hgroup, nav, section, dir, dd, dl, dt,
+menu, ol, ul, fieldset, details, summary, optgroup { display: block; }
+li { display: list-item; }
+head, link, meta, script, style, title, template, area, base, basefont, datalist, noembed, noframes, param, rp,
+[hidden] { display: none; }
+table { display: table; }
+`;
+
+// ---- Events ----
+
+class EventTargetBase {
+	addEventListener(
+		type: string,
+		callback: EventListenerOrEventListenerObject | null,
+		options?: boolean | AddEventListenerOptions,
+	): void {
+		addListener(this, String(type), callback, options);
+	}
+
+	removeEventListener(
+		type: string,
+		callback: EventListenerOrEventListenerObject | null,
+		options?: boolean | EventListenerOptions,
+	): void {
+		removeListener(this, String(type), callback, options);
+	}
+
+	dispatchEvent(event: Event): boolean {
+		return dispatch(event, eventPath(this));
+	}
+}
+
+function eventPath(target: object): object[] {
+	const path: object[] = [target];
+	if (target instanceof Node) {
+		for (let p = target.parentNode; p; p = p.parentNode) path.push(p);
+		const top = path[path.length - 1];
+		if (top instanceof Document && top.defaultView) path.push(top.defaultView);
+	}
+	return path;
+}
+
+// ---- Nodes ----
+
+/** Every node of a document, by store id. */
+type Registry = Map<number, Node>;
+
+export class Node extends EventTargetBase {
+	static readonly ELEMENT_NODE = 1;
+	static readonly ATTRIBUTE_NODE = 2;
+	static readonly TEXT_NODE = 3;
+	static readonly CDATA_SECTION_NODE = 4;
+	static readonly PROCESSING_INSTRUCTION_NODE = 7;
+	static readonly COMMENT_NODE = 8;
+	static readonly DOCUMENT_NODE = 9;
+	static readonly DOCUMENT_TYPE_NODE = 10;
+	static readonly DOCUMENT_FRAGMENT_NODE = 11;
+	static readonly DOCUMENT_POSITION_DISCONNECTED = 1;
+	static readonly DOCUMENT_POSITION_PRECEDING = 2;
+	static readonly DOCUMENT_POSITION_FOLLOWING = 4;
+	static readonly DOCUMENT_POSITION_CONTAINS = 8;
+	static readonly DOCUMENT_POSITION_CONTAINED_BY = 16;
+	/** @internal */
+	_doc!: Document;
+	/** @internal */
+	_id!: number;
+
+	/** @internal Nodes are made by their document (`pending` names the store node), or are the document itself. */
+	constructor() {
+		super();
+		const p = pending;
+		pending = null;
+		if (p) {
+			this._doc = p[0];
+			this._id = p[1];
+			p[0]._nodes.set(p[1], this);
+		} else {
+			this._doc = this as unknown as Document;
+			this._id = 0;
+		}
+	}
+
+	get nodeType(): number {
+		return [9, 11, 1, 3, 8, 10, 7][this._kind()]!;
+	}
+
+	_nodeName(): string {
+		return '';
+	}
+
+	get nodeName(): string {
+		return this._nodeName();
+	}
+
+	/** @internal */
+	_kind(): number {
+		return this._doc._x.nodeKind(this._id);
+	}
+
+	get ownerDocument(): Document | null {
+		return this instanceof Document ? null : this._doc;
+	}
+
+	get parentNode(): Node | null {
+		return this._doc._node(this._doc._x.nodeParent(this._id));
+	}
+
+	get parentElement(): Element | null {
+		const p = this.parentNode;
+		return p instanceof Element ? p : null;
+	}
+
+	get firstChild(): Node | null {
+		return this._doc._node(this._doc._x.nodeFirst(this._id));
+	}
+
+	get lastChild(): Node | null {
+		return this._doc._node(this._doc._x.nodeLast(this._id));
+	}
+
+	get previousSibling(): Node | null {
+		return this._doc._node(this._doc._x.nodePrev(this._id));
+	}
+
+	get nextSibling(): Node | null {
+		return this._doc._node(this._doc._x.nodeNext(this._id));
+	}
+
+	get childNodes(): NodeList {
+		return new NodeList(() => this._children());
+	}
+
+	/** @internal */
+	_children(): Node[] {
+		const out: Node[] = [];
+		for (let c = this.firstChild; c; c = c.nextSibling) out.push(c);
+		return out;
+	}
+
+	get isConnected(): boolean {
+		return this.getRootNode() instanceof Document;
+	}
+
+	get nodeValue(): string | null {
+		return null;
+	}
+
+	set nodeValue(_: string | null) {}
+
+	get textContent(): string | null {
+		return null;
+	}
+
+	set textContent(_: string | null) {}
+
+	get baseURI(): string {
+		return this._doc.URL;
+	}
+
+	hasChildNodes(): boolean {
+		return this.firstChild !== null;
+	}
+
+	getRootNode(): Node {
+		return this.parentNode?.getRootNode() ?? this;
+	}
+
+	contains(other: Node | null): boolean {
+		for (let n: Node | null = other; n; n = n.parentNode) if (n === this) return true;
+		return false;
+	}
+
+	compareDocumentPosition(other: Node): number {
+		if (other === this) return 0;
+		if (this.getRootNode() !== other.getRootNode()) return 1 | 32 | (this._id < other._id ? 4 : 2);
+		if (this.contains(other)) return 16 | 4;
+		if (other.contains(this)) return 8 | 2;
+		const order = (n: Node) => {
+			const chain: Node[] = [];
+			for (let x: Node | null = n; x; x = x.parentNode) chain.unshift(x);
+			return chain;
+		};
+		const a = order(this);
+		const b = order(other);
+		let i = 0;
+		while (a[i] === b[i]) i++;
+		const siblings = a[i - 1]!._children();
+		return siblings.indexOf(a[i]!) < siblings.indexOf(b[i]!) ? 4 : 2;
+	}
+
+	isSameNode(other: Node | null): boolean {
+		return other === this;
+	}
+
+	isEqualNode(other: Node | null): boolean {
+		if (!other || other.nodeType !== this.nodeType || other.nodeName !== this.nodeName)
+			return false;
+		if (this.nodeValue !== other.nodeValue) return false;
+		const a = this._children();
+		const b = other._children();
+		return a.length === b.length && a.every((c, i) => c.isEqualNode(b[i]!));
+	}
+
+	appendChild<T extends Node>(child: T): T {
+		return this.insertBefore(child, null);
+	}
+
+	insertBefore<T extends Node>(child: T, ref: Node | null): T {
+		if (child instanceof DocumentFragment) {
+			for (const c of child._children()) this.insertBefore(c, ref);
+			return child;
+		}
+		this._checkInsert(child, ref);
+		const doc = this._doc;
+		const old = child.parentNode;
+		if (ref === child) ref = child.nextSibling;
+		doc._tree.insert(this._id, child._id, ref ? ref._id : null);
+		doc._mutated();
+		if (old !== this) child._inserted();
+		return child;
+	}
+
+	/** @internal */
+	_checkInsert(child: Node, ref: Node | null): void {
+		if (!(child instanceof Node)) throw new TypeError('Not a node');
+		if (child._doc !== this._doc)
+			throw new DOMException('Nodes from another document are not supported', 'NotSupportedError');
+		if (child.contains(this))
+			throw new DOMException('The new child contains the parent', 'HierarchyRequestError');
+		if (ref && ref.parentNode !== this)
+			throw new DOMException('The reference is not a child', 'NotFoundError');
+		if (child instanceof Document || this instanceof CharacterData)
+			throw new DOMException('Invalid hierarchy', 'HierarchyRequestError');
+	}
+
+	removeChild<T extends Node>(child: T): T {
+		if (!child || child.parentNode !== this) throw new DOMException('Not a child', 'NotFoundError');
+		this._doc._tree.remove(child._id);
+		this._doc._mutated();
+		for (const e of child instanceof Element
+			? [child, ...child._descendants()]
+			: child._descendants())
+			if (e instanceof HTMLStyleElement) e._detach();
+		return child;
+	}
+
+	replaceChild<T extends Node>(child: Node, old: T): T {
+		if (old.parentNode !== this) throw new DOMException('Not a child', 'NotFoundError');
+		const next = old.nextSibling === child ? child.nextSibling : old.nextSibling;
+		this.removeChild(old);
+		this.insertBefore(child, next);
+		return old;
+	}
+
+	cloneNode(deep = false): Node {
+		const copy = this._cloneSelf();
+		if (deep) for (const c of this._children()) copy.appendChild(c.cloneNode(true));
+		return copy;
+	}
+
+	/** @internal */
+	_cloneSelf(): Node {
+		throw new DOMException('Cannot clone this node', 'NotSupportedError');
+	}
+
+	/** @internal Called when the node is inserted under a new parent. */
+	_inserted(): void {}
+
+	normalize(): void {
+		for (const c of this._children()) {
+			if (c instanceof Text) {
+				if (c.data === '') {
+					this.removeChild(c);
+					continue;
+				}
+				let n = c.nextSibling;
+				while (n instanceof Text) {
+					c.data += n.data;
+					const next = n.nextSibling;
+					this.removeChild(n);
+					n = next;
+				}
+			} else c.normalize();
+		}
+	}
+
+	// ---- ParentNode ----
+
+	get children(): HTMLCollection {
+		return new HTMLCollection(() =>
+			this._children().filter((c): c is Element => c instanceof Element),
+		);
+	}
+
+	get childElementCount(): number {
+		return this.children.length;
+	}
+
+	get firstElementChild(): Element | null {
+		return this._children().find((c): c is Element => c instanceof Element) ?? null;
+	}
+
+	get lastElementChild(): Element | null {
+		return this._children().findLast((c): c is Element => c instanceof Element) ?? null;
+	}
+
+	append(...nodes: (Node | string)[]): void {
+		for (const n of nodes)
+			this.appendChild(typeof n === 'string' ? this._doc.createTextNode(n) : n);
+	}
+
+	prepend(...nodes: (Node | string)[]): void {
+		const first = this.firstChild;
+		for (const n of nodes)
+			this.insertBefore(typeof n === 'string' ? this._doc.createTextNode(n) : n, first);
+	}
+
+	replaceChildren(...nodes: (Node | string)[]): void {
+		for (const c of this._children()) this.removeChild(c);
+		this.append(...nodes);
+	}
+
+	querySelector(selectors: string): Element | null {
+		return this.querySelectorAll(selectors)[0] ?? null;
+	}
+
+	querySelectorAll(selectors: string): NodeList & Element[] {
+		const doc = this._doc;
+		const list = doc._selector(selectors);
+		const x = doc._x;
+		const n = doc._engine.check('querySelectorAll', x.probeQueryAll(list, this._id));
+		const ids = doc._engine.words(15).slice(0, n);
+		const nodes = Array.from(ids, (id) => doc._node(id) as Element);
+		return new NodeList(() => nodes) as NodeList & Element[];
+	}
+
+	getElementsByTagName(name: string): HTMLCollection {
+		return new HTMLCollection(() =>
+			this._descendants().filter(
+				(e) =>
+					name === '*' ||
+					e.localName === name ||
+					(e.namespaceURI === HTML_NS && e.localName === name.toLowerCase()),
+			),
+		);
+	}
+
+	getElementsByClassName(names: string): HTMLCollection {
+		const wanted = String(names)
+			.split(/[\t\n\f\r ]+/)
+			.filter(Boolean);
+		return new HTMLCollection(() =>
+			wanted.length === 0
+				? []
+				: this._descendants().filter((e) => wanted.every((w) => e.classList.contains(w))),
+		);
+	}
+
+	/** @internal */
+	_descendants(): Element[] {
+		const out: Element[] = [];
+		const walk = (n: Node) => {
+			for (const c of n._children()) {
+				if (c instanceof Element) out.push(c);
+				walk(c);
+			}
+		};
+		walk(this);
+		return out;
+	}
+
+	// ---- ChildNode ----
+
+	remove(): void {
+		this.parentNode?.removeChild(this);
+	}
+
+	before(...nodes: (Node | string)[]): void {
+		const p = this.parentNode;
+		if (!p) return;
+		for (const n of nodes)
+			p.insertBefore(typeof n === 'string' ? this._doc.createTextNode(n) : n, this);
+	}
+
+	after(...nodes: (Node | string)[]): void {
+		const p = this.parentNode;
+		if (!p) return;
+		const next = this.nextSibling;
+		for (const n of nodes)
+			p.insertBefore(typeof n === 'string' ? this._doc.createTextNode(n) : n, next);
+	}
+
+	replaceWith(...nodes: (Node | string)[]): void {
+		const p = this.parentNode;
+		if (!p) return;
+		const next = this.nextSibling;
+		p.removeChild(this);
+		for (const n of nodes)
+			p.insertBefore(typeof n === 'string' ? this._doc.createTextNode(n) : n, next);
+	}
+}
+
+for (const [k, v] of Object.entries({
+	ELEMENT_NODE: 1,
+	ATTRIBUTE_NODE: 2,
+	TEXT_NODE: 3,
+	CDATA_SECTION_NODE: 4,
+	PROCESSING_INSTRUCTION_NODE: 7,
+	COMMENT_NODE: 8,
+	DOCUMENT_NODE: 9,
+	DOCUMENT_TYPE_NODE: 10,
+	DOCUMENT_FRAGMENT_NODE: 11,
+})) {
+	Object.defineProperty(Node.prototype, k, { value: v, enumerable: true });
+}
+
+export class NodeList {
+	constructor(nodes: () => Node[]) {
+		const proxy = indexed(this, { length: () => nodes().length, item: (i) => nodes()[i] });
+		lists.set(proxy, nodes);
+		return proxy;
+	}
+
+	get length(): number {
+		return lists.get(this)!().length;
+	}
+
+	item(i: number): Node | null {
+		return lists.get(this)!()[i] ?? null;
+	}
+
+	forEach(cb: (n: Node, i: number, list: NodeList) => void, thisArg?: unknown): void {
+		lists.get(this)!().forEach((n, i) => cb.call(thisArg, n, i, this));
+	}
+
+	[Symbol.iterator](): Iterator<Node> {
+		return lists.get(this)!()[Symbol.iterator]();
+	}
+
+	entries(): IterableIterator<[number, Node]> {
+		return lists.get(this)!().entries();
+	}
+
+	keys(): IterableIterator<number> {
+		return lists.get(this)!().keys();
+	}
+
+	values(): IterableIterator<Node> {
+		return lists.get(this)!().values();
+	}
+}
+
+const lists = new WeakMap<object, () => Node[]>();
+
+export class HTMLCollection {
+	constructor(elements: () => Element[]) {
+		const proxy = indexed(this, { length: () => elements().length, item: (i) => elements()[i] });
+		const named = new Proxy(proxy, {
+			get(t, key, receiver) {
+				if (typeof key === 'string' && !(key in t) && !/^\d+$/.test(key))
+					return elements().find((e) => e.id === key || e.getAttribute('name') === key);
+				return Reflect.get(t, key, receiver);
+			},
+		});
+		lists.set(named, elements);
+		return named;
+	}
+
+	get length(): number {
+		return lists.get(this)!().length;
+	}
+
+	item(i: number): Element | null {
+		return (lists.get(this)!()[i] as Element) ?? null;
+	}
+
+	namedItem(name: string): Element | null {
+		return (
+			(lists.get(this)!() as Element[]).find(
+				(e) => e.id === name || e.getAttribute('name') === name,
+			) ?? null
+		);
+	}
+
+	[Symbol.iterator](): Iterator<Node> {
+		return lists.get(this)!()[Symbol.iterator]();
+	}
+}
+
+// ---- Character data ----
+
+export class CharacterData extends Node {
+	get data(): string {
+		return this._doc._tree.source.data(this._id);
+	}
+
+	set data(value: string) {
+		this._doc._tree.setData(this._id, value === null ? '' : String(value));
+		this._doc._mutated();
+	}
+
+	get length(): number {
+		return this.data.length;
+	}
+
+	override get nodeValue(): string {
+		return this.data;
+	}
+
+	override set nodeValue(v: string | null) {
+		this.data = v ?? '';
+	}
+
+	override get textContent(): string {
+		return this.data;
+	}
+
+	override set textContent(v: string | null) {
+		this.data = v ?? '';
+	}
+
+	appendData(s: string): void {
+		this.data += s;
+	}
+
+	insertData(offset: number, s: string): void {
+		const d = this.data;
+		this.data = d.slice(0, offset) + s + d.slice(offset);
+	}
+
+	deleteData(offset: number, count: number): void {
+		const d = this.data;
+		this.data = d.slice(0, offset) + d.slice(offset + count);
+	}
+
+	replaceData(offset: number, count: number, s: string): void {
+		const d = this.data;
+		this.data = d.slice(0, offset) + s + d.slice(offset + count);
+	}
+
+	substringData(offset: number, count: number): string {
+		return this.data.slice(offset, offset + count);
+	}
+
+	get previousElementSibling(): Element | null {
+		for (let n = this.previousSibling; n; n = n.previousSibling) if (n instanceof Element) return n;
+		return null;
+	}
+
+	get nextElementSibling(): Element | null {
+		for (let n = this.nextSibling; n; n = n.nextSibling) if (n instanceof Element) return n;
+		return null;
+	}
+}
+
+export class Text extends CharacterData {
+	constructor(data = '') {
+		if (!pending) {
+			const doc = currentDocument();
+			pending = [doc, doc._tree.createText(String(data))];
+		}
+		super();
+	}
+
+	override _nodeName(): string {
+		return '#text';
+	}
+
+	override _cloneSelf(): Node {
+		return this._doc.createTextNode(this.data);
+	}
+
+	get wholeText(): string {
+		return this.data;
+	}
+
+	splitText(offset: number): Text {
+		const d = this.data;
+		const rest = this._doc.createTextNode(d.slice(offset));
+		this.data = d.slice(0, offset);
+		this.parentNode?.insertBefore(rest, this.nextSibling);
+		return rest;
+	}
+}
+
+export class Comment extends CharacterData {
+	constructor(data = '') {
+		if (!pending) {
+			const doc = currentDocument();
+			pending = [doc, doc._tree.createComment(String(data))];
+		}
+		super();
+	}
+
+	override _nodeName(): string {
+		return '#comment';
+	}
+
+	override _cloneSelf(): Node {
+		return this._doc.createComment(this.data);
+	}
+}
+
+export class ProcessingInstruction extends CharacterData {
+	override _nodeName(): string {
+		return this.target;
+	}
+
+	get target(): string {
+		return this._doc._tree.source.name(this._id);
+	}
+
+	override _cloneSelf(): Node {
+		return this._doc.createProcessingInstruction(this.target, this.data);
+	}
+}
+
+export class DocumentType extends Node {
+	override _nodeName(): string {
+		return this.name;
+	}
+
+	get name(): string {
+		return this._doc._tree.source.name(this._id);
+	}
+
+	get publicId(): string {
+		return this._doc._tree.source.data(this._id);
+	}
+
+	get systemId(): string {
+		const x = this._doc._x;
+		return this._doc._engine.text(x.nodeSystemAddr(this._id), x.nodeSystemLen(this._id));
+	}
+}
+
+export class DocumentFragment extends Node {
+	constructor() {
+		if (!pending) {
+			const doc = currentDocument();
+			pending = [doc, doc._fragment()];
+		}
+		super();
+	}
+
+	override _nodeName(): string {
+		return '#document-fragment';
+	}
+
+	override get textContent(): string {
+		return this._descendantText();
+	}
+
+	/** @internal */
+	_descendantText(): string {
+		let out = '';
+		const walk = (n: Node) => {
+			for (const c of n._children()) {
+				if (c instanceof Text) out += c.data;
+				else walk(c);
+			}
+		};
+		walk(this);
+		return out;
+	}
+
+	getElementById(id: string): Element | null {
+		return this._descendants().find((e) => e.id === id) ?? null;
+	}
+
+	override _cloneSelf(): Node {
+		return this._doc.createDocumentFragment();
+	}
+}
+
+// ---- Elements ----
+
+class Attr {
+	readonly namespaceURI: string | null;
+	readonly prefix: string | null;
+	readonly localName: string;
+	readonly value: string;
+	readonly ownerElement: Element;
+	constructor(
+		a: { namespace: string | null; prefix: string | null; localName: string; value: string },
+		owner: Element,
+	) {
+		this.namespaceURI = a.namespace;
+		this.prefix = a.prefix;
+		this.localName = a.localName;
+		this.value = a.value;
+		this.ownerElement = owner;
+	}
+
+	get name(): string {
+		return this.prefix ? `${this.prefix}:${this.localName}` : this.localName;
+	}
+
+	get nodeName(): string {
+		return this.name;
+	}
+
+	get nodeValue(): string {
+		return this.value;
+	}
+
+	get specified(): boolean {
+		return true;
+	}
+}
+
+// A token list's element and attribute, keyed by the proxy `indexed` returns: private fields don't reach through it.
+const tokenLists = new WeakMap<object, { el: Element; attr: string }>();
+
+function tokensOf(list: object): string[] {
+	const { el, attr } = tokenLists.get(list)!;
+	return [...new Set((el.getAttribute(attr) ?? '').split(/[\t\n\f\r ]+/).filter(Boolean))];
+}
+
+function writeTokens(list: object, tokens: string[]): void {
+	const { el, attr } = tokenLists.get(list)!;
+	el.setAttribute(attr, tokens.join(' '));
+}
+
+export class DOMTokenList {
+	constructor(el: Element, attr: string) {
+		const proxy: DOMTokenList = indexed(this, {
+			length: () => tokensOf(proxy).length,
+			item: (i) => tokensOf(proxy)[i],
+		});
+		tokenLists.set(proxy, { el, attr });
+		return proxy;
+	}
+
+	get length(): number {
+		return tokensOf(this).length;
+	}
+
+	get value(): string {
+		return tokenLists.get(this)!.el.getAttribute(tokenLists.get(this)!.attr) ?? '';
+	}
+
+	set value(v: string) {
+		tokenLists.get(this)!.el.setAttribute(tokenLists.get(this)!.attr, v);
+	}
+
+	item(i: number): string | null {
+		return tokensOf(this)[i] ?? null;
+	}
+
+	contains(t: string): boolean {
+		return tokensOf(this).includes(String(t));
+	}
+
+	add(...tokens: string[]): void {
+		const t = tokensOf(this);
+		for (const x of tokens) if (!t.includes(x)) t.push(x);
+		writeTokens(this, t);
+	}
+
+	remove(...tokens: string[]): void {
+		writeTokens(
+			this,
+			tokensOf(this).filter((x) => !tokens.includes(x)),
+		);
+	}
+
+	toggle(token: string, force?: boolean): boolean {
+		const has = this.contains(token);
+		if (has && force !== true) {
+			this.remove(token);
+			return false;
+		}
+		if (!has && force !== false) {
+			this.add(token);
+			return true;
+		}
+		return has;
+	}
+
+	replace(token: string, next: string): boolean {
+		const t = tokensOf(this);
+		const i = t.indexOf(token);
+		if (i < 0) return false;
+		t[i] = next;
+		writeTokens(this, [...new Set(t)]);
+		return true;
+	}
+
+	forEach(cb: (t: string, i: number) => void): void {
+		tokensOf(this).forEach(cb);
+	}
+
+	[Symbol.iterator](): Iterator<string> {
+		return tokensOf(this)[Symbol.iterator]();
+	}
+
+	toString(): string {
+		return this.value;
+	}
+}
+
+export class Element extends Node {
+	#style: CSSStyleDeclaration | undefined;
+	#writingStyle = false;
+	#classList: DOMTokenList | undefined;
+
+	get localName(): string {
+		return this._doc._tree.source.name(this._id);
+	}
+
+	get namespaceURI(): string | null {
+		return this._doc._tree.source.namespace(this._id);
+	}
+
+	get prefix(): string | null {
+		return this._doc._tree.source.prefix?.(this._id) ?? null;
+	}
+
+	get tagName(): string {
+		const q = this.prefix ? `${this.prefix}:${this.localName}` : this.localName;
+		return this.namespaceURI === HTML_NS && this._doc._html ? q.toUpperCase() : q;
+	}
+
+	override _nodeName(): string {
+		return this.tagName;
+	}
+
+	get id(): string {
+		return this.getAttribute('id') ?? '';
+	}
+
+	set id(v: string) {
+		this.setAttribute('id', v);
+	}
+
+	get className(): string {
+		return this.getAttribute('class') ?? '';
+	}
+
+	set className(v: string) {
+		this.setAttribute('class', v);
+	}
+
+	get classList(): DOMTokenList {
+		this.#classList ??= new DOMTokenList(this, 'class');
+		return this.#classList;
+	}
+
+	get attributes(): Attr[] {
+		const attrs = Array.from(this._doc._tree.source.attributes(this._id), (a) => new Attr(a, this));
+		return Object.assign(attrs, {
+			item: (i: number) => attrs[i] ?? null,
+			getNamedItem: (n: string) => attrs.find((a) => a.name === this.#attrName(n)) ?? null,
+		});
+	}
+
+	#attrName(name: string): string {
+		return this.namespaceURI === HTML_NS && this._doc._html
+			? String(name).toLowerCase()
+			: String(name);
+	}
+
+	#find(name: string) {
+		const n = this.#attrName(name);
+		return Array.from(this._doc._tree.source.attributes(this._id)).find(
+			(a) => (a.prefix ? `${a.prefix}:${a.localName}` : a.localName) === n,
+		);
+	}
+
+	getAttribute(name: string): string | null {
+		return this.#find(name)?.value ?? null;
+	}
+
+	getAttributeNS(ns: string | null, localName: string): string | null {
+		return (
+			Array.from(this._doc._tree.source.attributes(this._id)).find(
+				(a) => a.namespace === (ns || null) && a.localName === localName,
+			)?.value ?? null
+		);
+	}
+
+	hasAttribute(name: string): boolean {
+		return this.#find(name) !== undefined;
+	}
+
+	hasAttributeNS(ns: string | null, localName: string): boolean {
+		return this.getAttributeNS(ns, localName) !== null;
+	}
+
+	hasAttributes(): boolean {
+		return this._doc._x.nodeAttrCount(this._id) > 0;
+	}
+
+	getAttributeNames(): string[] {
+		return this.attributes.map((a) => a.name);
+	}
+
+	setAttribute(name: string, value: string): void {
+		const n = this.#attrName(name);
+		if (!/^[^\s"'>/=\0]+$/.test(n))
+			throw new DOMException(`Invalid attribute name ${name}`, 'InvalidCharacterError');
+		this._doc._tree.setAttribute(this._id, { localName: n, value: String(value) });
+		this._attributeChanged(n);
+	}
+
+	setAttributeNS(ns: string | null, qualified: string, value: string): void {
+		const colon = qualified.indexOf(':');
+		const prefix = colon < 0 ? null : qualified.slice(0, colon);
+		const localName = colon < 0 ? qualified : qualified.slice(colon + 1);
+		this._doc._tree.setAttribute(this._id, {
+			namespace: ns || null,
+			prefix,
+			localName,
+			value: String(value),
+		});
+		if (!ns) this._attributeChanged(localName);
+	}
+
+	removeAttribute(name: string): void {
+		const n = this.#attrName(name);
+		if (this._doc._tree.removeAttribute(this._id, { localName: n })) this._attributeChanged(n);
+	}
+
+	removeAttributeNS(ns: string | null, localName: string): void {
+		this._doc._tree.removeAttribute(this._id, { localName, namespace: ns || null });
+	}
+
+	toggleAttribute(name: string, force?: boolean): boolean {
+		const has = this.hasAttribute(name);
+		if (has && force !== true) {
+			this.removeAttribute(name);
+			return false;
+		}
+		if (!has && force !== false) {
+			this.setAttribute(name, '');
+			return true;
+		}
+		return has;
+	}
+
+	/** @internal */
+	_attributeChanged(name: string): void {
+		if (name === 'style' && this.#style && !this.#writingStyle)
+			loadDecls(this.#style, this.getAttribute('style'));
+	}
+
+	get style(): CSSStyleDeclaration {
+		if (!this.#style) {
+			this.#style = new CSSStyleDeclaration([], {
+				changed: (text) => {
+					this.#writingStyle = true;
+					try {
+						this.setAttribute('style', text);
+					} finally {
+						this.#writingStyle = false;
+					}
+				},
+			});
+			loadDecls(this.#style, this.getAttribute('style'));
+		}
+		return this.#style;
+	}
+
+	set style(text: string) {
+		this.style.cssText = text;
+	}
+
+	get previousElementSibling(): Element | null {
+		for (let n = this.previousSibling; n; n = n.previousSibling) if (n instanceof Element) return n;
+		return null;
+	}
+
+	get nextElementSibling(): Element | null {
+		for (let n = this.nextSibling; n; n = n.nextSibling) if (n instanceof Element) return n;
+		return null;
+	}
+
+	override get textContent(): string {
+		let out = '';
+		const walk = (n: Node) => {
+			for (const c of n._children()) {
+				if (c instanceof Text) out += c.data;
+				else if (c instanceof Element) walk(c);
+			}
+		};
+		walk(this);
+		return out;
+	}
+
+	override set textContent(v: string | null) {
+		for (const c of this._children()) this.removeChild(c);
+		if (v) this.appendChild(this._doc.createTextNode(String(v)));
+	}
+
+	get innerHTML(): string {
+		return serialize(this._id, { source: this._doc._tree.source });
+	}
+
+	set innerHTML(html: string) {
+		for (const c of this._children()) this.removeChild(c);
+		const fragment = parseFragmentTree(String(html), {
+			context:
+				this.namespaceURI === HTML_NS
+					? this.localName
+					: { name: this.localName, namespace: this.namespaceURI as typeof HTML_NS },
+			scripting: true,
+		});
+		for (const c of fragment.children) this.appendChild(this._doc._build(c));
+	}
+
+	get outerHTML(): string {
+		const wrap = this._doc.createElement('div');
+		wrap.appendChild(this.cloneNode(true));
+		return wrap.innerHTML;
+	}
+
+	insertAdjacentHTML(position: string, html: string): void {
+		const tmp = this._doc.createElement(this.parentElement?.localName ?? 'div');
+		tmp.innerHTML = html;
+		const nodes = tmp._children();
+		switch (position.toLowerCase()) {
+			case 'beforebegin':
+				this.before(...nodes);
+				break;
+			case 'afterbegin':
+				this.prepend(...nodes);
+				break;
+			case 'beforeend':
+				this.append(...nodes);
+				break;
+			case 'afterend':
+				this.after(...nodes);
+				break;
+			default:
+				throw new DOMException('Invalid position', 'SyntaxError');
+		}
+	}
+
+	matches(selectors: string): boolean {
+		const doc = this._doc;
+		const list = doc._selector(selectors);
+		return doc._engine.check('matches', doc._x.probeMatches(list, this._id, this._id)) === 1;
+	}
+
+	webkitMatchesSelector(selectors: string): boolean {
+		return this.matches(selectors);
+	}
+
+	closest(selectors: string): Element | null {
+		const doc = this._doc;
+		const list = doc._selector(selectors);
+		return doc._node(
+			doc._engine.check('closest', doc._x.probeClosest(list, this._id, this._id)),
+		) as Element | null;
+	}
+
+	getBoundingClientRect(): DOMRectReadOnly {
+		return {
+			x: 0,
+			y: 0,
+			width: 0,
+			height: 0,
+			top: 0,
+			left: 0,
+			right: 0,
+			bottom: 0,
+			toJSON: () => ({}),
+		} as DOMRectReadOnly;
+	}
+
+	getClientRects(): DOMRectReadOnly[] {
+		return [];
+	}
+
+	get offsetWidth(): number {
+		return 0;
+	}
+
+	get offsetHeight(): number {
+		return 0;
+	}
+
+	get offsetTop(): number {
+		return 0;
+	}
+
+	get offsetLeft(): number {
+		return 0;
+	}
+
+	get clientWidth(): number {
+		return 0;
+	}
+
+	get clientHeight(): number {
+		return 0;
+	}
+
+	get scrollTop(): number {
+		return 0;
+	}
+
+	set scrollTop(_: number) {}
+
+	focus(): void {}
+
+	blur(): void {}
+
+	override _cloneSelf(): Node {
+		const el = this._doc.createElementNS(
+			this.namespaceURI,
+			this.prefix ? `${this.prefix}:${this.localName}` : this.localName,
+		);
+		for (const a of Array.from(this._doc._tree.source.attributes(this._id)))
+			this._doc._tree.setAttribute(el._id, a);
+		return el;
+	}
+}
+
+export class HTMLElement extends Element {
+	// Without layout, innerText is textContent; setting it doesn't turn newlines into <br>.
+	get innerText(): string {
+		return this.textContent ?? '';
+	}
+
+	set innerText(v: string) {
+		this.textContent = v;
+	}
+
+	get hidden(): boolean {
+		return this.hasAttribute('hidden');
+	}
+
+	set hidden(v: boolean) {
+		this.toggleAttribute('hidden', Boolean(v));
+	}
+
+	get title(): string {
+		return this.getAttribute('title') ?? '';
+	}
+
+	set title(v: string) {
+		this.setAttribute('title', v);
+	}
+
+	get lang(): string {
+		return this.getAttribute('lang') ?? '';
+	}
+
+	set lang(v: string) {
+		this.setAttribute('lang', v);
+	}
+
+	get dir(): string {
+		return this.getAttribute('dir') ?? '';
+	}
+
+	set dir(v: string) {
+		this.setAttribute('dir', v);
+	}
+
+	get dataset(): Record<string, string> {
+		return new Proxy(
+			{},
+			{
+				get: (_, k) =>
+					typeof k === 'string'
+						? (this.getAttribute(`data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`) ??
+							undefined)
+						: undefined,
+				set: (_, k, v) => {
+					if (typeof k === 'string')
+						this.setAttribute(
+							`data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`,
+							String(v),
+						);
+					return true;
+				},
+			},
+		);
+	}
+
+	click(): void {
+		this.dispatchEvent(new Event('click', { bubbles: true, cancelable: true }));
+	}
+}
+
+export class HTMLStyleElement extends HTMLElement {
+	/** @internal */
+	_sheet: { text: string; media: string; sheet: CSSStyleSheet } | undefined;
+
+	get sheet(): CSSStyleSheet | null {
+		if (!this.isConnected) return null;
+		const type = this.getAttribute('type');
+		if (type !== null && type !== '' && type.toLowerCase() !== 'text/css') return null;
+		const text = this.textContent;
+		const media = this.getAttribute('media') ?? '';
+		if (!this._sheet || this._sheet.text !== text || this._sheet.media !== media) {
+			const doc = this._doc;
+			this._sheet = {
+				text,
+				media,
+				sheet: createSheet(
+					text,
+					{ node: this, changed: () => doc._sheetsChanged() },
+					this.getAttribute('title'),
+					media,
+				),
+			};
+		}
+		return this._sheet.sheet;
+	}
+
+	/** @internal Removed from its document: the sheet goes with it, and forgets its owner. */
+	_detach(): void {
+		if (this._sheet) setSheetOwner(this._sheet.sheet, null);
+		this._sheet = undefined;
+	}
+
+	get media(): string {
+		return this.getAttribute('media') ?? '';
+	}
+
+	set media(v: string) {
+		this.setAttribute('media', v);
+	}
+
+	get type(): string {
+		return this.getAttribute('type') ?? '';
+	}
+
+	set type(v: string) {
+		this.setAttribute('type', v);
+	}
+
+	get disabled(): boolean {
+		return this.sheet?.disabled ?? false;
+	}
+
+	set disabled(v: boolean) {
+		const s = this.sheet;
+		if (s) s.disabled = v;
+	}
+}
+
+export class HTMLLinkElement extends HTMLElement {
+	get sheet(): CSSStyleSheet | null {
+		return null;
+	}
+
+	get rel(): string {
+		return this.getAttribute('rel') ?? '';
+	}
+
+	set rel(v: string) {
+		this.setAttribute('rel', v);
+	}
+
+	get href(): string {
+		return this.getAttribute('href') ?? '';
+	}
+
+	set href(v: string) {
+		this.setAttribute('href', v);
+	}
+}
+
+export class HTMLIFrameElement extends HTMLElement {
+	get contentDocument(): Document | null {
+		return null;
+	}
+
+	get contentWindow(): Window | null {
+		return null;
+	}
+}
+
+export class HTMLTemplateElement extends HTMLElement {
+	get content(): DocumentFragment {
+		const doc = this._doc;
+		const id = doc._tree.templateContents(this._id);
+		return (doc._nodes.get(id) as DocumentFragment) ?? doc._wrap(id);
+	}
+}
+
+export class HTMLInputElement extends HTMLElement {
+	get value(): string {
+		return this.getAttribute('value') ?? '';
+	}
+
+	set value(v: string) {
+		this.setAttribute('value', v);
+	}
+
+	get checked(): boolean {
+		return this.hasAttribute('checked');
+	}
+
+	set checked(v: boolean) {
+		this.toggleAttribute('checked', Boolean(v));
+	}
+
+	get disabled(): boolean {
+		return this.hasAttribute('disabled');
+	}
+
+	set disabled(v: boolean) {
+		this.toggleAttribute('disabled', Boolean(v));
+	}
+
+	get type(): string {
+		return this.getAttribute('type') ?? 'text';
+	}
+
+	set type(v: string) {
+		this.setAttribute('type', v);
+	}
+}
+
+export class HTMLAnchorElement extends HTMLElement {
+	get href(): string {
+		return this.getAttribute('href') ?? '';
+	}
+
+	set href(v: string) {
+		this.setAttribute('href', v);
+	}
+}
+
+const HTML_CLASSES: Record<string, typeof HTMLElement> = {};
+export const htmlInterfaces: Record<string, typeof HTMLElement> = {
+	HTMLElement,
+	HTMLStyleElement,
+	HTMLLinkElement,
+	HTMLIFrameElement,
+	HTMLTemplateElement,
+	HTMLInputElement,
+	HTMLAnchorElement,
+};
+// Elements with an interface of their own and nothing more than HTMLElement in this DOM.
+for (const [name, tags] of Object.entries({
+	HTMLDivElement: ['div'],
+	HTMLSpanElement: ['span'],
+	HTMLParagraphElement: ['p'],
+	HTMLBodyElement: ['body'],
+	HTMLHeadElement: ['head'],
+	HTMLHtmlElement: ['html'],
+	HTMLTitleElement: ['title'],
+	HTMLMetaElement: ['meta'],
+	HTMLScriptElement: ['script'],
+	HTMLButtonElement: ['button'],
+	HTMLUListElement: ['ul'],
+	HTMLOListElement: ['ol'],
+	HTMLLIElement: ['li'],
+	HTMLHeadingElement: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
+	HTMLImageElement: ['img'],
+	HTMLTableElement: ['table'],
+	HTMLTableRowElement: ['tr'],
+	HTMLTableCellElement: ['td', 'th'],
+	HTMLSelectElement: ['select'],
+	HTMLOptionElement: ['option'],
+	HTMLTextAreaElement: ['textarea'],
+	HTMLFormElement: ['form'],
+	HTMLLabelElement: ['label'],
+	HTMLPreElement: ['pre'],
+	HTMLBRElement: ['br'],
+	HTMLHRElement: ['hr'],
+	HTMLDetailsElement: ['details'],
+	HTMLDialogElement: ['dialog'],
+	HTMLSlotElement: ['slot'],
+	HTMLCanvasElement: ['canvas'],
+	HTMLVideoElement: ['video'],
+	HTMLAudioElement: ['audio'],
+	HTMLUnknownElement: [],
+})) {
+	const cls = { [name]: class extends HTMLElement {} }[name]!;
+	htmlInterfaces[name] = cls;
+	for (const t of tags) HTML_CLASSES[t] = cls;
+}
+Object.assign(HTML_CLASSES, {
+	style: HTMLStyleElement,
+	link: HTMLLinkElement,
+	iframe: HTMLIFrameElement,
+	template: HTMLTemplateElement,
+	input: HTMLInputElement,
+	a: HTMLAnchorElement,
+});
+
+export class SVGElement extends Element {}
+export class MathMLElement extends Element {}
+
+// ---- Documents ----
+
+let current: Document | undefined;
+/** The document and store id the next Node constructor takes. */
+let pending: [Document, number] | null = null;
+
+/** The document constructors without an owner (`new Text()`) create their node in. */
+function currentDocument(): Document {
+	if (!current) throw new TypeError('No document');
+	return current;
+}
+
+/** The test window's viewport, the environment media queries read. */
+const VIEWPORT = { width: 800, height: 600, dppx: 1 };
+
+export class Document extends Node {
+	/** @internal */
+	readonly _engine: Engine;
+	/** @internal */
+	readonly _x: Engine['x'];
+	/** @internal */
+	readonly _tree: Tree;
+	/** @internal */
+	_nodes!: Registry;
+	/** @internal */
+	readonly _html: boolean;
+	/** @internal */
+	_window: Window | null = null;
+	#sheetsDirty = true;
+	#cascadeDirty = true;
+	#sheets: CSSStyleSheet[] = [];
+	#adopted: CSSStyleSheet[] = [];
+	#loaded: string[] = [];
+
+	constructor(html = true) {
+		super();
+		const engine = new Engine();
+		this._engine = engine;
+		this._x = engine.x;
+		this._tree = new Tree(engine.x);
+		this._tree.createRoot(false);
+		engine.x.cascadeResetProbe();
+		this._nodes = new Map([[0, this]]);
+		this._html = html;
+		// oxlint-disable-next-line typescript/no-this-alias -- `current` is the document new nodes belong to.
+		current ??= this;
+		const env = new DataView(engine.x.memory.buffer, engine.x.env(), 40);
+		env.setFloat64(0, VIEWPORT.width, true);
+		env.setFloat64(8, VIEWPORT.height, true);
+		env.setFloat64(16, VIEWPORT.dppx, true);
+	}
+
+	override _nodeName(): string {
+		return '#document';
+	}
+
+	override _kind(): number {
+		return K_DOCUMENT;
+	}
+
+	/** @internal The DOM object for a store id, made on first sight. */
+	_node(id: number): Node | null {
+		if (id < 0) return null;
+		return this._nodes.get(id) ?? this._wrap(id);
+	}
+
+	/** @internal */
+	_wrap(id: number): Node {
+		const kind = this._x.nodeKind(id);
+		let node: Node;
+		const make = <T extends Node>(cls: new () => T): T => {
+			pending = [this, id];
+			return new cls();
+		};
+		switch (kind) {
+			case K_ELEMENT: {
+				const ns = this._tree.source.namespace(id);
+				const name = this._tree.source.name(id);
+				node = make(
+					ns === HTML_NS
+						? (HTML_CLASSES[name] ?? htmlInterfaces.HTMLElement!)
+						: ns === SVG_NS
+							? SVGElement
+							: ns === MATHML_NS
+								? MathMLElement
+								: Element,
+				);
+				break;
+			}
+			case K_TEXT:
+				node = make(Text);
+				break;
+			case K_COMMENT:
+				node = make(Comment);
+				break;
+			case K_DOCTYPE:
+				node = make(DocumentType);
+				break;
+			case K_PI:
+				node = make(ProcessingInstruction);
+				break;
+			case K_FRAGMENT:
+				node = make(DocumentFragment);
+				break;
+			default:
+				throw new DOMException(`Unknown node kind ${kind}`, 'InvalidStateError');
+		}
+		return node;
+	}
+
+	/** @internal A new parentless fragment node. */
+	_fragment(): number {
+		return this._engine.check('storeFragment', this._x.storeFragment());
+	}
+
+	/** @internal Builds a parsed HTML node through this document. */
+	_build(n: HtmlNode): Node {
+		switch (n.type) {
+			case 'text':
+				return this.createTextNode(n.data);
+			case 'comment':
+				return this.createComment(n.data);
+			case 'doctype':
+				return this.implementation.createDocumentType(n.name, n.publicId, n.systemId);
+			case 'processing-instruction':
+				return this.createProcessingInstruction(n.target, n.data);
+			case 'element': {
+				const el =
+					n.namespace === HTML_NS
+						? this.createElement(n.name)
+						: this.createElementNS(n.namespace, n.name);
+				for (const a of n.attributes) this._tree.setAttribute(el._id, a);
+				for (const c of n.children) el.appendChild(this._build(c));
+				if (n.content) {
+					const content = (el as HTMLTemplateElement).content;
+					for (const c of n.content.children) content.appendChild(this._build(c));
+				}
+				return el;
+			}
+		}
+	}
+
+	/** @internal A node was inserted, removed or changed its text. */
+	_mutated(): void {
+		this.#sheetsDirty = true;
+	}
+
+	/** @internal A sheet's rules changed. */
+	_sheetsChanged(): void {
+		this.#cascadeDirty = true;
+	}
+
+	/** @internal A selector list compiled for matching, or a SyntaxError. */
+	_selector(text: string): number {
+		const e = this._engine;
+		const list = e.check('compileSelector', e.x.probeSelector(e.input(String(text))));
+		if (list < 0) throw new DOMException(`'${text}' is not a valid selector`, 'SyntaxError');
+		return list;
+	}
+
+	/** @internal Brings the engine's sheets up to date. */
+	_flush(): void {
+		const sheets = [...this.styleSheets, ...this.#adopted].filter(
+			(s) => !s.disabled && this._mediaMatches(s.media.mediaText),
+		);
+		const texts = sheets.map(sheetText);
+		if (
+			!this.#cascadeDirty &&
+			texts.length === this.#loaded.length &&
+			texts.every((t, i) => t === this.#loaded[i])
+		)
+			return;
+		const x = this._x;
+		x.cascadeSheetsClear();
+		this._engine.check(
+			'cascadeSheetAdd',
+			x.cascadeSheetAdd(this._engine.input(UA_SHEET), Origin.UserAgent),
+		);
+		for (const t of texts)
+			this._engine.check(
+				'cascadeSheetAdd',
+				x.cascadeSheetAdd(this._engine.input(t), Origin.Author),
+			);
+		this.#loaded = texts;
+		this.#cascadeDirty = false;
+	}
+
+	/** @internal Whether a media query list matches the viewport. */
+	_mediaMatches(text: string): boolean {
+		if (text.trim() === '') return true;
+		const e = this._engine;
+		const m = e.check('compileMedia', e.x.probeMediaList(e.input(text)));
+		return m >= 0 && e.x.probeEvalMedia(m) === 1;
+	}
+
+	get styleSheets(): CSSStyleSheet[] & { item(i: number): CSSStyleSheet | null } {
+		if (this.#sheetsDirty) {
+			this.#sheets = this._descendants()
+				.filter((e): e is HTMLStyleElement => e instanceof HTMLStyleElement)
+				.map((e) => e.sheet)
+				.filter((s): s is CSSStyleSheet => s !== null);
+			this.#sheetsDirty = false;
+		}
+		const list = [...this.#sheets];
+		return Object.assign(list, { item: (i: number) => list[i] ?? null });
+	}
+
+	get adoptedStyleSheets(): CSSStyleSheet[] {
+		return [...this.#adopted];
+	}
+
+	set adoptedStyleSheets(sheets: CSSStyleSheet[]) {
+		for (const s of this.#adopted) setSheetOwner(s, null);
+		this.#adopted = [...sheets];
+		for (const s of this.#adopted)
+			setSheetOwner(s, { node: null, changed: () => this._sheetsChanged() });
+		this.#cascadeDirty = true;
+	}
+
+	get documentElement(): Element | null {
+		return this.firstElementChild;
+	}
+
+	get head(): Element | null {
+		return (
+			this.documentElement
+				?._children()
+				.find((c): c is Element => c instanceof Element && c.localName === 'head') ?? null
+		);
+	}
+
+	get body(): Element | null {
+		return (
+			this.documentElement
+				?._children()
+				.find((c): c is Element => c instanceof Element && c.localName === 'body') ?? null
+		);
+	}
+
+	// The test's own address, when the harness gives one (it runs each file at its URL).
+	get URL(): string {
+		return (globalThis as { location?: { href: string } }).location?.href ?? 'about:blank';
+	}
+
+	get documentURI(): string {
+		return this.URL;
+	}
+
+	get title(): string {
+		return (this.querySelector('title')?.textContent ?? '').replace(/[\t\n\f\r ]+/g, ' ').trim();
+	}
+
+	get defaultView(): Window | null {
+		return this._window;
+	}
+
+	get compatMode(): string {
+		return this._tree.source.mode?.(0) === 'quirks' ? 'BackCompat' : 'CSS1Compat';
+	}
+
+	get contentType(): string {
+		return this._html ? 'text/html' : 'application/xml';
+	}
+
+	get characterSet(): string {
+		return 'UTF-8';
+	}
+
+	get activeElement(): Element | null {
+		return this.body;
+	}
+
+	get fonts(): { ready: Promise<unknown>; status: string } {
+		return { ready: Promise.resolve(this), status: 'loaded' };
+	}
+
+	get implementation(): DOMImplementation {
+		return new DOMImplementation(this);
+	}
+
+	hasFocus(): boolean {
+		return true;
+	}
+
+	override get textContent(): null {
+		return null;
+	}
+
+	getElementById(id: string): Element | null {
+		return this._descendants().find((e) => e.id === id) ?? null;
+	}
+
+	getElementsByName(name: string): Element[] {
+		return this._descendants().filter((e) => e.getAttribute('name') === name);
+	}
+
+	#with<T>(fn: () => T): T {
+		const saved = current;
+		// oxlint-disable-next-line typescript/no-this-alias -- `current` is the document new nodes belong to.
+		current = this;
+		try {
+			return fn();
+		} finally {
+			current = saved;
+		}
+	}
+
+	createElement(name: string): HTMLElement {
+		const local = this._html ? String(name).toLowerCase() : String(name);
+		if (!/^[A-Za-z][^\s/>\0]*$/.test(local))
+			throw new DOMException(`Invalid element name ${name}`, 'InvalidCharacterError');
+		return this._node(this._tree.createElement(local, this._html ? HTML_NS : null)) as HTMLElement;
+	}
+
+	createElementNS(ns: string | null, qualified: string): Element {
+		const colon = qualified.indexOf(':');
+		const local = colon < 0 ? qualified : qualified.slice(colon + 1);
+		const id = this._tree.createElement(local, ns || null);
+		return this._node(id) as Element;
+	}
+
+	createTextNode(data: string): Text {
+		return this.#with(() => new Text(data));
+	}
+
+	createComment(data: string): Comment {
+		return this.#with(() => new Comment(data));
+	}
+
+	createProcessingInstruction(target: string, data: string): ProcessingInstruction {
+		return this._node(
+			this._tree.createProcessingInstruction(target, data),
+		) as ProcessingInstruction;
+	}
+
+	createDocumentFragment(): DocumentFragment {
+		return this.#with(() => new DocumentFragment());
+	}
+
+	createEvent(type: string): Event {
+		void type;
+		return new Event('');
+	}
+
+	importNode(node: Node, deep = false): Node {
+		if (node._doc === this) return node.cloneNode(deep);
+		const html = node instanceof Element ? node.outerHTML : (node.textContent ?? '');
+		const tmp = this.createElement('template') as HTMLTemplateElement;
+		tmp.innerHTML = html;
+		return tmp.content.firstChild ?? this.createTextNode('');
+	}
+
+	adoptNode(node: Node): Node {
+		if (node._doc === this) return node;
+		throw new DOMException(
+			'Adopting nodes between documents is not supported',
+			'NotSupportedError',
+		);
+	}
+}
+
+export class XMLDocument extends Document {}
+
+export class DOMImplementation {
+	readonly #doc: Document;
+	constructor(doc: Document) {
+		this.#doc = doc;
+	}
+
+	createDocumentType(name: string, publicId: string, systemId: string): DocumentType {
+		return this.#doc._node(this.#doc._tree.createDoctype(name, publicId, systemId)) as DocumentType;
+	}
+
+	createHTMLDocument(title?: string): Document {
+		const doc = createHTMLDocument();
+		if (title !== undefined) {
+			const t = doc.createElement('title');
+			t.textContent = title;
+			doc.head!.appendChild(t);
+		}
+		return doc;
+	}
+
+	createDocument(ns: string | null, qualified: string | null): XMLDocument {
+		const doc = new XMLDocument(false);
+		if (qualified) doc.appendChild(doc.createElementNS(ns, qualified));
+		return doc;
+	}
+
+	hasFeature(): boolean {
+		return true;
+	}
+}
+
+/** An HTML document with `html`, `head` and `body`. */
+export function createHTMLDocument(): Document {
+	const doc = new Document();
+	doc.appendChild(doc.implementation.createDocumentType('html', '', ''));
+	const html = doc.appendChild(doc.createElement('html'));
+	html.appendChild(doc.createElement('head'));
+	html.appendChild(doc.createElement('body'));
+	return doc;
+}
+
+// ---- Window ----
+
+class MediaQueryList extends EventTargetBase {
+	readonly media: string;
+	readonly #doc: Document;
+	onchange: unknown = null;
+	constructor(doc: Document, query: string) {
+		super();
+		this.#doc = doc;
+		this.media = serializeMedia(query);
+	}
+
+	get matches(): boolean {
+		return this.#doc._mediaMatches(this.media === '' ? 'all' : this.media);
+	}
+
+	addListener(cb: EventListener | null): void {
+		this.addEventListener('change', cb);
+	}
+
+	removeListener(cb: EventListener | null): void {
+		this.removeEventListener('change', cb);
+	}
+}
+
+export class Window extends EventTargetBase {
+	declare readonly document: Document;
+
+	static init(window: Window, document: Document): Window {
+		Object.defineProperty(window, 'document', { get: () => document, configurable: true });
+		document._window = window;
+		current = document;
+		return window;
+	}
+
+	get innerWidth(): number {
+		return VIEWPORT.width;
+	}
+
+	get innerHeight(): number {
+		return VIEWPORT.height;
+	}
+
+	get devicePixelRatio(): number {
+		return VIEWPORT.dppx;
+	}
+
+	get CSS(): typeof CSS {
+		return CSS;
+	}
+
+	getComputedStyle(element: Element, _pseudo?: string | null): CSSStyleDeclaration {
+		void _pseudo;
+		const doc = element._doc;
+		const host: ComputeHost = {
+			engine: doc._engine,
+			flush: () => doc._flush(),
+			parent: (id) => {
+				const p = doc._x.nodeParent(id);
+				return p >= 0 && doc._x.nodeKind(p) === K_ELEMENT ? p : -1;
+			},
+		};
+		return computedStyle(host, element._id);
+	}
+
+	matchMedia(query: string): MediaQueryList {
+		return new MediaQueryList(this.document, String(query));
+	}
+
+	requestAnimationFrame(cb: (t: number) => void): number {
+		return (globalThis.setTimeout as (f: () => void, d: number) => number)(
+			() => cb(performance.now()),
+			16,
+		);
+	}
+
+	cancelAnimationFrame(id: number): void {
+		globalThis.clearTimeout(id);
+	}
+
+	scrollTo(): void {}
+
+	scrollBy(): void {}
+
+	getSelection(): null {
+		return null;
+	}
+
+	override dispatchEvent(event: Event): boolean {
+		return dispatch(event, [this]);
+	}
+}

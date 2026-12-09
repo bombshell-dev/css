@@ -346,6 +346,46 @@ differential fuzz (`test/cascade-differential.test.ts`); an invalidation fuzz (`
 `wpt/css/css-cascade` and `wpt/css/css-variables` as a case list (`test/cascade-wpt.ts`); and tty's own encoder,
 vendored in `test/tty/` (`test/pack.test.ts`).
 
+## Slice J: CSSOM adapter and WPT runner
+
+**Owns** `src/cssom/`, `test/wpt-run/` (the test DOM, the harness config, the runner and
+`test/wpt-run/expected-failures.json`), `test/cssom*` and this section. Nothing in `src/cssom/` is exported from
+`src/index.ts`.
+
+**The CSSOM** (`src/cssom/`): `CSSStyleSheet` (constructed sheets, `replace`/`replaceSync`, `insertRule`/`deleteRule`,
+`addRule`/`removeRule`), `CSSRuleList`, `CSSStyleRule` (selectorText, nested `cssRules`), `CSSNestedDeclarations`,
+`CSSMediaRule`, `CSSSupportsRule`, `CSSContainerRule`, `CSSLayerBlockRule`, `CSSLayerStatementRule`, `CSSImportRule`,
+`CSSNamespaceRule`, `MediaList`, `CSSStyleDeclaration` (with camelCase and dashed accessors from the engine's property
+table), `CSS.supports` and `CSS.escape`, and a computed style over H's records. Serialization follows CSSOM from B's
+selector records, C's condition records and D's value records; media query text is serialized from tokens, since C's
+records normalize lengths.
+
+The rule tree lives alongside F, not in it: each sheet keeps its rules as objects, parsed from A's `R_RULE` tree,
+and hands the cascade its source text, or its serialization once a script changed it. The CSSOM never holds a record
+id across calls: it compiles a piece, serializes it at once, and keeps the string, because `cascadeSheetsClear`
+clears the compiled regions.
+
+Computed values: H's records give specified values, and `src/cssom/computed.ts` computes colors (`rgb()`), absolute
+lengths, `em` and `rem` (to px) and `currentcolor`. It leaves inheritance to the host (it never calls
+`cascadeResolveProp`): an absent inherited property takes the parent's computed value.
+
+**The engine interface** is `src/cssom/engine.ts`, backed by `build/probe.wasm`. It uses `memory`, `inbuf`, `region`,
+`regionLen`, `env`, `tokenize`, `atomAddr`/`atomLen`; A's `probeParse`; B's `probeSelector`, `probeNested`; C's
+`probeMediaList`, `probeEvalMedia`, `probeContainer`, `probeSupports`; D's `probeValue`, `probeDeclSupported`,
+`probePropCount`, `probePropName`, `probePropInherited`, `probeInitial`; G's store through `Tree`, `probeMatches`,
+`probeClosest`, `probeQueryAll`; and H's `cascadeSheetAdd`, `cascadeSheetsClear`, `cascadeComputeProbe`,
+`cascadeResetProbe`, `cascadeRecordOf`, `cascadeRecordBody`, `cascadeRecordValue` and
+`cascadeCustomCount`/`Name`/`Value`. It adds no engine exports.
+
+**The WPT runner** (`pnpm test:wpt`) runs upstream files from `css/css-syntax`, `css/selectors`, `css/css-nesting`,
+`css/mediaqueries`, `css/css-conditional`, `css/css-cascade`, `css/css-variables`, `css/css-color` and a subset of
+`css/cssom` with `@bomb.sh/web-platform-tests`, which isn't published. Set `WPT_HARNESS` to a checkout of it (ui's
+`packages/web-platform-tests`, with `dist` built and the `wpt` submodule checked out); without it the script says so
+and exits 1. Each file runs in the test DOM (`test/wpt-run/dom.ts`): a Document over G's `Tree`, parsed by
+`@bomb.sh/html`, with `<style>` sheets in `document.styleSheets`, the `style` attribute, `getComputedStyle` and
+`matchMedia` on an 800x600 viewport. A failure missing from `test/wpt-run/expected-failures.json` fails the run; a
+listed failure that passes is reported, and `--update` rewrites the list. Arguments filter files by path.
+
 ## Probes and tests
 
 `engine/probe.zena` has one section per slice. Change only your own section. `test/probe.ts` loads

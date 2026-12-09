@@ -1,0 +1,145 @@
+// Slice B's selector records (engine/selectors.zena) serialized as CSSOM serializes a selector list
+// (https://drafts.csswg.org/cssom/#serializing-selectors).
+import type { Engine } from './engine.ts';
+import { R_SEL } from './engine.ts';
+import { serializeIdent, serializeString } from './serialize.ts';
+
+const COMB = ['', ' ', '>', '+', '~'] as const;
+const SK_TYPE = 1;
+const SK_UNIVERSAL = 2;
+const SK_CLASS = 3;
+const SK_ID = 4;
+const SK_ATTR = 5;
+const SK_PSEUDO = 6;
+const SK_PSEUDO_ELEMENT = 7;
+const SK_IS = 8;
+const SK_WHERE = 9;
+const SK_NOT = 10;
+const SK_HAS = 11;
+const SK_NTH = 12;
+const SK_NEST = 13;
+const NS_ANY = 1;
+const NS_NONE = 2;
+const AF_I = 4;
+const AF_S = 8;
+const SF_FUNC = 16;
+const SF_IMPLIED = 32;
+const AO = ['', '=', '~=', '|=', '^=', '$=', '*='] as const;
+const NTH = ['nth-child', 'nth-last-child', 'nth-of-type', 'nth-last-of-type'] as const;
+// Pseudo ids whose argument is a selector list, and the one whose arguments are integers.
+const PS_HOST = 63;
+const PS_HOST_CONTEXT = 64;
+const PS_HEADING = 65;
+const PS_CUE = 87;
+const PS_SLOTTED = 89;
+const LIST_ARG = new Set([PS_HOST, PS_HOST_CONTEXT, PS_CUE, PS_SLOTTED]);
+
+function anb(a: number, b: number): string {
+	if (a === 0) return String(b);
+	const head = a === 1 ? 'n' : a === -1 ? '-n' : `${a}n`;
+	if (b > 0) return `${head}+${b}`;
+	if (b < 0) return `${head}${b}`;
+	return head;
+}
+
+/** Serializes the selector list record at word index list. */
+export function serializeSelectorList(engine: Engine, list: number): string {
+	const w = engine.words(R_SEL);
+	const text = (a: number) => engine.atom(a);
+
+	function simple(s: number, alone: boolean): string {
+		const head = w[s]!;
+		const kind = head & 255;
+		const flags = (head >> 8) & 255;
+		const aux = (head >> 16) & 0xffff;
+		const a = w[s + 1]!;
+		const b = w[s + 2]!;
+		const c = w[s + 3]!;
+		// CSSOM's serialize a simple selector, with no default namespace (the engine has no @namespace): `*|` on a type
+		// or universal selector is the same as none, and so is `|` on an attribute.
+		const ns = flags & NS_ANY ? '*|' : flags & NS_NONE ? '|' : '';
+		const elementNs = ns === '*|' ? '' : ns;
+		switch (kind) {
+			case SK_TYPE:
+				return elementNs + serializeIdent(text(b));
+			case SK_UNIVERSAL:
+				return elementNs !== '' || alone ? `${elementNs}*` : '';
+			case SK_CLASS:
+				return `.${serializeIdent(text(a))}`;
+			case SK_ID:
+				return `#${serializeIdent(text(a))}`;
+			case SK_ATTR: {
+				let out = `[${ns === '|' ? '' : ns}${serializeIdent(text(c))}`;
+				if (aux !== 0) out += `${AO[aux]}${serializeString(text(b))}`;
+				if (flags & AF_I) out += ' i';
+				else if (flags & AF_S) out += ' s';
+				return `${out}]`;
+			}
+			case SK_PSEUDO:
+			case SK_PSEUDO_ELEMENT: {
+				let out = (kind === SK_PSEUDO ? ':' : '::') + serializeIdent(text(a));
+				if (flags & SF_FUNC) {
+					let inner: string;
+					if (LIST_ARG.has(aux)) inner = listText(b);
+					else {
+						const n = w[b]!;
+						const items = Array.from({ length: n }, (_, k) => w[b + 1 + k]!);
+						const parts = items.map((v) =>
+							aux === PS_HEADING ? String(v) : text(v) === '*' ? '*' : serializeIdent(text(v)),
+						);
+						inner = parts.join(text(a) === 'part' ? ' ' : ', ');
+					}
+					out += `(${inner})`;
+				}
+				return out;
+			}
+			case SK_IS:
+				return `:is(${listText(a)})`;
+			case SK_WHERE:
+				return `:where(${listText(a)})`;
+			case SK_NOT:
+				return `:not(${listText(a)})`;
+			case SK_HAS:
+				return `:has(${listText(a)})`;
+			case SK_NTH:
+				return `:${NTH[aux]}(${anb(a, b)}${c >= 0 ? ` of ${listText(c)}` : ''})`;
+			case SK_NEST:
+				return flags & SF_IMPLIED ? '' : '&';
+		}
+		return '';
+	}
+
+	function compound(p: number): string {
+		const n = w[p + 2]!;
+		let out = '';
+		for (let k = 0; k < n; k++) out += simple(p + 4 + k * 4, n === 1);
+		return out;
+	}
+
+	function complex(c: number): string {
+		const parts: { comb: string; body: string; implied: boolean }[] = [];
+		for (let p = w[c + 1]!; p >= 0; p = w[p]!) {
+			const n = w[p + 2]!;
+			const implied =
+				n === 1 && (w[p + 4]! & 255) === SK_NEST && ((w[p + 4]! >> 8) & SF_IMPLIED) !== 0;
+			parts.unshift({ comb: COMB[w[p + 1]!]!, body: compound(p), implied });
+		}
+		let out = '';
+		for (const [i, p] of parts.entries()) {
+			// An implied `&` (CSS Nesting's, before a relative nested selector) serializes as `&`.
+			const body = p.implied ? '&' : p.body;
+			if (i > 0) out += p.comb === ' ' ? ' ' : ` ${p.comb} `;
+			else if (p.comb !== '' && p.comb !== ' ') out = `${p.comb} `;
+			out += body;
+		}
+		return out;
+	}
+
+	function listText(l: number): string {
+		const out: string[] = [];
+		for (let c = w[l]!; c >= 0; c = w[c]!) out.push(complex(c));
+		return out.join(', ');
+	}
+
+	return listText(list);
+}

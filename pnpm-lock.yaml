@@ -8,6 +8,9 @@ importers:
 
   .:
     devDependencies:
+      '@bomb.sh/html':
+        specifier: 0.2.0
+        version: 0.2.0
       '@bomb.sh/tools':
         specifier: ^0.8.0
         version: 0.8.1(@clack/prompts@1.9.0)(@types/node@22.20.7)(oxc-resolver@11.25.0)(vite@8.4.1(@types/node@22.20.7)(jiti@2.7.0)(yaml@2.9.1))
@@ -31,6 +34,9 @@ packages:
 
   '@bomb.sh/args@0.3.1':
     resolution: {integrity: sha512-CwxKrfgcorUPP6KfYD59aRdBYWBTsfsxT+GmoLVnKo5Tmyoqbpo0UNcjngRMyU+6tiPbd18RuIYxhgAn44wU/Q==}
+
+  '@bomb.sh/html@0.2.0':
+    resolution: {integrity: sha512-6b/2FYd621+7riLjKht05nBHaEEnWMFMj7sU3AspWnHZgYorjUj70VVcTS82pv1FW0q3zzChwnXcUipNThZ5Nw==}
 
   '@bomb.sh/tools@0.8.1':
     resolution: {integrity: sha512-thhMgXlBrPAmBeA0itjr8A1Rt0TiZkKx5Dlr9r658vbSoa6pmXcmgP8/O9QZg2wJbuJIVsSPozaOj+43shNaZw==}
@@ -1472,6 +1478,8 @@ packages:
 snapshots:
 
   '@bomb.sh/args@0.3.1': {}
+
+  '@bomb.sh/html@0.2.0': {}
 
   '@bomb.sh/tools@0.8.1(@clack/prompts@1.9.0)(@types/node@22.20.7)(oxc-resolver@11.25.0)(vite@8.4.1(@types/node@22.20.7)(jiti@2.7.0)(yaml@2.9.1))':
     dependencies:
