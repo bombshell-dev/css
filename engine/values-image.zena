@@ -1,0 +1,1039 @@
+// Images (CSS Images 3 and 4, with CSS Images 5's image() and CSS Color 5's light-dark() of images), <position> (CSS
+// Values 4 and 5, and Backgrounds 3's three-value <bg-position>) and object-fit's keywords: types the grammar matcher
+// (values-grammar.zena) hands here, because their canonical form isn't the order they were written in.
+//
+// Every record is one of values.zena's generic kinds, so the cascade computes the lengths, angles and resolutions in
+// them and the record copier relocates them without knowing about images. An image function is a V_FUNC whose
+// arguments are a comma V_LIST of groups; a group is one record or a space V_LIST:
+//
+// - Gradients (`linear-gradient`, `radial-gradient`, `conic-gradient` and their `repeating-` forms): an optional
+//   prelude group, a space V_LIST flagged LISTF_PRELUDE (even of one item), then the color stop list. The prelude holds
+//   what was written in the grammar's order, whatever order it was written in: linear's angle or `to` and its side
+//   keywords (horizontal first); radial's shape, then its size (one or two components), then `at` and a <position>;
+//   conic's `from` and its angle, then `at` and a <position>; then any <color-interpolation-method>: `in`, the space
+//   (`xyz` as `xyz-d65`) and an optional hue method and `hue`. A unitless zero angle is 0deg. A stop is its color, or a
+//   space V_LIST of its color and one or two positions; a transition hint is its position alone. Omitting defaults
+//   (`to bottom`, `at center`, an interpolation method that is the default for the stops' colors) is serialization's.
+// - image(): its arguments as written (`ltr`/`rtl`, a url or string, a color), the color in its own group.
+// - image-set() (and -webkit-image-set(), a parse-time alias): one group per option of the image (a string as a
+//   V_URL), its resolution (1x when omitted) and an optional type() V_FUNC of one string.
+// - cross-fade(): one group per argument, the image or color first, then its percentage when given.
+//   -webkit-cross-fade(): its three arguments as written.
+// - element(): the ID as a V_KEYWORD with sub 1, as <hash-token> records it.
+// - light-dark() of images: a V_LIGHT_DARK of two images, either of which may be the keyword `none`.
+//
+// A <position> is a space V_LIST flagged LISTF_POSITION of two items (keywords and lengths as written), three
+// (<bg-position>'s three-value form) or four (two edge keyword and offset pairs), always horizontal first, or for
+// flow-relative keywords block axis first. One component is completed with `center`, as CSS Values 4 serializes it.
+import { getU8, setU8, setI32 } from './mem.zena';
+import { regBase, regLen, regPush, regTruncate } from './region.zena';
+import { R_TOK } from './layout.zena';
+import { tokKind, tokFlags, tokValAddr, tokValLen, tokNumAddr, tokNumLen } from './tokens.zena';
+import {
+  K_IDENT, K_FUNCTION, K_NUMBER, K_PERCENTAGE, K_DIMENSION, K_STRING, K_URL, K_HASH, K_COMMA, F_ID,
+} from './tokenizer.zena';
+import { atomTok, atomTokLower, atomLower } from './atoms.zena';
+import { parseNumber } from './values-number.zena';
+import {
+  V_KEYWORD, V_URL, V_STRING, V_FUNC, V_LIST, U_PX, U_DEG, T_LENGTH, T_PERCENT, T_ANGLE, T_RES,
+  T_PCT, NUMF_INT, putNum, putWord, putText, putList, valNew, valAddr, header, valMark, valReset, valSetWord,
+  push, stackTop, stackCut, stackAt, closeOf, compEnd, skipWS, tokIs, unitOf, unitType,
+} from './values-core.zena';
+import { mathOp, parseMath, typeOf, numToken } from './values-math.zena';
+import { parseColor, putLightDark } from './values-color.zena';
+
+// V_LIST flags (values-core.zena's LISTF_SLOTS is 1).
+export let LISTF_POSITION: i32 = 2;
+export let LISTF_PRELUDE: i32 = 4;
+
+// The multi-component types matchSpan reads, in values-grammar.zena's TY_* order from TY_POSITION.
+export let SPAN_POSITION: i32 = 0;
+export let SPAN_BG_POSITION: i32 = 1;
+export let SPAN_OBJECT_FIT: i32 = 2;
+
+// values-core.zena's unit for `x` (UNITS: ... dpi dpcm dppx x fr).
+let U_X: i32 = 62;
+
+// ---- Atoms for canonical names that weren't written ----
+
+var atomXyzD65: i32 = -1;
+var atomImageSet: i32 = -1;
+
+// The atom of s, ASCII-lowercased. The bytes are staged past the token records, below the atom text, as atomLower
+// requires, and dropped again.
+function atomOf(s: String): i32 {
+  let n = s.length;
+  let len = regLen(R_TOK);
+  regPush(R_TOK, n);
+  let p = regBase(R_TOK) + len;
+  var i = 0;
+  while (i < n) {
+    setU8(p + i, s.getByteAt(i));
+    i = i + 1;
+  }
+  let a = atomLower(regBase(R_TOK) + len, n);
+  regTruncate(R_TOK, len);
+  return a;
+}
+
+// ---- Shared helpers ----
+
+var lim: i32 = 0;
+// The prelude prelude() read.
+var preludeRec: i32 = -1;
+// Where interpolation() pushed the method's keywords from.
+var methodFrom: i32 = 0;
+// The record matchSpan or position() last wrote.
+var spanRec: i32 = -1;
+
+function kw(q: i32): i32 {
+  return putWord(V_KEYWORD, 0, atomTokLower(q));
+}
+
+function isIdent(q: i32, s: String): boolean {
+  return q < lim && tokKind(q) == K_IDENT && tokIs(q, s);
+}
+
+// The records pushed since from, as a space V_LIST flagged flags (even of one item).
+function listOf(from: i32, flags: i32): i32 {
+  let l = putList(0, from, false);
+  valSetWord(l, 0, header(V_LIST, 0, flags));
+  return l;
+}
+
+// A group: one record stands for itself, several make a space V_LIST.
+function group(from: i32): i32 {
+  return putList(0, from, true);
+}
+
+function putFunc(name: i32, args: i32): i32 {
+  let off = valNew(12);
+  let a = valAddr(off);
+  setI32(a, header(V_FUNC, 0, 0));
+  setI32(a + 4, name);
+  setI32(a + 8, args);
+  return off;
+}
+
+// A numeric literal at q as a V_NUM, accepting it when its type is t (or a zero where zeroAs is a unit: U_PX, U_DEG),
+// and when it is at least 0 if nonneg; or a math function whose type is one of the accepted ones. -1 otherwise.
+// pct: percentages are allowed (with t, or alone when t is T_PERCENT).
+function numeric(q: i32, t: i32, pct: boolean, zeroAs: i32, nonneg: boolean): i32 {
+  if (q >= lim) return -1;
+  let k = tokKind(q);
+  if (k == K_NUMBER || k == K_PERCENTAGE || k == K_DIMENSION) {
+    let v = parseNumber(tokNumAddr(q), tokNumLen(q));
+    if (nonneg && v < 0.0) return -1;
+    if (k == K_NUMBER) {
+      if (v != 0.0 || zeroAs < 0) return -1;
+      return putNum(zeroAs, 0, v, NUMF_INT);
+    }
+    if (k == K_PERCENTAGE) {
+      if (!pct) return -1;
+      return numToken(q);
+    }
+    if (unitType(unitOf(q)) != t) return -1;
+    return numToken(q);
+  }
+  if (mathOp(q) < 0) return -1;
+  var basis = -2;
+  if (pct) basis = t;
+  if (t == T_PERCENT) basis = -1;
+  let mark = valMark();
+  let r = parseMath(q, lim, basis);
+  if (r < 0) return -1;
+  let ty = typeOf(r);
+  if (ty == t || (pct && (ty == T_PERCENT || ty == (t | T_PCT)))) return r;
+  valReset(mark);
+  return -1;
+}
+
+function lengthPct(q: i32, nonneg: boolean): i32 {
+  return numeric(q, T_LENGTH, true, U_PX, nonneg);
+}
+
+function angle(q: i32): i32 {
+  return numeric(q, T_ANGLE, false, U_DEG, false);
+}
+
+function anglePct(q: i32): i32 {
+  return numeric(q, T_ANGLE, true, U_DEG, false);
+}
+
+// Whether record r is a <length> (not a percentage or a mix with one).
+function isLength(r: i32): boolean {
+  return typeOf(r) == T_LENGTH;
+}
+
+// ---- <image> ----
+
+// image-set() can't nest inside itself, directly or through another image.
+var inImageSet: boolean = false;
+
+// One <image> at token q (a single component), as its record, or -1 with nothing written.
+export function parseImage(q: i32, end: i32): i32 {
+  let saveLim = lim;
+  lim = end;
+  let mark = valMark();
+  let base = stackTop();
+  let r = image(q);
+  if (r < 0) {
+    valReset(mark);
+    stackCut(base);
+  }
+  lim = saveLim;
+  return r;
+}
+
+// <url-set> (CSS Images 4): image-set() whose images are urls.
+export function parseUrlSet(q: i32, end: i32): i32 {
+  let saveLim = lim;
+  lim = end;
+  let mark = valMark();
+  let base = stackTop();
+  var r = -1;
+  if (tokKind(q) == K_FUNCTION && (tokIs(q, 'image-set') || tokIs(q, '-webkit-image-set'))) r = imageSet(q, true);
+  if (r < 0) {
+    valReset(mark);
+    stackCut(base);
+  }
+  lim = saveLim;
+  return r;
+}
+
+function image(q: i32): i32 {
+  let k = tokKind(q);
+  if (k == K_URL) return putText(V_URL, tokValAddr(q), tokValLen(q));
+  if (k != K_FUNCTION) return -1;
+  if (tokIs(q, 'url') || tokIs(q, 'src')) return url(q);
+  if (tokIs(q, 'linear-gradient') || tokIs(q, 'repeating-linear-gradient')) return gradient(q, 0);
+  if (tokIs(q, 'radial-gradient') || tokIs(q, 'repeating-radial-gradient')) return gradient(q, 1);
+  if (tokIs(q, 'conic-gradient') || tokIs(q, 'repeating-conic-gradient')) return gradient(q, 2);
+  if (tokIs(q, 'image')) return imageFn(q);
+  if (tokIs(q, 'image-set') || tokIs(q, '-webkit-image-set')) return imageSet(q, false);
+  if (tokIs(q, 'cross-fade')) return crossFade(q);
+  if (tokIs(q, '-webkit-cross-fade')) return webkitCrossFade(q);
+  if (tokIs(q, 'element')) return element(q);
+  if (tokIs(q, 'light-dark')) return lightDark(q);
+  return -1;
+}
+
+// url() or src() of a string (CSS Values 4 §4.5; url modifiers aren't supported).
+function url(q: i32): i32 {
+  let close = closeOf(q, lim);
+  let s = skipWS(q + 1, close);
+  if (s >= close || tokKind(s) != K_STRING || skipWS(s + 1, close) != close) return -1;
+  return putText(V_URL, tokValAddr(s), tokValLen(s));
+}
+
+// Runs f-style parsers over the arguments of the function at q: sets lim to its closing token and returns the first
+// argument token. The caller restores lim with leave().
+var argSaves: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var argDepth: i32 = 0;
+
+function enter(q: i32): i32 {
+  if (argDepth == argSaves.length) {
+    let bigger = new FixedArray<i32>(argSaves.length * 2, 0);
+    var i = 0;
+    while (i < argDepth) {
+      bigger[i] = argSaves[i];
+      i = i + 1;
+    }
+    argSaves = bigger;
+  }
+  argSaves[argDepth] = lim;
+  argDepth = argDepth + 1;
+  lim = closeOf(q, lim);
+  return skipWS(q + 1, lim);
+}
+
+function leave(): void {
+  argDepth = argDepth - 1;
+  lim = argSaves[argDepth];
+}
+
+// The V_FUNC for the function at q named name, with the groups pushed since from as its comma V_LIST arguments, or
+// -1 when j (the position after the arguments) isn't the function's end. Leaves the arguments.
+function finish(q: i32, name: i32, from: i32, j: i32): i32 {
+  let ok = skipWS(j, lim) == lim;
+  leave();
+  if (!ok) {
+    stackCut(from);
+    return -1;
+  }
+  let args = putList(1, from, false);
+  return putFunc(name, args);
+}
+
+// Drops the function's arguments after a failure.
+function drop(from: i32): i32 {
+  leave();
+  stackCut(from);
+  return -1;
+}
+
+// The token after a comma at j, or -1 when j isn't at one.
+function afterComma(j: i32): i32 {
+  if (j >= lim || tokKind(j) != K_COMMA) return -1;
+  return skipWS(j + 1, lim);
+}
+
+// ---- Gradients (CSS Images 4 §3) ----
+
+// The gradient function at q; form 0 linear, 1 radial, 2 conic.
+function gradient(q: i32, form: i32): i32 {
+  let from = stackTop();
+  var j = enter(q);
+  let pre = prelude(j, form);
+  if (pre < 0) return drop(from);
+  if (pre != j) {
+    push(preludeRec);
+    j = afterComma(pre);
+    if (j < 0) return drop(from);
+  }
+  j = stops(j, form == 2);
+  if (j < 0) return drop(from);
+  return finish(q, atomTokLower(q), from, j);
+}
+
+// Reads the gradient's prelude from j: returns the position after it (j when there is none), with preludeRec set,
+// or -1 when it is invalid.
+function prelude(j0: i32, form: i32): i32 {
+  var j = j0;
+  var method = -1;
+  var methodEnd = -1;
+  // `in ...` before the geometry.
+  if (isIdent(j, 'in')) {
+    j = interpolation(j);
+    if (j < 0) return -1;
+    method = methodFrom;
+    methodEnd = stackTop();
+  }
+  let geoFrom = stackTop();
+  var g = -1;
+  if (form == 0) g = linearGeometry(j);
+  if (form == 1) g = radialGeometry(j);
+  if (form == 2) g = conicGeometry(j);
+  if (g < 0) return -1;
+  j = g;
+  let geoEnd = stackTop();
+  if (method < 0 && isIdent(j, 'in')) {
+    j = interpolation(j);
+    if (j < 0) return -1;
+    method = methodFrom;
+    methodEnd = stackTop();
+  }
+  if (j == j0) return j0;
+  // The prelude in the grammar's order: geometry, then the interpolation method.
+  let from = stackTop();
+  var i = geoFrom;
+  while (i < geoEnd) {
+    push(stackAt(i));
+    i = i + 1;
+  }
+  if (method >= 0) {
+    i = method;
+    while (i < methodEnd) {
+      push(stackAt(i));
+      i = i + 1;
+    }
+  }
+  let rec = listOf(from, LISTF_PRELUDE);
+  var start = geoFrom;
+  if (method >= 0 && method < start) start = method;
+  stackCut(start);
+  preludeRec = rec;
+  return j;
+}
+
+// rectangular and polar color spaces of <color-interpolation-method> (CSS Color 4 §13.1), and the hue methods.
+function rectangular(q: i32): boolean {
+  return tokIs(q, 'srgb') || tokIs(q, 'srgb-linear') || tokIs(q, 'display-p3') || tokIs(q, 'display-p3-linear') ||
+    tokIs(q, 'a98-rgb') || tokIs(q, 'prophoto-rgb') || tokIs(q, 'rec2020') || tokIs(q, 'lab') ||
+    tokIs(q, 'oklab') || tokIs(q, 'xyz') || tokIs(q, 'xyz-d50') || tokIs(q, 'xyz-d65');
+}
+
+function polar(q: i32): boolean {
+  return tokIs(q, 'hsl') || tokIs(q, 'hwb') || tokIs(q, 'lch') || tokIs(q, 'oklch');
+}
+
+function hueMethod(q: i32): boolean {
+  return tokIs(q, 'shorter') || tokIs(q, 'longer') || tokIs(q, 'increasing') || tokIs(q, 'decreasing');
+}
+
+// <color-interpolation-method> at j (an `in`): pushes its keywords from methodFrom, returns the position after it.
+function interpolation(j: i32): i32 {
+  methodFrom = stackTop();
+  let s = skipWS(j + 1, lim);
+  if (s >= lim || tokKind(s) != K_IDENT) return -1;
+  push(kw(j));
+  var n = skipWS(s + 1, lim);
+  if (tokIs(s, 'xyz')) {
+    if (atomXyzD65 < 0) atomXyzD65 = atomOf('xyz-d65');
+    push(putWord(V_KEYWORD, 0, atomXyzD65));
+  } else if (rectangular(s)) {
+    push(kw(s));
+  } else if (polar(s)) {
+    push(kw(s));
+    if (n < lim && tokKind(n) == K_IDENT && hueMethod(n)) {
+      let h = skipWS(n + 1, lim);
+      if (!isIdent(h, 'hue')) return -1;
+      push(kw(n));
+      push(kw(h));
+      n = skipWS(h + 1, lim);
+    }
+  } else if (tokValLen(s) > 2 && dashed(s)) {
+    // <custom-color-space>, an @color-profile's <dashed-ident>.
+    push(putWord(V_KEYWORD, 0, atomTok(s)));
+  } else {
+    return -1;
+  }
+  return n;
+}
+
+function dashed(q: i32): boolean {
+  let p = tokValAddr(q);
+  return getU8(p) == 45 && getU8(p + 1) == 45;
+}
+
+// linear-gradient()'s [ <angle> | <zero> | to <side-or-corner> ]?, pushed; the position after it.
+function linearGeometry(j: i32): i32 {
+  if (j >= lim) return j;
+  if (isIdent(j, 'to')) {
+    let to = kw(j);
+    var h = -1;
+    var v = -1;
+    var n = skipWS(j + 1, lim);
+    var count = 0;
+    while (count < 2 && n < lim && tokKind(n) == K_IDENT) {
+      if (h < 0 && (tokIs(n, 'left') || tokIs(n, 'right'))) {
+        h = kw(n);
+      } else if (v < 0 && (tokIs(n, 'top') || tokIs(n, 'bottom'))) {
+        v = kw(n);
+      } else {
+        break;
+      }
+      n = skipWS(n + 1, lim);
+      count = count + 1;
+    }
+    if (count == 0) return -1;
+    push(to);
+    if (h >= 0) push(h);
+    if (v >= 0) push(v);
+    return n;
+  }
+  let a = angle(j);
+  if (a < 0) return j;
+  push(a);
+  return skipWS(compEnd(j, lim), lim);
+}
+
+function extent(q: i32): boolean {
+  return tokKind(q) == K_IDENT && (tokIs(q, 'closest-corner') || tokIs(q, 'closest-side') ||
+    tokIs(q, 'farthest-corner') || tokIs(q, 'farthest-side'));
+}
+
+// radial-gradient()'s [ <radial-shape> || <radial-size> ]? [ at <position> ]?, pushed in that order; the position
+// after it. <radial-size> is CSS Images 4's: <radial-extent>{1,2} | <length-percentage [0,inf]>{1,2}. A circle takes
+// one component; an ellipse one extent or two components; with no shape, one <length> makes a circle and anything
+// else an ellipse.
+function radialGeometry(j0: i32): i32 {
+  var j = j0;
+  var shape = -1;
+  var circle = false;
+  var size = 0;
+  var s0 = -1;
+  var s1 = -1;
+  var extents = false;
+  var round = 0;
+  while (round < 2 && j < lim) {
+    if (shape < 0 && (isIdent(j, 'circle') || isIdent(j, 'ellipse'))) {
+      circle = tokIs(j, 'circle');
+      shape = kw(j);
+      j = skipWS(j + 1, lim);
+    } else if (size == 0 && extent(j)) {
+      extents = true;
+      s0 = kw(j);
+      size = 1;
+      j = skipWS(j + 1, lim);
+      if (j < lim && extent(j)) {
+        s1 = kw(j);
+        size = 2;
+        j = skipWS(j + 1, lim);
+      }
+    } else if (size == 0) {
+      let a = lengthPct(j, true);
+      if (a < 0) break;
+      s0 = a;
+      size = 1;
+      j = skipWS(compEnd(j, lim), lim);
+      if (j < lim) {
+        let b = lengthPct(j, true);
+        if (b >= 0) {
+          s1 = b;
+          size = 2;
+          j = skipWS(compEnd(j, lim), lim);
+        }
+      }
+    } else {
+      break;
+    }
+    round = round + 1;
+  }
+  if (shape >= 0 && circle && size == 2) return -1;
+  if (size == 1 && !extents) {
+    // One <length-percentage>: a circle, which a lone <length> implies.
+    if (shape >= 0 && !circle) return -1;
+    if (shape < 0 && !isLength(s0)) return -1;
+  }
+  if (shape >= 0) push(shape);
+  if (size >= 1) push(s0);
+  if (size == 2) push(s1);
+  return at(j);
+}
+
+// conic-gradient()'s [ from [ <angle> | <zero> ] ]? [ at <position> ]?, pushed; the position after it.
+function conicGeometry(j0: i32): i32 {
+  var j = j0;
+  if (isIdent(j, 'from')) {
+    let f = kw(j);
+    let s = skipWS(j + 1, lim);
+    if (s >= lim) return -1;
+    let a = angle(s);
+    if (a < 0) return -1;
+    push(f);
+    push(a);
+    j = skipWS(compEnd(s, lim), lim);
+  }
+  return at(j);
+}
+
+// An optional `at <position>`, pushed; the position after it.
+function at(j: i32): i32 {
+  if (!isIdent(j, 'at')) return j;
+  let a = kw(j);
+  let s = skipWS(j + 1, lim);
+  let e = position(s, false);
+  if (e < 0) return -1;
+  push(a);
+  push(spanRec);
+  return skipWS(e, lim);
+}
+
+// The color stop list from j, each stop and hint pushed as a group; conic takes <angle-percentage> positions. The
+// position after it, or -1. A hint must sit between two stops.
+function stops(j0: i32, conic: boolean): i32 {
+  var j = j0;
+  var count = 0;
+  var lastHint = true;
+  while (true) {
+    if (j >= lim) return -1;
+    let from = stackTop();
+    let c = parseColor(j, lim);
+    if (c < 0) {
+      // A transition hint: one position.
+      if (lastHint) return -1;
+      var h = -1;
+      if (conic) {
+        h = anglePct(j);
+      } else {
+        h = lengthPct(j, false);
+      }
+      if (h < 0) return -1;
+      push(h);
+      lastHint = true;
+      j = skipWS(compEnd(j, lim), lim);
+    } else {
+      push(c);
+      j = skipWS(compEnd(j, lim), lim);
+      var n = 0;
+      while (n < 2 && j < lim && tokKind(j) != K_COMMA) {
+        var p = -1;
+        if (conic) {
+          p = anglePct(j);
+        } else {
+          p = lengthPct(j, false);
+        }
+        if (p < 0) return -1;
+        push(p);
+        j = skipWS(compEnd(j, lim), lim);
+        n = n + 1;
+      }
+      push(group(from));
+      lastHint = false;
+      count = count + 1;
+    }
+    if (j >= lim) break;
+    j = afterComma(j);
+    if (j < 0) return -1;
+  }
+  if (lastHint || count == 0) return -1;
+  return j;
+}
+
+// ---- image(), image-set(), cross-fade(), element(), light-dark() ----
+
+// image() (CSS Images 5): image( <image-tags>? [ <image-src>? , <color>? ]! ).
+function imageFn(q: i32): i32 {
+  let from = stackTop();
+  var j = enter(q);
+  let head = stackTop();
+  if (isIdent(j, 'ltr') || isIdent(j, 'rtl')) {
+    push(kw(j));
+    j = skipWS(j + 1, lim);
+  }
+  var src = false;
+  if (j < lim && (tokKind(j) == K_STRING || tokKind(j) == K_URL || (tokKind(j) == K_FUNCTION &&
+    (tokIs(j, 'url') || tokIs(j, 'src'))))) {
+    var r = -1;
+    if (tokKind(j) == K_STRING) {
+      r = putText(V_STRING, tokValAddr(j), tokValLen(j));
+    } else {
+      r = image(j);
+    }
+    if (r < 0) return drop(from);
+    push(r);
+    src = true;
+    j = skipWS(compEnd(j, lim), lim);
+  }
+  // The comma separates the source from the color; with no source it is omitted (CSS Values 4 §2.6), and the color
+  // joins the tag's group.
+  if (src) push(group(head));
+  if (j < lim) {
+    if (src) {
+      j = afterComma(j);
+      if (j < 0 || j >= lim) return drop(from);
+    }
+    let c = parseColor(j, lim);
+    if (c < 0) return drop(from);
+    push(c);
+    j = skipWS(compEnd(j, lim), lim);
+    if (!src) push(group(head));
+  } else if (!src) {
+    return drop(from);
+  }
+  return finish(q, atomTokLower(q), from, j);
+}
+
+// image-set( <image-set-option># ); urls: only urls and strings (<url-set>).
+function imageSet(q: i32, urls: boolean): i32 {
+  if (inImageSet) return -1;
+  let from = stackTop();
+  var j = enter(q);
+  inImageSet = true;
+  while (true) {
+    if (j >= lim) {
+      inImageSet = false;
+      return drop(from);
+    }
+    j = option(j, urls);
+    if (j < 0) {
+      inImageSet = false;
+      return drop(from);
+    }
+    if (j >= lim) break;
+    j = afterComma(j);
+    if (j < 0) {
+      inImageSet = false;
+      return drop(from);
+    }
+  }
+  inImageSet = false;
+  if (atomImageSet < 0) atomImageSet = atomOf('image-set');
+  return finish(q, atomImageSet, from, j);
+}
+
+// One <image-set-option>: [ <image> | <string> ] [ <resolution> || type( <string> ) ]?, pushed as a group of the
+// image, its resolution (1x when omitted) and its type(). The position after it.
+function option(j0: i32, urls: boolean): i32 {
+  var j = j0;
+  let from = stackTop();
+  var img = -1;
+  let k = tokKind(j);
+  if (k == K_STRING) {
+    img = putText(V_URL, tokValAddr(j), tokValLen(j));
+  } else if (urls) {
+    if (k == K_URL || (k == K_FUNCTION && (tokIs(j, 'url') || tokIs(j, 'src')))) img = image(j);
+  } else {
+    img = image(j);
+  }
+  if (img < 0) return -1;
+  j = skipWS(compEnd(j, lim), lim);
+  var res = -1;
+  var typ = -1;
+  var round = 0;
+  while (round < 2 && j < lim && tokKind(j) != K_COMMA) {
+    if (typ < 0 && tokKind(j) == K_FUNCTION && tokIs(j, 'type')) {
+      let close = closeOf(j, lim);
+      let s = skipWS(j + 1, close);
+      if (s >= close || tokKind(s) != K_STRING || skipWS(s + 1, close) != close) return -1;
+      let tf = stackTop();
+      push(putText(V_STRING, tokValAddr(s), tokValLen(s)));
+      typ = putFunc(atomTokLower(j), putList(1, tf, false));
+    } else if (res < 0) {
+      res = numeric(j, T_RES, false, -1, true);
+      if (res < 0) return -1;
+    } else {
+      return -1;
+    }
+    j = skipWS(compEnd(j, lim), lim);
+    round = round + 1;
+  }
+  if (res < 0) res = putNum(U_X, 0, 1.0, NUMF_INT);
+  push(img);
+  push(res);
+  if (typ >= 0) push(typ);
+  let g = group(from);
+  push(g);
+  return j;
+}
+
+// cross-fade( <cf-image># ), <cf-image> = [ <image> | <color> ] && <percentage [0,100]>?.
+function crossFade(q: i32): i32 {
+  let from = stackTop();
+  var j = enter(q);
+  while (true) {
+    if (j >= lim) return drop(from);
+    let g = stackTop();
+    var img = -1;
+    var pct = -1;
+    var n = 0;
+    while (n < 2 && j < lim && tokKind(j) != K_COMMA) {
+      var r = -1;
+      if (pct < 0) r = percentage(j);
+      if (r >= 0) {
+        pct = r;
+      } else if (img < 0) {
+        img = image(j);
+        if (img < 0) img = parseColor(j, lim);
+        if (img < 0) return drop(from);
+      } else {
+        return drop(from);
+      }
+      j = skipWS(compEnd(j, lim), lim);
+      n = n + 1;
+    }
+    if (img < 0) return drop(from);
+    push(img);
+    if (pct >= 0) push(pct);
+    let gr = group(g);
+    push(gr);
+    if (j >= lim) break;
+    j = afterComma(j);
+    if (j < 0) return drop(from);
+  }
+  return finish(q, atomTokLower(q), from, j);
+}
+
+// <percentage [0,100]> at q, or a math function of a percentage.
+function percentage(q: i32): i32 {
+  if (tokKind(q) == K_PERCENTAGE) {
+    let v = parseNumber(tokNumAddr(q), tokNumLen(q));
+    if (v < 0.0 || v > 100.0) return -1;
+    return numToken(q);
+  }
+  return numeric(q, T_PERCENT, true, -1, false);
+}
+
+// WebKit's legacy -webkit-cross-fade( <image> , <image> , <percentage [0,100]> ), which browsers and WPT accept.
+function webkitCrossFade(q: i32): i32 {
+  let from = stackTop();
+  var j = enter(q);
+  var i = 0;
+  while (i < 3) {
+    if (j >= lim) return drop(from);
+    var r = -1;
+    if (i < 2) {
+      r = image(j);
+    } else {
+      r = percentage(j);
+    }
+    if (r < 0) return drop(from);
+    push(r);
+    j = skipWS(compEnd(j, lim), lim);
+    if (i < 2) {
+      j = afterComma(j);
+      if (j < 0) return drop(from);
+    }
+    i = i + 1;
+  }
+  return finish(q, atomTokLower(q), from, j);
+}
+
+// element( <id-selector> ).
+function element(q: i32): i32 {
+  let from = stackTop();
+  let j = enter(q);
+  if (j >= lim || tokKind(j) != K_HASH || (tokFlags(j) & F_ID) == 0) return drop(from);
+  push(putWord(V_KEYWORD, 1, atomTok(j)));
+  return finish(q, atomTokLower(q), from, j + 1);
+}
+
+// light-dark() of two images or `none` (CSS Color 5 §8).
+function lightDark(q: i32): i32 {
+  let from = stackTop();
+  var j = enter(q);
+  var light = -1;
+  var dark = -1;
+  var n = 0;
+  while (n < 2) {
+    if (j >= lim) return drop(from);
+    var r = -1;
+    if (isIdent(j, 'none')) {
+      r = kw(j);
+    } else {
+      r = image(j);
+    }
+    if (r < 0) return drop(from);
+    if (n == 0) light = r;
+    if (n == 1) dark = r;
+    j = skipWS(compEnd(j, lim), lim);
+    if (n == 0) {
+      j = afterComma(j);
+      if (j < 0) return drop(from);
+    }
+    n = n + 1;
+  }
+  let ok = j == lim;
+  leave();
+  stackCut(from);
+  if (!ok) return -1;
+  return putLightDark(light, dark);
+}
+
+// ---- Multi-component types: <position>, <bg-position>, object-fit's keywords ----
+
+export function spanRecord(): i32 {
+  return spanRec;
+}
+
+// Matches span type t (SPAN_*) at token q, within a range ending at end: the position after it, with spanRecord()
+// set, or -1 with nothing written.
+export function matchSpan(t: i32, q: i32, end: i32): i32 {
+  let saveLim = lim;
+  lim = end;
+  let mark = valMark();
+  var r = -1;
+  if (t == SPAN_OBJECT_FIT) {
+    r = objectFit(q);
+  } else {
+    r = position(q, t == SPAN_BG_POSITION);
+  }
+  if (r < 0) valReset(mark);
+  lim = saveLim;
+  return r;
+}
+
+// Keyword classes of <position>.
+let P_NONE: i32 = 0;
+let P_H: i32 = 1; // left, right, x-start, x-end
+let P_V: i32 = 2; // top, bottom, y-start, y-end
+let P_C: i32 = 3; // center
+let P_B: i32 = 4; // block-start, block-end
+let P_I: i32 = 5; // inline-start, inline-end
+let P_S: i32 = 6; // start, end
+let P_L: i32 = 7; // <length-percentage>
+
+function posClass(q: i32): i32 {
+  if (tokKind(q) != K_IDENT) return P_NONE;
+  if (tokIs(q, 'left') || tokIs(q, 'right') || tokIs(q, 'x-start') || tokIs(q, 'x-end')) return P_H;
+  if (tokIs(q, 'top') || tokIs(q, 'bottom') || tokIs(q, 'y-start') || tokIs(q, 'y-end')) return P_V;
+  if (tokIs(q, 'center')) return P_C;
+  if (tokIs(q, 'block-start') || tokIs(q, 'block-end')) return P_B;
+  if (tokIs(q, 'inline-start') || tokIs(q, 'inline-end')) return P_I;
+  if (tokIs(q, 'start') || tokIs(q, 'end')) return P_S;
+  return P_NONE;
+}
+
+// Whether keyword token q is a physical one (left, center, right, top, bottom), for the three-value form.
+function physical(q: i32): boolean {
+  return tokIs(q, 'left') || tokIs(q, 'right') || tokIs(q, 'top') || tokIs(q, 'bottom') || tokIs(q, 'center');
+}
+
+// <position> at q (with <bg-position>'s three-value form when three): the position after it, with spanRec set to its
+// LISTF_POSITION list, or -1. It is read greedily: the longest valid prefix of up to four components wins.
+function position(q: i32, three: boolean): i32 {
+  var cls = new FixedArray<i32>(4, 0);
+  var tok = new FixedArray<i32>(4, 0);
+  var rec = new FixedArray<i32>(4, -1);
+  var marks = new FixedArray<i32>(5, 0);
+  var count = 0;
+  var j = q;
+  while (count < 4 && j < lim) {
+    marks[count] = valMark();
+    var c = posClass(j);
+    var r = -1;
+    if (c == P_NONE) {
+      r = lengthPct(j, false);
+      if (r < 0) break;
+      c = P_L;
+    } else {
+      r = kw(j);
+    }
+    cls[count] = c;
+    tok[count] = j;
+    rec[count] = r;
+    count = count + 1;
+    j = skipWS(compEnd(j, lim), lim);
+  }
+  marks[count] = valMark();
+  var n = count;
+  while (n > 0) {
+    if (n == 4 && four(cls, tok)) break;
+    if (n == 3 && three && threeValue(cls, tok)) break;
+    if (n == 2 && two(cls)) break;
+    if (n == 1 && cls[0] != P_S) break;
+    n = n - 1;
+  }
+  if (n == 0) return -1;
+  // Records past the chosen components go.
+  valReset(marks[n]);
+  let from = stackTop();
+  if (n == 1) {
+    let c = cls[0];
+    if (c == P_V || c == P_I) {
+      push(centerKw(tok[0]));
+      push(rec[0]);
+    } else {
+      push(rec[0]);
+      if (c == P_C) {
+        push(rec[0]);
+      } else {
+        push(centerKw(tok[0]));
+      }
+    }
+  } else if (n == 2) {
+    // Keyword pairs in either order: the vertical (or inline) one second.
+    if (cls[0] == P_V || cls[0] == P_I || (cls[0] == P_C && (cls[1] == P_H || cls[1] == P_B))) {
+      push(rec[1]);
+      push(rec[0]);
+    } else {
+      push(rec[0]);
+      push(rec[1]);
+    }
+  } else if (n == 3) {
+    // Horizontal part first: [ left | right ] <lp> then [ top | center | bottom ], or [ left | center | right ] then
+    // [ top | bottom ] <lp>.
+    var order = 0;
+    if (cls[1] == P_L && cls[0] == P_V) order = 1;
+    if (cls[2] == P_L && cls[1] == P_H) order = 2;
+    if (order == 0) {
+      push(rec[0]);
+      push(rec[1]);
+      push(rec[2]);
+    } else if (order == 1) {
+      push(rec[2]);
+      push(rec[0]);
+      push(rec[1]);
+    } else {
+      push(rec[1]);
+      push(rec[2]);
+      push(rec[0]);
+    }
+  } else {
+    if (cls[0] == P_V || cls[0] == P_I) {
+      push(rec[2]);
+      push(rec[3]);
+      push(rec[0]);
+      push(rec[1]);
+    } else {
+      push(rec[0]);
+      push(rec[1]);
+      push(rec[2]);
+      push(rec[3]);
+    }
+  }
+  spanRec = listOf(from, LISTF_POSITION);
+  return compEnd(tok[n - 1], lim);
+}
+
+var atomCenter: i32 = -1;
+
+function centerKw(q: i32): i32 {
+  if (atomCenter < 0) atomCenter = atomOf('center');
+  return putWord(V_KEYWORD, 0, atomCenter);
+}
+
+// <position-two>.
+function two(cls: FixedArray<i32>): boolean {
+  let a = cls[0];
+  let b = cls[1];
+  // [ left | center | right | x-start | x-end ] && [ top | center | bottom | y-start | y-end ]
+  if ((a == P_H || a == P_C) && (b == P_V || b == P_C)) return true;
+  if ((a == P_V || a == P_C) && (b == P_H || b == P_C)) return true;
+  // [ ... | <length-percentage> ] [ ... | <length-percentage> ], in that order.
+  if ((a == P_L || a == P_H || a == P_C) && (b == P_L || b == P_V || b == P_C) && (a == P_L || b == P_L)) return true;
+  // [ block-start | center | block-end ] && [ inline-start | center | inline-end ]
+  if ((a == P_B && (b == P_I || b == P_C)) || (a == P_I && (b == P_B || b == P_C))) return true;
+  if (a == P_C && (b == P_B || b == P_I)) return true;
+  // [ start | center | end ]{2}
+  if ((a == P_S || a == P_C) && (b == P_S || b == P_C)) return a == P_S || b == P_S;
+  return false;
+}
+
+// <position-four>.
+function four(cls: FixedArray<i32>, tok: FixedArray<i32>): boolean {
+  if (cls[1] != P_L || cls[3] != P_L) return false;
+  let a = cls[0];
+  let b = cls[2];
+  if ((a == P_H && b == P_V) || (a == P_V && b == P_H)) return true;
+  if ((a == P_B && b == P_I) || (a == P_I && b == P_B)) return true;
+  return a == P_S && b == P_S;
+}
+
+// Backgrounds 3's <position-three>: [ left | center | right ] && [ top | bottom ] <length-percentage> |
+// [ left | right ] <length-percentage> && [ top | center | bottom ].
+function threeValue(cls: FixedArray<i32>, tok: FixedArray<i32>): boolean {
+  var i = 0;
+  while (i < 3) {
+    if (cls[i] != P_L && !physical(tok[i])) return false;
+    i = i + 1;
+  }
+  let a = cls[0];
+  let b = cls[1];
+  let c = cls[2];
+  if (c == P_L) return ((a == P_H || a == P_C) && b == P_V) || ((a == P_V || a == P_C) && b == P_H);
+  if (b == P_L) return (a == P_H && (c == P_V || c == P_C)) || (a == P_V && (c == P_H || c == P_C));
+  return false;
+}
+
+// object-fit (CSS Images 3): fill | none | [ contain | cover ] || scale-down. scale-down alone means contain
+// scale-down, so contain is dropped with it; the rest keep the grammar's order.
+function objectFit(q: i32): i32 {
+  if (tokKind(q) != K_IDENT) return -1;
+  if (tokIs(q, 'fill') || tokIs(q, 'none')) {
+    spanRec = kw(q);
+    return q + 1;
+  }
+  var fit = -1;
+  var cover = false;
+  var scale = -1;
+  var j = q;
+  var n = 0;
+  var end = q;
+  while (n < 2 && j < lim && tokKind(j) == K_IDENT) {
+    if (fit < 0 && (tokIs(j, 'contain') || tokIs(j, 'cover'))) {
+      cover = tokIs(j, 'cover');
+      fit = kw(j);
+    } else if (scale < 0 && tokIs(j, 'scale-down')) {
+      scale = kw(j);
+    } else {
+      break;
+    }
+    end = j + 1;
+    j = skipWS(j + 1, lim);
+    n = n + 1;
+  }
+  if (n == 0) return -1;
+  if (scale < 0) {
+    spanRec = fit;
+  } else if (!cover) {
+    spanRec = scale;
+  } else {
+    let from = stackTop();
+    push(fit);
+    push(scale);
+    spanRec = putList(0, from, false);
+  }
+  return end;
+}
