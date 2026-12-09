@@ -535,7 +535,13 @@ class Computed {
 		const physical = physicalKeywords(keyword('writing-mode'), keyword('direction'));
 		const mode = keyword('writing-mode');
 		const vertical = mode !== '' && mode !== 'horizontal-tb';
-		const canonicalV = computedValue(name, v);
+		let canonicalV = computedValue(name, v);
+		if (name === 'animation-duration') {
+			// Resolved `auto` is 0s whenever the used value is (CSS Animations 2 §4.1): a time-based animation, which a
+			// lone `animation-timeline: auto` makes every one.
+			const t = values[this.#engine.propId('animation-timeline')];
+			if (t?.kind === 'keyword' && t.name === 'auto') canonicalV = autoToZero(canonicalV);
+		}
 		if (name === 'transform-origin')
 			return computedText(originValue(canonicalV, this.#box(values)));
 		if (name === 'perspective-origin' && canonicalV.kind === 'list') {
@@ -720,4 +726,12 @@ export function computedStyle(host: ComputeHost, node: number): CSSStyleDeclarat
 		computedShorthand: (name) =>
 			host.connected?.(node) === false ? '' : new Computed(host).shorthand(node, name),
 	});
+}
+
+/** An animation-duration's `auto` items as 0s. */
+function autoToZero(v: Value): Value {
+	if (v.kind === 'keyword' && v.name === 'auto')
+		return { kind: 'num', value: 0, unit: 's', int: false };
+	if (v.kind === 'list') return { ...v, items: v.items.map(autoToZero) };
+	return v;
 }

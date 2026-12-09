@@ -89,11 +89,14 @@ viewport, math simplified, font-size, line-height, font-weight and border widths
   (width, height, padding and border all px); otherwise the list is kept.
 - `color-layers()` parses and serializes, but its computed value (compositing the layers with the blend modes) isn't
   computed yet; Color 6's ED specifies the syntax but not the resolved form.
-- Powerless components (`color-computed-powerless`): relative colors whose origin is a legacy `hsl()` or `hwb()`
-  literal are resolved from the origin's serialized `rgb()` text, which is quantized to 8 bits, so `l`, `s` and the
-  powerless-hue epsilons come out as 50.1961% instead of 50%. The record's own channels need to be used.
-- `animation-duration: auto` computes to `0s` only with `animation-timeline: auto`; that dependency between
-  longhands isn't modeled. `-webkit-perspective` accepts a bare number in `compileDecl` only, not in stylesheet text.
+- Nested colors in a declaration: a declaration is stored as the text CSSOM serializes, which rounds a legacy
+  `hsl()`, `hwb()` or `rgb()` to 8-bit bytes and any color to six digits. The text handed to the engine (the style
+  attribute) is `Decl.source`, which keeps a nested color's channels and space (`withExactColors`), so relative
+  colors and `color-mix()` see the origin's true channels and powerless components. A rule's `style` still hands the
+  engine the rounded text after `setProperty`. Two `color-computed-powerless` cases stay: a mix result with a
+  negative lab/oklab lightness (`lch(-0.00996 ...)`) doesn't round-trip, since specified lab lightness clamps at 0.
+- `animation-duration: auto` resolves to `0s` when `animation-timeline` is a lone `auto` (CSS Animations 2 §4.1 only
+  says "whenever its used value would also be 0s"; the lone-`auto` rule follows WPT). `-webkit-perspective` accepts a bare number in `compileDecl` only, not in stylesheet text.
 - Path data (`path()`, `shape()`, `offset-path`) serializes as absolute commands; `shape-outside: path()` isn't
   converted.
 - Measured by WPT's `*-computed.html` tests and `getComputedStyle` serialization.
@@ -114,6 +117,11 @@ and the CSSOM serializes shorthands from their longhands, specified and computed
 
 Left:
 
+- `random-item()` (cascade-var.zena) is substituted like var(). Its `auto` and `property-index-scoped` keys count the
+  random-item() functions in one declaration's substitution, not random() among them, and don't name the property;
+  keyframe use (`random-item-in-keyframe`) needs running animations. `animation-name: ""` stays valid (the spec is
+  silent; WPT says invalid). `offset-path: path(evenodd, ...)` stays valid (WPT says invalid; Motion 1's grammar is
+  unclear). viewport-units-*-compute need an iframe with its own viewport in test/wpt-run/dom.ts.
 - `random()` keyed by property in a shorthand takes each longhand's name, not the shorthand's.
 - The engine keeps longhands as written (`border-image-repeat: space space`), so serialization compares some of them
   by meaning (`sameLonghand`).

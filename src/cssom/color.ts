@@ -177,13 +177,14 @@ export function decodeColorRecord(
 const byte = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 255 + 1e-9);
 
 /**
- * A color component: six significant digits, as browsers serialize colors, and infinities and NaN as calc() (a
+ * A color component: six significant digits, as browsers serialize colors (twelve in exact text), and infinities and NaN as calc() (a
  * component the engine keeps unclamped).
  */
 function component(v: number): string {
 	if (Number.isNaN(v)) return 'calc(NaN)';
 	if (v === Infinity) return 'calc(infinity)';
 	if (v === -Infinity) return 'calc(-infinity)';
+	if (exactNested) return String(Number(v.toPrecision(12)) + 0);
 	return serializeNumber(Number(v.toPrecision(6)));
 }
 
@@ -238,6 +239,39 @@ function absoluteText(
 
 type Serialize = (v: Value) => string;
 
+let exactNested = false;
+
+/**
+ * Runs fn with colors nested in a relative color or a mix serialized without losing precision. A declaration is
+ * kept as its serialized text, and a legacy hsl(), hwb() or rgb() there serializes to whole 8-bit rgb() bytes, which
+ * is the text CSSOM exposes but not the color: a relative color or a mix compiled from it would see 50.1961%
+ * lightness for an origin of hsl(0 0 50%), and no longer see its space (CSS Color 4 §4.4: the channels of a color
+ * specified in hsl() stay as written, so a zero hue there is not missing). The exact text is the one handed to the
+ * engine (the style attribute).
+ */
+export function withExactColors<T>(fn: () => T): T {
+	const saved = exactNested;
+	exactNested = true;
+	try {
+		return fn();
+	} finally {
+		exactNested = saved;
+	}
+}
+
+/** A color nested in a relative color or a mix: as written when exactNested keeps it from being rounded to bytes. */
+function nestedText(v: Value, serialize: Serialize): string {
+	if (!exactNested || v.kind !== 'color' || !v.legacy || v.name || v.none !== 0)
+		return serialize(v);
+	const alpha = v.alpha >= 1 ? '' : ` / ${component(v.alpha)}`;
+	const [a, b, c] = v.channels;
+	if (v.space === 'hsl' || v.space === 'hwb')
+		return `${v.space}(${component(a)} ${component(b)}% ${component(c)}%${alpha})`;
+	if (v.space !== 'srgb') return serialize(v);
+	const n = (x: number) => component(x * 255);
+	return `rgb(${n(a)} ${n(b)} ${n(c)}${alpha})`;
+}
+
 /** A color record as CSSOM serializes a specified value. */
 export function serializeColorRecord(v: ColorRecordValue, serialize: Serialize): string {
 	switch (v.kind) {
@@ -258,7 +292,7 @@ export function serializeColorRecord(v: ColorRecordValue, serialize: Serialize):
 
 function colorFunctionText(v: ColorFunctionValue, serialize: Serialize): string {
 	const chan = (c: Value) => (c.kind === 'math' ? calcText(c, serialize) : serialize(c));
-	const from = v.origin ? `from ${serialize(v.origin)} ` : '';
+	const from = v.origin ? `from ${nestedText(v.origin, serialize)} ` : '';
 	// An absolute color's alpha of exactly 1 is omitted.
 	const opaque = !v.origin && v.alpha?.kind === 'num' && v.alpha.value === 1;
 	const alpha = v.alpha && !opaque ? ` / ${chan(v.alpha)}` : '';
@@ -292,7 +326,7 @@ function mixText(v: MixValue, serialize: Serialize): string {
 		(effective.every((p) => Math.abs(p! - 100 / n) <= 0.0000005) ||
 			effective.every((p) => p === effective[0] && p! > 100 / n));
 	const items = v.items.map((i) => {
-		const color = serialize(i.color);
+		const color = nestedText(i.color, serialize);
 		if (drop) return color;
 		if (i.pct)
 			return `${color} ${i.pct.kind === 'math' ? calcText(i.pct, serialize) : serialize(i.pct)}`;

@@ -127,7 +127,6 @@ var resolveList: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var nResolve: i32 = 0;
 var allPending: boolean = true;
 var pAlignAll: i32 = -1;
-var pAlignLast: i32 = -1;
 // The element whose record is being built inherits from this one (-1: the root).
 var curParent: i32 = -1;
 
@@ -136,10 +135,7 @@ function init(): void {
   computeInit();
   logicalInit();
   if (resolve.length == 0) resolve = new FixedArray<i32>(propCount(), 0);
-  if (pAlignAll < 0) {
-    pAlignAll = pidOf('text-align-all');
-    pAlignLast = pidOf('text-align-last');
-  }
+  if (pAlignAll < 0) pAlignAll = pidOf('text-align-all');
 }
 
 // Asks the engine to resolve inherited property prop's inheritance into records (on 1) or leave it to the host (0).
@@ -754,7 +750,7 @@ function finish(p: i32, state: i32, v: i32): void {
   if (s == S_VALUE) {
     if (p == P_COLOR && isCurrentColor(v)) {
       s = S_INHERIT;
-    } else if ((p == pAlignAll || p == pAlignLast) && isMatchParent(v)) {
+    } else if (p == pAlignAll && isMatchParent(v)) {
       matchParent(p);
       return;
     } else {
@@ -775,9 +771,9 @@ function finish(p: i32, state: i32, v: i32): void {
 
 // ---- match-parent (CSS Text 4 §7.1) ----
 
-
-// text-align-all or text-align-last (p) is match-parent: the parent's computed value, except that start and end are
-// read against the parent's direction and compute to left or right. On the root it computes to start. The value
+// text-align-all (p) is match-parent: the parent's computed value, except that start and end are read against the
+// parent's direction and compute to left or right. On the root it computes to start. (text-align-last's computed
+// value is the keyword as specified, so its match-parent is resolved at used-value time.) The value
 // depends on the parent's, which an element that doesn't set it inherits from the host's records: so the first time
 // one is used the cascade copies both longhands into every record (as cascadeResolve does), and the next pass restyles
 // everything.
@@ -785,7 +781,6 @@ function matchParent(p: i32): void {
   curFlags = curFlags | F_READS_PARENT;
   if (resolve[pAlignAll] == 0) {
     cascadeResolve(pAlignAll, 1);
-    cascadeResolve(pAlignLast, 1);
   }
   if (curParent < 0) {
     put(p, R_VAL, 0, alignKeyword(0));
@@ -811,10 +806,8 @@ function matchParent(p: i32): void {
     }
     q = styleParent(q);
   }
-  // No ancestor sets it: the parent has p's initial value, start for text-align-all and auto for text-align-last.
-  if (p == pAlignLast) {
-    put(p, R_VAL, 0, computedInitial(p));
-  } else if (wmRtl(wmOf(curParent)) != 0) {
+  // No ancestor sets it: the parent has the initial value, start.
+  if (wmRtl(wmOf(curParent)) != 0) {
     put(p, R_VAL, 0, alignKeyword(2));
   } else {
     put(p, R_VAL, 0, alignKeyword(1));

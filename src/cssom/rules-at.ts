@@ -39,7 +39,7 @@ import {
 } from './rule-base.ts';
 import { serializeIdent, serializeNumber, serializeString } from './serialize.ts';
 import { serializeBlock } from './shorthands.ts';
-import { K, splitCommas } from './syntax.ts';
+import { K, normalizeTokens, splitCommas } from './syntax.ts';
 import type { RawDecl, RawItem, RawRule, Token } from './syntax.ts';
 
 /** A rule's head and block: `head { inner }`, or `head { }` when the block is empty. */
@@ -772,18 +772,52 @@ atRules.set('page', (raw, nested) => {
 
 // ---- @keyframes ----
 
+const RANGE_NAMES = new Set([
+	'cover',
+	'contain',
+	'entry',
+	'exit',
+	'entry-crossing',
+	'exit-crossing',
+]);
+const MATH_FUNCTIONS = new Set(['calc', 'min', 'max', 'clamp', 'round', 'mod', 'rem']);
+
+/**
+ * One <keyframe-selector>'s components, serialized, or null: `from`, `to`, a <percentage [0,100]> or a math function
+ * standing for one (checked at computed-value time, so only its shape is here), alone or after a
+ * <timeline-range-name> (Scroll-driven Animations 1).
+ */
+function keySelector(cs: Token[][]): string | null {
+	const offset = (c: Token[]): string | null => {
+		const t = c[0]!;
+		if (c.length === 1 && t.kind === K.Percentage && Number(t.num) >= 0 && Number(t.num) <= 100)
+			return `${serializeNumber(Number(t.num))}%`;
+		if (t.kind === K.Function && MATH_FUNCTIONS.has(t.value.toLowerCase()))
+			return normalizeTokens(c);
+		return null;
+	};
+	const ident = (c: Token[]) =>
+		c.length === 1 && c[0]!.kind === K.Ident ? c[0]!.value.toLowerCase() : '';
+	if (cs.length === 1) {
+		const word = ident(cs[0]!);
+		if (word === 'from') return '0%';
+		if (word === 'to') return '100%';
+		return offset(cs[0]!);
+	}
+	if (cs.length === 2 && RANGE_NAMES.has(ident(cs[0]!))) {
+		const o = offset(cs[1]!);
+		return o === null ? null : `${ident(cs[0]!)} ${o}`;
+	}
+	return null;
+}
+
 /** A <keyframe-selector>#, serialized, or null. */
 function keyText(text: string): string | null {
 	const out: string[] = [];
 	for (const part of splitCommas(tokensOf(text))) {
-		const cs = components(part);
-		if (cs.length !== 1 || cs[0]!.length !== 1) return null;
-		const t = cs[0]![0]!;
-		if (t.kind === K.Ident && t.value.toLowerCase() === 'from') out.push('0%');
-		else if (t.kind === K.Ident && t.value.toLowerCase() === 'to') out.push('100%');
-		else if (t.kind === K.Percentage && Number(t.num) >= 0 && Number(t.num) <= 100)
-			out.push(`${serializeNumber(Number(t.num))}%`);
-		else return null;
+		const k = keySelector(components(part));
+		if (k === null) return null;
+		out.push(k);
 	}
 	return out.length === 0 ? null : out.join(', ');
 }

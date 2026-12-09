@@ -226,9 +226,58 @@ function namesOk(first: i32, end: i32): boolean {
         j = j + 1;
       }
     }
+    if (tokKind(i) == K_FUNCTION && isRandomItem(i) && !randomItemOk(i, closeOf(i, end))) return false;
     i = i + 1;
   }
   return true;
+}
+
+// Whether function token i is random-item(), ASCII case-insensitively.
+function isRandomItem(i: i32): boolean {
+  if (tokValLen(i) != 11) return false;
+  let p = tokValAddr(i);
+  let name = 'random-item';
+  var k = 0;
+  while (k < 11) {
+    if ((getU8(p + k) | 32) != (name.getByteAt(k) | 32)) return false;
+    k = k + 1;
+  }
+  return true;
+}
+
+// Whether the arguments of the random-item() at token i, closed at token close, are CSS Values 5's
+// <random-item-args>: random-item( <declaration-value>, [ <declaration-value>? ]# ). Only the grammar is checked: a
+// non-empty first argument and a comma after it, no top-level `!` or `;`, and an item that holds a {}-block holds
+// nothing else.
+function randomItemOk(i: i32, close: i32): boolean {
+  var depth = 0;
+  var commas = 0;
+  var first = false;
+  var comps = 0;
+  var block = false;
+  var j = i + 1;
+  while (j < close) {
+    let k = tokKind(j);
+    if (depth == 0) {
+      if (k == K_SEMICOLON || (k == K_DELIM && getU8(IN_BASE + tokStart(j)) == 33)) return false;
+      if (k == K_COMMA) {
+        if (commas == 0 && !first) return false;
+        if (commas > 0 && block && comps != 1) return false;
+        commas = commas + 1;
+        comps = 0;
+        block = false;
+      } else if (k != K_WHITESPACE) {
+        first = true;
+        comps = comps + 1;
+        if (k == K_LBRACE) block = true;
+      }
+    }
+    if (k == K_FUNCTION || k == K_LPAREN || k == K_LBRACKET || k == K_LBRACE) depth = depth + 1;
+    if (k == K_RPAREN || k == K_RBRACKET || k == K_RBRACE) depth = depth - 1;
+    j = j + 1;
+  }
+  if (commas > 0 && block && comps != 1) return false;
+  return commas > 0;
 }
 
 // Whether tokens [first, end) can be a custom property's value (CSS Syntax 3's <declaration-value>): no bad strings

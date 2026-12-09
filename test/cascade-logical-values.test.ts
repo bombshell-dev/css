@@ -1,7 +1,7 @@
 // CSS Logical 1 §2: the flow-relative values of float, clear, resize, caption-side and text-align compute as the
 // specified keyword (the writing mode of the containing block maps them at used-value time). CSS Text 4 §7.1:
-// match-parent computes to the parent's computed value, with start and end read against the parent's direction as left
-// or right, and to start on the root.
+// text-align-all's match-parent computes to the parent's computed value, with start and end read against the parent's
+// direction as left or right, and to start on the root; text-align-last keeps it as specified.
 import { describe, expect, it } from 'vitest';
 import { CSSStyleDeclaration } from '../src/cssom/declaration.ts';
 import { createHTMLDocument, type Element, Window } from './wpt-run/dom.ts';
@@ -63,7 +63,7 @@ describe('flow-relative values of other properties', () => {
 });
 
 describe('text-align: match-parent', () => {
-	const run = (css: string, name = 'text-align') => {
+	const run = (css: string, name = 'text-align-all') => {
 		const p = page();
 		p.sheet.textContent = css;
 		return p.get(p.target, name);
@@ -110,39 +110,37 @@ describe('text-align: match-parent', () => {
 	it('is inherited as the computed value', () => {
 		const p = page();
 		p.sheet.textContent = '#parent { text-align: end; } #outer { text-align: match-parent; }';
-		expect(p.get(p.outer, 'text-align')).toBe('left');
-		expect(p.get(p.target, 'text-align')).toBe('end');
+		expect(p.get(p.outer, 'text-align-all')).toBe('left');
+		expect(p.get(p.target, 'text-align-all')).toBe('end');
 		p.sheet.textContent =
 			'#outer { text-align: end; direction: rtl; } #parent { text-align: match-parent; direction: ltr; }';
-		expect(p.get(p.target, 'text-align')).toBe('left');
-		expect(p.get(p.target, 'text-align-last')).toBe('auto');
+		expect(p.get(p.target, 'text-align-all')).toBe('left');
+		expect(p.get(p.target, 'text-align-last')).toBe('match-parent');
 	});
 
-	it('applies to text-align-last, whose parent value auto stays auto', () => {
+	// text-align-last's computed value is the keyword as specified (CSS Text 4), so match-parent stays.
+	it('leaves text-align-last as specified', () => {
 		const m = '#target { text-align-last: match-parent; }';
-		expect(run(`#parent { text-align-last: end; } ${m}`, 'text-align-last')).toBe('right');
-		expect(run(`#parent { text-align-last: end; direction: rtl; } ${m}`, 'text-align-last')).toBe(
-			'left',
-		);
-		expect(run(m, 'text-align-last')).toBe('auto');
+		expect(run(`#parent { text-align-last: end; } ${m}`, 'text-align-last')).toBe('match-parent');
+		expect(run(m, 'text-align-last')).toBe('match-parent');
 	});
 
 	it('sets both longhands from the shorthand', () => {
 		const css =
 			'#parent { text-align: end; text-align-last: start; } #target { text-align: match-parent; }';
 		expect(run(css, 'text-align-all')).toBe('right');
-		expect(run(css, 'text-align-last')).toBe('left');
+		expect(run(css, 'text-align-last')).toBe('match-parent');
 	});
 
 	it('follows its parent and its ancestors when they change', () => {
 		const p = page();
 		p.sheet.textContent = '#target { text-align: match-parent; }';
-		expect(p.get(p.target, 'text-align')).toBe('left');
+		expect(p.get(p.target, 'text-align-all')).toBe('left');
 		p.outer.setAttribute('style', 'text-align: end');
-		expect(p.get(p.target, 'text-align')).toBe('right');
+		expect(p.get(p.target, 'text-align-all')).toBe('right');
 		p.parent.setAttribute('style', 'direction: rtl');
-		expect(p.get(p.target, 'text-align')).toBe('left');
+		expect(p.get(p.target, 'text-align-all')).toBe('left');
 		p.outer.setAttribute('style', 'text-align: center');
-		expect(p.get(p.target, 'text-align')).toBe('center');
+		expect(p.get(p.target, 'text-align-all')).toBe('center');
 	});
 });

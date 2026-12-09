@@ -56,7 +56,7 @@ const LISTS = {
 	// values.zena's W_*: the CSS-wide keywords.
 	WIDE: 'initial inherit unset revert revert-layer',
 	// Functions substituted at computed-value time, which leave a value unparsed until then.
-	SUBSTITUTIONS: 'var env attr inherit if',
+	SUBSTITUTIONS: 'var env attr inherit if random-item',
 	// The substitution functions whose first argument must be a custom property name.
 	NAMED_SUBSTITUTIONS: 'var inherit',
 };

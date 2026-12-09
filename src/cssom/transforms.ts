@@ -4,7 +4,6 @@
 // element's own width and height: origins in px and a transform list as one matrix (CSS Transforms 1 §3.2).
 import { filterValue } from './effects.ts';
 import { bgSize, clipValue, offsetRotate, repeatStyle, shapeValue, threshold } from './shapes.ts';
-import { serializeIdent } from './serialize.ts';
 import type { Value } from './values.ts';
 
 type Num = Extract<Value, { kind: 'num' }>;
@@ -175,6 +174,10 @@ function canonical(v: Value, on: { name: string; computed: boolean }): Value {
 			return origin(v);
 		case 'animation-name':
 			return animationName(v);
+		case 'animation-range-start':
+			return rangeOffset(v, 0);
+		case 'animation-range-end':
+			return rangeOffset(v, 100);
 		case 'animation-timing-function':
 		case 'transition-timing-function':
 			return easing(v);
@@ -198,9 +201,8 @@ const RESERVED_NAMES = new Set([
 /** animation-name: a string that is a valid identifier serializes as one (CSS Animations 1 §3, <keyframes-name>). */
 function animationName(v: Value): Value {
 	if (v.kind === 'list') return { ...v, items: v.items.map(animationName) };
-	if (v.kind === 'keyword') return { ...v, name: serializeIdent(v.name) };
 	if (v.kind !== 'string' || RESERVED_NAMES.has(v.text.toLowerCase()) || v.text === '') return v;
-	return { kind: 'keyword', name: serializeIdent(v.text) };
+	return { kind: 'keyword', name: v.text };
 }
 
 /** step-start, step-end and steps(): the shortest form of steps() (CSS Easing 1 §2.3). */
@@ -215,6 +217,21 @@ function easing(v: Value): Value {
 		const pos = v.args[1].name;
 		if (pos === 'end' || pos === 'jump-end') return { ...v, args: [v.args[0]!] };
 	}
+	return v;
+}
+
+/**
+ * animation-range-start and -end: a range name's offset is omitted when it is the default, 0% for the start and 100%
+ * for the end (Scroll-driven Animations 1), so `cover 0%` is `cover`. A bare offset, or a math function that isn't
+ * computed to a number, stays.
+ */
+function rangeOffset(v: Value, omit: number): Value {
+	if (v.kind === 'list' && v.sep === ',') {
+		return { ...v, items: v.items.map((i) => rangeOffset(i, omit)) };
+	}
+	if (v.kind !== 'list' || v.items.length !== 2) return v;
+	const [name, offset] = v.items as [Value, Value];
+	if (name.kind === 'keyword' && isNum(offset, '%') && offset.value === omit) return name;
 	return v;
 }
 

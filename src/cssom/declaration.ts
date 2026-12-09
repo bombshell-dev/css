@@ -54,7 +54,10 @@ function declsOf(s: State): Decl[] {
 }
 
 function changed(s: State): void {
-	s.owner.changed?.(serializeDecls(s.decls));
+	// The owner stores the text the engine reads, which keeps a nested color's precision (Decl.source).
+	s.owner.changed?.(
+		serializeDecls(s.decls.map((d) => (d.source === undefined ? d : { ...d, value: d.source }))),
+	);
 }
 
 export class CSSStyleDeclaration {
@@ -154,7 +157,13 @@ export class CSSStyleDeclaration {
 				continue;
 			}
 			const o = s.decls[i]!;
-			if (o.value === d.value && o.important === d.important && o.pending === d.pending) continue;
+			if (
+				o.value === d.value &&
+				o.source === d.source &&
+				o.important === d.important &&
+				o.pending === d.pending
+			)
+				continue;
 			s.decls[i] = d;
 			updated = true;
 		}

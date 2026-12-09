@@ -147,6 +147,7 @@ function grown(a: FixedArray<i32>, n: i32): FixedArray<i32> {
 
 // Starts element el (whose parent's record is parent): finds the custom properties its list declares.
 export function customsBegin(el: i32, parent: i32): void {
+  conditionBegin();
   curEl = el;
   parentRec = parent;
   stamp = stamp + 1;
@@ -614,6 +615,7 @@ function urlFunction(a: i32, b: i32): boolean {
 export var wideResult: i32 = -1;
 
 export function substituteToInput(off: i32, n: i32): i32 {
+  conditionBegin();
   let start = regLen(R_CSCR);
   floor = start;
   pending = false;
@@ -864,6 +866,7 @@ let F_ENV: i32 = 2;
 let F_ATTR: i32 = 3;
 let F_INHERIT: i32 = 4;
 let F_IF: i32 = 5;
+let F_RANDOM_ITEM: i32 = 6;
 
 function asf(reg: i32, a: i32, b: i32): i32 {
   if (spells(reg, a, b, 'var')) return F_VAR;
@@ -871,6 +874,7 @@ function asf(reg: i32, a: i32, b: i32): i32 {
   if (spells(reg, a, b, 'attr')) return F_ATTR;
   if (spells(reg, a, b, 'inherit')) return F_INHERIT;
   if (spells(reg, a, b, 'if')) return F_IF;
+  if (spells(reg, a, b, 'random-item')) return F_RANDOM_ITEM;
   return 0;
 }
 
@@ -1179,6 +1183,7 @@ function commaOf(reg: i32, a: i32, b: i32): i32 {
 // Substitutes function f with arguments [a, b) of reg. Returns -1 for the guaranteed-invalid value.
 function replace(f: i32, reg: i32, a: i32, b: i32): i32 {
   if (f == F_IF) return ifFunction(reg, a, b);
+  if (f == F_RANDOM_ITEM) return randomItem(reg, a, b);
   let comma = commaOf(reg, a, b);
   var firstEnd = b;
   if (comma >= 0) firstEnd = comma;
@@ -1256,6 +1261,76 @@ function fallback(reg: i32, a: i32, b: i32): i32 {
   let r = subst(reg, a, b, -1);
   pending = true;
   return r;
+}
+
+// ---- random-item() ----
+
+// random-item( <random-key>, [ <declaration-value>? ]# ) (CSS Values 5 §9.2) with its arguments [a, b) of reg: the
+// key is substituted, then keyed as random() keys (element-scoped, dashed-ident and fixed keys share its base values),
+// and the item at floor(base * count) is substituted in its place. An empty item, or an unresolvable key, makes the
+// value invalid; items other than the chosen one are never substituted. A container query can't use it (§9.4).
+function randomItem(reg: i32, a: i32, b: i32): i32 {
+  if (queryRec >= 0) return -1;
+  let comma = commaOf(reg, a, b);
+  if (comma < 0) return -1;
+  trim(reg, a, comma);
+  let ka = tA;
+  let kb = tB;
+  if (ka == kb) return -1;
+  let r = itemBase(reg, ka, kb);
+  if (r < 0.0) return -1;
+  var n = 1;
+  var at = comma + 1;
+  while (true) {
+    let c = commaOf(reg, at, b);
+    if (c < 0) break;
+    n = n + 1;
+    at = c + 1;
+  }
+  var k = (r * (n as f64)) as i32;
+  if (k >= n) k = n - 1;
+  var s = comma + 1;
+  var i = 0;
+  while (i < k) {
+    s = commaOf(reg, s, b) + 1;
+    i = i + 1;
+  }
+  var e = commaOf(reg, s, b);
+  if (e < 0) e = b;
+  trim(reg, s, e);
+  unwrap(reg);
+  let ia = tA;
+  let ib = tB;
+  if (ia == ib) return -1;
+  return fallback(reg, ia, ib);
+}
+
+// The random base value in [0, 1) of the key in bytes [ka, kb) of reg (substituted first), as random(<key>, 0, 1)
+// folds it, or -1 when the key isn't a <random-key> or can't be substituted.
+function itemBase(reg: i32, ka: i32, kb: i32): f64 {
+  let t = substAside(reg, ka, kb, -1);
+  if (t < 0) return -1.0;
+  let keyEnd = regLen(R_CSCR);
+  let s = keyEnd;
+  appendText('random(');
+  let n = keyEnd - t;
+  let d = regLen(R_CSCR);
+  regPush(R_CSCR, n);
+  memMove(regBase(R_CSCR) + d, regBase(R_CSCR) + t, n);
+  appendText(', 0, 1)');
+  var r = -1.0;
+  if (numericValue(R_CSCR, s, regLen(R_CSCR) - s)) r = numValue;
+  truncate(t);
+  if (r < 0.0 || r > 1.0) return -1.0;
+  return r;
+}
+
+function appendText(text: String): void {
+  var i = 0;
+  while (i < text.length) {
+    outByte(text.getByteAt(i));
+    i = i + 1;
+  }
 }
 
 // ---- env() ----

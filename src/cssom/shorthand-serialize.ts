@@ -495,7 +495,9 @@ def('animation', (p) => {
 	const full: string[] = [];
 	for (let i = 0; i < n; i++) {
 		const at = (l: string) => m.get(l)![i]!;
-		const keep = (l: string) => !initialItem(p, l, at(l));
+		// A resolved `auto` duration is 0s, which is as good as the initial value.
+		const keep = (l: string) =>
+			!initialItem(p, l, at(l)) && !(p.computed && l === 'animation-duration' && at(l) === '0s');
 		const parts: string[] = [];
 		if (keep('animation-duration') || keep('animation-delay')) parts.push(at('animation-duration'));
 		for (const l of ANIMATION.slice(1)) if (keep(l)) parts.push(at(l));
@@ -560,7 +562,8 @@ def(['scroll-timeline', 'view-timeline', 'pointer-timeline'], (p, lhs) => {
 function range(start: string, end: string): string {
 	const name = splitTop(start, ' ')[0]!;
 	const named = /^[a-z-]/i.test(name) && !/^calc\(|^-?\d/.test(name) && name !== 'normal';
-	if (named ? end === name : end === 'normal') return start;
+	// A bare 100% end is the same as `normal` (the longhands' defaults), which an unnamed start leaves out.
+	if (named ? end === name : end === 'normal' || end === '100%') return start;
 	return `${start} ${end}`;
 }
 

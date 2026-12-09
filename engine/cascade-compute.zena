@@ -205,7 +205,7 @@ export function styleHidesAt(a: i32): boolean {
   return false;
 }
 
-// ---- text-align-all and text-align-last: match-parent (CSS Text 4 §7.1) ----
+// ---- text-align-all: match-parent (CSS Text 4 §7.1) ----
 
 // Whether specified value v is match-parent.
 export function isMatchParent(v: i32): boolean {
