@@ -40,6 +40,12 @@
 // text changes on the node and a text node's parent (:empty), tree changes on the parent, the siblings either side,
 // and every node of an inserted subtree. Quirks changes mark everything. Removing a subtree clears its bits. D_BUILD
 // is only stored and propagated: markDirty sets it on a node and its ancestors.
+//
+// The change log tells a cascade what kind of change marked those bits, so it can apply a policy wider than the bits
+// (@bomb.sh/ui's style RFC: a change some selector depends on restyles the whole document). Writers that mark a
+// connected node log CHG_TREE (insert, remove, move), CHG_TEXT (data), the state bits that flipped (<< CHG_STATE_SHIFT)
+// and the name ids of attributes set or removed; release logs the freed ids, whose old records are void. changesReset
+// starts a new log.
 import { getI32, setI32, memMove, divU } from './mem.zena';
 import { regBase, regLen, regClear, regPush, fail } from './region.zena';
 import { IN_BASE, R_NODE, R_NATTR, R_NSTR, R_MOUT } from './layout.zena';
@@ -79,6 +85,13 @@ export let D_BUILD: i32 = 4;
 export let QM_NO_QUIRKS: i32 = 0;
 export let QM_LIMITED: i32 = 1;
 export let QM_QUIRKS: i32 = 2;
+
+// The change log's flags (changesOf).
+export let CHG_TREE: i32 = 1;
+export let CHG_TEXT: i32 = 2;
+// Too many attribute names or freed ids to list: treat every attribute as changed and every record as void.
+export let CHG_OVERFLOW: i32 = 4;
+export let CHG_STATE_SHIFT: i32 = 8;
 
 // The status a writer fails with when given a node that isn't live, or asked for a tree the store doesn't allow (a
 // cycle, a child under a text node, a ref that isn't the parent's child).
@@ -121,6 +134,13 @@ var strWaste: i32 = 0;
 // Attribute records in R_NATTR, and how many of them belong to no run.
 var attrRecs: i32 = 0;
 var attrWaste: i32 = 0;
+
+var changes: i32 = 0;
+let LOG_CAP: i32 = 64;
+var changedAttrs: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var nChangedAttrs: i32 = 0;
+var freed: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var nFreed: i32 = 0;
 
 // ---- Records ----
 
@@ -310,16 +330,17 @@ function writeAttr(el: i32, q: i32, x: i32, off: i32, n: i32, replace: boolean):
     setI32(r + A_X, x);
     put(el, N_NATTR, count + 1);
   }
-  touch(el);
+  if (touch(el)) logAttr(q);
   return true;
 }
 
 function dropAttr(el: i32, i: i32): void {
   let count = get(el, N_NATTR);
+  let q = getI32(attrRec(el, i) + A_Q);
   strWaste = strWaste + getI32(attrRec(el, i) + A_VLEN);
   memMove(attrRec(el, i), attrRec(el, i + 1), (count - i - 1) * ATTR_SIZE);
   put(el, N_NATTR, count - 1);
-  touch(el);
+  if (touch(el)) logAttr(q);
 }
 
 // The name id for a writer's (id, input bytes) pair: id when it names a name, else the bytes interned.
@@ -366,9 +387,26 @@ function markStyle(id: i32): void {
   orUp(get(id, N_PARENT), D_CHILD);
 }
 
-// Marks a connected node D_STYLE and its ancestors D_CHILD; a disconnected node gets nothing.
-function touch(id: i32): void {
-  if (connected(id)) markStyle(id);
+// Marks a connected node D_STYLE and its ancestors D_CHILD; a disconnected node gets nothing. Whether it was connected.
+function touch(id: i32): boolean {
+  if (!connected(id)) return false;
+  markStyle(id);
+  return true;
+}
+
+function logAttr(q: i32): void {
+  let a = q & 0xffff;
+  var i = 0;
+  while (i < nChangedAttrs) {
+    if (changedAttrs[i] == a) return;
+    i = i + 1;
+  }
+  if (nChangedAttrs == LOG_CAP) {
+    changes = changes | CHG_OVERFLOW;
+    return;
+  }
+  changedAttrs[nChangedAttrs] = a;
+  nChangedAttrs = nChangedAttrs + 1;
 }
 
 // The node after c in tree order within root's subtree, or -1.
@@ -463,6 +501,12 @@ function freeNode(id: i32): void {
   setI32(r + N_DATA, freeHead);
   freeHead = id;
   live = live - 1;
+  if (nFreed == LOG_CAP) {
+    changes = changes | CHG_OVERFLOW;
+  } else {
+    freed[nFreed] = id;
+    nFreed = nFreed + 1;
+  }
 }
 
 // Frees a detached subtree, leaves first.
@@ -516,6 +560,7 @@ function detach(child: i32): void {
     if (prev >= 0) markStyle(prev);
     if (next >= 0) markStyle(next);
     markStyle(parent);
+    changes = changes | CHG_TREE;
   }
   unlink(child);
 }
@@ -536,6 +581,7 @@ export function storeReset(rootKind: i32): void {
   attrRecs = 0;
   attrWaste = 0;
   quirks = QM_NO_QUIRKS;
+  changesReset();
   var k = rootKind;
   if (k != NK_FRAGMENT) k = NK_DOCUMENT;
   newNode(k);
@@ -669,6 +715,7 @@ export function insertAt(child: i32, parent: i32, ref: i32): void {
     if (before >= 0) markStyle(before);
     markStyle(parent);
     orUp(parent, D_CHILD);
+    changes = changes | CHG_TREE;
   }
 }
 
@@ -761,7 +808,7 @@ function needData(node: i32): void {
 }
 
 function touchData(node: i32): void {
-  touch(node);
+  if (touch(node)) changes = changes | CHG_TEXT;
   let p = get(node, N_PARENT);
   if (get(node, N_KIND) == NK_TEXT && p >= 0 && get(p, N_KIND) == NK_ELEMENT) touch(p);
 }
@@ -790,9 +837,10 @@ export function appendData(node: i32, dataOff: i32, dataLen: i32): void {
 
 export function setState(node: i32, bits: i32): void {
   need(node);
-  if (get(node, N_STATE) == bits) return;
+  let old = get(node, N_STATE);
+  if (old == bits) return;
   put(node, N_STATE, bits);
-  touch(node);
+  if (touch(node)) changes = changes | ((old ^ bits) << CHG_STATE_SHIFT);
 }
 
 // Sets D_* bits on a connected node: D_STYLE adds D_CHILD up the ancestors, D_CHILD and D_BUILD go up themselves.
@@ -814,6 +862,38 @@ export function clearDirty(node: i32, bits: i32): void {
 export function storeCompact(): void {
   compactStrings();
   compactAttrs();
+}
+
+// ---- The change log ----
+
+// CHG_* flags, and the state bits that flipped << CHG_STATE_SHIFT, since changesReset.
+export function changesOf(): i32 {
+  return changes;
+}
+
+// The name ids of the attributes set or removed on connected elements since changesReset (the local name for an
+// attribute in another namespace).
+export function changedAttrCount(): i32 {
+  return nChangedAttrs;
+}
+
+export function changedAttr(i: i32): i32 {
+  return changedAttrs[i];
+}
+
+// The ids released since changesReset.
+export function freedCount(): i32 {
+  return nFreed;
+}
+
+export function freedId(i: i32): i32 {
+  return freed[i];
+}
+
+export function changesReset(): void {
+  changes = 0;
+  nChangedAttrs = 0;
+  nFreed = 0;
 }
 
 // ---- Reads ----

@@ -23,7 +23,11 @@ const LISTS = {
 		'highlight highlighttext selecteditem selecteditemtext mark marktext graytext accentcolor accentcolortext ' +
 		'activeborder activecaption appworkspace background buttonhighlight buttonshadow captiontext inactiveborder ' +
 		'inactivecaption inactivecaptiontext infobackground infotext menu menutext scrollbar threeddarkshadow ' +
-		'threedface threedhighlight threedlightshadow threedshadow window windowframe windowtext',
+		'threedface threedhighlight threedlightshadow threedshadow window windowframe windowtext ' +
+		// tty's terminal palette (its renderer spec's system colors), an extension with a `-ansi-` prefix.
+		'-ansi-black -ansi-red -ansi-green -ansi-yellow -ansi-blue -ansi-magenta -ansi-cyan -ansi-white ' +
+		'-ansi-bright-black -ansi-bright-red -ansi-bright-green -ansi-bright-yellow -ansi-bright-blue ' +
+		'-ansi-bright-magenta -ansi-bright-cyan -ansi-bright-white',
 	// values-grammar.zena's TY_*.
 	TYPES:
 		'length length-percentage percentage number integer angle time resolution flex color string url image ' +

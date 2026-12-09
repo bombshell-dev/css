@@ -34,7 +34,8 @@ slice's report so the integrator can accept it and update this page.
 [53248, 65536) T_ATOMS     slice G's copy of html's atom names (engine/source-atoms.zena)
 65536         IN_BASE  input, then the decoded-value arena (3 bytes per input byte)
 ...           regions  R_TOK, R_RULE, R_ASTR, R_ATOM, R_AIDX, R_SEL, R_COND, R_VAL, R_FLAT, R_NODE, R_NATTR,
-                       R_NSTR, R_AMAP, R_RENT, R_RHASH, R_MOUT, R_NREC, R_NBYTES, R_NHASH, R_RDEP
+                       R_NSTR, R_AMAP, R_RENT, R_RHASH, R_MOUT, R_NREC, R_NBYTES, R_NHASH, R_RDEP, R_CRULE,
+                       R_CENT, R_CDECL, R_CNODE, R_CREC, R_CHASH, R_CSCR, R_CMEMO, R_CPACK, R_CBUILD
 ```
 
 A region grows in place (`regPush`) by moving every region above it. **Hold indices and offsets, never addresses,
@@ -55,6 +56,10 @@ one.
 | `R_RENT`, `R_RHASH`, `R_RDEP` | persistent | G (`ruleindex.zena`) | the rule index: entries, buckets, attribute-name dependencies |
 | `R_MOUT` | scratch | G | `querySelectorAll` ids and rule index lookups; the store's compaction space |
 | `R_NREC`, `R_NBYTES`, `R_NHASH` | persistent | G (`source-names.zena`) | the store's interned names: records, bytes, seeded hash index |
+| `R_CRULE`, `R_CENT`, `R_CDECL` | persistent | H (`cascade-sheets.zena`) | every sheet's rule records, index entry to rule, expanded declarations |
+| `R_CNODE`, `R_CREC`, `R_CHASH` | persistent | H (`cascade.zena`, `cascade-record.zena`) | per node: record and flags; computed style records; their hash table |
+| `R_CSCR`, `R_CMEMO`, `R_CBUILD` | scratch | H | var() substitution output, an element's computed custom values, the record being built |
+| `R_CPACK` | scratch | H (`pack.zena`) | a record packed as tty property groups |
 
 ### Static tables
 
@@ -286,6 +291,60 @@ names).
 
 **Slice B records:** `SK_TYPE`'s `SS_B` and `SK_ATTR`'s `SS_C` hold the name as written (`atom`), for elements outside
 the HTML namespace, which match names case-sensitively.
+
+## Slice H: cascade and computed styles
+
+**Owns** `engine/cascade*.zena`, `engine/pack*.zena`, `test/cascade*`, `test/pack*`, `test/reference-cascade.ts`,
+`test/tty/`, its probe section and the region lines after `R_RDEP` in `engine/layout.zena`.
+
+**Sheets** (`engine/cascade-sheets.zena`): `sheetAdd(len, origin)` parses and flattens the input as a stylesheet of
+origin `O_UA` 0, `O_USER` 1 or `O_AUTHOR` 2 and returns its id; `sheetReplace(s, len)` keeps its place,
+`sheetRemove(s)`, `sheetsClear()`. The cascade's order is the list's. Removed and replaced sheets leave waste in the
+compiled regions until `sheetsClear`.
+
+**The cascade** (CSS Cascade 5, CSS Variables 1 and 2, CSS Values 5's arbitrary substitution): origin and importance
+(important reverses origins and layers), the `style` attribute as the last normal and important author entry, layer
+order from F's layer tree by first appearance (sublayers before their layer, unlayered last), specificity, then order
+of appearance. `initial`, `inherit`, `unset`, `revert`, `revert-layer`; `all` (except `direction` and
+`unicode-bidi`); `color: currentcolor` inherits. Custom properties with `var()` (fallbacks, cycles, names that are
+themselves substitutions, escapes), `env()` (always its fallback) and `attr()` (as a string). A value with `var()` is
+substituted when it wins and recompiled with `compileValue`. `@media` conditions are evaluated against `ENV`;
+`@container` conditions are unknown, so their rules never apply. Candidates come from the rule index (payload: the flat
+rule) and `riMatches`. Shorthands expand into longhands as `engine/cascade-expand.zena` says.
+
+Gaps: `@layer` statements (wave 3); an `@layer` block inside an `@media` that doesn't apply still takes its place in
+layer order; logical and physical properties are separate; `background` sets only `background-color`; `font` system
+fonts, `animation`, `grid`, `grid-template`, `list-style`, `outline` and `text-wrap` shorthands are dropped; typed
+`attr()`, `inherit()` and `if()` are invalid. Values are specified values: units, percentages, colors and math are not
+resolved.
+
+**Records** (`engine/cascade-record.zena` documents the layout): one per element, shared by every element whose record
+has the same bytes. The body is self-contained: a header (size, property count, longhands present, custom count), a
+presence bitmap, value offsets, sorted `(atom, offset)` custom pairs, then the value records, all offsets relative to
+the body. An absent longhand inherits (inherited properties, which the host resolves from the parent, unless
+`cascadeResolve(prop, 1)` asked the cascade to copy it in) or takes its initial value. Reads: `recOf(node)`,
+`recBody(rec)` (an offset into `R_CREC`), `recSize`, `recValue(rec, prop)`, `recCustomCount`/`Name`/`Value`.
+
+**Invalidation** (`engine/cascade.zena`, `@bomb.sh/ui`'s style RFC): `cascadeUpdate()` walks ChildStyle branches from
+the root and recomputes Style elements, children of an element whose inheritable part changed (custom properties and
+resolved properties), and children reading a changed parent through `inherit`. It clears Style and ChildStyle and sets
+Build, up the ancestors, on every element whose record changed. Everything is recomputed after a sheet change, an
+`ENV` change that flips a condition, a change to the resolved set, and a store change some selector depends on (the
+store's change log against `riDeps()` and `riDependsOnAttr`). `cascadeCompute(node)` brings one element and its
+ancestors up to date (getComputedStyle). `cascadeFull()` recomputes everything. `cascadeViewport()` says whether any
+rule's conditions read the viewport. Call `cascadeReset()` after `storeReset`.
+
+**Packing** (`engine/pack.zena`): `packRecord(rec)` writes the bytes after an `OP_OPEN_ELEMENT` id in
+`@bomb.sh/tty`'s encoding (mask, then color, layout, bg and border groups) to `R_CPACK`, mapped as `@bomb.sh/ui`'s
+`ttyContainerOptions` does; `cursor` maps to tty's pointer shapes. Corner radius, clip, floating and transition have no
+CSS mapping and are never written from records; `packSet*` and `packGroups` write any group. lab(), lch(), oklab(),
+oklch(), color(), color-mix() and light-dark() colors and system colors other than `canvas`, `canvastext` and
+`-ansi-*` are left out.
+
+**Test oracle:** `test/reference-cascade.ts`, written from the specs without reading the engine, compared in a
+differential fuzz (`test/cascade-differential.test.ts`); an invalidation fuzz (`test/cascade-invalidation.test.ts`);
+`wpt/css/css-cascade` and `wpt/css/css-variables` as a case list (`test/cascade-wpt.ts`); and tty's own encoder,
+vendored in `test/tty/` (`test/pack.test.ts`).
 
 ## Probes and tests
 

@@ -69,6 +69,7 @@
 		"@changesets/cli": "^3.0.3",
 		"@types/node": "^22.20.0",
 		"binaryen": "131.0.0-nightly.20260721",
+		"hueful": "0.8.1",
 		"vitest": "5.0.5"
 	}
 }

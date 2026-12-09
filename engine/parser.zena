@@ -53,6 +53,17 @@ var tEnd: i32 = 0;
 
 // Parses the token buffer into R_RULE and returns the node count. Node 0 is the sheet, whose range is every token.
 export function parseStylesheet(): i32 {
+  return run(false);
+}
+
+// Parses the token buffer as a style attribute's contents (CSS Syntax 3's parse a block's contents, as CSS Style
+// Attributes asks): node 0 holds the declarations as a block would, so a style rule's block and a style attribute
+// produce the same children. A `}` with no open block is skipped. Returns the node count.
+export function parseDeclarationList(): i32 {
+  return run(true);
+}
+
+function run(list: boolean): i32 {
   regClear(R_RULE);
   node(NK_SHEET, -1, -1, -1, 0, tokCount() - 1, -1);
   cur = 0;
@@ -64,7 +75,7 @@ export function parseStylesheet(): i32 {
   while (true) {
     let k = tokKind(pos);
     if (k == K_EOF) break;
-    if (cur == 0) {
+    if (cur == 0 && !list) {
       // Consume a stylesheet's contents.
       if (k == K_WHITESPACE || k == K_CDO || k == K_CDC) {
         pos = pos + 1;
@@ -76,6 +87,8 @@ export function parseStylesheet(): i32 {
     } else {
       // Consume a block's contents.
       if (k == K_WHITESPACE || k == K_SEMICOLON) {
+        pos = pos + 1;
+      } else if (k == K_RBRACE && cur == 0) {
         pos = pos + 1;
       } else if (k == K_RBRACE) {
         pos = pos + 1;

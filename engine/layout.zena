@@ -44,7 +44,17 @@ export let R_NREC: i32 = 16; // persistent: the store's interned names past html
 export let R_NBYTES: i32 = 17; // persistent: their bytes
 export let R_NHASH: i32 = 18; // persistent: their seeded hash index
 export let R_RDEP: i32 = 19; // persistent: the rule index's attribute-name dependencies (engine/ruleindex.zena)
-export let R_LAST: i32 = 19;
+export let R_CRULE: i32 = 20; // persistent: the cascade's rule table, one record per flat rule of every sheet (engine/cascade-sheets.zena)
+export let R_CENT: i32 = 21; // persistent: rule index entry to cascade rule
+export let R_CDECL: i32 = 22; // persistent: every sheet's declarations, shorthands expanded, split by importance
+export let R_CNODE: i32 = 23; // persistent: per node id, its computed style record and cascade flags (engine/cascade.zena)
+export let R_CREC: i32 = 24; // persistent: computed style records, shared between elements (engine/cascade-record.zena)
+export let R_CHASH: i32 = 25; // persistent: the record hash table
+export let R_CSCR: i32 = 26; // scratch: var() substitution output (engine/cascade-var.zena)
+export let R_CMEMO: i32 = 27; // scratch: an element's computed custom property values
+export let R_CPACK: i32 = 28; // scratch: a record packed as tty property groups (engine/pack.zena)
+export let R_CBUILD: i32 = 29; // scratch: the record being built, last so building moves nothing it reads
+export let R_LAST: i32 = 29;
 
 // A token record in R_TOK, 24 bytes: kind | flags << 8, then byte offsets from IN_BASE. A value at or past the input's
 // length lives in the arena. engine/tokenizer.zena's K_* and F_* name the kinds and flags.

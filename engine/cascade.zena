@@ -1,0 +1,633 @@
+// Slice H: the cascade (CSS Cascade 5) and computed style records, kept current by invalidation (@bomb.sh/ui's style
+// RFC). docs/contracts.md#slice-h-cascade-and-computed-styles.
+//
+// ## One element
+//
+// computeElement walks the element's declarations in cascade order (engine/cascade-order.zena) once. Each longhand
+// takes its first entry that revert hasn't excluded (entries of the reverting origin and later ones) and
+// revert-layer hasn't (entries of the reverting entry's group), and `all` covers every longhand but direction and
+// unicode-bidi. A value holding var() is substituted when it wins (engine/cascade-var.zena), so a CSS-wide keyword
+// that substitution produces acts as itself; an invalid result makes the property unset. A shorthand pending
+// substitution is substituted and expanded then, for each of its longhands.
+//
+// Then defaulting: `initial` is the initial value; `inherit` the parent's value (the initial value at the root);
+// `unset` either, by whether the property inherits; `color: currentcolor` is `inherit`. An inherited property that
+// inherits is left out of the record (the host resolves it from the parent's record), unless the host asked the
+// engine to resolve it (cascadeResolve), in which case the parent's value is copied in. A property that isn't
+// inherited and takes its initial value is left out too. Values are specified values: units, percentages, colors
+// and math are as written (computed-value resolution is not this slice's).
+//
+// ## The node table
+//
+// R_CNODE holds per node id: its record (engine/cascade-record.zena, -1 before its first computation) and flags. An
+// element reading a non-inherited property from its parent (`inherit`) is flagged, so a parent's change reaches it.
+//
+// ## Invalidation
+//
+// cascadeUpdate walks from the root. An element is recomputed when it has D_STYLE, when everything is dirty, when its
+// parent's inheritable part changed (custom properties, and the inherited properties the host asked to resolve), or
+// when its parent changed at all and it reads its parent. D_STYLE and D_CHILD are cleared on the way; an element whose
+// record changed gets D_BUILD, which propagates to its ancestors. Everything is dirty after a sheet change, an
+// environment change that flips a condition, a change to the resolved set, and a store change that some selector
+// depends on (the change log, engine/source.zena: tree changes when a selector reads structure, attribute names a
+// selector reads, state bits a selector reads, text when a selector uses :has()). cascadeCompute computes one element
+// on demand (getComputedStyle): its ancestors first, each only if it needs it.
+import { getI32, setI32 } from './mem.zena';
+import { regBase, regLen, regPush, statusOf } from './region.zena';
+import { R_CNODE, R_CREC, R_VAL } from './layout.zena';
+import { getU8 } from './mem.zena';
+import { atomAddr, atomLen } from './atoms.zena';
+import {
+  propCount, propInherited, initialValue, compileValue, P_CUSTOM, W_INITIAL, W_INHERIT, W_UNSET, W_REVERT,
+  W_REVERT_LAYER,
+} from './values.zena';
+import { V_WIDE, V_UNPARSED, V_KEYWORD, valKind, valSub, valWord, valMark, valReset } from './values-core.zena';
+import {
+  NK_ELEMENT, NK_FREE, D_STYLE, D_CHILD, D_BUILD, CHG_TREE, CHG_TEXT, CHG_OVERFLOW, CHG_STATE_SHIFT, nodeCount,
+  kindOf, parentOf, firstChild, nextSibling, dirtyOf, markDirty, clearDirty, changesOf, changedAttrCount,
+  changedAttr, freedCount, freedId, changesReset,
+} from './source.zena';
+import { nameAddrOf, nameLenOf } from './source-names.zena';
+import {
+  riDeps, riDependsOnAttr, DEP_NTH, DEP_EDGE, DEP_EMPTY, DEP_SIBLING, DEP_HAS, DEP_STATE_SHIFT,
+} from './ruleindex.zena';
+import { sheetsRebuild, sheetsEnvRefresh, sheetsViewport, O_UA } from './cascade-sheets.zena';
+import {
+  expandInit, isShorthand, expandPick, cdProp, cdValue, cdSrc, cdCount, cdTruncate, CDV_INITIAL, P_ALL, P_COLOR,
+  P_DIRECTION, P_UNICODE_BIDI,
+} from './cascade-expand.zena';
+import { orderBuild, listCount, listEntry, listKey, listOrigin } from './cascade-order.zena';
+import {
+  customsBegin, customsWalk, customsNext, cAtom, vReg, vOff, vLen, substituteToInput, wideResult,
+} from './cascade-var.zena';
+import {
+  buildBegin, buildProp, buildCustom, buildWrite, intern, recRelease, recBody, recValue, recSameProp,
+  recSameCustoms, recCompactDue, recCompactPlan, recForward, recCompactFinish, recReset,
+} from './cascade-record.zena';
+
+let CN_SIZE: i32 = 8;
+let CN_REC: i32 = 0;
+let CN_FLAGS: i32 = 4;
+let F_READS_PARENT: i32 = 1;
+
+// Decision states.
+let S_VALUE: i32 = 1;
+let S_INITIAL: i32 = 2;
+let S_INHERIT: i32 = 3;
+let S_UNSET: i32 = 4;
+
+// Substitution results that aren't records.
+let R_INVALID: i32 = -2;
+let R_INIT: i32 = -3;
+let R_WIDE: i32 = -10;
+
+// ---- The resolved set ----
+
+var resolve: FixedArray<i32> = new FixedArray<i32>(0, 0);
+var resolveList: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var nResolve: i32 = 0;
+var allPending: boolean = true;
+
+function init(): void {
+  expandInit();
+  if (resolve.length == 0) resolve = new FixedArray<i32>(propCount(), 0);
+}
+
+// Asks the engine to resolve inherited property prop's inheritance into records (on 1) or leave it to the host (0).
+export function cascadeResolve(prop: i32, on: i32): void {
+  init();
+  if (prop <= 0 || prop >= resolve.length || !propInherited(prop)) return;
+  if (resolve[prop] == on) return;
+  resolve[prop] = on;
+  nResolve = 0;
+  var p = 1;
+  while (p < resolve.length) {
+    if (resolve[p] != 0) {
+      if (nResolve == resolveList.length) resolveList = grown(resolveList, nResolve);
+      resolveList[nResolve] = p;
+      nResolve = nResolve + 1;
+    }
+    p = p + 1;
+  }
+  allPending = true;
+}
+
+function grown(a: FixedArray<i32>, n: i32): FixedArray<i32> {
+  if (n < a.length) return a;
+  var size = a.length * 2;
+  if (size == 0) size = 16;
+  while (size <= n) size = size * 2;
+  let b = new FixedArray<i32>(size, 0);
+  var i = 0;
+  while (i < a.length) {
+    b[i] = a[i];
+    i = i + 1;
+  }
+  return b;
+}
+
+// ---- The node table ----
+
+function ensureNodes(): void {
+  let need = nodeCount() * CN_SIZE;
+  var have = regLen(R_CNODE);
+  while (have < need) {
+    let p = regPush(R_CNODE, CN_SIZE);
+    setI32(p + CN_REC, -1);
+    setI32(p + CN_FLAGS, 0);
+    have = have + CN_SIZE;
+  }
+}
+
+export function recOf(n: i32): i32 {
+  if (n < 0 || n * CN_SIZE >= regLen(R_CNODE)) return -1;
+  return getI32(regBase(R_CNODE) + n * CN_SIZE + CN_REC);
+}
+
+function setRec(n: i32, r: i32): void {
+  setI32(regBase(R_CNODE) + n * CN_SIZE + CN_REC, r);
+}
+
+function flagsOf(n: i32): i32 {
+  return getI32(regBase(R_CNODE) + n * CN_SIZE + CN_FLAGS);
+}
+
+function setFlags(n: i32, f: i32): void {
+  setI32(regBase(R_CNODE) + n * CN_SIZE + CN_FLAGS, f);
+}
+
+// The element whose computed style el inherits from, or -1.
+function styleParent(el: i32): i32 {
+  let p = parentOf(el);
+  if (p < 0 || kindOf(p) != NK_ELEMENT) return -1;
+  return p;
+}
+
+// ---- One element ----
+
+var stamp: i32 = 0;
+var dGen: FixedArray<i32> = new FixedArray<i32>(0, 0);
+var dState: FixedArray<i32> = new FixedArray<i32>(0, 0);
+var dVal: FixedArray<i32> = new FixedArray<i32>(0, 0);
+var dRev: FixedArray<i32> = new FixedArray<i32>(0, 0);
+var dEx: FixedArray<i32> = new FixedArray<i32>(0, 0);
+var decided: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var nDecided: i32 = 0;
+// revert-layer exclusions: a pool of (key, next) links per property.
+var exKey: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var exNext: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var nEx: i32 = 0;
+
+var memoValue: i32 = -1;
+var memoSrc: i32 = -1;
+var memoProp: i32 = -1;
+var memoResult: i32 = 0;
+
+var curParentRec: i32 = -1;
+var curFlags: i32 = 0;
+
+// Computes element el's record (its parent's must be current) and returns it, with a reference for the caller.
+function computeElement(el: i32): i32 {
+  init();
+  let count = propCount();
+  if (dGen.length < count) {
+    dGen = new FixedArray<i32>(count, 0);
+    dState = new FixedArray<i32>(count, 0);
+    dVal = new FixedArray<i32>(count, 0);
+    dRev = new FixedArray<i32>(count, 0);
+    dEx = new FixedArray<i32>(count, 0);
+  }
+  let parent = styleParent(el);
+  curParentRec = recOf(parent);
+  curFlags = 0;
+  let vmark = valMark();
+  let cmark = cdCount();
+  orderBuild(el);
+  customsBegin(el, curParentRec);
+  stamp = stamp + 1;
+  nDecided = 0;
+  nEx = 0;
+  memoValue = -1;
+  let n = listCount();
+  var i = 0;
+  while (i < n) {
+    let e = listEntry(i);
+    let p = cdProp(e);
+    if (p == P_ALL) {
+      var q = 1;
+      while (q < count) {
+        if (!isShorthand(q) && q != P_DIRECTION && q != P_UNICODE_BIDI) apply(q, i, e);
+        q = q + 1;
+      }
+    } else if (p != P_CUSTOM) {
+      apply(p, i, e);
+    }
+    i = i + 1;
+  }
+  buildBegin(count);
+  var k = 0;
+  while (k < nDecided) {
+    let p = decided[k];
+    finish(p, dState[p], dVal[p]);
+    k = k + 1;
+  }
+  var r = 0;
+  while (r < nResolve) {
+    let p = resolveList[r];
+    if (dGen[p] != stamp || dState[p] == 0) inherit(p);
+    r = r + 1;
+  }
+  customsWalk();
+  while (customsNext()) buildCustom(cAtom, vReg, vOff, vLen);
+  let id = intern(buildWrite());
+  valReset(vmark);
+  cdTruncate(cmark);
+  setFlags(el, curFlags);
+  return id;
+}
+
+function touchProp(p: i32): void {
+  if (dGen[p] != stamp) {
+    dGen[p] = stamp;
+    dState[p] = 0;
+    dRev[p] = 3;
+    dEx[p] = -1;
+  }
+}
+
+function decide(p: i32, state: i32, v: i32): void {
+  dState[p] = state;
+  dVal[p] = v;
+  if (nDecided == decided.length) decided = grown(decided, nDecided);
+  decided[nDecided] = p;
+  nDecided = nDecided + 1;
+}
+
+function excludedKey(p: i32, key: i32): boolean {
+  var x = dEx[p];
+  while (x >= 0) {
+    if (exKey[x] == key) return true;
+    x = exNext[x];
+  }
+  return false;
+}
+
+// Offers list item i (entry e) to longhand p.
+function apply(p: i32, i: i32, e: i32): void {
+  touchProp(p);
+  if (dState[p] != 0) return;
+  let origin = listOrigin(i);
+  let key = listKey(i);
+  if (origin >= dRev[p] || excludedKey(p, key)) return;
+  let v = cdValue(e);
+  if (v == CDV_INITIAL) {
+    decide(p, S_INITIAL, 0);
+    return;
+  }
+  let kind = valKind(v);
+  if (kind == V_WIDE) {
+    wide(p, valSub(v), origin, key);
+    return;
+  }
+  if (kind == V_UNPARSED) {
+    let r = substituted(v, cdSrc(e), p);
+    if (r == R_INVALID) {
+      decide(p, S_UNSET, 0);
+    } else if (r == R_INIT) {
+      decide(p, S_INITIAL, 0);
+    } else if (r <= R_WIDE) {
+      wide(p, R_WIDE - r, origin, key);
+    } else {
+      decide(p, S_VALUE, r);
+    }
+    return;
+  }
+  decide(p, S_VALUE, v);
+}
+
+function wide(p: i32, w: i32, origin: i32, key: i32): void {
+  if (w == W_INITIAL) {
+    decide(p, S_INITIAL, 0);
+  } else if (w == W_INHERIT) {
+    decide(p, S_INHERIT, 0);
+  } else if (w == W_UNSET) {
+    decide(p, S_UNSET, 0);
+  } else if (w == W_REVERT) {
+    if (origin == O_UA) {
+      decide(p, S_UNSET, 0);
+    } else {
+      dRev[p] = origin;
+    }
+  } else if (w == W_REVERT_LAYER) {
+    if (nEx == exKey.length) {
+      exKey = grown(exKey, nEx);
+      exNext = grown(exNext, nEx);
+    }
+    exKey[nEx] = key;
+    exNext[nEx] = dEx[p];
+    dEx[p] = nEx;
+    nEx = nEx + 1;
+  }
+}
+
+// Substitutes V_UNPARSED value v for longhand p (src: the shorthand it came from, or -1). Returns a record, or
+// R_INVALID, R_INIT, R_WIDE - w.
+function substituted(v: i32, src: i32, p: i32): i32 {
+  var target = src;
+  if (target < 0) target = p;
+  if (v != memoValue || src != memoSrc || (src < 0 && p != memoProp)) {
+    memoValue = v;
+    memoSrc = src;
+    memoProp = p;
+    let count = substituteToInput(v + 8, valWord(v, 1));
+    if (count < 0) {
+      memoResult = R_INVALID;
+    } else if (wideResult >= 0) {
+      memoResult = R_WIDE - wideResult;
+    } else {
+      let rec = compileValue(target, 0, count - 1);
+      memoResult = rec;
+      if (rec < 0) memoResult = R_INVALID;
+    }
+  }
+  let r = memoResult;
+  if (r < 0 || src < 0) return r;
+  if (src == P_ALL) return R_INVALID;
+  let piece = expandPick(src, r, p);
+  if (piece == -2) return R_INVALID;
+  if (piece == CDV_INITIAL) return R_INIT;
+  return piece;
+}
+
+function isCurrentColor(v: i32): boolean {
+  if (valKind(v) != V_KEYWORD) return false;
+  let a = valWord(v, 1);
+  if (atomLen(a) != 12) return false;
+  let s = 'currentcolor';
+  let p = atomAddr(a);
+  var k = 0;
+  while (k < 12) {
+    if (getU8(p + k) != s.getByteAt(k)) return false;
+    k = k + 1;
+  }
+  return true;
+}
+
+// Puts longhand p's decided value into the record being built.
+function finish(p: i32, state: i32, v: i32): void {
+  var s = state;
+  if (s == S_VALUE) {
+    if (p == P_COLOR && isCurrentColor(v)) {
+      s = S_INHERIT;
+    } else {
+      buildProp(p, R_VAL, 0, v);
+      return;
+    }
+  }
+  if (s == S_UNSET) {
+    s = S_INITIAL;
+    if (propInherited(p)) s = S_INHERIT;
+  }
+  if (s == S_INITIAL) {
+    if (propInherited(p)) buildProp(p, R_VAL, 0, initialValue(p));
+    return;
+  }
+  inherit(p);
+}
+
+// Longhand p inherits.
+function inherit(p: i32): void {
+  let inherited = propInherited(p);
+  if (inherited && resolve[p] == 0) return;
+  if (!inherited) curFlags = curFlags | F_READS_PARENT;
+  if (curParentRec >= 0) {
+    let pv = recValue(curParentRec, p);
+    if (pv >= 0) {
+      buildProp(p, R_CREC, recBody(curParentRec), pv);
+      return;
+    }
+  }
+  if (inherited) buildProp(p, R_VAL, 0, initialValue(p));
+}
+
+// Whether records a and b differ in what children inherit: custom properties and the resolved properties.
+function inheritableDiffers(a: i32, b: i32): boolean {
+  if (a < 0 || b < 0) return true;
+  if (!recSameCustoms(a, b)) return true;
+  var r = 0;
+  while (r < nResolve) {
+    if (!recSameProp(a, b, resolveList[r])) return true;
+    r = r + 1;
+  }
+  return false;
+}
+
+// ---- Escalation ----
+
+// Applies the policy for what changed since the last pass: sets allPending when everything must restyle, drops the
+// records of released nodes, compacts records when due.
+function escalate(): void {
+  init();
+  ensureNodes();
+  if (sheetsRebuild()) allPending = true;
+  if (sheetsEnvRefresh()) allPending = true;
+  let chg = changesOf();
+  let deps = riDeps();
+  if ((chg & CHG_OVERFLOW) != 0) allPending = true;
+  if ((chg & CHG_TREE) != 0 && (deps & (DEP_NTH | DEP_EDGE | DEP_EMPTY | DEP_SIBLING | DEP_HAS)) != 0) {
+    allPending = true;
+  }
+  if ((chg & CHG_TEXT) != 0 && (deps & DEP_HAS) != 0) allPending = true;
+  if (((chg >> CHG_STATE_SHIFT) & (deps >> DEP_STATE_SHIFT)) != 0) allPending = true;
+  var a = 0;
+  while (a < changedAttrCount()) {
+    let id = changedAttr(a);
+    if (riDependsOnAttr(nameAddrOf(id), nameLenOf(id))) allPending = true;
+    a = a + 1;
+  }
+  var f = 0;
+  while (f < freedCount()) {
+    drop(freedId(f));
+    f = f + 1;
+  }
+  if ((chg & CHG_OVERFLOW) != 0) {
+    var id2 = 0;
+    while (id2 < nodeCount()) {
+      if (kindOf(id2) == NK_FREE) drop(id2);
+      id2 = id2 + 1;
+    }
+  }
+  changesReset();
+  if (recCompactDue()) {
+    recCompactPlan();
+    var n = 0;
+    while (n < nodeCount()) {
+      setRec(n, recForward(recOf(n)));
+      n = n + 1;
+    }
+    recCompactFinish();
+  }
+}
+
+function drop(id: i32): void {
+  if (id < 0 || id >= nodeCount()) return;
+  recRelease(recOf(id));
+  setRec(id, -1);
+  setFlags(id, 0);
+}
+
+// Recomputes el and stores its record. Returns 0 unchanged, 1 changed (inheritable part the same), 2 changed in
+// what children inherit.
+function recompute(el: i32): i32 {
+  let old = recOf(el);
+  let made = computeElement(el);
+  if (made == old) {
+    recRelease(made);
+    return 0;
+  }
+  setRec(el, made);
+  markDirty(el, D_BUILD);
+  var result = 1;
+  if (inheritableDiffers(old, made)) result = 2;
+  recRelease(old);
+  return result;
+}
+
+// ---- Passes ----
+
+var stSpread: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var stChanged: FixedArray<i32> = new FixedArray<i32>(64, 0);
+
+// Brings every connected element's record up to date. Returns the number of elements recomputed.
+export function cascadeUpdate(): i32 {
+  escalate();
+  let all = allPending;
+  allPending = false;
+  var computed = 0;
+  if ((dirtyOf(0) & (D_STYLE | D_CHILD)) != 0) clearDirty(0, D_STYLE | D_CHILD);
+  var n = firstChild(0);
+  var d = 0;
+  stSpread[0] = 0;
+  stChanged[0] = 0;
+  while (n >= 0) {
+    let dirty = dirtyOf(n);
+    var descend = false;
+    var spread = 0;
+    var changed = 0;
+    if (kindOf(n) == NK_ELEMENT) {
+      let need = all || (dirty & D_STYLE) != 0 || stSpread[d] != 0 ||
+        (stChanged[d] != 0 && (flagsOf(n) & F_READS_PARENT) != 0) || recOf(n) < 0;
+      if (need) {
+        computed = computed + 1;
+        let r = recompute(n);
+        if (r > 0) changed = 1;
+        if (r == 2) spread = 1;
+      }
+      descend = all || spread != 0 || changed != 0 || (dirty & D_CHILD) != 0;
+    } else {
+      descend = (dirty & D_CHILD) != 0 || all;
+    }
+    if ((dirty & (D_STYLE | D_CHILD)) != 0) clearDirty(n, D_STYLE | D_CHILD);
+    let c = firstChild(n);
+    if (descend && c >= 0) {
+      d = d + 1;
+      stSpread = grown(stSpread, d);
+      stChanged = grown(stChanged, d);
+      stSpread[d] = spread;
+      stChanged[d] = changed;
+      n = c;
+    } else {
+      // The next node in pre-order, climbing out of finished subtrees.
+      var m = n;
+      while (true) {
+        let s = nextSibling(m);
+        if (s >= 0) {
+          n = s;
+          break;
+        }
+        m = parentOf(m);
+        d = d - 1;
+        if (m <= 0 || d < 0) {
+          n = -1;
+          break;
+        }
+      }
+    }
+  }
+  return computed;
+}
+
+// Recomputes every connected element from scratch, as if no record existed, and returns how many. For testing
+// invalidation against.
+export function cascadeFull(): i32 {
+  escalate();
+  ensureNodes();
+  var id = 0;
+  while (id < nodeCount()) {
+    setRec(id, -1);
+    setFlags(id, 0);
+    id = id + 1;
+  }
+  recReset();
+  allPending = true;
+  return cascadeUpdate();
+}
+
+// Brings element el's record up to date (and its ancestors'), for a synchronous getComputedStyle. Returns its record.
+export function cascadeCompute(el: i32): i32 {
+  escalate();
+  if (kindOf(el) != NK_ELEMENT) return -1;
+  // The chain from the top element down to el.
+  var chain = new FixedArray<i32>(16, 0);
+  var depth = 0;
+  var x = el;
+  while (x >= 0) {
+    chain = grown(chain, depth);
+    chain[depth] = x;
+    depth = depth + 1;
+    x = styleParent(x);
+  }
+  var spread = false;
+  var changed = false;
+  var k = depth - 1;
+  while (k >= 0) {
+    let n = chain[k];
+    let need = allPending || (dirtyOf(n) & D_STYLE) != 0 || spread || recOf(n) < 0 ||
+      (changed && (flagsOf(n) & F_READS_PARENT) != 0);
+    spread = false;
+    changed = false;
+    if (need) {
+      let r = recompute(n);
+      if (r > 0) {
+        changed = true;
+        // The next pass must reach this element's other children.
+        var c = firstChild(n);
+        while (c >= 0) {
+          if (kindOf(c) == NK_ELEMENT && (r == 2 || (flagsOf(c) & F_READS_PARENT) != 0)) markDirty(c, D_STYLE);
+          c = nextSibling(c);
+        }
+      }
+      if (r == 2) spread = true;
+      if (!allPending) clearDirty(n, D_STYLE);
+    }
+    k = k - 1;
+  }
+  return recOf(el);
+}
+
+// Whether any condition in the live sheets reads the viewport, so a viewport resize may restyle.
+export function cascadeViewport(): boolean {
+  return sheetsViewport();
+}
+
+// Forgets every record (the store was reset): the next pass computes everything.
+export function cascadeReset(): void {
+  recReset();
+  var id = 0;
+  while (id * CN_SIZE < regLen(R_CNODE)) {
+    setRec(id, -1);
+    setFlags(id, 0);
+    id = id + 1;
+  }
+  allPending = true;
+}

@@ -20,6 +20,9 @@ importers:
       binaryen:
         specifier: 131.0.0-nightly.20260721
         version: 131.0.0-nightly.20260721
+      hueful:
+        specifier: 0.8.1
+        version: 0.8.1
       vitest:
         specifier: 5.0.5
         version: 5.0.5(@types/node@22.20.7)(vite@8.4.1(@types/node@22.20.7)(jiti@2.7.0)(yaml@2.9.1))
@@ -1018,6 +1021,9 @@ packages:
 
   hookable@6.1.2:
     resolution: {integrity: sha512-+abwxtiEA52GCVIsQqut3S/uKTbUwYIp4Pe/vv+6py5XiXBCqMZHg6pA6Y5qhgLSEys0/cYuPbO0z1QFj5ZCmg==}
+
+  hueful@0.8.1:
+    resolution: {integrity: sha512-5JmU/74TAKM9BCRcwY046VImUb6dhvrsB2kvj5eEJ1eaCKu6EPPxtONF/kueY9PdzYgUz3g5zrrj+YENz2xy3A==}
 
   human-id@4.2.2:
     resolution: {integrity: sha512-Z+8unD6em/MJwyrkWQ2M3wygRGI1+MztbutiNwk1DCuEPXOZRWGjtcMPZYP1exY9iNZMhd7ZOSMQSo9WYtiQRw==}
@@ -2171,6 +2177,8 @@ snapshots:
       picomatch: 4.0.7
 
   hookable@6.1.2: {}
+
+  hueful@0.8.1: {}
 
   human-id@4.2.2: {}
 

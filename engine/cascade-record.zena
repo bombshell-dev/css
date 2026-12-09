@@ -1,0 +1,594 @@
+// Slice H: computed style records. One record per element in R_CREC, shared by every element whose record has the
+// same bytes (hash-consed through R_CHASH, reference counted). A record is a 16-byte private header, then a body
+// that is self-contained: offsets inside it are relative to the body's start, and it holds its values (engine/
+// values.zena's records, relocated) and atoms, nothing else, so a host can copy the body anywhere and read it.
+//
+//   header   RH_REFS (elements using it; 0 is waste), RH_HASH, RH_NEXT (bucket chain, -1 at the end), RH_SIZE (body
+//            bytes)
+//   body     word 0  RB_SIZE     body bytes
+//            word 1  RB_PROPS    the property count P (engine/values.zena's propCount)
+//            word 2  RB_COUNT    N, the longhands present
+//            word 3  RB_CUSTOMS  C, the custom properties
+//            then    the presence bitmap: ceil(P / 32) words, bit p of word p >> 5 for property id p
+//            then    N words: each present longhand's value offset, in property id order (a property's index is the
+//                    number of bits set below it)
+//            then    C pairs: the custom property's name atom, its V_UNPARSED value's offset; sorted by atom
+//            then    the values, 8-byte aligned
+//
+// A longhand that is absent has its default: an inherited property inherits (the host resolves it from the parent's
+// record, unless the cascade resolved it into the record), any other takes its initial value. Atoms are the engine's
+// (keywords, units, custom property names): they are ids in this engine instance's atom table.
+import { getU8, getI32, setI32, memMove } from './mem.zena';
+import { regBase, regLen, regClear, regPush } from './region.zena';
+import { R_VAL, R_CREC, R_CHASH, R_CBUILD } from './layout.zena';
+import {
+  V_NUM, V_KEYWORD, V_WIDE, V_STRING, V_URL, V_UNPARSED, V_COLOR, V_LIST, V_FUNC, V_MATH, V_MIX, V_LIGHT_DARK,
+  V_DELIM,
+} from './values-core.zena';
+
+let RH_REFS: i32 = 0;
+let RH_HASH: i32 = 4;
+let RH_NEXT: i32 = 8;
+let RH_SIZE: i32 = 12;
+export let RH_BYTES: i32 = 16;
+
+export let RB_SIZE: i32 = 0;
+export let RB_PROPS: i32 = 4;
+export let RB_COUNT: i32 = 8;
+export let RB_CUSTOMS: i32 = 12;
+
+var buckets: i32 = 0;
+var records: i32 = 0;
+var waste: i32 = 0;
+
+// ---- Building ----
+
+// The record being built: present longhands and customs, each with its source: region reg, base offset base (the
+// frame its references are relative to: 0 in R_VAL, a record's body in R_CREC) and offset off from base. Values are
+// copied when the record is written.
+var bProp: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var bReg: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var bBase: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var bOff: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var nb: i32 = 0;
+var cAtom: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var cReg: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var cOff: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var cLen: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var nc: i32 = 0;
+var propTotal: i32 = 0;
+
+function grown(a: FixedArray<i32>): FixedArray<i32> {
+  let b = new FixedArray<i32>(a.length * 2, 0);
+  var i = 0;
+  while (i < a.length) {
+    b[i] = a[i];
+    i = i + 1;
+  }
+  return b;
+}
+
+// Starts a record for props properties.
+export function buildBegin(props: i32): void {
+  nb = 0;
+  nc = 0;
+  propTotal = props;
+}
+
+// Adds longhand prop with the value at base + off of region reg. Props come in any order.
+export function buildProp(prop: i32, reg: i32, base: i32, off: i32): void {
+  if (nb == bProp.length) {
+    bProp = grown(bProp);
+    bReg = grown(bReg);
+    bBase = grown(bBase);
+    bOff = grown(bOff);
+  }
+  bProp[nb] = prop;
+  bReg[nb] = reg;
+  bBase[nb] = base;
+  bOff[nb] = off;
+  nb = nb + 1;
+}
+
+// Adds custom property atom with len bytes of text at offset off of region reg. Customs come sorted by atom.
+export function buildCustom(atom: i32, reg: i32, off: i32, len: i32): void {
+  if (nc == cAtom.length) {
+    cAtom = grown(cAtom);
+    cReg = grown(cReg);
+    cOff = grown(cOff);
+    cLen = grown(cLen);
+  }
+  cAtom[nc] = atom;
+  cReg[nc] = reg;
+  cOff[nc] = off;
+  cLen[nc] = len;
+  nc = nc + 1;
+}
+
+function sortProps(): void {
+  var i = 1;
+  while (i < nb) {
+    let p = bProp[i];
+    let r = bReg[i];
+    let b = bBase[i];
+    let o = bOff[i];
+    var j = i - 1;
+    while (j >= 0 && bProp[j] > p) {
+      bProp[j + 1] = bProp[j];
+      bReg[j + 1] = bReg[j];
+      bBase[j + 1] = bBase[j];
+      bOff[j + 1] = bOff[j];
+      j = j - 1;
+    }
+    bProp[j + 1] = p;
+    bReg[j + 1] = r;
+    bBase[j + 1] = b;
+    bOff[j + 1] = o;
+    i = i + 1;
+  }
+}
+
+function bw(off: i32, v: i32): void {
+  setI32(regBase(R_CBUILD) + off, v);
+}
+
+// Reserves n bytes, rounded up to 8 and zeroed, so equal records have equal bytes.
+function newBytes(n: i32): i32 {
+  let off = regLen(R_CBUILD);
+  let m = (n + 7) & -8;
+  regPush(R_CBUILD, m);
+  var k = 0;
+  while (k < m) {
+    bw(off + k, 0);
+    k = k + 4;
+  }
+  return off;
+}
+
+function rd(reg: i32, a: i32): i32 {
+  return getI32(regBase(reg) + a);
+}
+
+// Copies the value at base + off of region reg into the build area, its references made body-relative.
+function copyValue(reg: i32, base: i32, off: i32): i32 {
+  let at = base + off;
+  let head = rd(reg, at);
+  let kind = head & 0xff;
+  if (kind == V_LIST || kind == V_MATH) {
+    let n = rd(reg, at + 4);
+    var kids = new FixedArray<i32>(n, -1);
+    var i = 0;
+    while (i < n) {
+      let c = rd(reg, at + 8 + i * 4);
+      if (c >= 0) kids[i] = copyValue(reg, base, c);
+      i = i + 1;
+    }
+    let d = newBytes(8 + n * 4);
+    bw(d, head);
+    bw(d + 4, n);
+    i = 0;
+    while (i < n) {
+      bw(d + 8 + i * 4, kids[i]);
+      i = i + 1;
+    }
+    return d;
+  }
+  if (kind == V_FUNC) {
+    let a = rd(reg, at + 8);
+    var args = -1;
+    if (a >= 0) args = copyValue(reg, base, a);
+    let d = newBytes(12);
+    bw(d, head);
+    bw(d + 4, rd(reg, at + 4));
+    bw(d + 8, args);
+    return d;
+  }
+  if (kind == V_MIX) {
+    let n = rd(reg, at + 4);
+    var kids = new FixedArray<i32>(n, -1);
+    var i = 0;
+    while (i < n) {
+      kids[i] = copyValue(reg, base, rd(reg, at + 8 + i * 16));
+      i = i + 1;
+    }
+    let d = newBytes(8 + n * 16);
+    memMove(regBase(R_CBUILD) + d, regBase(reg) + at, 8 + n * 16);
+    i = 0;
+    while (i < n) {
+      bw(d + 8 + i * 16, kids[i]);
+      bw(d + 12 + i * 16, 0);
+      i = i + 1;
+    }
+    return d;
+  }
+  if (kind == V_LIGHT_DARK) {
+    let l = copyValue(reg, base, rd(reg, at + 4));
+    let k = copyValue(reg, base, rd(reg, at + 8));
+    let d = newBytes(12);
+    bw(d, head);
+    bw(d + 4, l);
+    bw(d + 8, k);
+    return d;
+  }
+  let n = sizeOf(regBase(reg) + at);
+  let d = newBytes(n);
+  memMove(regBase(R_CBUILD) + d, regBase(reg) + at, n);
+  return d;
+}
+
+// The bytes a value with no references holds (its size without padding).
+function sizeOf(a: i32): i32 {
+  let kind = getI32(a) & 0xff;
+  if (kind == V_NUM) return 16;
+  if (kind == V_COLOR) return 40;
+  if (kind == V_STRING || kind == V_URL || kind == V_UNPARSED) return 8 + getI32(a + 4);
+  return 8;
+}
+
+
+// Writes the record's body into R_CBUILD and returns its size.
+export function buildWrite(): i32 {
+  sortProps();
+  regClear(R_CBUILD);
+  let words = (propTotal + 31) >> 5;
+  let hdr = (16 + words * 4 + nb * 4 + nc * 8 + 7) & -8;
+  regPush(R_CBUILD, hdr);
+  var k = 0;
+  while (k < hdr) {
+    bw(k, 0);
+    k = k + 4;
+  }
+  bw(RB_PROPS, propTotal);
+  bw(RB_COUNT, nb);
+  bw(RB_CUSTOMS, nc);
+  let index = 16 + words * 4;
+  var i = 0;
+  while (i < nb) {
+    let p = bProp[i];
+    let wa = 16 + (p >> 5) * 4;
+    bw(wa, getI32(regBase(R_CBUILD) + wa) | (1 << (p & 31)));
+    let v = copyValue(bReg[i], bBase[i], bOff[i]);
+    bw(index + i * 4, v);
+    i = i + 1;
+  }
+  let cust = index + nb * 4;
+  i = 0;
+  while (i < nc) {
+    let d = newBytes(8 + cLen[i]);
+    bw(d, V_UNPARSED);
+    bw(d + 4, cLen[i]);
+    memMove(regBase(R_CBUILD) + d + 8, regBase(cReg[i]) + cOff[i], cLen[i]);
+    bw(cust + i * 8, cAtom[i]);
+    bw(cust + i * 8 + 4, d);
+    i = i + 1;
+  }
+  let size = regLen(R_CBUILD);
+  bw(RB_SIZE, size);
+  return size;
+}
+
+// ---- Interning ----
+
+function hashBytes(a: i32, n: i32): i32 {
+  var h = 0x811c9dc5;
+  var i = 0;
+  while (i < n) {
+    h = (h ^ getU8(a + i)) * 0x01000193;
+    i = i + 1;
+  }
+  return h;
+}
+
+function hw(id: i32, f: i32): i32 {
+  return getI32(regBase(R_CREC) + id + f);
+}
+
+function hset(id: i32, f: i32, v: i32): void {
+  setI32(regBase(R_CREC) + id + f, v);
+}
+
+function bucketAddr(h: i32): i32 {
+  return regBase(R_CHASH) + (h & (buckets - 1)) * 4;
+}
+
+function rehash(n: i32): void {
+  buckets = n;
+  regClear(R_CHASH);
+  regPush(R_CHASH, n * 4);
+  var i = 0;
+  while (i < n) {
+    setI32(regBase(R_CHASH) + i * 4, -1);
+    i = i + 1;
+  }
+  var id = 0;
+  let end = regLen(R_CREC);
+  while (id < end) {
+    if (hw(id, RH_REFS) > 0) {
+      let b = bucketAddr(hw(id, RH_HASH));
+      hset(id, RH_NEXT, getI32(b));
+      setI32(bucketAddr(hw(id, RH_HASH)), id);
+    }
+    id = id + RH_BYTES + ((hw(id, RH_SIZE) + 7) & -8);
+  }
+}
+
+// Interns the body in R_CBUILD (size bytes): returns the id of an equal record with one more reference, or a new one.
+export function intern(size: i32): i32 {
+  if (buckets == 0) rehash(64);
+  let h = hashBytes(regBase(R_CBUILD), size);
+  var id = getI32(bucketAddr(h));
+  while (id >= 0) {
+    if (hw(id, RH_HASH) == h && hw(id, RH_SIZE) == size && same(regBase(R_CREC) + id + RH_BYTES, size)) {
+      hset(id, RH_REFS, hw(id, RH_REFS) + 1);
+      return id;
+    }
+    id = hw(id, RH_NEXT);
+  }
+  if ((records + 1) * 2 > buckets) rehash(buckets * 2);
+  let made = regLen(R_CREC);
+  regPush(R_CREC, RH_BYTES + ((size + 7) & -8));
+  memMove(regBase(R_CREC) + made + RH_BYTES, regBase(R_CBUILD), size);
+  hset(made, RH_REFS, 1);
+  hset(made, RH_HASH, h);
+  hset(made, RH_SIZE, size);
+  let b = bucketAddr(h);
+  hset(made, RH_NEXT, getI32(b));
+  setI32(bucketAddr(h), made);
+  records = records + 1;
+  return made;
+}
+
+function same(a: i32, n: i32): boolean {
+  let b = regBase(R_CBUILD);
+  var i = 0;
+  while (i < n) {
+    if (getI32(a + i) != getI32(b + i)) return false;
+    i = i + 4;
+  }
+  return true;
+}
+
+export function recRetain(id: i32): void {
+  if (id >= 0) hset(id, RH_REFS, hw(id, RH_REFS) + 1);
+}
+
+// Drops one reference; a record nobody uses leaves the hash table and becomes waste.
+export function recRelease(id: i32): void {
+  if (id < 0) return;
+  let refs = hw(id, RH_REFS) - 1;
+  hset(id, RH_REFS, refs);
+  if (refs > 0) return;
+  var prev = -1;
+  var c = getI32(bucketAddr(hw(id, RH_HASH)));
+  while (c >= 0 && c != id) {
+    prev = c;
+    c = hw(c, RH_NEXT);
+  }
+  if (c == id) {
+    if (prev < 0) {
+      setI32(bucketAddr(hw(id, RH_HASH)), hw(id, RH_NEXT));
+    } else {
+      hset(prev, RH_NEXT, hw(id, RH_NEXT));
+    }
+  }
+  records = records - 1;
+  waste = waste + RH_BYTES + ((hw(id, RH_SIZE) + 7) & -8);
+}
+
+export function recWaste(): i32 {
+  return waste;
+}
+
+export function recLive(): i32 {
+  return records;
+}
+
+// Whether compaction is due: waste over half the region.
+export function recCompactDue(): boolean {
+  return waste > 4096 && waste * 2 > regLen(R_CREC);
+}
+
+// Slides live records down over the waste. Returns nothing; recForward gives each old id's new one until the next
+// compaction, through RH_NEXT of the old header, so call it for every reference before recCompactFinish.
+export function recCompactPlan(): void {
+  var id = 0;
+  var to = 0;
+  let end = regLen(R_CREC);
+  while (id < end) {
+    let n = RH_BYTES + ((hw(id, RH_SIZE) + 7) & -8);
+    if (hw(id, RH_REFS) > 0) {
+      hset(id, RH_NEXT, to);
+      to = to + n;
+    }
+    id = id + n;
+  }
+}
+
+export function recForward(id: i32): i32 {
+  if (id < 0) return id;
+  return hw(id, RH_NEXT);
+}
+
+export function recCompactFinish(): void {
+  var id = 0;
+  var to = 0;
+  let end = regLen(R_CREC);
+  while (id < end) {
+    let n = RH_BYTES + ((hw(id, RH_SIZE) + 7) & -8);
+    if (hw(id, RH_REFS) > 0) {
+      memMove(regBase(R_CREC) + to, regBase(R_CREC) + id, n);
+      to = to + n;
+    }
+    id = id + n;
+  }
+  regClear(R_CREC);
+  regPush(R_CREC, to);
+  waste = 0;
+  rehash(buckets);
+}
+
+export function recReset(): void {
+  regClear(R_CREC);
+  regClear(R_CHASH);
+  buckets = 0;
+  records = 0;
+  waste = 0;
+}
+
+// ---- Reading ----
+
+// The R_CREC offset of record id's body.
+export function recBody(id: i32): i32 {
+  return id + RH_BYTES;
+}
+
+export function recRefs(id: i32): i32 {
+  return hw(id, RH_REFS);
+}
+
+function bodyWord(id: i32, off: i32): i32 {
+  return getI32(regBase(R_CREC) + id + RH_BYTES + off);
+}
+
+export function recSize(id: i32): i32 {
+  return bodyWord(id, RB_SIZE);
+}
+
+// The body-relative offset of longhand prop's value, or -1 when it is absent.
+export function recValue(id: i32, prop: i32): i32 {
+  if (id < 0) return -1;
+  let props = bodyWord(id, RB_PROPS);
+  if (prop < 0 || prop >= props) return -1;
+  let word = bodyWord(id, 16 + (prop >> 5) * 4);
+  let bit = 1 << (prop & 31);
+  if ((word & bit) == 0) return -1;
+  var index = popcnt(word & (bit - 1));
+  var w = 0;
+  while (w < (prop >> 5)) {
+    index = index + popcnt(bodyWord(id, 16 + w * 4));
+    w = w + 1;
+  }
+  let words = (props + 31) >> 5;
+  return bodyWord(id, 16 + words * 4 + index * 4);
+}
+
+@intrinsic('i32.popcnt')
+declare function popcnt(x: i32): i32;
+
+export function recCustomCount(id: i32): i32 {
+  if (id < 0) return 0;
+  return bodyWord(id, RB_CUSTOMS);
+}
+
+function customBase(id: i32): i32 {
+  let props = bodyWord(id, RB_PROPS);
+  return 16 + ((props + 31) >> 5) * 4 + bodyWord(id, RB_COUNT) * 4;
+}
+
+export function recCustomName(id: i32, i: i32): i32 {
+  return bodyWord(id, customBase(id) + i * 8);
+}
+
+// The body-relative offset of custom property i's V_UNPARSED value.
+export function recCustomValue(id: i32, i: i32): i32 {
+  return bodyWord(id, customBase(id) + i * 8 + 4);
+}
+
+// The index of custom property atom in record id, or -1.
+export function recCustomFind(id: i32, atom: i32): i32 {
+  if (id < 0) return -1;
+  var lo = 0;
+  var hi = recCustomCount(id);
+  while (lo < hi) {
+    let mid = (lo + hi) >> 1;
+    let a = recCustomName(id, mid);
+    if (a == atom) return mid;
+    if (a < atom) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return -1;
+}
+
+// Whether records a and b agree on longhand prop (both absent, or equal bytes).
+export function recSameProp(a: i32, b: i32, prop: i32): boolean {
+  let va = recValue(a, prop);
+  let vb = recValue(b, prop);
+  if (va < 0 || vb < 0) return va == vb;
+  return sameValue(a, va, b, vb);
+}
+
+function sameValue(a: i32, va: i32, b: i32, vb: i32): boolean {
+  let pa = regBase(R_CREC) + a + RH_BYTES + va;
+  let pb = regBase(R_CREC) + b + RH_BYTES + vb;
+  let kind = getI32(pa) & 0xff;
+  if (getI32(pa) != getI32(pb)) return false;
+  if (kind == V_LIST || kind == V_MATH) {
+    let n = getI32(pa + 4);
+    if (getI32(pb + 4) != n) return false;
+    var i = 0;
+    while (i < n) {
+      let ca = getI32(pa + 8 + i * 4);
+      let cb = getI32(pb + 8 + i * 4);
+      if (ca < 0 || cb < 0) {
+        if (ca != cb) return false;
+      } else if (!sameValue(a, ca, b, cb)) {
+        return false;
+      }
+      i = i + 1;
+    }
+    return true;
+  }
+  if (kind == V_FUNC) {
+    if (getI32(pa + 4) != getI32(pb + 4)) return false;
+    let ca = getI32(pa + 8);
+    let cb = getI32(pb + 8);
+    if (ca < 0 || cb < 0) return ca == cb;
+    return sameValue(a, ca, b, cb);
+  }
+  if (kind == V_MIX) {
+    let n = getI32(pa + 4);
+    if (getI32(pb + 4) != n) return false;
+    var i = 0;
+    while (i < n) {
+      if (!sameValue(a, getI32(pa + 8 + i * 16), b, getI32(pb + 8 + i * 16))) return false;
+      if (getI32(pa + 16 + i * 16) != getI32(pb + 16 + i * 16)) return false;
+      if (getI32(pa + 20 + i * 16) != getI32(pb + 20 + i * 16)) return false;
+      i = i + 1;
+    }
+    return true;
+  }
+  if (kind == V_LIGHT_DARK) {
+    return sameValue(a, getI32(pa + 4), b, getI32(pb + 4)) && sameValue(a, getI32(pa + 8), b, getI32(pb + 8));
+  }
+  let n = sizeOf(pa);
+  var i = 4;
+  while (i < n) {
+    if (getI32(pa + i) != getI32(pb + i)) return false;
+    i = i + 4;
+  }
+  return true;
+}
+
+// Whether records a and b have the same custom properties.
+export function recSameCustoms(a: i32, b: i32): boolean {
+  let n = recCustomCount(a);
+  if (n != recCustomCount(b)) return false;
+  var i = 0;
+  while (i < n) {
+    if (recCustomName(a, i) != recCustomName(b, i)) return false;
+    let va = regBase(R_CREC) + a + RH_BYTES + recCustomValue(a, i);
+    let vb = regBase(R_CREC) + b + RH_BYTES + recCustomValue(b, i);
+    let len = getI32(va + 4);
+    if (getI32(vb + 4) != len) return false;
+    var k = 0;
+    while (k < len) {
+      if (getU8(va + 8 + k) != getU8(vb + 8 + k)) return false;
+      k = k + 1;
+    }
+    i = i + 1;
+  }
+  return true;
+}

@@ -926,6 +926,37 @@ export function evalMedia(m: i32): i32 {
   return r;
 }
 
+// Whether media query list m reads the viewport: width, height, aspect-ratio, orientation or resolution. A host that
+// changes only those can skip restyling when no condition reads them.
+export function mediaViewport(m: i32): boolean {
+  var c = getI32(rec(m) + 4);
+  while (c >= 0) {
+    let cond = getI32(rec(getI32(rec(c))) + 12);
+    if (cond >= 0 && nodeViewport(cond)) return true;
+    c = getI32(rec(c) + 4);
+  }
+  return false;
+}
+
+function nodeViewport(n: i32): boolean {
+  let a = rec(n);
+  let kind = getI32(a);
+  if (kind == N_AND || kind == N_OR) {
+    var c = getI32(a + 4);
+    while (c >= 0) {
+      if (nodeViewport(getI32(rec(c)))) return true;
+      c = getI32(rec(c) + 4);
+    }
+    return false;
+  }
+  if (kind == N_NOT) return nodeViewport(getI32(a + 4));
+  if (kind == N_RANGE || kind == N_BOOL || kind == N_IDENT) {
+    let f = getI32(a + 4);
+    return f == F_WIDTH || f == F_HEIGHT || f == F_ASPECT || f == F_ORIENT || f == F_RES;
+  }
+  return false;
+}
+
 // ---- Container queries ----
 
 // Compiles tokens [first, end) as an @container prelude, a <container-query-list>: each <container-condition> is an

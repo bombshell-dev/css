@@ -74,9 +74,11 @@ export type Value =
 const decoder = new TextDecoder();
 
 /** Decodes the record at byte offset off in R_VAL. */
-export function decode(x: Probe, off: number): Value {
-	const base = x.region(R_VAL);
-	const view = new DataView(x.memory.buffer, base, x.regionLen(R_VAL));
+/** Decodes the value record at off in R_VAL, or in the bytes at `at` (a computed style record's body). */
+// oxlint-disable-next-line bombshell-dev/max-params -- (probe, offset) plus an optional place to read from.
+export function decode(x: Probe, off: number, at?: { base: number; len: number }): Value {
+	const base = at ? at.base : x.region(R_VAL);
+	const view = new DataView(x.memory.buffer, base, at ? at.len : x.regionLen(R_VAL));
 	const w = (o: number, i: number) => view.getInt32(o + i * 4, true);
 	const f = (o: number, b: number) => view.getFloat64(o + b, true);
 	const text = (o: number) =>

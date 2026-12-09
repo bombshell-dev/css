@@ -1,3 +1,5 @@
 # Vendored Web Platform Tests, kept byte-identical to upstream (test/wpt/README.md).
 test/wpt/
 test/html/serialize.ts
+# Vendored from @bomb.sh/tty, kept byte-identical (test/tty/README.md).
+test/tty/
