@@ -1,4 +1,4 @@
-import type { Token } from './token.ts';
+import type { Simple, StringValued, Token } from './token.ts';
 import { wasmBytes } from './wasm.ts';
 
 // The WebAssembly API's types live in the DOM lib, which a consumer type-checking this source for Node may not load.
@@ -69,7 +69,17 @@ function indexMap(css: string, bytes: number): Uint32Array | null {
 	return map;
 }
 
-// Record kinds, in engine/tokenizer.zena's K_* order.
+// Record kinds, in engine/tokenizer.zena's K_* order, and the kinds the decoder treats apart.
+const K_IDENT = 2;
+const K_FUNCTION = 3;
+const K_AT_KEYWORD = 4;
+const K_HASH = 5;
+const K_STRING = 6;
+const K_URL = 8;
+const K_DELIM = 10;
+const K_NUMBER = 11;
+const K_PERCENTAGE = 12;
+const K_DIMENSION = 13;
 const KINDS = [
 	'EOF',
 	'whitespace',
@@ -98,6 +108,30 @@ const KINDS = [
 	'}',
 ] as const;
 
+/**
+ * The number whose ASCII text is the length bytes of input at offset, and css from index start. Integers of up to 15
+ * digits are exact as doubles, so summing their digits gives what Number() would without making a string.
+ */
+function numberAt(
+	input: Uint8Array,
+	{ css, start, offset, length }: { css: string; start: number; offset: number; length: number },
+): number {
+	if (length <= 15) {
+		const end = offset + length;
+		let i = offset;
+		let c = input[i]!;
+		const negative = c === 45;
+		if (negative || c === 43) c = input[++i]!;
+		let value = 0;
+		while (i < end && c >= 48 && c <= 57) {
+			value = value * 10 + c - 48;
+			c = input[++i]!;
+		}
+		if (i === end) return negative ? -value : value;
+	}
+	return Number(css.slice(start, start + length));
+}
+
 /** The tokens of css, per CSS Syntax Level 3. Comments and EOF are not tokens. */
 export function tokenize(css: string): Token[] {
 	const x = instance();
@@ -117,47 +151,73 @@ export function tokenize(css: string): Token[] {
 			? css.slice(offset, offset + length)
 			: decoder.decode(input.subarray(offset, offset + length));
 
+	// Every record but EOF is a token, so the array starts at its final length.
 	const tokens: Token[] = [];
+	tokens.length = count - 1;
+	let n = 0;
 	for (let r = 0; r < (count - 1) * 6; r += 6) {
-		const type = KINDS[rec[r]! & 0xff]!;
+		const kind = rec[r]! & 0xff;
 		const flag = rec[r]! >> 8 === 1;
 		const start = at(rec[r + 1]!);
 		const end = at(rec[r + 2]!);
-		switch (type) {
-			case 'EOF':
-				break;
-			case 'ident':
-			case 'function':
-			case 'at-keyword':
-			case 'string':
-			case 'url':
-				tokens.push({ type, start, end, value: text(rec[r + 3]!, rec[r + 4]!) });
-				break;
-			case 'hash':
-				tokens.push({ type, start, end, value: text(rec[r + 3]!, rec[r + 4]!), id: flag });
-				break;
-			case 'delim':
-				tokens.push({ type, start, end, value: css[start]! });
-				break;
-			case 'number':
-				tokens.push({ type, start, end, value: Number(css.slice(start, end)), integer: !flag });
-				break;
-			case 'percentage':
-				tokens.push({ type, start, end, value: Number(css.slice(start, end - 1)) });
-				break;
-			case 'dimension':
-				tokens.push({
-					type,
+		switch (kind) {
+			case K_IDENT:
+			case K_FUNCTION:
+			case K_AT_KEYWORD:
+			case K_STRING:
+			case K_URL:
+				tokens[n++] = {
+					type: KINDS[kind] as StringValued['type'],
 					start,
 					end,
-					// The number is ASCII, so its UTF-16 length is its byte length.
-					value: Number(css.slice(start, start + rec[r + 5]!)),
+					value: text(rec[r + 3]!, rec[r + 4]!),
+				};
+				break;
+			case K_HASH:
+				tokens[n++] = { type: 'hash', start, end, value: text(rec[r + 3]!, rec[r + 4]!), id: flag };
+				break;
+			case K_DELIM:
+				tokens[n++] = { type: 'delim', start, end, value: css[start]! };
+				break;
+			case K_NUMBER:
+				tokens[n++] = {
+					type: 'number',
+					start,
+					end,
+					value: numberAt(input, {
+						css,
+						start,
+						offset: rec[r + 1]!,
+						length: rec[r + 2]! - rec[r + 1]!,
+					}),
+					integer: !flag,
+				};
+				break;
+			case K_PERCENTAGE:
+				tokens[n++] = {
+					type: 'percentage',
+					start,
+					end,
+					value: numberAt(input, {
+						css,
+						start,
+						offset: rec[r + 1]!,
+						length: rec[r + 2]! - rec[r + 1]! - 1,
+					}),
+				};
+				break;
+			case K_DIMENSION:
+				tokens[n++] = {
+					type: 'dimension',
+					start,
+					end,
+					value: numberAt(input, { css, start, offset: rec[r + 1]!, length: rec[r + 5]! }),
 					integer: !flag,
 					unit: text(rec[r + 3]!, rec[r + 4]!),
-				});
+				};
 				break;
 			default:
-				tokens.push({ type, start, end });
+				tokens[n++] = { type: KINDS[kind] as Simple['type'], start, end };
 		}
 	}
 	return tokens;

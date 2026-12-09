@@ -1,4 +1,38 @@
-// Slice E's static tables at T_TOKENIZER (engine/layout.zena). STUB: no tables yet. Replace this file with the
-// output of a generator built on scripts/gen/table.mjs.
+// Slice E's static tables at T_TOKENIZER (engine/layout.zena): the tokenizer's byte classes (CLASSES in
+// engine/tokenizer.zena). Filled by code from the tokenizer's own predicates, which is smaller than storing the
+// 256 bytes and keeps the rules written once.
+import { setU8 } from './mem.zena';
+import {
+  CLASSES, C_NAME, isIdentStart, isIdent, isWS, isDigit, K_IDENT, K_WHITESPACE, K_NUMBER, K_DELIM, K_COLON,
+  K_SEMICOLON, K_COMMA, K_LBRACKET, K_RBRACKET, K_LPAREN, K_RPAREN, K_LBRACE, K_RBRACE, COLON, SEMI, COMMA,
+  LBRACKET, RBRACKET, LPAREN, RPAREN, LBRACE, RBRACE, DASH, DOT, PLUS, HASH, DQ, SQ, AT, LT, BACKSLASH,
+} from './tokenizer.zena';
 
-export function loadChartable(): void {}
+// The kind consume dispatches on for byte c (C_KIND in engine/tokenizer.zena).
+function kindOf(c: i32): i32 {
+  if (isIdentStart(c)) return K_IDENT;
+  if (isWS(c)) return K_WHITESPACE;
+  if (isDigit(c)) return K_NUMBER;
+  if (c == COLON) return K_COLON;
+  if (c == SEMI) return K_SEMICOLON;
+  if (c == COMMA) return K_COMMA;
+  if (c == LBRACKET) return K_LBRACKET;
+  if (c == RBRACKET) return K_RBRACKET;
+  if (c == LPAREN) return K_LPAREN;
+  if (c == RPAREN) return K_RPAREN;
+  if (c == LBRACE) return K_LBRACE;
+  if (c == RBRACE) return K_RBRACE;
+  if (c == DASH || c == DOT || c == PLUS || c == HASH || c == DQ || c == SQ || c == AT || c == LT) return 0;
+  if (c == BACKSLASH) return 0;
+  return K_DELIM;
+}
+
+export function loadChartable(): void {
+  var c = 0;
+  while (c < 256) {
+    var k = kindOf(c);
+    if (isIdent(c)) k = k | C_NAME;
+    setU8(CLASSES + c, k);
+    c = c + 1;
+  }
+}
