@@ -46,12 +46,6 @@
 	"css/css-cascade/idlharness.html": [
 		"WPT harness completion"
 	],
-	"css/css-cascade/import-conditions.html": [
-		"layer(A.B) supports(font-format(opentype)) is a valid import condition",
-		"supports(font-format(opentype)) is a valid import condition",
-		"supports(font-format(woff)) is a valid import condition",
-		"supports(font-tech(color-COLRv1)) is a valid import condition"
-	],
 	"css/css-cascade/import-mime-type-quirks.html": [
 		"WPT harness completion"
 	],
@@ -70,12 +64,6 @@
 		"@keyframes override update with appended sheet 1",
 		"@keyframes override update with appended sheet 2",
 		"@keyframes unlayered overrides layered"
-	],
-	"css/css-cascade/parsing/supports-import-parsing.html": [
-		"@import \"nonexist.css\" supports(display:block); should be a valid supports() import rule",
-		"@import url(\"nonexist.css\") supports((display:flex)); should be a valid supports() import rule",
-		"@import url(\"nonexist.css\") supports(display:block); should be a valid supports() import rule",
-		"@import url(nonexist.css) supports(display:block); should be a valid supports() import rule"
 	],
 	"css/css-cascade/presentational-hints-rollback.html": [
 		"#tests > * 1",
@@ -928,10 +916,6 @@
 	],
 	"css/css-conditional/idlharness.html": [
 		"WPT harness completion"
-	],
-	"css/css-conditional/js/CSS-supports-L5.html": [
-		"font-format() function accepts a known format",
-		"font-tech() function accepts a known technology"
 	],
 	"css/css-conditional/js/supports-conditionText.html": [
 		"conditionText getter for @supports (color : red) or ( color:blue )"

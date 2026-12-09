@@ -265,7 +265,7 @@ function scrollValues(f: i32): String {
 
 // Keywords, matched ASCII case-insensitively by kwOf; KW_* is a word's index.
 let KW =
-  'all screen print not only and or layer infinite none selector min- max- initial inherit unset default revert revert-layer important style scroll-state at-rule revert-rule';
+  'all screen print not only and or layer infinite none selector min- max- initial inherit unset default revert revert-layer important style scroll-state at-rule revert-rule font-tech font-format';
 let KW_ALL: i32 = 0;
 let KW_SCREEN: i32 = 1;
 let KW_PRINT: i32 = 2;
@@ -286,6 +286,15 @@ let KW_STYLE: i32 = 20;
 let KW_SCROLL_STATE: i32 = 21;
 let KW_AT_RULE: i32 = 22;
 let KW_REVERT_RULE: i32 = 23;
+let KW_FONT_TECH: i32 = 24;
+let KW_FONT_FORMAT: i32 = 25;
+
+// The values font-tech() and font-format() accept (CSS Fonts 5 §font-tech-values and §font-format-values), as written in
+// @webref/css. The engine renders no fonts, so every recognized value counts as supported, as at-rule() takes every
+// at-rule it knows.
+let FONT_TECHS =
+  'features-opentype features-aat features-graphite color-colrv0 color-colrv1 color-svg color-sbix color-cbdt variations palettes incremental';
+let FONT_FORMATS = 'collection embedded-opentype opentype svg truetype woff woff2';
 
 // The at-rules this implementation accepts in some context, for at-rule() (CSS Conditional 5): the sheet's and the
 // nested ones, @page's margin rules and @font-feature-values' feature blocks. @charset isn't an at-rule.
@@ -1751,6 +1760,10 @@ function supInParens(): i32 {
     r = supSelector();
   } else if (fn == KW_AT_RULE) {
     r = supAtRule();
+  } else if (fn == KW_FONT_TECH) {
+    r = supFontWord(FONT_TECHS);
+  } else if (fn == KW_FONT_FORMAT) {
+    r = supFontWord(FONT_FORMATS);
   }
   lim = saveLim;
   pos = next;
@@ -1793,6 +1806,15 @@ function supAtRule(): i32 {
   trim();
   if (pos + 1 != lim || tokKind(pos) != K_AT_KEYWORD) return K3_FALSE;
   return k3(wordIn(AT_RULES, tokValAddr(pos), tokValLen(pos)) >= 0);
+}
+
+// font-tech(<font-tech>) and font-format(<font-format>): a single identifier in words. Anything else in the parentheses
+// is <general-enclosed>, so false: a <string> format names one of a UA's own legacy format strings, of which the engine
+// has none.
+function supFontWord(words: String): i32 {
+  trim();
+  if (pos + 1 != lim || tokKind(pos) != K_IDENT) return K3_FALSE;
+  return k3(wordIn(words, tokValAddr(pos), tokValLen(pos)) >= 0);
 }
 
 // selector(<complex-selector>): true when the contents compile as a selector list of exactly one selector.
