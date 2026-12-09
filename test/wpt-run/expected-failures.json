@@ -3,37 +3,10 @@
 		"CSSPositionTryRule.style.setProperty setting allowed and disallowed properties"
 	],
 	"css/css-anchor-position/parsing/position-try-fallbacks-computed.html": [
-		"Property position-try-fallbacks value 'flip-start --flop'",
-		"Property position-try-fallbacks value 'start start'",
-		"Property position-try-fallbacks value 'top left'"
+		"Property position-try-fallbacks value 'start start'"
 	],
 	"css/css-anchor-position/parsing/position-try-fallbacks-parsing.html": [
-		"e.style['position-try-fallbacks'] = \"flip-inline --foo\" should set the property value",
-		"e.style['position-try-fallbacks'] = \"flip-inline flip-start --foo\" should set the property value",
-		"e.style['position-try-fallbacks'] = \"flip-y --foo\" should set the property value",
-		"e.style['position-try-fallbacks'] = \"flip-y flip-start --foo\" should set the property value",
-		"e.style['position-try-fallbacks'] = \"start start\" should set the property value",
-		"e.style['position-try-fallbacks'] = \"top left\" should set the property value"
-	],
-	"css/css-anchor-position/parsing/position-visibility-computed.html": [
-		"Property position-visibility value 'anchor-valid no-overflow anchor-visible'",
-		"Property position-visibility value 'anchor-visible anchor-valid no-overflow'",
-		"Property position-visibility value 'anchor-visible anchor-valid'",
-		"Property position-visibility value 'anchor-visible no-overflow anchor-valid'",
-		"Property position-visibility value 'no-overflow anchor-valid anchor-visible'",
-		"Property position-visibility value 'no-overflow anchor-valid'",
-		"Property position-visibility value 'no-overflow anchor-visible anchor-valid'",
-		"Property position-visibility value 'no-overflow anchor-visible'"
-	],
-	"css/css-anchor-position/parsing/position-visibility-parsing.html": [
-		"e.style['position-visibility'] = \"anchor-valid no-overflow anchor-visible\" should set the property value",
-		"e.style['position-visibility'] = \"anchor-visible anchor-valid no-overflow\" should set the property value",
-		"e.style['position-visibility'] = \"anchor-visible anchor-valid\" should set the property value",
-		"e.style['position-visibility'] = \"anchor-visible no-overflow anchor-valid\" should set the property value",
-		"e.style['position-visibility'] = \"no-overflow anchor-valid anchor-visible\" should set the property value",
-		"e.style['position-visibility'] = \"no-overflow anchor-valid\" should set the property value",
-		"e.style['position-visibility'] = \"no-overflow anchor-visible anchor-valid\" should set the property value",
-		"e.style['position-visibility'] = \"no-overflow anchor-visible\" should set the property value"
+		"e.style['position-try-fallbacks'] = \"start start\" should set the property value"
 	],
 	"css/css-animations/parsing/animation-name-invalid.html": [
 		"e.style['animation-name'] = \"\\\"\\\"\" should not set the property value"
@@ -530,41 +503,6 @@
 		"System color doesn't compute to itself on box-shadow",
 		"System color doesn't compute to itself on column-rule-color",
 		"System color doesn't compute to itself on outline-color"
-	],
-	"css/css-color/system-color-consistency.html": [
-		"Property color value 'ButtonBorder' resolves to the same color as the border-color of a button (dark)",
-		"Property color value 'ButtonBorder' resolves to the same color as the border-color of a button (light)",
-		"Property color value 'ButtonBorder' resolves to the same color as the border-color of a color picker (dark)",
-		"Property color value 'ButtonBorder' resolves to the same color as the border-color of a color picker (light)",
-		"Property color value 'ButtonBorder' resolves to the same color as the border-color of a reset button (dark)",
-		"Property color value 'ButtonBorder' resolves to the same color as the border-color of a reset button (light)",
-		"Property color value 'ButtonBorder' resolves to the same color as the border-color of a submit button (dark)",
-		"Property color value 'ButtonBorder' resolves to the same color as the border-color of a submit button (light)",
-		"Property color value 'ButtonFace' resolves to the same color as the background-color of a button (dark)",
-		"Property color value 'ButtonFace' resolves to the same color as the background-color of a button (light)",
-		"Property color value 'ButtonFace' resolves to the same color as the background-color of a color picker (dark)",
-		"Property color value 'ButtonFace' resolves to the same color as the background-color of a color picker (light)",
-		"Property color value 'ButtonFace' resolves to the same color as the background-color of a reset button (dark)",
-		"Property color value 'ButtonFace' resolves to the same color as the background-color of a reset button (light)",
-		"Property color value 'ButtonFace' resolves to the same color as the background-color of a submit button (dark)",
-		"Property color value 'ButtonFace' resolves to the same color as the background-color of a submit button (light)",
-		"Property color value 'Field' resolves to the same color as the background-color of a date field (dark)",
-		"Property color value 'Field' resolves to the same color as the background-color of a date field (light)",
-		"Property color value 'Field' resolves to the same color as the background-color of a email field (dark)",
-		"Property color value 'Field' resolves to the same color as the background-color of a email field (light)",
-		"Property color value 'Field' resolves to the same color as the background-color of a number field (dark)",
-		"Property color value 'Field' resolves to the same color as the background-color of a number field (light)",
-		"Property color value 'Field' resolves to the same color as the background-color of a password field (dark)",
-		"Property color value 'Field' resolves to the same color as the background-color of a password field (light)",
-		"Property color value 'Field' resolves to the same color as the background-color of a text area (dark)",
-		"Property color value 'Field' resolves to the same color as the background-color of a text area (light)",
-		"Property color value 'Field' resolves to the same color as the background-color of a text field (dark)",
-		"Property color value 'Field' resolves to the same color as the background-color of a text field (light)",
-		"Property color value 'LinkText' has the same color as the color of an anchor element (dark)",
-		"Property color value 'LinkText' has the same color as the color of an anchor element (light)",
-		"Property color value 'Mark' has the same color as the background-color of a mark element (dark)",
-		"Property color value 'Mark' has the same color as the background-color of a mark element (light)",
-		"Property color value 'MarkText' has the same color as the color of a mark element (dark)"
 	],
 	"css/css-conditional/at-media-matches-001.html": [
 		"\"@media not all\" never matches"
@@ -1210,40 +1148,8 @@
 		"Property contain value 'size style layout paint'",
 		"Property contain value 'style layout paint'"
 	],
-	"css/css-contain/parsing/contain-valid.html": [
-		"e.style['contain'] = \"layout inline-size\" should set the property value",
-		"e.style['contain'] = \"layout paint style size\" should set the property value",
-		"e.style['contain'] = \"layout size\" should set the property value",
-		"e.style['contain'] = \"paint style\" should set the property value"
-	],
 	"css/css-content/parsing/content-computed.html": [
-		"Property content value 'conic-gradient(from 1.5708rad, red 0deg, blue calc(180deg - 10deg))'",
-		"Property content value 'counter(counter-name, DECIMAL) / \"alt text\"'",
-		"Property content value 'counter(counter-name, DECIMAL)'",
-		"Property content value 'counter(counter-name, dECiMaL) / \"alt text\"'",
-		"Property content value 'counter(counter-name, dECiMaL)'",
-		"Property content value 'counter(counter-name, symbols(symbolic \"a\")) / \"alt text\"'",
-		"Property content value 'counter(counter-name, symbols(symbolic \"a\"))'",
-		"Property content value 'counters(counter-name, \".\", DECIMAL) / \"alt text\"'",
-		"Property content value 'counters(counter-name, \".\", DECIMAL)'",
-		"Property content value 'counters(counter-name, \".\", dECiMaL) / \"alt text\"'",
-		"Property content value 'counters(counter-name, \".\", dECiMaL)'"
-	],
-	"css/css-content/parsing/content-valid.html": [
-		"e.style['content'] = \"counter(\\\\}) / \\\"alt text\\\"\" should set the property value",
-		"e.style['content'] = \"counter(\\\\})\" should set the property value",
-		"e.style['content'] = \"counter(counter-name, DECIMAL) / \\\"alt text\\\"\" should set the property value",
-		"e.style['content'] = \"counter(counter-name, DECIMAL)\" should set the property value",
-		"e.style['content'] = \"counter(counter-name, dECiMaL) / \\\"alt text\\\"\" should set the property value",
-		"e.style['content'] = \"counter(counter-name, dECiMaL)\" should set the property value",
-		"e.style['content'] = \"counter(counter-name, symbols(symbolic \\\"a\\\")) / \\\"alt text\\\"\" should set the property value",
-		"e.style['content'] = \"counter(counter-name, symbols(symbolic \\\"a\\\"))\" should set the property value",
-		"e.style['content'] = \"counters(\\\\}, \\\".\\\") / \\\"alt text\\\"\" should set the property value",
-		"e.style['content'] = \"counters(\\\\}, \\\".\\\")\" should set the property value",
-		"e.style['content'] = \"counters(counter-name, \\\".\\\", DECIMAL) / \\\"alt text\\\"\" should set the property value",
-		"e.style['content'] = \"counters(counter-name, \\\".\\\", DECIMAL)\" should set the property value",
-		"e.style['content'] = \"counters(counter-name, \\\".\\\", dECiMaL) / \\\"alt text\\\"\" should set the property value",
-		"e.style['content'] = \"counters(counter-name, \\\".\\\", dECiMaL)\" should set the property value"
+		"Property content value 'conic-gradient(from 1.5708rad, red 0deg, blue calc(180deg - 10deg))'"
 	],
 	"css/css-counter-styles/idlharness.html": [
 		"WPT harness completion"
@@ -2046,24 +1952,6 @@
 	"css/css-overflow/parsing/line-clamp-valid.html": [
 		"e.style['line-clamp'] = \"3 ellipsis auto -webkit-legacy\" should set the property value",
 		"e.style['line-clamp'] = \"3 ellipsis auto\" should set the property value"
-	],
-	"css/css-overflow/parsing/scroll-buttons-valid.html": [
-		"\"::scroll-button(block-end):disabled\" should be a valid selector",
-		"\"::scroll-button(block-end):enabled\" should be a valid selector",
-		"\"::scroll-button(block-start):disabled\" should be a valid selector",
-		"\"::scroll-button(block-start):enabled\" should be a valid selector",
-		"\"::scroll-button(down):disabled\" should be a valid selector",
-		"\"::scroll-button(down):enabled\" should be a valid selector",
-		"\"::scroll-button(inline-end):disabled\" should be a valid selector",
-		"\"::scroll-button(inline-end):enabled\" should be a valid selector",
-		"\"::scroll-button(inline-start):disabled\" should be a valid selector",
-		"\"::scroll-button(inline-start):enabled\" should be a valid selector",
-		"\"::scroll-button(left):disabled\" should be a valid selector",
-		"\"::scroll-button(left):enabled\" should be a valid selector",
-		"\"::scroll-button(right):disabled\" should be a valid selector",
-		"\"::scroll-button(right):enabled\" should be a valid selector",
-		"\"::scroll-button(up):disabled\" should be a valid selector",
-		"\"::scroll-button(up):enabled\" should be a valid selector"
 	],
 	"css/css-overflow/parsing/scroll-markers-invalid.tentative.html": [
 		"e.style['scroll-marker-group'] = \"links after\" should not set the property value",
@@ -3031,12 +2919,6 @@
 		"Property cursor value 'linear-gradient(200grad, red 10%, blue calc(75% - 2px)), auto'",
 		"Property cursor value 'radial-gradient(farthest-side at calc(5px + 10%), red, blue), pointer'"
 	],
-	"css/css-ui/parsing/cursor-valid.html": [
-		"e.style['cursor'] = \"light-dark(image-set(\\\"https://example.com/\\\" 1x), url(\\\"https://example.com/\\\")) 5 6, grab\" should set the property value",
-		"e.style['cursor'] = \"light-dark(url(\\\"https://example.com/light\\\"), url(\\\"https://example.com/dark\\\")) 5 6, grab\" should set the property value",
-		"e.style['cursor'] = \"light-dark(url(\\\"https://example.com/light\\\"), url(\\\"https://example.com/dark\\\")), pointer\" should set the property value",
-		"e.style['cursor'] = \"url(\\\"https://example.com/\\\"), light-dark(url(\\\"https://example.com/light\\\"), url(\\\"https://example.com/dark\\\")) 3 4, move\" should set the property value"
-	],
 	"css/css-ui/parsing/interactivity-computed.html": [
 		"CSS Animations: property <interactivity> from [auto] to [inert] at (0.5) should be [inert]",
 		"CSS Animations: property <interactivity> from [auto] to [inert] at (0.6) should be [inert]",
@@ -3055,12 +2937,6 @@
 		"Web Animations: property <interactivity> from [auto] to [inert] at (0.6) should be [inert]",
 		"Web Animations: property <interactivity> from [auto] to [inert] at (1) should be [inert]",
 		"Web Animations: property <interactivity> from [auto] to [inert] at (1.5) should be [inert]"
-	],
-	"css/css-ui/parsing/outline-color-computed.html": [
-		"auto computes to itself or to currentColor depending on the value of outline-style"
-	],
-	"css/css-ui/parsing/outline-width-computed.html": [
-		"Property outline-width value '2.5px'"
 	],
 	"css/css-values/animations/calc-interpolation.html": [
 		"WPT harness completion"
@@ -6864,9 +6740,6 @@
 		"100vb computes to 200px with vertical writing-mode",
 		"100vi computes to 100px with vertical writing-mode"
 	],
-	"css/css-variables/missing-closing-nested-fallback.html": [
-		"Variable substitution with missing closing parenthesis"
-	],
 	"css/css-variables/revert-rule-in-fallback.html": [
 		"var(--unknown, revert-rule) in custom property",
 		"var(--unknown, revert-rule) in longhand",
@@ -6969,38 +6842,17 @@
 	"css/css-variables/variable-presentation-attribute.html": [
 		"Testing 'alignment-baseline'.",
 		"Testing 'baseline-shift'.",
-		"Testing 'clip' on '#test4'.",
 		"Testing 'color-interpolation-filters'.",
 		"Testing 'fill'.",
 		"Testing 'flood-color'.",
 		"Testing 'font-family'.",
-		"Testing 'font-stretch'.",
 		"Testing 'glyph-orientation-vertical'.",
 		"Testing 'kerning'.",
 		"Testing 'lighting-color'.",
 		"Testing 'pointer-events'.",
 		"Testing 'stop-color'.",
 		"Testing 'stroke'.",
-		"Testing 'stroke-width' on '#box1'.",
-		"Testing 'stroke-width' on '#box2'.",
-		"Testing 'stroke-width' on '#box3'.",
 		"Testing 'writing-mode'."
-	],
-	"css/css-variables/variable-reference-name-substitution.html": [
-		"var() name comes from random-item()"
-	],
-	"css/css-variables/variable-reference-perspective-origin.html": [
-		"same var() for both values of perspective-origin",
-		"var() as both values of perspective-origin",
-		"var() as first value of perspective-origin",
-		"var() as first value with keyword",
-		"var() as second value of perspective-origin",
-		"var() as second value with keyword"
-	],
-	"css/css-variables/variable-substitution-shadow-properties.html": [
-		"box-shadow",
-		"box-shadow-with-comment",
-		"text-shadow"
 	],
 	"css/css-variables/variable-transitions-transition-property-all-before-value.html": [
 		"Verify CSS variable value after transition",

@@ -951,6 +951,8 @@ function pcAfter(pe: i32, id: i32, fn: boolean): boolean {
   if (pe >= PS_VIEW_TRANSITION_GROUP && pe <= PS_VIEW_TRANSITION_NEW) return id == PS_ONLY_CHILD;
   if (pe == PS_VIEW_TRANSITION) return false;
   if (pe == PS_SEARCH_TEXT) return id == PS_CURRENT;
+  // CSS Overflow 5 §3.1: ::scroll-button() takes :enabled and :disabled (whether its direction can be scrolled).
+  if (pe == PS_SCROLL_BUTTON && (id == PS_ENABLED || id == PS_DISABLED)) return true;
   return (INFO[id] & NI_UA) != 0 && !fn;
 }
 

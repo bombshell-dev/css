@@ -142,6 +142,14 @@ head, link, meta, script, style, title, template, area, base, basefont, datalist
 [hidden] { display: none; }
 table { display: table; }
 :focus-visible { outline: auto 1px; }
+:link { color: LinkText; }
+:visited { color: VisitedText; }
+:any-link:active { color: ActiveText; }
+mark { background-color: Mark; color: MarkText; }
+input, select, textarea { color: FieldText; background-color: Field; }
+button, input:is([type=button i], [type=submit i], [type=reset i], [type=color i]) {
+	color: ButtonText; background-color: ButtonFace; border-color: ButtonBorder;
+}
 `;
 
 // ---- Events ----

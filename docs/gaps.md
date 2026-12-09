@@ -108,9 +108,16 @@ viewport, math simplified, font-size, line-height, font-weight and border widths
   `overflow-clip-margin`, `background-size`, `background-repeat`, grid lines and track lists without empty `[]`.
   `grid-template-areas` rows are validated token by token (`<grid-area-string>`), but a rectangular grid of rows (every
   row the same length, named areas as rectangles) isn't checked. `line-clamp`, `max-lines` and `block-ellipsis` follow
-  the extract's grammars, which differ from WPT's (`ellipsis` and `auto` keywords), `caret-color: auto` and
-  `outline-color: auto` stay as specified, `::scroll-button()`, `@page` margin rules and `size`, `light-dark()` images
-  in `cursor`, and `display: grid-lanes` pairs (tentative) are not done. `background` resets `background-blend-mode`, as
+  the extract's grammars, which differ from WPT's (`ellipsis` and `auto` keywords; `line-clamp-valid` is itself
+  inconsistent about dropping `ellipsis`), `caret-color: auto` stays as specified (CSS UI 4: `auto` computes to `auto`),
+  and `@page` margin rules and `size` and `display: grid-lanes` pairs (tentative) are not done. `outline-color: auto`
+  computes to currentcolor unless `outline-style` is `auto`; `light-dark()` of `<url>`s is valid in `cursor`
+  (gradients aren't: UI 4 requires only `<url>` and `<url-set>`, and `cursor-invalid` rejects them); the
+  `canonical-order-outline-sub-properties` tests expect `invert` (dropped in UI 4) and the long form of the
+  shorthand's resolved value, where the engine serializes the shortest form as for every shorthand;
+  `position-area` serializes in the grammar's order, so `start start` isn't shortened (WPT's
+  `position-try-fallbacks` tests expect `start`); `conic-gradient(from 1.5708rad ...)` keeps 7 significant digits
+  (WPT expects 6). `background` resets `background-blend-mode`, as
   the extract says; WPT's `background-valid.html` doesn't expect it.
 - `transform` resolves to a matrix only when the transform list has no percentages, or the border box is known in px
   (width, height, padding and border all px); otherwise the list is kept.
@@ -191,7 +198,15 @@ Left:
 
 - Animations and transitions of registered custom properties (no animation engine).
 - `CSSPropertyRule` in the CSSOM: `@property` rules apply but aren't exposed as rule objects.
-- Registered `<url>` values aren't resolved against their sheet's URL.
+- Computed `<url>`s aren't made absolute, so registered `<url>` values aren't resolved against their sheet's URL
+  (`url-resolution`): the engine's value records don't carry the sheet a token came from, which `var()` substitution
+  would also have to keep.
+- System colors and `light-dark()` resolve in `src/cssom/computed.ts`, per element; an explicit `inherit` of a
+  non-inherited color property (`background-color: inherit`) copies the parent's unresolved keyword, so the child
+  resolves it in its own `color-scheme` (`system-color-compute`). The engine doesn't know `color-scheme`.
+- SVG presentation attributes are declarations of an origin below the author's (`engine/cascade-order.zena`); the
+  other tests of `variable-presentation-attribute` expect browsers' legacy defaults and values (`fill` as `black`,
+  `font-family` as `Times New Roman`, `before-edge`, `19deg`).
 - Registered `<color>` values keep `currentcolor`, `color-mix()` and relative colors as specified instead of
   resolving them.
 - `attr()` taint isn't tracked through animations or transitions.
