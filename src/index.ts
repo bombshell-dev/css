@@ -1,2 +1,33 @@
-export { InputSizeError, tokenize } from './engine.ts';
+export { tokenize } from './engine.ts';
 export type * from './token.ts';
+export {
+	StyleDocument,
+	type Environment,
+	type Origin,
+	type StyleDocumentOptions,
+	type StyleSheet,
+	type StyleSheetOptions,
+} from './document.ts';
+export type { ComputedStyle } from './computed.ts';
+export { serializeValue, type ColorSpace, type CssValue } from './values.ts';
+export {
+	Dirty,
+	loadTree,
+	NodeType,
+	State,
+	StoreError,
+	type Attribute,
+	type QuirksMode,
+	type SourceAttribute,
+	type Tree,
+	type TreeSink,
+	type TreeSource,
+} from './tree-source.ts';
+export {
+	InputSizeError,
+	PropertyError,
+	RecordError,
+	ResourceError,
+	SelectorError,
+	StyleSheetError,
+} from './errors.ts';

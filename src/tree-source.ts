@@ -1,5 +1,5 @@
 /* oxlint-disable bombshell-dev/max-params -- Tree's methods keep @bomb.sh/html's TreeSink signatures. */
-// The tree store (engine/source.zena) from JavaScript. Internal: the public API is slice I's. The store is the tree:
+// The tree store (engine/source.zena) from JavaScript, public through StyleDocument.tree. The store is the tree:
 // `Tree` writes it through calls shaped like @bomb.sh/html's TreeSink plus the DOM's mutations, `tree.source` reads
 // it back as a `TreeSource<number>` over node ids, and the matcher reads it in place. `loadTree` copies any other
 // TreeSource in. docs/tree-source.md proposes this to @bomb.sh/html.
@@ -197,6 +197,7 @@ export class StoreError extends Error {
 	readonly status: number;
 	constructor(status: number, what: string) {
 		super(`css: the tree store could not ${what} (${STATUS[status] ?? `status ${status}`})`);
+		this.name = 'StoreError';
 		this.status = status;
 	}
 }

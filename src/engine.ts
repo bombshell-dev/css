@@ -1,5 +1,9 @@
+import { InputSizeError } from './errors.ts';
 import type { Simple, StringValued, Token } from './token.ts';
+import type { StoreExports } from './tree-source.ts';
 import { wasmBytes } from './wasm.ts';
+
+export { InputSizeError } from './errors.ts';
 
 // The WebAssembly API's types live in the DOM lib, which a consumer type-checking this source for Node may not load.
 declare const WebAssembly: {
@@ -7,21 +11,48 @@ declare const WebAssembly: {
 	Instance: new (module: object, imports: object) => { readonly exports: unknown };
 };
 
-interface Exports {
-	memory: { readonly buffer: ArrayBuffer };
-	inbuf(cap: number): number;
+/**
+ * The shipping engine's ABI (engine/main.zena). Strings are UTF-8 at offsets from `inbuf`'s address. Calls that can
+ * fail return a negative status: 1 memory, 2 input, 3 node, 4 selector.
+ */
+export interface Exports extends Omit<StoreExports, 'storeResetProbe'> {
 	tokenize(len: number): number;
 	tokens(): number;
+	storeSeed(a: number, b: number, c: number, d: number): number;
+	storeReset(rootKind: number): number;
+	results(): number;
+	selectorMatches(len: number, node: number): number;
+	selectorClosest(len: number, node: number): number;
+	selectorQuery(len: number, root: number): number;
+	selectorQueryAll(len: number, root: number): number;
+	sheetAdd(len: number, origin: number): number;
+	sheetReplace(sheet: number, len: number): number;
+	sheetRemove(sheet: number): number;
+	env(): number;
+	viewportDependent(): number;
+	resolveInherited(prop: number, on: number): number;
+	update(): number;
+	compute(node: number): number;
+	recordOf(node: number): number;
+	recordAddr(rec: number): number;
+	recordSize(rec: number): number;
+	propertyCount(): number;
+	propertyName(prop: number): number;
+	propertyInherited(prop: number): number;
+	propertyInitial(prop: number): number;
+	values(): number;
+	atomAddr(atom: number): number;
+	atomLen(atom: number): number;
+	pack(rec: number): number;
+	packed(): number;
 }
 
-/** The engine's memory cannot hold the input. */
-export class InputSizeError extends Error {
-	/** The bytes the engine was asked to reserve. */
-	readonly bytes: number;
-	constructor(bytes: number) {
-		super(`css: the engine cannot hold ${bytes} bytes of input`);
-		this.bytes = bytes;
-	}
+let compiled: object | undefined;
+
+/** A new engine instance: its own memory, tree store, sheets and environment. The module compiles once. */
+export function instantiate(): Exports {
+	compiled ??= new WebAssembly.Module(wasmBytes());
+	return new WebAssembly.Instance(compiled, {}).exports as unknown as Exports;
 }
 
 const encoder = new TextEncoder();
@@ -29,13 +60,15 @@ const decoder = new TextDecoder();
 let engine: Exports | undefined;
 
 function instance(): Exports {
-	engine ??= new WebAssembly.Instance(new WebAssembly.Module(wasmBytes()), {})
-		.exports as unknown as Exports;
+	engine ??= instantiate();
 	return engine;
 }
 
 /** Writes css as UTF-8 at the engine's input buffer and returns the buffer's address and the length in bytes. */
-function write(x: Exports, css: string): [ptr: number, len: number] {
+export function write(
+	x: Pick<Exports, 'inbuf' | 'memory'>,
+	css: string,
+): [ptr: number, len: number] {
 	// UTF-8 takes at most 3 bytes per UTF-16 code unit.
 	const cap = css.length * 3;
 	const ptr = x.inbuf(cap);
