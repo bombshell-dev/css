@@ -33,7 +33,7 @@
 -webkit-user-select;-;auto;;auto | text | none | contain | all
 accent-color;i;auto;;auto | <color>
 align-content;-;normal;;normal | <baseline-position> | <content-distribution> | <overflow-position>? <content-position>
-align-items;-;normal;;normal | stretch | <baseline-position> | <overflow-position>? <self-position> | anchor-origin
+align-items;-;normal;;normal | stretch | <baseline-position> | <overflow-position>? [ normal | <self-position> ] | anchor-origin
 align-self;-;auto;;auto | <overflow-position>? [ normal | <self-position> ] | stretch | <baseline-position> | anchor-origin | anchor-center
 alignment-baseline;-;baseline;;baseline | <baseline-metric>
 all;-;;;initial | inherit | unset | revert | revert-layer | revert-rule
@@ -125,11 +125,11 @@ border-color;-;;4 border-top-color border-right-color border-bottom-color border
 border-end-end-radius;-;0;;<border-radius>
 border-end-start-radius;-;0;;<border-radius>
 border-image;-;;c border-image-source border-image-slice border-image-width border-image-outset border-image-repeat;<'border-image-source'> || <'border-image-slice'> [ / <'border-image-width'> | / <'border-image-width'>? / <'border-image-outset'> ]? || <'border-image-repeat'>
-border-image-outset;-;0;;[ <length [0,inf]> | <number [0,inf]> ]{1,4}
+border-image-outset;-;0;;[ <number [0,inf]> | <length [0,inf]> ]{1,4}
 border-image-repeat;-;stretch;;[ stretch | repeat | round | space ]{1,2}
 border-image-slice;-;100%;;[ <number [0,inf]> | <percentage [0,inf]> ]{1,4} && fill?
 border-image-source;-;none;;none | <image>
-border-image-width;-;1;;[ <length-percentage [0,inf]> | <number [0,inf]> | auto ]{1,4}
+border-image-width;-;1;;[ <number [0,inf]> | <length-percentage [0,inf]> | auto ]{1,4}
 border-inline;-;;- border-inline-start-width border-inline-start-style border-inline-start-color border-inline-end-width border-inline-end-style border-inline-end-color;<'border-block-start'>
 border-inline-clip;-;;- border-inline-start-clip border-inline-end-clip;<'border-top-clip'>
 border-inline-color;-;;2 border-inline-start-color border-inline-end-color;<'border-top-color'>{1,2}
@@ -283,7 +283,7 @@ cx;-;0;;<length-percentage>
 cy;-;0;;<length-percentage>
 d;-;none;;none | <string>
 direction;i;ltr;;ltr | rtl
-display;-;inline;;<display-outside> || <display-inside> | <display-listitem> | <display-internal> | <display-box> | <display-legacy> | grid-lanes | inline-grid-lanes | <display-outside> || [ <display-inside> | math ] | -webkit-box | -webkit-inline-box
+display;-;inline;;<display-outside> || <display-inside> | <display-listitem> | <display-internal> | <display-box> | <display-legacy> | grid-lanes | inline-grid-lanes | <display-outside> || [ <display-inside> | math ] | -webkit-box | -webkit-inline-box | -webkit-flex | -webkit-inline-flex
 dominant-baseline;i;auto;;auto | <baseline-metric>
 dynamic-range-limit;i;no-limit;;standard | no-limit | constrained | <dynamic-range-limit-mix()>
 empty-cells;i;show;;show | hide
@@ -367,8 +367,8 @@ grid-column-start;-;auto;;<grid-line>
 grid-row;-;;- grid-row-start grid-row-end;<grid-line> [ / <grid-line> ]?
 grid-row-end;-;auto;;<grid-line>
 grid-row-start;-;auto;;<grid-line>
-grid-template;-;;- grid-template-rows grid-template-columns grid-template-areas;none | <'grid-template-rows'> / <'grid-template-columns'> | [ <line-names>? <string> <track-size>? <line-names>? ]+ [ / <explicit-track-list> ]?
-grid-template-areas;-;none;;none | <string>+
+grid-template;-;;- grid-template-rows grid-template-columns grid-template-areas;none | <'grid-template-rows'> / <'grid-template-columns'> | [ <line-names>? <grid-area-string> <track-size>? <line-names>? ]+ [ / <explicit-track-list> ]?
+grid-template-areas;-;none;;none | <grid-area-string>+
 grid-template-columns;-;none;;none | <track-list> | <auto-track-list> | subgrid <line-name-list>?
 grid-template-rows;-;none;;none | <track-list> | <auto-track-list> | subgrid <line-name-list>?
 hanging-punctuation;i;none;;none | first || [ force-end | allow-end ] || last
@@ -409,7 +409,7 @@ interest-delay-start;i;normal;;normal | <time>
 interpolate-size;i;numeric-only;;numeric-only | allow-keywords
 isolation;-;auto;;<isolation-mode>
 justify-content;-;normal;;normal | <content-distribution> | <overflow-position>? [ <content-position> | left | right ]
-justify-items;-;legacy;;normal | stretch | <baseline-position> | <overflow-position>? [ <self-position> | left | right ] | legacy | legacy && [ left | right | center ] | anchor-origin
+justify-items;-;legacy;;normal | stretch | <baseline-position> | <overflow-position>? [ normal | <self-position> | left | right ] | legacy | legacy && [ left | right | center ] | anchor-origin
 justify-self;-;auto;;auto | <overflow-position>? [ normal | <self-position> | left | right ] | stretch | <baseline-position> | anchor-origin | anchor-center
 left;-;auto;;auto | <length-percentage> | <anchor()> | <anchor-size()>
 letter-spacing;i;normal;;normal | <length-percentage>
@@ -594,7 +594,7 @@ row-rule-visibility-items;-;normal;;all | around | between | normal
 row-rule-width;-;medium;;<line-width-list> | <auto-line-width-list>
 ruby-align;i;space-around;;start | center | space-between | space-around
 ruby-merge;i;separate;;separate | merge | auto
-ruby-overhang;i;auto;;auto | spaces
+ruby-overhang;i;auto;;auto | spaces | none
 ruby-position;i;alternate;;alternate || [ over | under ] | inter-character
 rule;-;;- column-rule-width column-rule-style column-rule-color row-rule-width row-rule-style row-rule-color;<'column-rule'>
 rule-break;-;;= column-rule-break row-rule-break;<'column-rule-break'>
@@ -710,19 +710,19 @@ text-decoration-style;-;solid;;solid | double | dotted | dashed | wavy
 text-decoration-thickness;-;auto;;auto | from-font | <length-percentage> | <line-width>
 text-emphasis;-;;c text-emphasis-style text-emphasis-color;<'text-emphasis-style'> || <'text-emphasis-color'>
 text-emphasis-color;i;currentcolor;;<color>
-text-emphasis-position;i;over right;;[ over | under ] && [ right | left ]?
+text-emphasis-position;i;over right;;auto | [ over | under ] && [ right | left ]?
 text-emphasis-skip;i;spaces punctuation;;spaces || punctuation || symbols || narrow
 text-emphasis-style;i;none;;none | [ filled | open ] || [ dot | circle | double-circle | triangle | sesame ] | <string>
 text-fit;i;none;;[ none | grow | shrink ] [ consistent | per-line | per-line-all ]? <percentage>?
 text-group-align;-;none;;none | start | end | left | right | center
 text-indent;i;0;;<length-percentage> && hanging? && each-line?
-text-justify;i;auto;;[ auto | none | inter-word | inter-character | ruby ] || no-compress
+text-justify;i;auto;;[ auto | none | inter-word | inter-character | ruby | distribute ] || no-compress
 text-orientation;i;mixed;;mixed | upright | sideways | sideways-right
 text-overflow;-;clip;;[ clip | ellipsis | <string> | fade | <fade()> ]{1,2}
 text-rendering;i;auto;;auto | optimizespeed | optimizelegibility | geometricprecision
 text-shadow;i;none;;none | <shadow>#
 text-size-adjust;i;auto;;auto | none | <percentage [0,inf]>
-text-spacing;i;;- text-spacing-trim text-autospace;none | auto | <spacing-trim> || <autospace>
+text-spacing;i;;- text-spacing-trim text-autospace;none | auto | <spacing-trim> || [ normal | <autospace> ]
 text-spacing-trim;i;normal;;<spacing-trim> | auto
 text-transform;i;none;;none | [ capitalize | uppercase | lowercase ] || full-width || full-size-kana | math-auto
 text-underline-offset;i;auto;;auto | <length-percentage>
@@ -990,7 +990,7 @@ zoom;-;1;;<number [0,inf]> | <percentage [0,inf]>
 <font-variant-css2>;;;;normal | small-caps
 <font-width-css3>;;;;normal | ultra-condensed | extra-condensed | condensed | semi-condensed | semi-expanded | expanded | extra-expanded | ultra-expanded
 <system-font-family-name>;;;;caption | icon | menu | message-box | small-caption | status-bar
-<font-family-name>;;;;<string> | <custom-ident>+
+<font-family-name>;;;;<string> | <custom-ident !serif !sans-serif !system-ui !cursive !fantasy !math !monospace !ui-serif !ui-sans-serif !ui-monospace !ui-rounded> <custom-ident>*
 <generic-font-family>;;;;<generic-font-script-specific> | <generic-font-complete> | <generic-font-incomplete>
 <generic-font-script-specific>;;;;generic( fangsong ) | generic( kai ) | generic( khmer-mul ) | generic( nastaliq )
 <generic-font-complete>;;;;serif | sans-serif | system-ui | cursive | fantasy | math | monospace
@@ -1015,7 +1015,7 @@ zoom;-;1;;<number [0,inf]> | <percentage [0,inf]>
 <track-size>;;;;<track-breadth> | minmax( <inflexible-breadth> , <track-breadth> ) | fit-content( <length-percentage [0,inf]> )
 <track-breadth>;;;;<length-percentage [0,inf]> | <flex [0,inf]> | min-content | max-content | auto
 <inflexible-breadth>;;;;<length-percentage [0,inf]> | min-content | max-content | auto
-<line-names>;;;;'[' <custom-ident>* ']'
+<line-names>;;;;'[' <custom-ident !span !auto>* ']'
 <explicit-track-list>;;;;[ <line-names>? <track-size> ]+ <line-names>?
 <track-list>;;;;[ <line-names>? [ <track-size> | <track-repeat> ] ]+ <line-names>?
 <track-repeat>;;;;repeat( <integer [1,inf]> , [ <line-names>? <track-size> ]+ <line-names>? )

@@ -3,8 +3,13 @@
 
 const hex = (c: number) => `\\${c.toString(16)} `;
 
+/** An identifier that starts with a letter and holds only letters, digits, hyphens and underscores. */
+const PLAIN_IDENT = /^[A-Za-z][A-Za-z0-9_-]*$/;
+
 /** CSSOM's serialize an identifier. */
 export function serializeIdent(s: string): string {
+	// Almost every identifier is plain: no escapes.
+	if (PLAIN_IDENT.test(s)) return s;
 	const cps = Array.from(s, (ch) => ch.codePointAt(0)!);
 	if (cps.length === 1 && cps[0] === 0x2d) return '\\-';
 	let out = '';

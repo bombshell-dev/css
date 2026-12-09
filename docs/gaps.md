@@ -64,8 +64,11 @@ viewport, math simplified, font-size, line-height, font-weight and border widths
 - Colors resolved as CSS Color 4 and 5 define, including `light-dark()` and `currentcolor`.
 - Font metrics: `ex`, `ch`, `ic` and `cap` use CSS Values 4's fallbacks (0.5em, 0.5em, 1em, 1em); writing modes are
   horizontal; container query units are small viewport units.
-- Computed rules that aren't written yet: display blockification (root, floats, absolute positioning), `overflow`
-  pairs, `background-position` keywords as percentages (`object-position` and the other `<position>` properties are
+- Display blockification (root, floats, absolute positioning, flex and grid items), the `overflow` pairs, `flex-start`
+  as `flow-start`, a bare `justify-items: legacy`, `box-shadow`'s omitted lengths and `scroll-marker-group`'s omitted
+  `links` are computed in `src/cssom/computed.ts` through `src/cssom/canonical.ts`; the engine's records, and so tty's
+  bytes, still hold the specified `display`.
+- Computed rules that aren't written yet: `background-position` keywords as percentages (`object-position` and the other `<position>` properties are
   done), `vertical-align`, and the property ranges that the grammar
   probe can't see (`span calc(-1)`).
 - Math that needs layout or animation: `calc-size()` and `interpolate-size` resolve only at used-value time; the `ch`
@@ -73,6 +76,15 @@ viewport, math simplified, font-size, line-height, font-weight and border widths
   its arguments are numbers (percentages there stay unresolved).
 - Resolved values that need layout: percentages, `auto` and intrinsic sizes of width, height, margins, paddings and
   insets; `transform` as a matrix; grid track lists.
+- Layout-family serialization (`src/cssom/canonical.ts`): `||` and `&&` components come out in the grammar's order
+  (`engine/values-grammar.zena`), then the shortest form: `display`, `grid-auto-flow`, `margin-trim`,
+  `overflow-clip-margin`, `background-size`, `background-repeat`, grid lines and track lists without empty `[]`.
+  `grid-template-areas` rows are validated token by token (`<grid-area-string>`), but a rectangular grid of rows (every
+  row the same length, named areas as rectangles) isn't checked. `line-clamp`, `max-lines` and `block-ellipsis` follow
+  the extract's grammars, which differ from WPT's (`ellipsis` and `auto` keywords), `caret-color: auto` and
+  `outline-color: auto` stay as specified, `::scroll-button()`, `@page` margin rules and `size`, `light-dark()` images
+  in `cursor`, and `display: grid-lanes` pairs (tentative) are not done. `background` resets `background-blend-mode`, as
+  the extract says; WPT's `background-valid.html` doesn't expect it.
 - `transform` resolves to a matrix only when the transform list has no percentages, or the border box is known in px
   (width, height, padding and border all px); otherwise the list is kept.
 - `color-layers()` parses and serializes, but its computed value (compositing the layers with the blend modes) isn't
@@ -85,6 +97,14 @@ viewport, math simplified, font-size, line-height, font-weight and border widths
 - Path data (`path()`, `shape()`, `offset-path`) serializes as absolute commands; `shape-outside: path()` isn't
   converted.
 - Measured by WPT's `*-computed.html` tests and `getComputedStyle` serialization.
+- Text and font properties (WPT css-fonts, css-text, css-text-decor, css-lists parsing) still open:
+  - `text-align: match-parent` computes from the parent's `text-align` and `direction`; `computedValue` has no parent
+    context.
+  - `font-size` of `<font size>` (a presentational hint) and `document.fonts.load()` (`font-size-adjust-computed`).
+  - Computed values with `cqw` outside a container read the small viewport; WPT's expectations for
+    `calc(... sign(2cqw - 10px) ...)` assume a viewport under 500px wide (`line-height`, `tab-size`, `font-weight`,
+    `font-style`, `font-feature-settings`, counters, `font-width`).
+  - `@font-face` descriptors and `@font-palette-values` are the CSSOM rules' work (src/cssom/rules.ts).
 
 ## 4. Shorthands
 
@@ -97,6 +117,15 @@ Left:
 - `random()` keyed by property in a shorthand takes each longhand's name, not the shorthand's.
 - The engine keeps longhands as written (`border-image-repeat: space space`), so serialization compares some of them
   by meaning (`sameLonghand`).
+
+### Serialization of `||` and `&&`
+
+A `||` or `&&` match puts its components in the grammar's order, not the written one (`engine/values-grammar.zena`,
+`inGrammarOrder`): `text-decoration-line: overline underline` is `underline overline`. The properties and types in
+`SOURCE_ORDER` (`scripts/gen/values.mjs`) keep the written order: `<try-tactic>` (Anchor Positioning 1 applies the
+flips in order) and `hanging-punctuation`, `image-resolution` and `word-space-transform` (WPT expects them as written;
+their specs say nothing). The rewrites the grammar doesn't give (default values left out, `font-feature-settings`
+maps, counter defaults, `palette-mix()` percentages) are in `src/cssom/text-values.ts`.
 
 ## 5. Logical and physical properties
 
