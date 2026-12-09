@@ -558,7 +558,8 @@ def(['scroll-timeline', 'view-timeline', 'pointer-timeline'], (p, lhs) => {
 function range(start: string, end: string): string {
 	const name = splitTop(start, ' ')[0]!;
 	const named = /^[a-z-]/i.test(name) && !/^calc\(|^-?\d/.test(name) && name !== 'normal';
-	if (named ? end === name : end === 'normal') return start;
+	// A bare 100% end is the same as `normal` (the longhands' defaults), which an unnamed start leaves out.
+	if (named ? end === name : end === 'normal' || end === '100%') return start;
 	return `${start} ${end}`;
 }
 

@@ -578,7 +578,8 @@ function randomKey(at: i32): i32 {
     if (tokKind(pos) != K_IDENT) return -1;
     let p = tokValAddr(pos);
     let n = tokValLen(pos);
-    if (n > 2 && getU8(p) == 45 && getU8(p + 1) == 45) {
+    // A <dashed-ident> is any ident starting with `--`, `--` itself included.
+    if (n >= 2 && getU8(p) == 45 && getU8(p + 1) == 45) {
       if (dashed >= 0) return -1;
       dashed = atomTok(pos);
     } else if (tokIs(pos, 'element-scoped')) {

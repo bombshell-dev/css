@@ -547,6 +547,9 @@ export function expandTransition(prop: i32, v: i32): void {
       }
       i = i + 1;
     }
+    // The first <time> is the duration, which can't be negative (Transitions 1 §2.2): `-1s -2s` is invalid, so it sets
+    // nothing, as an expansion that failed.
+    if (cell(l, 1) != CDV_INITIAL && negative(cell(l, 1))) return;
     l = l + 1;
   }
   putSlot(pTransProp, 0, n);
