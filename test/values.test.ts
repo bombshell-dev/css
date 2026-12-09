@@ -362,7 +362,12 @@ const CASES: [string, string, string | null][] = [
 	['width', 'inherit 1px', null],
 	['width', 'var(--w)', 'var(--w)'],
 	['width', 'calc(var(--w) + 1px)', 'calc(var(--w) + 1px)'],
-	['width', 'var(w)', null],
+	// CSS Variables 2: var()'s first argument is checked at computed-value time.
+	['width', 'var(w)', 'var(w)'],
+	['width', 'var(--w, a ! b)', null],
+	['width', 'var(--w, (!))', 'var(--w, (!))'],
+	['--x', 'var(--w, !)', null],
+	['--', 'a', null],
 	['width', 'env(safe-area-inset-left, 1px)', 'env(safe-area-inset-left, 1px)'],
 	['color', 'var(--a) var(--b)', 'var(--a) var(--b)'],
 	['--x', '', ''],

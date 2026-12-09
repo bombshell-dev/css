@@ -1,0 +1,470 @@
+// Slice H: packing a computed style record as @bomb.sh/tty property groups: the bytes an OP_OPEN_ELEMENT directive
+// carries after its id (tty's ops.ts pack(), at tty df5139d): a mask word, then each present group's words in a fixed
+// order. Little-endian, as the transfer encoding is.
+//
+//   mask    PROP_COLOR 0x200 (| PROP_COLOR_SYMBOLIC 0x400), PROP_LAYOUT 0x01, PROP_BG_COLOR 0x02 (| PROP_BG_SYMBOLIC
+//           0x100), PROP_CORNER_RADIUS 0x04, PROP_BORDER 0x08, PROP_CLIP 0x10, PROP_FLOATING 0x20, PROP_TRANSITION 0x40,
+//           PROP_CURSOR 0x80
+//   color   1 word: the color word
+//   layout  width axis, height axis (3 words each: type fit 0 / grow 1 / percent 2 / fixed 3, two f32s), padding
+//           (left | right << 8 | top << 16 | bottom << 24), gap | ttb << 16, alignX | alignY << 8
+//   bg      1 word
+//   radius  tl | tr << 8 | bl << 16 | br << 24
+//   border  widths (left | right << 8 | top << 16 | bottom << 24), then fg and bg words for top, right, bottom, left
+//   clip    horizontal | vertical << 8
+//   floating  f32 x, y, expand width, expand height; parent; attachTo | element point << 8 | parent point << 16 |
+//           capture mode << 24; clipTo | (zIndex & 0xffff) << 8
+//   transition  f32 duration, u16 property mask, u8 easing, u8 interactive
+//   cursor  the pointer shape's index
+//
+// Color words (tty's color-encoding spec): sRGB as ARGB (alpha << 24 | r << 16 | g << 8 | b, each channel
+// round(clamp(c) * 255)); a symbolic color as 0x80000000 | tag: palette 0x100 | n for `-ansi-*` (n 0-15),
+// fg-default 0x200 for canvastext, bg-default 0x400 for canvas, current 0x800 for currentcolor. The color group is left
+// out for currentcolor; border sides carry attribute words, which drop alpha from an sRGB color.
+//
+// packGroups writes whatever groups are set (packSet*), so tests can drive every group. packRecord maps a record the
+// way @bomb.sh/ui's layout.ts (ttyContainerOptions) maps its styles, with what tty's renderer spec names:
+// - color: `color` when present (an absent color inherits, which tty does itself).
+// - layout, only when one of these is not its default: flex-direction `column` is ttb; gap is row-gap for ttb, else
+//   column-gap (`normal` is 0); padding sides. Lengths pack only as whole px from 0 to 255 (others are 0: units need
+//   computed values). Width and height stay fit.
+// - border, when a side's style is `solid` and its width isn't zero (as ui: other styles draw nothing): widths are
+//   whole px from 1 to 255 as cells, and any other non-zero width (the initial `medium`, other units) 1 cell. Each
+//   drawn side's fg is its border color (currentcolor by default; an undrawn side's is currentcolor, as tty writes
+//   for a side it isn't given), its bg "keep".
+// - bg: background-color when present and not fully transparent (the renderer spec's element background).
+// - cursor: `cursor` when present and one of tty's pointer shapes (the CSS cursor keywords tty supports).
+// Corner radius, clip, floating and transition have no CSS mapping in ui or tty's specs, so packRecord never writes
+// them. Colors tty can't take (lab(), oklch(), color(), color-mix(), light-dark(), system colors other than canvas,
+// canvastext and `-ansi-*`) leave a color or bg group out, and a border side falls back to currentcolor.
+import { getU8, setU8, getI32, setI32, getF64 } from './mem.zena';
+import { regBase, regLen, regClear, regPush } from './region.zena';
+import { R_CREC, R_CPACK } from './layout.zena';
+import { atomAddr, atomLen } from './atoms.zena';
+import { V_NUM, V_KEYWORD, V_COLOR, U_NONE, U_PX } from './values-core.zena';
+import { CS_SRGB } from './values-color.zena';
+import { recBody, recValue } from './cascade-record.zena';
+import { pidOf, expandInit } from './cascade-expand.zena';
+
+// f64 to f32, rounding to nearest (wasm's f32.demote_f64).
+function demote(x: f64): f32 {
+  return x as f32;
+}
+
+@intrinsic('i32.reinterpret_f32')
+declare function f32bits(x: f32): i32;
+
+@intrinsic('f64.floor')
+declare function floor(x: f64): f64;
+
+@intrinsic('i32.trunc_sat_f64_s')
+declare function toInt(x: f64): i32;
+
+export let PROP_LAYOUT: i32 = 0x01;
+export let PROP_BG_COLOR: i32 = 0x02;
+export let PROP_CORNER_RADIUS: i32 = 0x04;
+export let PROP_BORDER: i32 = 0x08;
+export let PROP_CLIP: i32 = 0x10;
+export let PROP_FLOATING: i32 = 0x20;
+export let PROP_TRANSITION: i32 = 0x40;
+export let PROP_CURSOR: i32 = 0x80;
+export let PROP_BG_SYMBOLIC: i32 = 0x100;
+export let PROP_COLOR: i32 = 0x200;
+export let PROP_COLOR_SYMBOLIC: i32 = 0x400;
+
+export let SYMBOLIC: i32 = 0x80000000;
+let PALETTE: i32 = 0x100;
+let FG_DEFAULT: i32 = 0x200;
+let BG_DEFAULT: i32 = 0x400;
+let CURRENT: i32 = 0x800;
+let BG_KEEP: i32 = 0x40000000;
+
+// ---- Groups ----
+
+var groups: i32 = 0;
+var colorW: i32 = 0;
+var bgW: i32 = 0;
+var lay: FixedArray<i32> = new FixedArray<i32>(11, 0);
+var radiusW: i32 = 0;
+var borderW: FixedArray<i32> = new FixedArray<i32>(9, 0);
+var clipW: i32 = 0;
+var floatW: FixedArray<i32> = new FixedArray<i32>(7, 0);
+var transW: FixedArray<i32> = new FixedArray<i32>(2, 0);
+var cursorW: i32 = 0;
+
+export function packBegin(): void {
+  groups = 0;
+}
+
+// A color word, and whether it is symbolic (an opaque sRGB word has bit 31 set too, so the mask says which).
+// currentcolor leaves the group out, as tty does.
+export function packSetColor(word: i32, symbolic: boolean): void {
+  if (symbolic && word == (SYMBOLIC | CURRENT)) return;
+  colorW = word;
+  groups = groups | PROP_COLOR;
+  if (symbolic) groups = groups | PROP_COLOR_SYMBOLIC;
+}
+
+export function packSetBg(word: i32, symbolic: boolean): void {
+  bgW = word;
+  groups = groups | PROP_BG_COLOR;
+  if (symbolic) groups = groups | PROP_BG_SYMBOLIC;
+}
+
+// The two sizing axes: type (0 fit, 1 grow, 2 percent, 3 fixed) and two numbers (min and max, or value and 0).
+export function packSetSizing(wType: i32, wA: f64, wB: f64, hType: i32, hA: f64, hB: f64): void {
+  lay[0] = wType;
+  lay[1] = f32bits(demote(wA));
+  lay[2] = f32bits(demote(wB));
+  lay[3] = hType;
+  lay[4] = f32bits(demote(hA));
+  lay[5] = f32bits(demote(hB));
+  groups = groups | PROP_LAYOUT;
+}
+
+export function packSetLayout(left: i32, right: i32, top: i32, bottom: i32, gap: i32, ttb: i32, alignX: i32,
+  alignY: i32): void {
+  if ((groups & PROP_LAYOUT) == 0) packSetSizing(0, 0.0, 0.0, 0, 0.0, 0.0);
+  lay[6] = left | (right << 8) | (top << 16) | (bottom << 24);
+  var dir = 0;
+  if (ttb != 0) dir = 1;
+  lay[7] = gap | (dir << 16);
+  lay[8] = alignX | (alignY << 8);
+  groups = groups | PROP_LAYOUT;
+}
+
+export function packSetRadius(tl: i32, tr: i32, bl: i32, br: i32): void {
+  radiusW = tl | (tr << 8) | (bl << 16) | (br << 24);
+  groups = groups | PROP_CORNER_RADIUS;
+}
+
+export function packSetBorderWidths(left: i32, right: i32, top: i32, bottom: i32): void {
+  borderW[0] = left | (right << 8) | (top << 16) | (bottom << 24);
+  groups = groups | PROP_BORDER;
+}
+
+// Side s (0 top, 1 right, 2 bottom, 3 left): its fg and bg attribute words.
+export function packSetBorderSide(s: i32, fg: i32, bg: i32): void {
+  borderW[1 + s * 2] = fg;
+  borderW[2 + s * 2] = bg;
+}
+
+export function packSetClip(h: i32, v: i32): void {
+  var x = 0;
+  if (h != 0) x = 1;
+  var y = 0;
+  if (v != 0) y = 1;
+  clipW = x | (y << 8);
+  groups = groups | PROP_CLIP;
+}
+
+export function packSetFloating(x: f64, y: f64, ew: f64, eh: f64, parent: i32, attach: i32, clip: i32): void {
+  floatW[0] = f32bits(demote(x));
+  floatW[1] = f32bits(demote(y));
+  floatW[2] = f32bits(demote(ew));
+  floatW[3] = f32bits(demote(eh));
+  floatW[4] = parent;
+  floatW[5] = attach;
+  floatW[6] = clip;
+  groups = groups | PROP_FLOATING;
+}
+
+export function packSetTransition(duration: f64, pmask: i32, easing: i32, interactive: i32): void {
+  transW[0] = f32bits(demote(duration));
+  var i = 0;
+  if (interactive != 0) i = 1;
+  transW[1] = (pmask & 0xffff) | ((easing & 0xff) << 16) | (i << 24);
+  groups = groups | PROP_TRANSITION;
+}
+
+export function packSetCursor(index: i32): void {
+  cursorW = index;
+  groups = groups | PROP_CURSOR;
+}
+
+function put(w: i32): void {
+  setI32(regPush(R_CPACK, 4), w);
+}
+
+// Writes the mask and the set groups into R_CPACK. Returns the byte length.
+export function packGroups(): i32 {
+  regClear(R_CPACK);
+  put(groups);
+  if ((groups & PROP_COLOR) != 0) put(colorW);
+  if ((groups & PROP_LAYOUT) != 0) {
+    var i = 0;
+    while (i < 9) {
+      put(lay[i]);
+      i = i + 1;
+    }
+  }
+  if ((groups & PROP_BG_COLOR) != 0) put(bgW);
+  if ((groups & PROP_CORNER_RADIUS) != 0) put(radiusW);
+  if ((groups & PROP_BORDER) != 0) {
+    var b = 0;
+    while (b < 9) {
+      put(borderW[b]);
+      b = b + 1;
+    }
+  }
+  if ((groups & PROP_CLIP) != 0) put(clipW);
+  if ((groups & PROP_FLOATING) != 0) {
+    var f = 0;
+    while (f < 7) {
+      put(floatW[f]);
+      f = f + 1;
+    }
+  }
+  if ((groups & PROP_TRANSITION) != 0) {
+    put(transW[0]);
+    put(transW[1]);
+  }
+  if ((groups & PROP_CURSOR) != 0) put(cursorW);
+  return regLen(R_CPACK);
+}
+
+// ---- From a record ----
+
+var ids: FixedArray<i32> = new FixedArray<i32>(0, 0);
+let I_COLOR: i32 = 0;
+let I_FLEX_DIR: i32 = 1;
+let I_ROW_GAP: i32 = 2;
+let I_COL_GAP: i32 = 3;
+let I_PAD: i32 = 4; // top right bottom left
+let I_BSTYLE: i32 = 8; // top right bottom left
+let I_BWIDTH: i32 = 12;
+let I_BCOLOR: i32 = 16;
+let I_BG: i32 = 20;
+let I_CURSOR: i32 = 21;
+
+function idsInit(): void {
+  if (ids.length > 0) return;
+  expandInit();
+  ids = new FixedArray<i32>(22, -1);
+  ids[I_COLOR] = pidOf('color');
+  ids[I_FLEX_DIR] = pidOf('flex-direction');
+  ids[I_ROW_GAP] = pidOf('row-gap');
+  ids[I_COL_GAP] = pidOf('column-gap');
+  ids[I_PAD] = pidOf('padding-top');
+  ids[I_PAD + 1] = pidOf('padding-right');
+  ids[I_PAD + 2] = pidOf('padding-bottom');
+  ids[I_PAD + 3] = pidOf('padding-left');
+  ids[I_BSTYLE] = pidOf('border-top-style');
+  ids[I_BSTYLE + 1] = pidOf('border-right-style');
+  ids[I_BSTYLE + 2] = pidOf('border-bottom-style');
+  ids[I_BSTYLE + 3] = pidOf('border-left-style');
+  ids[I_BWIDTH] = pidOf('border-top-width');
+  ids[I_BWIDTH + 1] = pidOf('border-right-width');
+  ids[I_BWIDTH + 2] = pidOf('border-bottom-width');
+  ids[I_BWIDTH + 3] = pidOf('border-left-width');
+  ids[I_BCOLOR] = pidOf('border-top-color');
+  ids[I_BCOLOR + 1] = pidOf('border-right-color');
+  ids[I_BCOLOR + 2] = pidOf('border-bottom-color');
+  ids[I_BCOLOR + 3] = pidOf('border-left-color');
+  ids[I_BG] = pidOf('background-color');
+  ids[I_CURSOR] = pidOf('cursor');
+}
+
+var rec: i32 = -1;
+
+function vaddr(v: i32): i32 {
+  return regBase(R_CREC) + recBody(rec) + v;
+}
+
+function kind(v: i32): i32 {
+  return getI32(vaddr(v)) & 0xff;
+}
+
+// Whether the value at v is keyword s.
+function kw(v: i32, s: String): boolean {
+  if (v < 0 || kind(v) != V_KEYWORD) return false;
+  let a = getI32(vaddr(v) + 4);
+  let n = atomLen(a);
+  if (n != s.length) return false;
+  let p = atomAddr(a);
+  var k = 0;
+  while (k < n) {
+    if (getU8(p + k) != s.getByteAt(k)) return false;
+    k = k + 1;
+  }
+  return true;
+}
+
+// The value at v as whole px from 0 to 255 (0 for anything else).
+function px(v: i32): i32 {
+  if (v < 0 || kind(v) != V_NUM) return 0;
+  let unit = (getI32(vaddr(v)) >> 8) & 0xff;
+  let x = getF64(vaddr(v) + 8);
+  if (unit != U_PX && !(unit == U_NONE && x == 0.0)) return 0;
+  if (x < 0.0 || x > 255.0 || floor(x) != x) return 0;
+  return toInt(x);
+}
+
+// The cells a border side of width v takes: whole px from 1 to 255 as they are (ui packs a width as its number),
+// zero as 0, and any other width (thin, medium, thick, other units) as 1.
+function borderCells(v: i32): i32 {
+  if (v < 0) return 1;
+  if (kind(v) != V_NUM) return 1;
+  let x = getF64(vaddr(v) + 8);
+  if (x == 0.0) return 0;
+  let p = px(v);
+  if (p > 0) return p;
+  return 1;
+}
+
+function channel(x: f64): i32 {
+  var c = x;
+  if (c < 0.0) c = 0.0;
+  if (c > 1.0) c = 1.0;
+  return toInt(floor(c * 255.0 + 0.5));
+}
+
+var colorOk: boolean = false;
+var colorSym: boolean = false;
+
+// The color word of the color at v; colorOk false when tty can't take it, colorSym true for a symbolic one.
+function colorWord(v: i32): i32 {
+  colorOk = true;
+  colorSym = true;
+  let k = kind(v);
+  if (k == V_COLOR) {
+    let a = vaddr(v);
+    if (((getI32(a) >> 8) & 0xff) != CS_SRGB) {
+      colorOk = false;
+      return 0;
+    }
+    colorSym = false;
+    return (channel(getF64(a + 32)) << 24) | (channel(getF64(a + 8)) << 16) | (channel(getF64(a + 16)) << 8) |
+      channel(getF64(a + 24));
+  }
+  if (kw(v, 'currentcolor')) return SYMBOLIC | CURRENT;
+  if (kw(v, 'canvas')) return SYMBOLIC | BG_DEFAULT;
+  if (kw(v, 'canvastext')) return SYMBOLIC | FG_DEFAULT;
+  if (k == V_KEYWORD) {
+    let n = ansiIndex(getI32(vaddr(v) + 4));
+    if (n >= 0) return SYMBOLIC | PALETTE | n;
+  }
+  colorOk = false;
+  return 0;
+}
+
+let ANSI: String = 'black red green yellow blue magenta cyan white ';
+
+// The palette index of an `-ansi-*` keyword, or -1.
+function ansiIndex(a: i32): i32 {
+  let p = atomAddr(a);
+  var n = atomLen(a);
+  if (n < 7 || getU8(p) != 45 || getU8(p + 1) != 97 || getU8(p + 5) != 45) return -1;
+  var q = p + 6;
+  n = n - 6;
+  var base = 0;
+  if (n > 7 && getU8(q) == 98 && getU8(q + 6) == 45) {
+    // bright-
+    base = 8;
+    q = q + 7;
+    n = n - 7;
+  }
+  var idx = 0;
+  var i = 0;
+  while (i < ANSI.length) {
+    var j = i;
+    while (ANSI.getByteAt(j) != 32) j = j + 1;
+    if (j - i == n) {
+      var k = 0;
+      while (k < n && getU8(q + k) == ANSI.getByteAt(i + k)) k = k + 1;
+      if (k == n) return base + idx;
+    }
+    idx = idx + 1;
+    i = j + 1;
+  }
+  return -1;
+}
+
+// The attribute word a border side or text bg carries: alpha dropped from sRGB, so bit 31 marks a symbolic one.
+function attrWord(w: i32, symbolic: boolean): i32 {
+  if (symbolic) return w;
+  return w & 0x00ffffff;
+}
+
+let SHAPES: String =
+  'default none context-menu help pointer progress wait cell crosshair text vertical-text alias copy move no-drop ' +
+    'not-allowed grab grabbing e-resize n-resize ne-resize nw-resize s-resize se-resize sw-resize w-resize ' +
+    'ew-resize ns-resize nesw-resize nwse-resize zoom-in zoom-out ';
+
+function cursorIndex(v: i32): i32 {
+  if (v < 0 || kind(v) != V_KEYWORD) return -1;
+  let a = getI32(vaddr(v) + 4);
+  let p = atomAddr(a);
+  let n = atomLen(a);
+  var idx = 0;
+  var i = 0;
+  while (i < SHAPES.length) {
+    var j = i;
+    while (SHAPES.getByteAt(j) != 32) j = j + 1;
+    if (j - i == n) {
+      var k = 0;
+      while (k < n && getU8(p + k) == SHAPES.getByteAt(i + k)) k = k + 1;
+      if (k == n) return idx;
+    }
+    idx = idx + 1;
+    i = j + 1;
+  }
+  return -1;
+}
+
+// Packs record r's groups into R_CPACK and returns the byte length.
+export function packRecord(r: i32): i32 {
+  idsInit();
+  rec = r;
+  packBegin();
+  let color = recValue(r, ids[I_COLOR]);
+  if (color >= 0) {
+    let w = colorWord(color);
+    if (colorOk) packSetColor(w, colorSym);
+  }
+  let ttb = kw(recValue(r, ids[I_FLEX_DIR]), 'column');
+  var gapV = recValue(r, ids[I_COL_GAP]);
+  if (ttb) gapV = recValue(r, ids[I_ROW_GAP]);
+  let gap = px(gapV);
+  let pt = px(recValue(r, ids[I_PAD]));
+  let pr = px(recValue(r, ids[I_PAD + 1]));
+  let pb = px(recValue(r, ids[I_PAD + 2]));
+  let pl = px(recValue(r, ids[I_PAD + 3]));
+  if (ttb || gap != 0 || pt != 0 || pr != 0 || pb != 0 || pl != 0) {
+    var t = 0;
+    if (ttb) t = 1;
+    packSetLayout(pl, pr, pt, pb, gap, t, 0, 0);
+  }
+  let bg = recValue(r, ids[I_BG]);
+  if (bg >= 0) {
+    let w = colorWord(bg);
+    if (colorOk && (colorSym || (w >>> 24) != 0)) packSetBg(w, colorSym);
+  }
+  var widths = new FixedArray<i32>(4, 0);
+  var any = false;
+  var s = 0;
+  while (s < 4) {
+    if (kw(recValue(r, ids[I_BSTYLE + s]), 'solid')) {
+      widths[s] = borderCells(recValue(r, ids[I_BWIDTH + s]));
+      if (widths[s] != 0) any = true;
+    }
+    s = s + 1;
+  }
+  if (any) {
+    packSetBorderWidths(widths[3], widths[1], widths[0], widths[2]);
+    s = 0;
+    while (s < 4) {
+      var fg = SYMBOLIC | CURRENT;
+      let c = recValue(r, ids[I_BCOLOR + s]);
+      if (c >= 0 && widths[s] != 0) {
+        let w = colorWord(c);
+        if (colorOk) fg = attrWord(w, colorSym);
+      }
+      packSetBorderSide(s, fg, BG_KEEP);
+      s = s + 1;
+    }
+  }
+  let cursor = cursorIndex(recValue(r, ids[I_CURSOR]));
+  if (cursor >= 0) packSetCursor(cursor);
+  return packGroups();
+}

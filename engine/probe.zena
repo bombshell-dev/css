@@ -36,6 +36,17 @@ import {
   propertyId, compileValue, parseNumber, declSupported, initialValue, propCount, propInherited, propName,
 } from './values.zena';
 import { flatten } from './flatten.zena';
+import { sheetAdd, sheetReplace, sheetRemove, sheetsClear } from './cascade-sheets.zena';
+import {
+  cascadeResolve, cascadeUpdate, cascadeFull, cascadeCompute, cascadeReset, cascadeViewport, recOf,
+} from './cascade.zena';
+import {
+  recBody, recSize, recValue, recCustomCount, recCustomName, recCustomValue, recLive, recWaste,
+} from './cascade-record.zena';
+import {
+  packRecord, packBegin, packSetColor, packSetBg, packSetSizing, packSetLayout, packSetRadius, packSetBorderWidths,
+  packSetBorderSide, packSetClip, packSetFloating, packSetTransition, packSetCursor, packGroups,
+} from './pack.zena';
 
 // ---- Shared ----
 
@@ -748,6 +759,193 @@ export function probeRiDependsOnAttr(p: i32, n: i32): i32 {
 export function probeRiMatches(node: i32, scope: i32): i32 {
   return try {
     riMatches(node, scope)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// ---- Slice H: cascade and computed styles ----
+
+// Parses the len input bytes as a stylesheet of origin (0 user-agent, 1 user, 2 author) and appends it. Returns its id.
+export function cascadeSheetAdd(len: i32, origin: i32): i32 {
+  if (!inputFits(len)) return -ST_INPUT;
+  return try {
+    sheetAdd(len, origin)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function cascadeSheetReplace(s: i32, len: i32): i32 {
+  if (!inputFits(len)) return -ST_INPUT;
+  return try {
+    sheetReplace(s, len);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function cascadeSheetRemove(s: i32): i32 {
+  sheetRemove(s);
+  return 0;
+}
+
+export function cascadeSheetsClear(): i32 {
+  sheetsClear();
+  return 0;
+}
+
+export function cascadeResolveProp(prop: i32, on: i32): i32 {
+  cascadeResolve(prop, on);
+  return 0;
+}
+
+// Brings every record up to date; returns how many elements were recomputed.
+export function cascadeUpdateProbe(): i32 {
+  return try {
+    cascadeUpdate()
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function cascadeFullProbe(): i32 {
+  return try {
+    cascadeFull()
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function cascadeComputeProbe(node: i32): i32 {
+  return try {
+    cascadeCompute(node)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function cascadeResetProbe(): i32 {
+  cascadeReset();
+  return 0;
+}
+
+export function cascadeViewportProbe(): i32 {
+  return if (cascadeViewport()) 1 else 0;
+}
+
+// Node node's record (-1 for none).
+export function cascadeRecordOf(node: i32): i32 {
+  return recOf(node);
+}
+
+// Record rec's body as an offset into region R_CREC, its size, and longhand prop's body-relative value offset.
+export function cascadeRecordBody(rec: i32): i32 {
+  return recBody(rec);
+}
+
+export function cascadeRecordSize(rec: i32): i32 {
+  return recSize(rec);
+}
+
+export function cascadeRecordValue(rec: i32, prop: i32): i32 {
+  return recValue(rec, prop);
+}
+
+export function cascadeCustomCount(rec: i32): i32 {
+  return recCustomCount(rec);
+}
+
+export function cascadeCustomName(rec: i32, i: i32): i32 {
+  return recCustomName(rec, i);
+}
+
+export function cascadeCustomValue(rec: i32, i: i32): i32 {
+  return recCustomValue(rec, i);
+}
+
+export function cascadeRecordsLive(): i32 {
+  return recLive();
+}
+
+export function cascadeRecordWaste(): i32 {
+  return recWaste();
+}
+
+// Packs record rec as tty property groups into region R_CPACK; returns the byte length.
+export function packRecordProbe(rec: i32): i32 {
+  return try {
+    packRecord(rec)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function packBeginProbe(): i32 {
+  packBegin();
+  return 0;
+}
+
+export function packColorProbe(word: i32, symbolic: i32): i32 {
+  packSetColor(word, symbolic != 0);
+  return 0;
+}
+
+export function packBgProbe(word: i32, symbolic: i32): i32 {
+  packSetBg(word, symbolic != 0);
+  return 0;
+}
+
+export function packSizingProbe(wType: i32, wA: f64, wB: f64, hType: i32, hA: f64, hB: f64): i32 {
+  packSetSizing(wType, wA, wB, hType, hA, hB);
+  return 0;
+}
+
+export function packLayoutProbe(left: i32, right: i32, top: i32, bottom: i32, gap: i32, ttb: i32, alignX: i32,
+  alignY: i32): i32 {
+  packSetLayout(left, right, top, bottom, gap, ttb, alignX, alignY);
+  return 0;
+}
+
+export function packRadiusProbe(tl: i32, tr: i32, bl: i32, br: i32): i32 {
+  packSetRadius(tl, tr, bl, br);
+  return 0;
+}
+
+export function packBorderProbe(left: i32, right: i32, top: i32, bottom: i32): i32 {
+  packSetBorderWidths(left, right, top, bottom);
+  return 0;
+}
+
+export function packBorderSideProbe(s: i32, fg: i32, bg: i32): i32 {
+  packSetBorderSide(s, fg, bg);
+  return 0;
+}
+
+export function packClipProbe(h: i32, v: i32): i32 {
+  packSetClip(h, v);
+  return 0;
+}
+
+export function packFloatingProbe(x: f64, y: f64, ew: f64, eh: f64, parent: i32, attach: i32, clip: i32): i32 {
+  packSetFloating(x, y, ew, eh, parent, attach, clip);
+  return 0;
+}
+
+export function packTransitionProbe(duration: f64, pmask: i32, easing: i32, interactive: i32): i32 {
+  packSetTransition(duration, pmask, easing, interactive);
+  return 0;
+}
+
+export function packCursorProbe(index: i32): i32 {
+  packSetCursor(index);
+  return 0;
+}
+
+export function packGroupsProbe(): i32 {
+  return try {
+    packGroups()
   } catch (e) {
     -statusOf(e)
   };

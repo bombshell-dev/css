@@ -1,0 +1,412 @@
+// Slice H: the cascade's stylesheets. The host adds sheets in document order, each with its origin (user-agent,
+// user, author); the cascade's order is the sheet list's order, and a replaced sheet keeps its place.
+//
+// Adding a sheet parses and flattens it (flattenAppend: its rules, selectors, conditions and values append to R_FLAT,
+// R_SEL, R_COND and R_VAL) and writes one rule record per flat rule into R_CRULE, with its declarations expanded into
+// longhands (engine/cascade-expand.zena) in R_CDECL: the normal ones, then the !important ones, each in source order.
+// Removing or replacing a sheet leaves its old records behind as waste; sheetsClear empties every compiled region.
+//
+// Any change to the list marks the sheets changed, and the next cascade pass rebuilds what spans sheets:
+// - layer order, per origin across its sheets (CSS Cascade 5 6.4): layers with the same name under the same parent
+//   are one layer, ordered by first appearance; a layer's sublayers come before its own rules, and unlayered rules
+//   after every layer. A rule's normal sort key is tier << 18 | rank, its important key reverses both (tier 5 -
+//   origin, 0xffff - rank), so one integer compare orders origin, importance and layer.
+// - the rule index (engine/ruleindex.zena), every live rule's selector list with the flat rule as payload, and R_CENT
+//   mapping each index entry back to its rule record;
+// - each rule's global order and whether its conditions apply: every enclosing @media must be true against ENV, and
+//   an enclosing @container is unknown (there is no layout to query), so its rules never apply.
+//
+// A rule record is CR_SIZE bytes, indexed by rule number:
+//   CR_FLAT    the flat rule (R_FLAT word index)
+//   CR_SHEET   its sheet
+//   CR_NFIRST CR_NCOUNT  its normal declarations' entries in R_CDECL
+//   CR_IFIRST CR_ICOUNT  its !important ones
+//   CR_NHI CR_IHI        sort keys, set by the rebuild
+//   CR_ORDER   its position across live sheets, set by the rebuild
+//   CR_ON      1 when its conditions apply
+import { getI32, setI32, divU } from './mem.zena';
+import { regBase, regLen, regClear, regPush } from './region.zena';
+import { R_CRULE, R_CENT, R_FLAT, R_SEL, R_COND, R_VAL, R_CDECL, ENV, K3_TRUE } from './layout.zena';
+import { fillTokens } from './tokens.zena';
+import { parseStylesheet } from './parser.zena';
+import {
+  flattenAppend, flatSheetFirst, flatSheetLayers, flatNext, ruleSelectors, ruleCondition, ruleLayer, ruleDeclCount,
+  ruleDecl, declProp, declValue, declName, declImportant, condKind, condRecord, condParent, layerNext, layerParent,
+  layerName, layerOrder, FCK_MEDIA,
+} from './flatten.zena';
+import { riReset, riAdd, riCount } from './ruleindex.zena';
+import { evalMedia, mediaViewport } from './conditions.zena';
+import { expandDecl, cdCount } from './cascade-expand.zena';
+
+export let O_UA: i32 = 0;
+export let O_USER: i32 = 1;
+export let O_AUTHOR: i32 = 2;
+
+export let CR_SIZE: i32 = 40;
+let CR_FLAT: i32 = 0;
+let CR_SHEET: i32 = 4;
+let CR_NFIRST: i32 = 8;
+let CR_NCOUNT: i32 = 12;
+let CR_IFIRST: i32 = 16;
+let CR_ICOUNT: i32 = 20;
+let CR_NHI: i32 = 24;
+let CR_IHI: i32 = 28;
+let CR_ORDER: i32 = 32;
+let CR_ON: i32 = 36;
+
+// The sheet list.
+var shOrigin: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var shHeader: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var shLive: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var shRuleFirst: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var shRuleCount: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var nSheets: i32 = 0;
+
+// Set when the list changes; the next pass rebuilds and restyles everything.
+var changed: boolean = false;
+var viewport: boolean = false;
+
+// The environment record as last evaluated.
+var envSeen: FixedArray<i32> = new FixedArray<i32>(16, -1);
+
+function grow(a: FixedArray<i32>): FixedArray<i32> {
+  let b = new FixedArray<i32>(a.length * 2, 0);
+  var i = 0;
+  while (i < a.length) {
+    b[i] = a[i];
+    i = i + 1;
+  }
+  return b;
+}
+
+function rr(i: i32, f: i32): i32 {
+  return getI32(regBase(R_CRULE) + i * CR_SIZE + f);
+}
+
+function wr(i: i32, f: i32, v: i32): void {
+  setI32(regBase(R_CRULE) + i * CR_SIZE + f, v);
+}
+
+export function ruleCount(): i32 {
+  return divU(regLen(R_CRULE), CR_SIZE);
+}
+
+// ---- The list ----
+
+// Parses the len input bytes as a stylesheet of origin (O_*) and appends it. Returns its sheet id.
+export function sheetAdd(len: i32, origin: i32): i32 {
+  if (nSheets == shOrigin.length) {
+    shOrigin = grow(shOrigin);
+    shHeader = grow(shHeader);
+    shLive = grow(shLive);
+    shRuleFirst = grow(shRuleFirst);
+    shRuleCount = grow(shRuleCount);
+  }
+  let s = nSheets;
+  nSheets = nSheets + 1;
+  shOrigin[s] = origin;
+  shLive[s] = 1;
+  load(s, len);
+  return s;
+}
+
+// Replaces sheet s's contents with the len input bytes, keeping its origin and place.
+export function sheetReplace(s: i32, len: i32): void {
+  load(s, len);
+  shLive[s] = 1;
+}
+
+export function sheetRemove(s: i32): void {
+  shLive[s] = 0;
+  changed = true;
+}
+
+export function sheetCount(): i32 {
+  return nSheets;
+}
+
+// Drops every sheet and empties the compiled regions.
+export function sheetsClear(): void {
+  regClear(R_FLAT);
+  regClear(R_SEL);
+  regClear(R_COND);
+  regClear(R_VAL);
+  regClear(R_CRULE);
+  regClear(R_CENT);
+  regClear(R_CDECL);
+  riReset();
+  nSheets = 0;
+  changed = true;
+}
+
+function load(s: i32, len: i32): void {
+  fillTokens(len);
+  parseStylesheet();
+  let h = flattenAppend();
+  shHeader[s] = h;
+  shRuleFirst[s] = ruleCount();
+  var count = 0;
+  var r = flatSheetFirst(h);
+  while (r >= 0) {
+    let i = ruleCount();
+    regPush(R_CRULE, CR_SIZE);
+    wr(i, CR_FLAT, r);
+    wr(i, CR_SHEET, s);
+    wr(i, CR_NFIRST, cdCount());
+    expandRule(r, false);
+    wr(i, CR_NCOUNT, cdCount() - rr(i, CR_NFIRST));
+    wr(i, CR_IFIRST, cdCount());
+    expandRule(r, true);
+    wr(i, CR_ICOUNT, cdCount() - rr(i, CR_IFIRST));
+    wr(i, CR_ON, 0);
+    count = count + 1;
+    r = flatNext(r);
+  }
+  shRuleCount[s] = count;
+  changed = true;
+}
+
+function expandRule(r: i32, important: boolean): void {
+  let n = ruleDeclCount(r);
+  var k = 0;
+  while (k < n) {
+    let d = ruleDecl(r, k);
+    if (declImportant(d) == important) expandDecl(declProp(d), declValue(d), declName(d));
+    k = k + 1;
+  }
+}
+
+// ---- Rule records ----
+
+export function ruleFlat(i: i32): i32 {
+  return rr(i, CR_FLAT);
+}
+
+export function ruleOrigin(i: i32): i32 {
+  return shOrigin[rr(i, CR_SHEET)];
+}
+
+export function ruleNormalFirst(i: i32): i32 {
+  return rr(i, CR_NFIRST);
+}
+
+export function ruleNormalCount(i: i32): i32 {
+  return rr(i, CR_NCOUNT);
+}
+
+export function ruleImportantFirst(i: i32): i32 {
+  return rr(i, CR_IFIRST);
+}
+
+export function ruleImportantCount(i: i32): i32 {
+  return rr(i, CR_ICOUNT);
+}
+
+export function ruleNormalKey(i: i32): i32 {
+  return rr(i, CR_NHI);
+}
+
+export function ruleImportantKey(i: i32): i32 {
+  return rr(i, CR_IHI);
+}
+
+export function ruleOrder(i: i32): i32 {
+  return rr(i, CR_ORDER);
+}
+
+export function ruleOn(i: i32): boolean {
+  return rr(i, CR_ON) != 0;
+}
+
+// The rule record of rule index entry e.
+export function entryRule(e: i32): i32 {
+  return getI32(regBase(R_CENT) + e * 4);
+}
+
+// Whether any live rule's @media reads the viewport (width, height, aspect-ratio, orientation, resolution).
+export function sheetsViewport(): boolean {
+  return viewport;
+}
+
+// ---- Rebuild ----
+
+// Global layers, per origin: parent (-1 for a top-level layer), name atom (-1 anonymous), rank.
+var glOrigin: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var glParent: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var glName: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var glRank: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var ng: i32 = 0;
+var rootRank: FixedArray<i32> = new FixedArray<i32>(3, 0);
+var lmap: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var counter: i32 = 0;
+
+function layerOf(origin: i32, parent: i32, name: i32): i32 {
+  if (name >= 0) {
+    var g = 0;
+    while (g < ng) {
+      if (glOrigin[g] == origin && glParent[g] == parent && glName[g] == name) return g;
+      g = g + 1;
+    }
+  }
+  if (ng == glOrigin.length) {
+    glOrigin = grow(glOrigin);
+    glParent = grow(glParent);
+    glName = grow(glName);
+    glRank = grow(glRank);
+  }
+  let made = ng;
+  ng = ng + 1;
+  glOrigin[made] = origin;
+  glParent[made] = parent;
+  glName[made] = name;
+  glRank[made] = 0;
+  return made;
+}
+
+// Post-order: each layer after its sublayers, in creation order.
+function rankChildren(origin: i32, parent: i32): void {
+  var g = 0;
+  while (g < ng) {
+    if (glOrigin[g] == origin && glParent[g] == parent) {
+      rankChildren(origin, g);
+      glRank[g] = counter;
+      counter = counter + 1;
+    }
+    g = g + 1;
+  }
+}
+
+// Whether the sheets changed since the last rebuild.
+export function sheetsChanged(): boolean {
+  return changed;
+}
+
+// Rebuilds layer order, the rule index and conditions when the sheets changed. Returns whether it did.
+export function sheetsRebuild(): boolean {
+  if (!changed) return false;
+  changed = false;
+  riReset();
+  regClear(R_CENT);
+  ng = 0;
+  var order = 0;
+  var s = 0;
+  while (s < nSheets) {
+    if (shLive[s] != 0) {
+      let origin = shOrigin[s];
+      var l = flatSheetLayers(shHeader[s]);
+      while (l >= 0) {
+        let ord = layerOrder(l);
+        while (ord >= lmap.length) lmap = grow(lmap);
+        var parent = -1;
+        let pl = layerParent(l);
+        if (pl >= 0) parent = lmap[layerOrder(pl)];
+        lmap[ord] = layerOf(origin, parent, layerName(l));
+        l = layerNext(l);
+      }
+      var i = shRuleFirst[s];
+      let end = i + shRuleCount[s];
+      while (i < end) {
+        let r = rr(i, CR_FLAT);
+        let ly = ruleLayer(r);
+        var g = -1;
+        if (ly >= 0) g = lmap[layerOrder(ly)];
+        wr(i, CR_NHI, g);
+        wr(i, CR_ORDER, order);
+        order = order + 1;
+        let e0 = riAdd(ruleSelectors(r), r);
+        var e = e0;
+        while (e < riCount()) {
+          setI32(regPush(R_CENT, 4), i);
+          e = e + 1;
+        }
+        i = i + 1;
+      }
+    }
+    s = s + 1;
+  }
+  var o = 0;
+  while (o < 3) {
+    counter = 0;
+    rankChildren(o, -1);
+    rootRank[o] = counter;
+    o = o + 1;
+  }
+  viewport = false;
+  s = 0;
+  while (s < nSheets) {
+    if (shLive[s] != 0) {
+      let origin = shOrigin[s];
+      var i = shRuleFirst[s];
+      let end = i + shRuleCount[s];
+      while (i < end) {
+        let g = rr(i, CR_NHI);
+        var rank = rootRank[origin];
+        if (g >= 0) rank = glRank[g];
+        wr(i, CR_NHI, (origin << 18) | rank);
+        wr(i, CR_IHI, ((5 - origin) << 18) | (0xffff - rank));
+        if (readsViewport(rr(i, CR_FLAT))) viewport = true;
+        i = i + 1;
+      }
+    }
+    s = s + 1;
+  }
+  evaluate();
+  return true;
+}
+
+function readsViewport(r: i32): boolean {
+  var c = ruleCondition(r);
+  while (c >= 0) {
+    if (condKind(c) == FCK_MEDIA && mediaViewport(condRecord(c))) return true;
+    c = condParent(c);
+  }
+  return false;
+}
+
+function applies(r: i32): boolean {
+  var c = ruleCondition(r);
+  while (c >= 0) {
+    if (condKind(c) != FCK_MEDIA) return false;
+    if (evalMedia(condRecord(c)) != K3_TRUE) return false;
+    c = condParent(c);
+  }
+  return true;
+}
+
+// Evaluates every live rule's conditions. Returns whether any flipped.
+function evaluate(): boolean {
+  var k = 0;
+  while (k < 16) {
+    envSeen[k] = getI32(ENV + k * 4);
+    k = k + 1;
+  }
+  var flipped = false;
+  var s = 0;
+  while (s < nSheets) {
+    if (shLive[s] != 0) {
+      var i = shRuleFirst[s];
+      let end = i + shRuleCount[s];
+      while (i < end) {
+        var on = 0;
+        if (applies(rr(i, CR_FLAT))) on = 1;
+        if (on != rr(i, CR_ON)) flipped = true;
+        wr(i, CR_ON, on);
+        i = i + 1;
+      }
+    }
+    s = s + 1;
+  }
+  return flipped;
+}
+
+// Re-evaluates conditions when the environment record changed. Returns whether any rule's conditions flipped.
+export function sheetsEnvRefresh(): boolean {
+  var same = true;
+  var k = 0;
+  while (k < 16) {
+    if (envSeen[k] != getI32(ENV + k * 4)) same = false;
+    k = k + 1;
+  }
+  if (same) return false;
+  return evaluate();
+}

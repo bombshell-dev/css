@@ -169,11 +169,27 @@ var cx: FixedArray<i32> = new FixedArray<i32>(256, 0);
 // The last rule written, to link the next one.
 var lastRule: i32 = -1;
 
+// The word index of the header being written or read: 0 after flatten, the new sheet's header after flattenAppend.
+var base: i32 = 0;
+
 // Flattens the parsed stylesheet in R_RULE (parseStylesheet's output, whose tokens are still in R_TOK) into R_FLAT,
 // replacing what was there. Returns the number of rules. Selector lists, conditions and values compile into R_SEL,
 // R_COND and R_VAL, which it appends to.
 export function flatten(): i32 {
   regClear(R_FLAT);
+  base = 0;
+  return run();
+}
+
+// Like flatten, but keeps what R_FLAT holds and writes this stylesheet after it, under its own header. Returns the
+// header's word index, which the flatSheet* accessors take; rules, declarations and layers keep absolute word indices.
+export function flattenAppend(): i32 {
+  base = regLen(R_FLAT) >> 2;
+  run();
+  return base;
+}
+
+function run(): i32 {
   emit4(-1, 0, -1, 0);
   lastRule = -1;
   let count = divU(regLen(R_RULE), NODE_SIZE);
@@ -208,7 +224,7 @@ export function flatten(): i32 {
     }
     n = n + 1;
   }
-  return rd(FH_COUNT);
+  return rd(base + FH_COUNT);
 }
 
 // Style rule n inside the style rule owner (-1: at top level).
@@ -349,12 +365,12 @@ function rule(n: i32, owner: i32, nested: boolean): i32 {
     wr(r + FR_SEL, cx[owner * CX + CX_LIST]);
   }
   if (lastRule < 0) {
-    wr(FH_FIRST, r);
+    wr(base + FH_FIRST, r);
   } else {
     wr(lastRule + FR_NEXT, r);
   }
   lastRule = r;
-  wr(FH_COUNT, rd(FH_COUNT) + 1);
+  wr(base + FH_COUNT, rd(base + FH_COUNT) + 1);
   return r;
 }
 
@@ -449,31 +465,31 @@ function layerBlock(first: i32, end: i32, parent: i32): i32 {
 // The layer named name (-1: a new anonymous one) inside layer parent, created when missing.
 function layer(parent: i32, name: i32): i32 {
   var prev = -1;
-  var l = rd(FH_LAYERS);
+  var l = rd(base + FH_LAYERS);
   while (l >= 0) {
     if (name >= 0 && rd(l + LY_PARENT) == parent && rd(l + LY_NAME) == name) return l;
     prev = l;
     l = rd(l + LY_NEXT);
   }
-  let made = emit4(-1, parent, name, rd(FH_LAYER_COUNT));
+  let made = emit4(-1, parent, name, rd(base + FH_LAYER_COUNT));
   if (prev < 0) {
-    wr(FH_LAYERS, made);
+    wr(base + FH_LAYERS, made);
   } else {
     wr(prev + LY_NEXT, made);
   }
-  wr(FH_LAYER_COUNT, rd(FH_LAYER_COUNT) + 1);
+  wr(base + FH_LAYER_COUNT, rd(base + FH_LAYER_COUNT) + 1);
   return made;
 }
 
 // ---- Accessors, for the cascade and the CSSOM adapter ----
 
 export function flatCount(): i32 {
-  return rd(FH_COUNT);
+  return rd(base + FH_COUNT);
 }
 
 // The first rule, and the one after rule r; -1 past the end.
 export function flatFirst(): i32 {
-  return rd(FH_FIRST);
+  return rd(base + FH_FIRST);
 }
 
 export function flatNext(r: i32): i32 {
@@ -534,12 +550,29 @@ export function condParent(c: i32): i32 {
 }
 
 export function layerCount(): i32 {
-  return rd(FH_LAYER_COUNT);
+  return rd(base + FH_LAYER_COUNT);
+}
+
+// The header at word h's first rule, rule count, first layer and layer count (h from flattenAppend, 0 after flatten).
+export function flatSheetFirst(h: i32): i32 {
+  return rd(h + FH_FIRST);
+}
+
+export function flatSheetCount(h: i32): i32 {
+  return rd(h + FH_COUNT);
+}
+
+export function flatSheetLayers(h: i32): i32 {
+  return rd(h + FH_LAYERS);
+}
+
+export function flatSheetLayerCount(h: i32): i32 {
+  return rd(h + FH_LAYER_COUNT);
 }
 
 // The first layer created, and the one created after layer l; -1 past the end.
 export function layerFirst(): i32 {
-  return rd(FH_LAYERS);
+  return rd(base + FH_LAYERS);
 }
 
 export function layerNext(l: i32): i32 {

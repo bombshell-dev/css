@@ -25,7 +25,7 @@ import { getU8 } from './mem.zena';
 import { tokKind, tokStart, tokValAddr, tokValLen } from './tokens.zena';
 import { IN_BASE } from './layout.zena';
 import {
-  K_IDENT, K_FUNCTION, K_WHITESPACE, K_COMMA, K_DELIM, K_BAD_STRING, K_BAD_URL, K_LPAREN, K_LBRACKET, K_LBRACE,
+  K_IDENT, K_FUNCTION, K_WHITESPACE, K_COMMA, K_SEMICOLON, K_DELIM, K_BAD_STRING, K_BAD_URL, K_LPAREN, K_LBRACKET, K_LBRACE,
   K_RPAREN, K_RBRACKET, K_RBRACE,
 } from './tokenizer.zena';
 import { atomTok, atomTokLower, atomAddr, atomLen, atomLower } from './atoms.zena';
@@ -57,7 +57,9 @@ var cache: FixedArray<i32> = new FixedArray<i32>(256, 0);
 export function propertyId(a: i32): i32 {
   let p = atomAddr(a);
   let n = atomLen(a);
-  if (n >= 2 && getU8(p) == 45 && getU8(p + 1) == 45) return P_CUSTOM;
+  // `--` alone is reserved (CSS Variables 2), not a custom property.
+  if (n >= 3 && getU8(p) == 45 && getU8(p + 1) == 45) return P_CUSTOM;
+  if (n == 2 && getU8(p) == 45 && getU8(p + 1) == 45) return -1;
   if (a >= cache.length) {
     var size = cache.length * 2;
     while (size <= a) size = size * 2;
@@ -130,7 +132,7 @@ export function compileValue(prop: i32, first: i32, end: i32): i32 {
     if (w >= 0) return putWord(V_WIDE, w, atomTokLower(f));
   }
   if (prop == P_CUSTOM) {
-    if (!wellFormed(f, e)) return -1;
+    if (!wellFormed(f, e) || !namesOk(f, e)) return -1;
     return putText(V_UNPARSED, srcAddr(f), srcLen(f, e));
   }
   if (substitutes(f, e)) {
@@ -150,18 +152,25 @@ function substitutes(first: i32, end: i32): boolean {
   return false;
 }
 
-// Whether every var() and inherit() in tokens [first, end) starts with a custom property name, then `,` or `)`.
+// Whether every var() and inherit() in tokens [first, end) has arguments CSS Variables 2 accepts at parse time: a
+// non-empty first argument (the name, which may itself be a substitution, checked at computed-value time) and no `!`
+// or `;` at the top level of the arguments.
 function namesOk(first: i32, end: i32): boolean {
   var i = first;
   while (i < end) {
     if (tokKind(i) == K_FUNCTION && wordIndex(NAMED_SUBSTITUTIONS, tokValAddr(i), tokValLen(i)) >= 0) {
       let close = closeOf(i, end);
       let a = skipWS(i + 1, close);
-      if (a >= close || tokKind(a) != K_IDENT || tokValLen(a) < 3) return false;
-      let p = tokValAddr(a);
-      if (getU8(p) != 45 || getU8(p + 1) != 45) return false;
-      let b = skipWS(a + 1, close);
-      if (b < close && tokKind(b) != K_COMMA) return false;
+      if (a >= close || tokKind(a) == K_COMMA) return false;
+      var depth = 0;
+      var j = i + 1;
+      while (j < close) {
+        let k = tokKind(j);
+        if (depth == 0 && (k == K_SEMICOLON || (k == K_DELIM && getU8(IN_BASE + tokStart(j)) == 33))) return false;
+        if (k == K_FUNCTION || k == K_LPAREN || k == K_LBRACKET || k == K_LBRACE) depth = depth + 1;
+        if (k == K_RPAREN || k == K_RBRACKET || k == K_RBRACE) depth = depth - 1;
+        j = j + 1;
+      }
     }
     i = i + 1;
   }
@@ -169,14 +178,15 @@ function namesOk(first: i32, end: i32): boolean {
 }
 
 // Whether tokens [first, end) can be a custom property's value (CSS Syntax 3's <declaration-value>): no bad strings
-// or urls, no unmatched `)`, `]` or `}`, and no top-level `!` delimiter.
+// or urls, no unmatched `)`, `]` or `}`, and no top-level `!` delimiter or `;` (which only a declaration in an
+// @supports condition can hold).
 function wellFormed(first: i32, end: i32): boolean {
   var depth = 0;
   var i = first;
   while (i < end) {
     let k = tokKind(i);
     if (k == K_BAD_STRING || k == K_BAD_URL) return false;
-    if (depth == 0 && k == K_DELIM && getU8(IN_BASE + tokStart(i)) == 33) return false;
+    if (depth == 0 && (k == K_SEMICOLON || (k == K_DELIM && getU8(IN_BASE + tokStart(i)) == 33))) return false;
     if (k == K_FUNCTION || k == K_LPAREN || k == K_LBRACKET || k == K_LBRACE) depth = depth + 1;
     if (k == K_RPAREN || k == K_RBRACKET || k == K_RBRACE) {
       if (depth == 0) return false;

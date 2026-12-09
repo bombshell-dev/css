@@ -5,3 +5,5 @@ corpus/
 test/wpt/
 # Vendored from @bomb.sh/html, kept byte-identical (test/html/README.md).
 test/html/serialize.ts
+# Vendored from @bomb.sh/tty, kept byte-identical (test/tty/README.md).
+test/tty/

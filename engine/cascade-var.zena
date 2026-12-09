@@ -1,0 +1,898 @@
+// Slice H: custom properties and substitution (CSS Variables 1, CSS Values 5's arbitrary substitution functions).
+//
+// An element's custom properties are its parent's, overridden by its own winning declarations. A custom property's
+// cascade walks the element's list (engine/cascade-order.zena) like any property's; its value is text, a V_UNPARSED
+// record. var(), env() and attr() in that text are substituted when the property is computed, which may compute
+// other custom properties first.
+//
+// Substitution follows CSS Values 5 Appendix A: each custom property being computed is a guarded context; meeting a
+// guarded one again marks every context from it to the innermost as cyclic, and a cyclic context is the
+// guaranteed-invalid value however its fallbacks go. A computed value is kept for the rest of the element only when
+// computing it met no cycle. In a value:
+// - var(--x, fallback): the first argument is substituted (CSS Variables 2: var(var(--name)) works), then must be one
+//   custom property name, escapes decoded. --x's computed value goes in when it isn't guaranteed-invalid, else the
+//   fallback (everything after the first comma, trimmed), substituted, else the whole value is invalid. A name that
+//   isn't one valid name takes the fallback the same way. A {}-block that is a whole argument stands for its contents.
+//   Once a value is invalid, later fallbacks in it aren't evaluated, so they add no references to cycles.
+// - env(name, fallback): no environment variable exists, so the fallback or invalid.
+// - attr(name, fallback): the element's attribute (no namespace, any case on an HTML element) as a quoted string, else
+//   the fallback or invalid. A type or unit makes it invalid.
+// - inherit() and if() are invalid.
+// A result that is one CSS-wide keyword acts as that keyword (revert and revert-layer roll the cascade back).
+// Where two pieces meet and could tokenize as one, `/**/` goes between them.
+//
+// Text is scanned byte by byte (comments, strings, escapes and unquoted url() are skipped whole), so substitution
+// doesn't use the token buffer, and nested computations can run in the middle of one. Outputs go to R_CSCR; each
+// computed custom property's text is kept in R_CMEMO.
+import { getU8, setU8, getI32 } from './mem.zena';
+import { regBase, regLen, regClear, regPush } from './region.zena';
+import { R_VAL, R_CREC, R_CSCR, R_CMEMO, R_NSTR, IN_BASE } from './layout.zena';
+import { memMove } from './mem.zena';
+import { atomFind, atomCount } from './atoms.zena';
+import { fillTokens } from './tokens.zena';
+import { P_CUSTOM, W_INITIAL, W_INHERIT, W_UNSET, W_REVERT, W_REVERT_LAYER } from './values.zena';
+import { V_WIDE, V_UNPARSED, valKind, valSub, valWord } from './values-core.zena';
+import { attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen, qOf } from './source.zena';
+import { recCustomFind, recCustomValue, recCustomCount, recCustomName, recBody } from './cascade-record.zena';
+import { listCount, listEntry, listKey, listOrigin } from './cascade-order.zena';
+import { cdProp, cdValue, cdName, ensureInput } from './cascade-expand.zena';
+import { O_UA } from './cascade-sheets.zena';
+
+// The element being computed and its parent's record (-1 for none).
+var curEl: i32 = -1;
+var parentRec: i32 = -1;
+
+// Custom property slots, one per name the element declares: its atom, and its computed value once known.
+var stamp: i32 = 0;
+var slotGen: FixedArray<i32> = new FixedArray<i32>(256, 0);
+var slotOf: FixedArray<i32> = new FixedArray<i32>(256, 0);
+var sAtom: FixedArray<i32> = new FixedArray<i32>(32, 0);
+var sDone: FixedArray<i32> = new FixedArray<i32>(32, 0);
+var sReg: FixedArray<i32> = new FixedArray<i32>(32, 0);
+var sOff: FixedArray<i32> = new FixedArray<i32>(32, 0);
+var sLen: FixedArray<i32> = new FixedArray<i32>(32, 0);
+var ns: i32 = 0;
+
+// The guard stack: slot, and whether that context was found cyclic.
+var gSlot: FixedArray<i32> = new FixedArray<i32>(32, 0);
+var gCyc: FixedArray<i32> = new FixedArray<i32>(32, 0);
+var ng: i32 = 0;
+var events: i32 = 0;
+
+// A value: region, offset, length (-1: the guaranteed-invalid value).
+export var vReg: i32 = 0;
+export var vOff: i32 = 0;
+export var vLen: i32 = -1;
+
+// Output state: the start of the current output (where separators stop looking back) and whether the next piece
+// follows a substitution.
+var floor: i32 = 0;
+var pending: boolean = false;
+
+// Whether the value being substituted is already invalid (subst's frame).
+var dead: boolean = false;
+
+// Bytes [a, b) of reg trimmed of whitespace (trim): tA, tB.
+var tA: i32 = 0;
+var tB: i32 = 0;
+
+function grown(a: FixedArray<i32>, n: i32): FixedArray<i32> {
+  if (n < a.length) return a;
+  var size = a.length * 2;
+  while (size <= n) size = size * 2;
+  let b = new FixedArray<i32>(size, 0);
+  var i = 0;
+  while (i < a.length) {
+    b[i] = a[i];
+    i = i + 1;
+  }
+  return b;
+}
+
+// Starts element el (whose parent's record is parent): finds the custom properties its list declares.
+export function customsBegin(el: i32, parent: i32): void {
+  curEl = el;
+  parentRec = parent;
+  stamp = stamp + 1;
+  ns = 0;
+  ng = 0;
+  regClear(R_CSCR);
+  regClear(R_CMEMO);
+  let atoms = atomCount();
+  if (atoms > slotGen.length) {
+    var size = slotGen.length;
+    while (size < atoms) size = size * 2;
+    slotGen = new FixedArray<i32>(size, 0);
+    slotOf = new FixedArray<i32>(size, 0);
+  }
+  let n = listCount();
+  var i = 0;
+  while (i < n) {
+    let e = listEntry(i);
+    if (cdProp(e) == P_CUSTOM) {
+      let a = cdName(e);
+      if (slotGen[a] != stamp) {
+        slotGen[a] = stamp;
+        slotOf[a] = ns;
+        sAtom = grown(sAtom, ns);
+        sDone = grown(sDone, ns);
+        sReg = grown(sReg, ns);
+        sOff = grown(sOff, ns);
+        sLen = grown(sLen, ns);
+        sAtom[ns] = a;
+        sDone[ns] = 0;
+        ns = ns + 1;
+      }
+    }
+    i = i + 1;
+  }
+}
+
+export function customSlots(): i32 {
+  return ns;
+}
+
+export function customSlotAtom(s: i32): i32 {
+  return sAtom[s];
+}
+
+function declared(a: i32): i32 {
+  if (a < 0 || a >= slotGen.length || slotGen[a] != stamp) return -1;
+  return slotOf[a];
+}
+
+// Sets v* to the parent's computed value of custom property a.
+function inherited(a: i32): void {
+  let i = recCustomFind(parentRec, a);
+  if (i < 0) {
+    vLen = -1;
+    return;
+  }
+  let off = recBody(parentRec) + recCustomValue(parentRec, i);
+  vReg = R_CREC;
+  vOff = off + 8;
+  vLen = rdWord(R_CREC, off + 4);
+}
+
+function rdWord(reg: i32, off: i32): i32 {
+  return getI32(regBase(reg) + off);
+}
+
+// Sets v* to custom property a's computed value on the element.
+export function customValue(a: i32): void {
+  let s = declared(a);
+  if (s < 0) {
+    inherited(a);
+    return;
+  }
+  if (sDone[s] != 0) {
+    vReg = sReg[s];
+    vOff = sOff[s];
+    vLen = sLen[s];
+    return;
+  }
+  let before = events;
+  let savedFloor = floor;
+  let savedPending = pending;
+  computeCustom(s);
+  floor = savedFloor;
+  pending = savedPending;
+  if (events == before) {
+    sDone[s] = 1;
+    sReg[s] = vReg;
+    sOff[s] = vOff;
+    sLen[s] = vLen;
+  }
+}
+
+// The custom property cascade: the first list entry for the name that revert and revert-layer haven't excluded.
+function computeCustom(s: i32): void {
+  let a = sAtom[s];
+  var revOrigin = 3;
+  var ex = new FixedArray<i32>(4, 0);
+  var nex = 0;
+  let n = listCount();
+  var i = 0;
+  while (i < n) {
+    let e = listEntry(i);
+    if (cdProp(e) == P_CUSTOM && cdName(e) == a && listOrigin(i) < revOrigin && !excluded(ex, nex, listKey(i))) {
+      let v = cdValue(e);
+      var w = -1;
+      if (valKind(v) == V_WIDE) {
+        w = valSub(v);
+      } else {
+        let len = valWord(v, 1);
+        if (!hasFunctions(R_VAL, v + 8, v + 8 + len)) {
+          vReg = R_VAL;
+          vOff = v + 8;
+          vLen = len;
+          return;
+        }
+        let start = regLen(R_CSCR);
+        floor = start;
+        pending = false;
+        let r = subst(R_VAL, v + 8, v + 8 + len, s);
+        if (r < 0) {
+          truncate(start);
+          vLen = -1;
+          return;
+        }
+        w = wideText(start, regLen(R_CSCR));
+        if (w < 0) {
+          keep(start);
+          return;
+        }
+        truncate(start);
+      }
+      if (w == W_INITIAL) {
+        vLen = -1;
+        return;
+      }
+      if (w == W_INHERIT || w == W_UNSET) {
+        inherited(a);
+        return;
+      }
+      if (w == W_REVERT) {
+        if (listOrigin(i) == O_UA) {
+          inherited(a);
+          return;
+        }
+        revOrigin = listOrigin(i);
+      } else if (w == W_REVERT_LAYER) {
+        if (nex == ex.length) ex = grown(ex, nex);
+        ex[nex] = listKey(i);
+        nex = nex + 1;
+      }
+    }
+    i = i + 1;
+  }
+  inherited(a);
+}
+
+function excluded(ex: FixedArray<i32>, n: i32, key: i32): boolean {
+  var i = 0;
+  while (i < n) {
+    if (ex[i] == key) return true;
+    i = i + 1;
+  }
+  return false;
+}
+
+// Moves output [start, end of R_CSCR), trimmed of whitespace, into R_CMEMO and sets v* to it.
+function keep(start: i32): void {
+  var a = start;
+  var b = regLen(R_CSCR);
+  while (a < b && isWS(byte(R_CSCR, a))) a = a + 1;
+  while (b > a && isWS(byte(R_CSCR, b - 1))) b = b - 1;
+  let n = b - a;
+  let off = regLen(R_CMEMO);
+  regPush(R_CMEMO, n);
+  memMove(regBase(R_CMEMO) + off, regBase(R_CSCR) + a, n);
+  truncate(start);
+  vReg = R_CMEMO;
+  vOff = off;
+  vLen = n;
+}
+
+function truncate(n: i32): void {
+  regClear(R_CSCR);
+  regPush(R_CSCR, n);
+}
+
+// ---- For properties ----
+
+// Substitutes the n bytes of V_UNPARSED text at R_VAL offset off into the input and tokenizes it. Returns the token
+// count, or -1 when the result is invalid. wideResult says whether it is one CSS-wide keyword (W_*), else -1.
+export var wideResult: i32 = -1;
+
+export function substituteToInput(off: i32, n: i32): i32 {
+  let start = regLen(R_CSCR);
+  floor = start;
+  pending = false;
+  let r = subst(R_VAL, off, off + n, -1);
+  if (r < 0) {
+    truncate(start);
+    return -1;
+  }
+  let len = regLen(R_CSCR) - start;
+  wideResult = wideText(start, regLen(R_CSCR));
+  ensureInput(len);
+  memMove(IN_BASE, regBase(R_CSCR) + start, len);
+  truncate(start);
+  return fillTokens(len);
+}
+
+// ---- Scanning ----
+
+function byte(reg: i32, i: i32): i32 {
+  return getU8(regBase(reg) + i);
+}
+
+function isWS(c: i32): boolean {
+  return c == 32 || c == 9 || c == 10 || c == 12 || c == 13;
+}
+
+function isNameChar(c: i32): boolean {
+  return (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 45 || c == 95 || c >= 128 ||
+    c == 92;
+}
+
+function lower(c: i32): i32 {
+  if (c >= 65 && c <= 90) return c + 32;
+  return c;
+}
+
+// Whether bytes [a, b) of reg spell s, ASCII case-insensitively.
+function spells(reg: i32, a: i32, b: i32, s: String): boolean {
+  if (b - a != s.length) return false;
+  var i = 0;
+  while (i < b - a) {
+    if (lower(byte(reg, a + i)) != s.getByteAt(i)) return false;
+    i = i + 1;
+  }
+  return true;
+}
+
+// The end of a comment starting at i (`/*`), or of a string starting at i (its quote).
+function skipComment(reg: i32, i: i32, to: i32): i32 {
+  var j = i + 2;
+  while (j + 1 < to && !(byte(reg, j) == 42 && byte(reg, j + 1) == 47)) j = j + 1;
+  if (j + 1 < to) return j + 2;
+  return to;
+}
+
+function skipString(reg: i32, i: i32, to: i32): i32 {
+  let q = byte(reg, i);
+  var j = i + 1;
+  while (j < to) {
+    let c = byte(reg, j);
+    if (c == 92) {
+      j = j + 2;
+    } else if (c == q) {
+      return j + 1;
+    } else if (c == 10) {
+      return j;
+    } else {
+      j = j + 1;
+    }
+  }
+  return to;
+}
+
+function isComment(reg: i32, i: i32, to: i32): boolean {
+  return byte(reg, i) == 47 && i + 1 < to && byte(reg, i + 1) == 42;
+}
+
+function isHex(c: i32): boolean {
+  return (c >= 48 && c <= 57) || (c >= 97 && c <= 102) || (c >= 65 && c <= 70);
+}
+
+function hexValue(c: i32): i32 {
+  if (c <= 57) return c - 48;
+  return (c | 32) - 87;
+}
+
+// The end of the escape whose backslash is at i: up to six hex digits and one whitespace, or one byte.
+function escapeEnd(reg: i32, i: i32, to: i32): i32 {
+  var j = i + 1;
+  if (j >= to) return to;
+  if (!isHex(byte(reg, j))) return j + 1;
+  let max = j + 6;
+  while (j < to && j < max && isHex(byte(reg, j))) j = j + 1;
+  if (j < to && byte(reg, j) == 13 && j + 1 < to && byte(reg, j + 1) == 10) return j + 2;
+  if (j < to && isWS(byte(reg, j))) return j + 1;
+  return j;
+}
+
+// The end of the name starting at i.
+function nameEnd(reg: i32, i: i32, to: i32): i32 {
+  var j = i;
+  while (j < to && isNameChar(byte(reg, j))) {
+    if (byte(reg, j) == 92) {
+      if (j + 1 >= to || byte(reg, j + 1) == 10 || byte(reg, j + 1) == 13 || byte(reg, j + 1) == 12) return j;
+      j = escapeEnd(reg, j, to);
+    } else {
+      j = j + 1;
+    }
+  }
+  if (j > to) return to;
+  return j;
+}
+
+// Appends code point cp to R_CSCR as UTF-8.
+function putCodePoint(cp: i32): void {
+  if (cp < 0x80) {
+    setU8(regPush(R_CSCR, 1), cp);
+  } else if (cp < 0x800) {
+    let p = regPush(R_CSCR, 2);
+    setU8(p, 0xc0 | (cp >> 6));
+    setU8(p + 1, 0x80 | (cp & 0x3f));
+  } else if (cp < 0x10000) {
+    let p = regPush(R_CSCR, 3);
+    setU8(p, 0xe0 | (cp >> 12));
+    setU8(p + 1, 0x80 | ((cp >> 6) & 0x3f));
+    setU8(p + 2, 0x80 | (cp & 0x3f));
+  } else {
+    let p = regPush(R_CSCR, 4);
+    setU8(p, 0xf0 | (cp >> 18));
+    setU8(p + 1, 0x80 | ((cp >> 12) & 0x3f));
+    setU8(p + 2, 0x80 | ((cp >> 6) & 0x3f));
+    setU8(p + 3, 0x80 | (cp & 0x3f));
+  }
+}
+
+// Appends name bytes [a, b) of R_CSCR to R_CSCR with escapes decoded (CSS Syntax 3's consume an escaped code
+// point: zero, a surrogate or past U+10FFFF is U+FFFD). Returns where the decoded name starts.
+function decodeName(a: i32, b: i32): i32 {
+  let start = regLen(R_CSCR);
+  var i = a;
+  while (i < b) {
+    let c = byte(R_CSCR, i);
+    if (c != 92) {
+      setU8(regPush(R_CSCR, 1), c);
+      i = i + 1;
+    } else if (i + 1 < b && isHex(byte(R_CSCR, i + 1))) {
+      let e = escapeEnd(R_CSCR, i, b);
+      var cp = 0;
+      var j = i + 1;
+      while (j < e && isHex(byte(R_CSCR, j))) {
+        cp = cp * 16 + hexValue(byte(R_CSCR, j));
+        j = j + 1;
+      }
+      if (cp == 0 || (cp >= 0xd800 && cp <= 0xdfff) || cp > 0x10ffff) cp = 0xfffd;
+      putCodePoint(cp);
+      i = e;
+    } else {
+      // The escaped code point is the next one, whatever its UTF-8 length.
+      i = i + 1;
+      if (i < b) {
+        setU8(regPush(R_CSCR, 1), byte(R_CSCR, i));
+        i = i + 1;
+        while (i < b && (byte(R_CSCR, i) & 0xc0) == 0x80) {
+          setU8(regPush(R_CSCR, 1), byte(R_CSCR, i));
+          i = i + 1;
+        }
+      }
+    }
+  }
+  return start;
+}
+
+// Trims [tA, tB) of reg further when it is one {}-block (CSS Values 5: a {}-wrapped argument stands for its
+// contents).
+function unwrap(reg: i32): void {
+  if (tB - tA < 2 || byte(reg, tA) != 123 || byte(reg, tB - 1) != 125) return;
+  var depth = 0;
+  var j = tA;
+  while (j < tB) {
+    let c = byte(reg, j);
+    if (isComment(reg, j, tB)) {
+      j = skipComment(reg, j, tB);
+    } else if (c == 34 || c == 39) {
+      j = skipString(reg, j, tB);
+    } else if (c == 92) {
+      j = j + 2;
+    } else {
+      if (c == 123) depth = depth + 1;
+      if (c == 125) {
+        depth = depth - 1;
+        if (depth == 0 && j != tB - 1) return;
+      }
+      j = j + 1;
+    }
+  }
+  trim(reg, tA + 1, tB - 1);
+}
+
+// The index of the `)` closing a block whose contents start at i, or to.
+function closeOf(reg: i32, i: i32, to: i32): i32 {
+  var depth = 1;
+  var j = i;
+  while (j < to) {
+    let c = byte(reg, j);
+    if (isComment(reg, j, to)) {
+      j = skipComment(reg, j, to);
+    } else if (c == 34 || c == 39) {
+      j = skipString(reg, j, to);
+    } else if (c == 92) {
+      j = j + 2;
+    } else {
+      if (c == 40) depth = depth + 1;
+      if (c == 41) {
+        depth = depth - 1;
+        if (depth == 0) return j;
+      }
+      j = j + 1;
+    }
+  }
+  return to;
+}
+
+// Whether bytes [from, to) call a function substitution handles.
+function hasFunctions(reg: i32, from: i32, to: i32): boolean {
+  var i = from;
+  while (i < to) {
+    let c = byte(reg, i);
+    if (isComment(reg, i, to)) {
+      i = skipComment(reg, i, to);
+    } else if (c == 34 || c == 39) {
+      i = skipString(reg, i, to);
+    } else if (isNameChar(c)) {
+      let j = nameEnd(reg, i, to);
+      if (j < to && byte(reg, j) == 40 && asf(reg, i, j) > 0) return true;
+      i = j;
+    } else {
+      i = i + 1;
+    }
+  }
+  return false;
+}
+
+// Substitution functions: 1 var, 2 env, 3 attr, 4 an unsupported one (inherit, if); 0 none.
+function asf(reg: i32, a: i32, b: i32): i32 {
+  if (spells(reg, a, b, 'var')) return 1;
+  if (spells(reg, a, b, 'env')) return 2;
+  if (spells(reg, a, b, 'attr')) return 3;
+  if (spells(reg, a, b, 'inherit') || spells(reg, a, b, 'if')) return 4;
+  return 0;
+}
+
+// ---- Output ----
+
+function outByte(c: i32): void {
+  let p = regPush(R_CSCR, 1);
+  setU8(p, c);
+}
+
+// Whether bytes a then b could tokenize as one token, so a comment must separate them.
+function needsSep(a: i32, b: i32): boolean {
+  if (isWS(a) || isWS(b)) return false;
+  return a != 40 && a != 44 && b != 41 && b != 44;
+}
+
+function sepBefore(first: i32): void {
+  let n = regLen(R_CSCR);
+  if (n > floor && needsSep(byte(R_CSCR, n - 1), first)) {
+    outByte(47);
+    outByte(42);
+    outByte(42);
+    outByte(47);
+  }
+}
+
+// Copies bytes [from, to) of reg to the output.
+function outRun(reg: i32, from: i32, to: i32): void {
+  if (to <= from) return;
+  if (pending) {
+    sepBefore(byte(reg, from));
+    pending = false;
+  }
+  let n = to - from;
+  let d = regLen(R_CSCR);
+  regPush(R_CSCR, n);
+  memMove(regBase(R_CSCR) + d, regBase(reg) + from, n);
+}
+
+// Copies a substituted piece to the output.
+function outPiece(reg: i32, from: i32, to: i32): void {
+  if (to > from) {
+    sepBefore(byte(reg, from));
+    let n = to - from;
+    let d = regLen(R_CSCR);
+    regPush(R_CSCR, n);
+    memMove(regBase(R_CSCR) + d, regBase(reg) + from, n);
+  }
+  pending = true;
+}
+
+// ---- Substitution ----
+
+// Substitutes bytes [from, to) of reg onto the output. ctx is the custom property slot being computed (a guarded
+// context), or -1. Returns -1 when the result is the guaranteed-invalid value.
+function subst(reg: i32, from: i32, to: i32, ctx: i32): i32 {
+  if (ctx >= 0) {
+    var at = 0;
+    while (at < ng && gSlot[at] != ctx) at = at + 1;
+    if (at < ng) {
+      events = events + 1;
+      while (at < ng) {
+        gCyc[at] = 1;
+        at = at + 1;
+      }
+      return -1;
+    }
+    gSlot = grown(gSlot, ng);
+    gCyc = grown(gCyc, ng);
+    gSlot[ng] = ctx;
+    gCyc[ng] = 0;
+    ng = ng + 1;
+  }
+  var invalid = false;
+  let savedDead = dead;
+  dead = false;
+  var run = from;
+  var i = from;
+  while (i < to) {
+    let c = byte(reg, i);
+    if (isComment(reg, i, to)) {
+      i = skipComment(reg, i, to);
+    } else if (c == 34 || c == 39) {
+      i = skipString(reg, i, to);
+    } else if (c == 92) {
+      i = i + 2;
+    } else if (isNameChar(c)) {
+      let j = nameEnd(reg, i, to);
+      if (j < to && byte(reg, j) == 40) {
+        let f = asf(reg, i, j);
+        if (f > 0) {
+          outRun(reg, run, i);
+          let close = closeOf(reg, j + 1, to);
+          if (replace(f, reg, j + 1, close) < 0) {
+            invalid = true;
+            dead = true;
+          }
+          i = close + 1;
+          if (i > to) i = to;
+          run = i;
+        } else if (spells(reg, i, j, 'url')) {
+          var k = j + 1;
+          while (k < to && isWS(byte(reg, k))) k = k + 1;
+          if (k < to && byte(reg, k) != 34 && byte(reg, k) != 39) {
+            i = closeOf(reg, k, to) + 1;
+            if (i > to) i = to;
+          } else {
+            i = j + 1;
+          }
+        } else {
+          i = j + 1;
+        }
+      } else {
+        i = j;
+      }
+    } else {
+      i = i + 1;
+    }
+  }
+  outRun(reg, run, to);
+  dead = savedDead;
+  if (ctx >= 0) {
+    ng = ng - 1;
+    if (gCyc[ng] != 0) return -1;
+  }
+  if (invalid) return -1;
+  return 0;
+}
+
+function trim(reg: i32, a: i32, b: i32): void {
+  var x = a;
+  var y = b;
+  while (x < y && isWS(byte(reg, x))) x = x + 1;
+  while (y > x && isWS(byte(reg, y - 1))) y = y - 1;
+  tA = x;
+  tB = y;
+}
+
+// The first top-level comma in bytes [a, b) of reg, or -1.
+function commaOf(reg: i32, a: i32, b: i32): i32 {
+  var depth = 0;
+  var i = a;
+  while (i < b) {
+    let c = byte(reg, i);
+    if (isComment(reg, i, b)) {
+      i = skipComment(reg, i, b);
+    } else if (c == 34 || c == 39) {
+      i = skipString(reg, i, b);
+    } else if (c == 92) {
+      i = i + 2;
+    } else {
+      if (c == 40 || c == 91 || c == 123) depth = depth + 1;
+      if (c == 41 || c == 93 || c == 125) depth = depth - 1;
+      if (c == 44 && depth == 0) return i;
+      i = i + 1;
+    }
+  }
+  return -1;
+}
+
+// Substitutes function f with arguments [a, b) of reg. Returns -1 for the guaranteed-invalid value.
+function replace(f: i32, reg: i32, a: i32, b: i32): i32 {
+  if (f == 4) return -1;
+  let comma = commaOf(reg, a, b);
+  var firstEnd = b;
+  if (comma >= 0) firstEnd = comma;
+  trim(reg, a, firstEnd);
+  unwrap(reg);
+  let fa = tA;
+  let fb = tB;
+  if (fa == fb) return -1;
+  var sa = -1;
+  var sb = -1;
+  if (comma >= 0) {
+    trim(reg, comma + 1, b);
+    unwrap(reg);
+    sa = tA;
+    sb = tB;
+  }
+  if (f == 2) {
+    let e = nameEnd(reg, fa, fb);
+    if (e == fa || (byte(reg, fa) >= 48 && byte(reg, fa) <= 57)) return -1;
+    var k = e;
+    while (k < fb) {
+      let c = byte(reg, k);
+      if (!isWS(c) && !(c >= 48 && c <= 57)) return -1;
+      k = k + 1;
+    }
+    return fallback(reg, sa, sb);
+  }
+  // The first argument, substituted, must be one name.
+  let t = regLen(R_CSCR);
+  let savedFloor = floor;
+  let savedPending = pending;
+  floor = t;
+  pending = false;
+  let r = subst(reg, fa, fb, -1);
+  floor = savedFloor;
+  pending = savedPending;
+  // A name that isn't one valid name takes the fallback, as a missing custom property does.
+  if (r < 0) {
+    truncate(t);
+    return fallback(reg, sa, sb);
+  }
+  trim(R_CSCR, t, regLen(R_CSCR));
+  let na = tA;
+  let nb = tB;
+  if (na == nb || nameEnd(R_CSCR, na, nb) != nb) {
+    truncate(t);
+    return fallback(reg, sa, sb);
+  }
+  if (f == 3) {
+    let at = findAttr(na, nb);
+    truncate(t);
+    if (at < 0) return fallback(reg, sa, sb);
+    quoteAttr(at);
+    return 0;
+  }
+  let d = decodeName(na, nb);
+  let dn = regLen(R_CSCR) - d;
+  if (dn < 3 || byte(R_CSCR, d) != 45 || byte(R_CSCR, d + 1) != 45) {
+    truncate(t);
+    return fallback(reg, sa, sb);
+  }
+  let atom = atomFind(regBase(R_CSCR) + d, dn, false);
+  truncate(t);
+  if (atom < 0) return fallback(reg, sa, sb);
+  customValue(atom);
+  if (vLen < 0) return fallback(reg, sa, sb);
+  outPiece(vReg, vOff, vOff + vLen);
+  return 0;
+}
+
+// A fallback is substituted only while the value is still valid: once an earlier function made it invalid, its
+// fallbacks aren't evaluated, so they add no references (WPT variable-substitution-variable-declaration.html).
+function fallback(reg: i32, a: i32, b: i32): i32 {
+  if (a < 0 || dead) return -1;
+  pending = true;
+  let r = subst(reg, a, b, -1);
+  pending = true;
+  return r;
+}
+
+// The index of the element's attribute named by bytes [a, b) of R_CSCR, or -1.
+function findAttr(a: i32, b: i32): i32 {
+  let html = (qOf(curEl) >> 16) == 0;
+  let n = attrCount(curEl);
+  let len = b - a;
+  var i = 0;
+  while (i < n) {
+    if ((attrQ(curEl, i) >> 16) == 0 && attrNameLen(curEl, i) == len) {
+      let p = attrNameAddr(curEl, i);
+      var k = 0;
+      while (k < len) {
+        var x = getU8(p + k);
+        var y = byte(R_CSCR, a + k);
+        if (html) {
+          x = lower(x);
+          y = lower(y);
+        }
+        if (x != y) break;
+        k = k + 1;
+      }
+      if (k == len) return i;
+    }
+    i = i + 1;
+  }
+  return -1;
+}
+
+// Writes the attribute's value as a CSS string (CSS OM's serialize a string).
+function quoteAttr(at: i32): void {
+  pending = false;
+  let n = attrValueLen(curEl, at);
+  outByte(34);
+  var i = 0;
+  while (i < n) {
+    let c = getU8(attrValueAddr(curEl, at) + i);
+    if (c == 34 || c == 92) {
+      outByte(92);
+      outByte(c);
+    } else if (c < 32 || c == 127) {
+      outByte(92);
+      let hex = c >> 4;
+      if (hex > 0) outByte(hexDigit(hex));
+      outByte(hexDigit(c & 15));
+      outByte(32);
+    } else {
+      outByte(c);
+    }
+    i = i + 1;
+  }
+  outByte(34);
+  // A string never merges with its neighbours.
+  pending = false;
+}
+
+function hexDigit(d: i32): i32 {
+  if (d < 10) return 48 + d;
+  return 87 + d;
+}
+
+// Whether output bytes [a, b) of R_CSCR are one CSS-wide keyword: its W_*, else -1.
+function wideText(a: i32, b: i32): i32 {
+  trim(R_CSCR, a, b);
+  let x = tA;
+  let y = tB;
+  if (spells(R_CSCR, x, y, 'initial')) return W_INITIAL;
+  if (spells(R_CSCR, x, y, 'inherit')) return W_INHERIT;
+  if (spells(R_CSCR, x, y, 'unset')) return W_UNSET;
+  if (spells(R_CSCR, x, y, 'revert')) return W_REVERT;
+  if (spells(R_CSCR, x, y, 'revert-layer')) return W_REVERT_LAYER;
+  return -1;
+}
+
+// ---- The element's customs, for its record ----
+
+// Visits the element's computed custom properties in atom order: call customsNext until it returns false; each one
+// sets cAtom and v*.
+export var cAtom: i32 = -1;
+var pi: i32 = 0;
+var order: FixedArray<i32> = new FixedArray<i32>(32, 0);
+var oi: i32 = 0;
+
+export function customsWalk(): void {
+  // Sort the declared slots by atom.
+  order = grown(order, ns);
+  var i = 0;
+  while (i < ns) {
+    var j = i - 1;
+    while (j >= 0 && sAtom[order[j]] > sAtom[i]) {
+      order[j + 1] = order[j];
+      j = j - 1;
+    }
+    order[j + 1] = i;
+    i = i + 1;
+  }
+  pi = 0;
+  oi = 0;
+}
+
+export function customsNext(): boolean {
+  let pc = recCustomCount(parentRec);
+  while (pi < pc || oi < ns) {
+    var pa = 0x7fffffff;
+    if (pi < pc) pa = recCustomName(parentRec, pi);
+    var da = 0x7fffffff;
+    if (oi < ns) da = sAtom[order[oi]];
+    if (da <= pa) {
+      if (da == pa) pi = pi + 1;
+      oi = oi + 1;
+      cAtom = da;
+      customValue(da);
+    } else {
+      pi = pi + 1;
+      cAtom = pa;
+      inherited(pa);
+    }
+    if (vLen >= 0) return true;
+  }
+  return false;
+}
