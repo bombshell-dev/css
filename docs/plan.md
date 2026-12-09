@@ -37,12 +37,28 @@ cases, a spec-derived reference written without seeing the engine, and a differe
 | Slice | Needs | Output |
 | --- | --- | --- |
 | F. Nesting expansion | A, B | Flat rules with resolved `&` and conditions attached. |
-| G. Matcher and rule index | B, node layout | Matches over the flat tree, a rule index keyed on the rightmost compound. |
-| H. Cascade and compute | A, D, G | Origins, `@layer`, specificity, order, `!important`, inheritance, `var()`. |
-| I. Host API | F, H | A `compile` / `prepare` / `compute` shape for TypeScript, and the WIT question. |
+| G. Matcher and rule index | B | A tree store that JS mutates (TreeSink writes, TreeSource reads, per-node dirty bits), matching against it, and a rule index keyed on the rightmost compound with a dependency summary. |
+| H. Cascade and compute | A, D, F, G | Origins, `@layer`, specificity, order, `!important`, inheritance, `var()`, recomputing only dirty elements. |
+| I. Host API | F, H | A `compile` / `prepare` / `compute` shape for TypeScript that fits ui's document lifecycle, and the WIT question. |
 | J. CSSOM adapter and WPT | F, G, H | Enough CSSOM for `@bomb.sh/web-platform-tests` to run the CSS suites against the engine. |
 
 F and G can run in parallel. H needs G. I can start its API sketch in wave 1.
+
+### Invalidation
+
+ui's rendering RFC ([bombshell-dev/ui#168](https://github.com/bombshell-dev/ui/issues/168)) puts this engine in its
+Style phase and gives each node three dirty bits: `Style`, `ChildStyle` (propagates to the root) and `Build`
+(propagates to the root). The tree store (G) holds the bits and sets `Style` on attribute, class, state, tree and
+text changes. A subtree connecting to the document is marked dirty throughout, and disconnected nodes carry no bits.
+The rule index (G) reports which features any selector depends on.
+
+- H recomputes only `Style` elements, found by walking `ChildStyle` branches, and sets `Build` where a computed
+  style changed. It can also compute one element and its ancestors on demand, for a synchronous `getComputedStyle()`.
+  Inheritance spreads `Style` only for properties ui resolves; tty resolves inherited color itself.
+- The first policy is conservative. A stylesheet change dirties the whole document, and so does a state, attribute
+  or tree change that some selector depends on. Keyed invalidation sets (by class, attribute, id and pseudo-class)
+  come later, measured with benchmarks.
+- A compiled stylesheet says whether any condition depends on the viewport, so a resize dirties nothing otherwise.
 
 ## Wave 3
 
