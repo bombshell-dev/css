@@ -56,6 +56,11 @@ export function regClear(r: i32): void {
   setI32(entry(r) + 8, 0);
 }
 
+// Drops what was pushed to region r after its length was len (len no more than its length).
+export function regTruncate(r: i32, len: i32): void {
+  if (len >= 0 && len < regLen(r)) setI32(entry(r) + 8, len);
+}
+
 function liveEnd(): i32 {
   let last = entry(R_LAST);
   return getI32(last) + getI32(last + 4);

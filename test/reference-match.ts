@@ -251,8 +251,9 @@ function matchNth(s: Extract<Simple, { kind: 'nth' }>, el: RefElement, ctx: RefC
 	return rest % s.a === 0 && rest / s.a >= 0;
 }
 
+// Selectors 4: with no scoping root, or one that isn't an element (a document or fragment), :scope is :root.
 function matchScope(el: RefElement, ctx: RefContext): boolean {
-	return ctx.scope === null ? matchRoot(el) : el === ctx.scope;
+	return ctx.scope?.kind === 'element' ? el === ctx.scope : matchRoot(el);
 }
 
 const matchRoot = (el: RefElement) => el.parent?.kind === 'document';

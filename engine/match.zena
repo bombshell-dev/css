@@ -395,8 +395,9 @@ function isEmpty(el: i32): boolean {
   return true;
 }
 
+// A scoping root that isn't an element (a document or fragment) makes :scope mean :root (Selectors 4 §10.2).
 function isScope(el: i32): boolean {
-  if (scopeNode < 0) return isRoot(el);
+  if (scopeNode < 0 || kindOf(scopeNode) != NK_ELEMENT) return isRoot(el);
   return el == scopeNode;
 }
 

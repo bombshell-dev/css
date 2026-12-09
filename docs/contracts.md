@@ -346,6 +346,31 @@ differential fuzz (`test/cascade-differential.test.ts`); an invalidation fuzz (`
 `wpt/css/css-cascade` and `wpt/css/css-variables` as a case list (`test/cascade-wpt.ts`); and tty's own encoder,
 vendored in `test/tty/` (`test/pack.test.ts`).
 
+## Slice I: host API
+
+**Owns** `engine/main.zena`, `src/` except `src/cssom/`, `docs/host-api.md`, `README.md` and `test/api*`.
+
+`engine/main.zena` is the shipping ABI and `src/` is the TypeScript over it; [the host API](host-api.md) is the
+reference. In short:
+
+- `StyleDocument` owns one engine instance: the tree store (`doc.tree`, G's `Tree`), the sheets, the environment and
+  the records. `src/engine.ts` compiles the module once and instantiates it per document.
+- The store's exports keep the probe's names, so `Tree` drives either engine. `storeReset` also calls
+  `cascadeReset`.
+- Selector calls (`selectorMatches`, `selectorClosest`, `selectorQuery`, `selectorQueryAll`) compile their input,
+  run, and truncate `R_SEL` back (`regTruncate` in `engine/region.zena`), so queries leave no records behind. They
+  return a count and write ids to `R_MOUT` (`results()`). An invalid selector is status `ST_SELECTOR` 4.
+- `update()` runs `cascadeUpdate` and writes every element carrying `D_BUILD` to `R_MOUT`, in document order.
+  `compute(node)` is `ST_NODE` for a node that isn't a live element.
+- Records are read by the host from their body (`recordAddr`, `recordSize`), as `engine/cascade-record.zena`
+  documents it.
+- `init()` calls `inbuf(0)`, so the regions are placed before any entry point runs. Before, an entry point called
+  ahead of the first `inbuf` wrote at address 0.
+
+**Changes to other slices:** `engine/region.zena` gains `regTruncate(r, len)`. `engine/match.zena`'s `:scope` with a
+scoping root that isn't an element (a document or fragment) now matches `:root`, as Selectors 4 says. G's reference
+(`test/reference-match.ts`) is changed to match.
+
 ## Probes and tests
 
 `engine/probe.zena` has one section per slice. Change only your own section. `test/probe.ts` loads

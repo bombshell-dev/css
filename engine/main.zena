@@ -1,17 +1,43 @@
-// The shipping engine's ABI. The host writes UTF-8 at inbuf's address and calls tokenize; the token records
-// (layout.zena's TOK_*) are at tokens(). engine/probe.zena is the test engine, with every slice's entry points.
+// The shipping engine's ABI (build/css.wasm), which src/engine.ts drives. engine/probe.zena is the test engine, with
+// every slice's entry points; the names both export mean the same thing. Strings are UTF-8 at offsets from inbuf's
+// address. Every call that can fail returns a negative status: region.zena's ST_MEMORY 1 and ST_INPUT 2,
+// source.zena's ST_NODE 3, or ST_SELECTOR 4 for a selector that doesn't parse. docs/host-api.md is the host side.
 import { inbuf as inbufImpl, inputFits } from './input.zena';
-import { fillTokens } from './tokens.zena';
-import { regBase, statusOf, ST_INPUT } from './region.zena';
-import { R_TOK } from './layout.zena';
+import { fillTokens, tokCount } from './tokens.zena';
+import { regBase, regLen, regClear, regPush, regTruncate, statusOf, ST_INPUT } from './region.zena';
+import { ENV, IN_BASE, R_TOK, R_SEL, R_VAL, R_MOUT, R_CREC, R_CPACK } from './layout.zena';
+import { setI32 } from './mem.zena';
 import { loadChartable } from './chartable.zena';
+import { loadValueTables } from './values-data.zena';
+import { atomAddr as atomAddrImpl, atomLen as atomLenImpl } from './atoms.zena';
+import { compileSelectorList } from './selectors.zena';
+import {
+  storeReset as storeResetImpl, setQuirks, createElement, setElementNs, createText, createComment, createPI,
+  createDoctype, templateContents, insertAt, remove, moveChildren, release, setAttribute, addAttribute,
+  setAttributeNs, removeAttribute, removeAttributeNs, setData, appendData, setState, markDirty, clearDirty,
+  isLive, quirksMode, parentOf, firstChild, nextSibling, kindOf, qOf, stateOf, dirtyOf, nameAddr, nameLen,
+  dataAddr, dataLen, prefixOf, nsUriOf, contentOf, attrCount, attrQ, attrValueAddr, attrValueLen, attrPrefix,
+  attrUri, NK_ELEMENT, D_BUILD, ST_NODE,
+} from './source.zena';
+import { loadHtmlAtoms, nameSeed, nameFind, nameIntern, nameAddrOf, nameLenOf } from './source-names.zena';
+import { matches, closest, querySelectorAll } from './match.zena';
+import { propCount, propInherited, propName, initialValue } from './values.zena';
+import { sheetAdd as sheetAddImpl, sheetReplace as sheetReplaceImpl, sheetRemove as sheetRemoveImpl } from './cascade-sheets.zena';
+import { cascadeResolve, cascadeUpdate, cascadeCompute, cascadeReset, cascadeViewport, recOf } from './cascade.zena';
+import { recBody, recSize } from './cascade-record.zena';
+import { packRecord } from './pack.zena';
 
+let ST_SELECTOR: i32 = 4;
+
+// ---- Input and tokens ----
+
+// The address to write up to cap bytes of input to, or 0 when the engine can't hold them.
 export function inbuf(cap: i32): i32 {
   return inbufImpl(cap);
 }
 
-// Tokenizes the len bytes at inbuf's address. Returns the record count, the last one EOF, or a negative status
-// (engine/region.zena's ST_*).
+// Tokenizes the len bytes at inbuf's address. Returns the record count, the last one EOF; the records
+// (layout.zena's TOK_*) are at tokens().
 export function tokenize(len: i32): i32 {
   if (!inputFits(len)) return -ST_INPUT;
   return try {
@@ -25,9 +51,580 @@ export function tokens(): i32 {
   return regBase(R_TOK);
 }
 
-// Copies the static tables the shipping API reads into memory at instantiation.
+// ---- The tree store (engine/source.zena, docs/tree-source.md) ----
+
+// Keys the store's name hash (SipHash-1-3, key a b c d, low word first). Call once, before the first name is
+// interned; 1 when it took, 0 when names already exist.
+export function storeSeed(a: i32, b: i32, c: i32, d: i32): i32 {
+  return if (nameSeed(a, b, c, d)) 1 else 0;
+}
+
+// Empties the store, makes node 0 a document (rootKind 0) or fragment (1), and forgets every computed style.
+export function storeReset(rootKind: i32): i32 {
+  return try {
+    storeResetImpl(rootKind);
+    cascadeReset();
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeQuirks(mode: i32): i32 {
+  return try {
+    setQuirks(mode);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeName(p: i32, n: i32): i32 {
+  return try {
+    nameIntern(IN_BASE + p, n)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeElement(ns: i32, name: i32, nameOff: i32, nameLen: i32): i32 {
+  return try {
+    createElement(ns, name, nameOff, nameLen)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeElementNs(el: i32, prefixOff: i32, prefixLen: i32, uriOff: i32, uriLen: i32): i32 {
+  return try {
+    setElementNs(el, prefixOff, prefixLen, uriOff, uriLen);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeText(off: i32, len: i32): i32 {
+  return try {
+    createText(off, len)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeComment(off: i32, len: i32): i32 {
+  return try {
+    createComment(off, len)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storePI(targetOff: i32, targetLen: i32, dataOff: i32, dataLen: i32): i32 {
+  return try {
+    createPI(targetOff, targetLen, dataOff, dataLen)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeDoctype(nameOff: i32, nameLen: i32, pubOff: i32, pubLen: i32, sysOff: i32, sysLen: i32): i32 {
+  return try {
+    createDoctype(nameOff, nameLen, pubOff, pubLen, sysOff, sysLen)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeTemplateContents(el: i32): i32 {
+  return try {
+    templateContents(el)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeInsert(child: i32, parent: i32, ref: i32): i32 {
+  return try {
+    insertAt(child, parent, ref);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeRemove(child: i32): i32 {
+  return try {
+    remove(child);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeMoveChildren(from: i32, to: i32): i32 {
+  return try {
+    moveChildren(from, to);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeRelease(node: i32): i32 {
+  return try {
+    release(node);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeSetAttribute(el: i32, q: i32, nameOff: i32, nameLen: i32, valueOff: i32, valueLen: i32): i32 {
+  return try {
+    setAttribute(el, q, nameOff, nameLen, valueOff, valueLen);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeAddAttribute(el: i32, q: i32, nameOff: i32, nameLen: i32, valueOff: i32, valueLen: i32): i32 {
+  return try {
+    if (addAttribute(el, q, nameOff, nameLen, valueOff, valueLen)) 1 else 0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeSetAttributeNs(el: i32, localOff: i32, localLen: i32, prefixOff: i32, prefixLen: i32, uriOff: i32, uriLen: i32, valueOff: i32, valueLen: i32): i32 {
+  return try {
+    setAttributeNs(el, localOff, localLen, prefixOff, prefixLen, uriOff, uriLen, valueOff, valueLen);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeRemoveAttribute(el: i32, q: i32, nameOff: i32, nameLen: i32): i32 {
+  return try {
+    if (removeAttribute(el, q, nameOff, nameLen)) 1 else 0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeRemoveAttributeNs(el: i32, localOff: i32, localLen: i32, uriOff: i32, uriLen: i32): i32 {
+  return try {
+    if (removeAttributeNs(el, localOff, localLen, uriOff, uriLen)) 1 else 0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeSetData(node: i32, off: i32, len: i32): i32 {
+  return try {
+    setData(node, off, len);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeAppendData(node: i32, off: i32, len: i32): i32 {
+  return try {
+    appendData(node, off, len);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeState(node: i32, bits: i32): i32 {
+  return try {
+    setState(node, bits);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeMarkDirty(node: i32, bits: i32): i32 {
+  return try {
+    markDirty(node, bits);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeClearDirty(node: i32, bits: i32): i32 {
+  return try {
+    clearDirty(node, bits);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// The store's reads. Addresses are good until the next write.
+export function storeQuirksMode(): i32 {
+  return quirksMode();
+}
+
+export function nodeIsLive(id: i32): i32 {
+  return if (isLive(id)) 1 else 0;
+}
+
+export function nodeParent(id: i32): i32 {
+  return parentOf(id);
+}
+
+export function nodeFirst(id: i32): i32 {
+  return firstChild(id);
+}
+
+export function nodeNext(id: i32): i32 {
+  return nextSibling(id);
+}
+
+export function nodeKind(id: i32): i32 {
+  return kindOf(id);
+}
+
+export function nodeQ(id: i32): i32 {
+  return qOf(id);
+}
+
+export function nodeState(id: i32): i32 {
+  return stateOf(id);
+}
+
+export function nodeDirty(id: i32): i32 {
+  return dirtyOf(id);
+}
+
+export function nodeNameAddr(id: i32): i32 {
+  return nameAddr(id);
+}
+
+export function nodeNameLen(id: i32): i32 {
+  return nameLen(id);
+}
+
+export function nodeDataAddr(id: i32): i32 {
+  return dataAddr(id);
+}
+
+export function nodeDataLen(id: i32): i32 {
+  return dataLen(id);
+}
+
+export function nodePrefix(id: i32): i32 {
+  return prefixOf(id);
+}
+
+export function nodeNsUri(id: i32): i32 {
+  return nsUriOf(id);
+}
+
+export function nodeContent(id: i32): i32 {
+  return contentOf(id);
+}
+
+export function nodeAttrCount(id: i32): i32 {
+  return attrCount(id);
+}
+
+export function nodeAttrQ(id: i32, i: i32): i32 {
+  return attrQ(id, i);
+}
+
+export function nodeAttrValueAddr(id: i32, i: i32): i32 {
+  return attrValueAddr(id, i);
+}
+
+export function nodeAttrValueLen(id: i32, i: i32): i32 {
+  return attrValueLen(id, i);
+}
+
+export function nodeAttrPrefix(id: i32, i: i32): i32 {
+  return attrPrefix(id, i);
+}
+
+export function nodeAttrUri(id: i32, i: i32): i32 {
+  return attrUri(id, i);
+}
+
+export function nameLookup(p: i32, n: i32): i32 {
+  return nameFind(IN_BASE + p, n);
+}
+
+export function nameText(id: i32): i32 {
+  return nameAddrOf(id);
+}
+
+export function nameTextLen(id: i32): i32 {
+  return nameLenOf(id);
+}
+
+// ---- Selectors ----
+//
+// Each call compiles the len input bytes as a <selector-list>, uses it and drops it, so queries leave nothing in
+// R_SEL. :scope is the element for selectorMatches and selectorClosest and the root for the queries, as in the DOM.
+// The queries write node ids to results() and return how many.
+
+let Q_MATCHES: i32 = 0;
+let Q_CLOSEST: i32 = 1;
+let Q_FIRST: i32 = 2;
+let Q_ALL: i32 = 3;
+
+// The address of the last query's node ids, in document order.
+export function results(): i32 {
+  return regBase(R_MOUT);
+}
+
+// 1 when element node matches, else 0.
+export function selectorMatches(len: i32, node: i32): i32 {
+  return query(len, node, Q_MATCHES);
+}
+
+// Writes node, or its nearest ancestor element, that matches; returns 1, or 0 for none.
+export function selectorClosest(len: i32, node: i32): i32 {
+  return query(len, node, Q_CLOSEST);
+}
+
+// Writes the first element below root, in document order, that matches; returns 1, or 0 for none.
+export function selectorQuery(len: i32, root: i32): i32 {
+  return query(len, root, Q_FIRST);
+}
+
+// Writes every element below root that matches, in document order; returns how many.
+export function selectorQueryAll(len: i32, root: i32): i32 {
+  return query(len, root, Q_ALL);
+}
+
+function query(len: i32, node: i32, kind: i32): i32 {
+  if (!inputFits(len)) return -ST_INPUT;
+  if (!isLive(node)) return -ST_NODE;
+  let mark = regLen(R_SEL);
+  let r = try {
+    fillTokens(len);
+    run(compileSelectorList(0, tokCount() - 1), node, kind)
+  } catch (e) {
+    -statusOf(e)
+  };
+  regTruncate(R_SEL, mark);
+  return r;
+}
+
+function run(list: i32, node: i32, kind: i32): i32 {
+  if (list < 0) return -ST_SELECTOR;
+  if (kind == Q_MATCHES) return if (matches(list, node, node)) 1 else 0;
+  if (kind == Q_ALL) return querySelectorAll(list, node);
+  regClear(R_MOUT);
+  var found = -1;
+  if (kind == Q_CLOSEST) {
+    found = closest(list, node, node);
+  } else {
+    var n = following(node, node);
+    while (n >= 0 && found < 0) {
+      if (kindOf(n) == NK_ELEMENT && matches(list, n, node)) found = n;
+      n = following(n, node);
+    }
+  }
+  if (found < 0) return 0;
+  setI32(regPush(R_MOUT, 4), found);
+  return 1;
+}
+
+// The node after n in a pre-order walk of root's subtree, or -1.
+function following(n: i32, root: i32): i32 {
+  let f = firstChild(n);
+  if (f >= 0) return f;
+  var m = n;
+  while (m != root && m >= 0) {
+    let s = nextSibling(m);
+    if (s >= 0) return s;
+    m = parentOf(m);
+  }
+  return -1;
+}
+
+// ---- Stylesheets (engine/cascade-sheets.zena) ----
+
+// Parses the len input bytes as a stylesheet of origin (0 user-agent, 1 user, 2 author) and appends it. Returns its id.
+export function sheetAdd(len: i32, origin: i32): i32 {
+  if (!inputFits(len)) return -ST_INPUT;
+  return try {
+    sheetAddImpl(len, origin)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function sheetReplace(s: i32, len: i32): i32 {
+  if (!inputFits(len)) return -ST_INPUT;
+  return try {
+    sheetReplaceImpl(s, len);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function sheetRemove(s: i32): i32 {
+  sheetRemoveImpl(s);
+  return 0;
+}
+
+// ---- The environment ----
+
+// The environment record's address (layout.zena's ENV_*). The host writes it; the next update reads it.
+export function env(): i32 {
+  return ENV;
+}
+
+// Whether any live sheet's conditions read the viewport, so a resize may restyle.
+export function viewportDependent(): i32 {
+  return if (cascadeViewport()) 1 else 0;
+}
+
+// Resolves inherited property prop's inheritance into records (on 1), or leaves it out for the host (0).
+export function resolveInherited(prop: i32, on: i32): i32 {
+  cascadeResolve(prop, on);
+  return 0;
+}
+
+// ---- The lifecycle ----
+
+// Brings every computed style up to date (StyleClean), then writes every element carrying Build to results(), in
+// document order, and returns how many. The root carries Build too but has no style; it isn't listed.
+export function update(): i32 {
+  return try {
+    cascadeUpdate();
+    collectBuild()
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// Build propagates to the root, so a walk that enters only nodes carrying it finds them all.
+function collectBuild(): i32 {
+  regClear(R_MOUT);
+  var count = 0;
+  var n = 0;
+  while (true) {
+    var down = -1;
+    if ((dirtyOf(n) & D_BUILD) != 0) {
+      if (kindOf(n) == NK_ELEMENT) {
+        setI32(regPush(R_MOUT, 4), n);
+        count = count + 1;
+      }
+      down = firstChild(n);
+    }
+    if (down >= 0) {
+      n = down;
+    } else {
+      while (n != 0 && nextSibling(n) < 0) n = parentOf(n);
+      if (n == 0) break;
+      n = nextSibling(n);
+    }
+  }
+  return count;
+}
+
+// Brings element node's record and its ancestors' up to date, for getComputedStyle. Returns the record; a node that
+// isn't a live element is ST_NODE.
+export function compute(node: i32): i32 {
+  if (!isLive(node) || kindOf(node) != NK_ELEMENT) return -ST_NODE;
+  return try {
+    cascadeCompute(node)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// ---- Records (engine/cascade-record.zena) ----
+
+// Node node's record as last computed, -1 for none.
+export function recordOf(node: i32): i32 {
+  return recOf(node);
+}
+
+// The record's body: its address, good until the next call that computes, and its size. The body is self-contained
+// (engine/cascade-record.zena documents it): the host copies it and reads it in place.
+export function recordAddr(rec: i32): i32 {
+  return regBase(R_CREC) + recBody(rec);
+}
+
+export function recordSize(rec: i32): i32 {
+  return recSize(rec);
+}
+
+// ---- Properties (engine/values.zena) ----
+
+export function propertyCount(): i32 {
+  return propCount();
+}
+
+// Property p's name atom.
+export function propertyName(p: i32): i32 {
+  return try {
+    propName(p)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function propertyInherited(p: i32): i32 {
+  return if (propInherited(p)) 1 else 0;
+}
+
+// Property p's initial value, compiled anew at an offset from values(); -1 for shorthands.
+export function propertyInitial(p: i32): i32 {
+  return try {
+    initialValue(p)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function values(): i32 {
+  return regBase(R_VAL);
+}
+
+export function atomAddr(a: i32): i32 {
+  return atomAddrImpl(a);
+}
+
+export function atomLen(a: i32): i32 {
+  return atomLenImpl(a);
+}
+
+// ---- Packing (engine/pack.zena) ----
+
+// Packs record rec as @bomb.sh/tty's property groups (the bytes after an OP_OPEN_ELEMENT id) at packed(); returns
+// their length.
+export function pack(rec: i32): i32 {
+  return try {
+    packRecord(rec)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function packed(): i32 {
+  return regBase(R_CPACK);
+}
+
+// Copies the static tables the engine reads into memory at instantiation, and places the regions after an empty
+// input, so every entry point is safe before the host's first inbuf call.
 function init(): boolean {
   loadChartable();
+  loadValueTables();
+  loadHtmlAtoms();
+  inbufImpl(0);
   return true;
 }
 
