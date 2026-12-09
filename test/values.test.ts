@@ -260,7 +260,8 @@ const CASES: [string, string, string | null][] = [
 	['transition-duration', '.5s, 200ms', '0.5s, 200ms'],
 	['transition-duration', '-1s', null],
 	['font-style', 'oblique 10deg', 'oblique 10deg'],
-	['font-style', 'oblique 0', 'oblique 0deg'],
+	// An angle takes a unitless zero only where its grammar says <zero> (CSS Values 4).
+	['font-style', 'oblique 0', null],
 	// calc() and friends.
 	['width', 'calc(100% - 2 * 1rem)', 'calc((100% + (-1 * (2 * 1rem))))'],
 	['width', 'calc(1px+2px)', null],
@@ -347,7 +348,7 @@ const CASES: [string, string, string | null][] = [
 	['color', 'color-mix(in srgb red, blue)', null],
 	['color', 'light-dark(red)', null],
 	['color', 'light-dark(red, light-dark(blue, green))', 'light-dark(red, light-dark(blue, green))'],
-	['color', 'rgb(calc(1em / 1px) 0 0)', 'rgb(calc(1em / 1px) 0 0)'],
+	['color', 'rgb(calc(1em / 1px) 0 0)', 'rgb(calc((1em * (1 / 1px))) 0 0)'],
 	// Keywords, CSS-wide keywords, substitution.
 	['display', 'Flex', 'flex'],
 	['display', 'inline flex', 'inline flex'],
@@ -416,7 +417,7 @@ const CASES: [string, string, string | null][] = [
 	],
 	['transition-timing-function', 'steps(0)', null],
 	['transform', 'translate(10px, 20%) rotate(45deg)', 'translate(10px, 20%) rotate(45deg)'],
-	['grid-template-columns', 'repeat(2, minmax(0, 1fr)) [end]', 'repeat(2, minmax(0, 1fr)) [end]'],
+	['grid-template-columns', 'repeat(2, minmax(0, 1fr)) [end]', 'repeat(2, minmax(0px, 1fr)) [end]'],
 	['grid-area', '1 / span 2 / auto / foo', '1 / span 2 / auto / foo'],
 	['grid-row', 'span', null],
 	['width', 'fit-content(10px)', 'fit-content(10px)'],
@@ -491,17 +492,17 @@ describe('compileValue', () => {
 			args: [{ op: 'product', args: [{ kind: 'num', value: Math.E, constant: 'e' }, {}] }],
 		});
 		expect(compile(x, `width: 1foo`)).toBeNull();
-		expect(compile(x, `transform: scale(2) foo(1unknown)`)).toMatchObject({
+		expect(compile(x, `transform: scale(2) rotate(1turn)`)).toMatchObject({
 			kind: 'list',
 			items: [
-				{ kind: 'func', name: 'scale' },
-				{ kind: 'func', name: 'foo', args: [{ unit: 'unknown' }] },
+				{ kind: 'func', name: 'scale', args: [{ value: 2 }] },
+				{ kind: 'func', name: 'rotate', args: [{ unit: 'turn' }] },
 			],
 		});
-		expect(compile(x, `color: rgb(calc(1em / 1px) 0 0)`)).toEqual({
-			kind: 'unparsed',
-			text: 'rgb(calc(1em / 1px) 0 0)',
-		});
+		expect(compile(x, `transform: scale(2) foo(1)`)).toBeNull();
+		expect(css(compile(x, `color: rgb(calc(1em / 1px) 0 0)`))).toBe(
+			'rgb(calc((1em * (1 / 1px))) 0 0)',
+		);
 		expect(compile(x, `--x:  a /* c */ b `)).toEqual({ kind: 'unparsed', text: 'a /* c */ b' });
 	});
 
@@ -566,8 +567,9 @@ describe('declSupported', () => {
 
 describe('property table', () => {
 	it('is what scripts/gen/values.mjs writes', async () => {
-		const { generate, OUTPUT } = await import('../scripts/gen/values.mjs');
-		expect(readFileSync(OUTPUT, 'utf8')).toBe(generate());
+		const { generate } = await import('../scripts/gen/values.mjs');
+		for (const [url, text] of generate() as [URL, string][])
+			expect(readFileSync(url, 'utf8')).toBe(text);
 	});
 
 	const x = valueProbe();
@@ -646,10 +648,15 @@ describe('property table', () => {
 // Set WPT_DIR to a wpt checkout's css directory to regenerate it.
 const SNAPSHOT = new URL('./values-wpt.json', import.meta.url);
 const WPT_DIRS = ['css-color/parsing', 'css-values'];
-// Features the engine doesn't parse yet: relative colors, alpha(), contrast-color(), color layers, sibling-index(),
-// progress(), random(), *-mix() other than color-mix(), and typed arithmetic beyond Values 3 products.
-const UNSUPPORTED =
-	/\bfrom\b|alpha\(|contrast-color|sibling-|color-layers|progress\(|random|(?<!color)-mix\(/;
+// Features the engine doesn't parse yet: color layers (CSS Color 6), sibling-index(), progress(), random(), *-mix()
+// other than color-mix(), and typed arithmetic beyond Values 3 products.
+const UNSUPPORTED = /sibling-|color-layers|progress\(|random|(?<!color)-mix\(/;
+// Serializations this file's css() doesn't follow: relative colors, alpha() and contrast-color() (CSSOM's color.ts
+// serializes those, and the WPT runner checks them).
+const SERIALIZED_ELSEWHERE = /\bfrom\b|alpha\(|contrast-color/;
+// Cases where this WPT snapshot predates CSS Color 5: equal color-mix() percentages above 100% / N are dropped
+// (§9.1, "they are all equal to each other and greater than 100% / N").
+const SPEC_NEWER = new Set(['color-mix(in srgb, red 75%,       blue 75%)']);
 // Values whose grammar here is approximate (generic functions), so they accept what WPT rejects.
 const APPROXIMATE = /gradient\(|hue-rotate\(|rotate\(/;
 
@@ -717,7 +724,13 @@ describe.runIf(existsSync(SNAPSHOT))('WPT parsing cases', () => {
 
 	it('resolves colors to the values WPT expects', () => {
 		const colors = cases.filter(
-			(c) => c.valid && c.property === 'color' && c.expected && !c.expected.includes('calc('),
+			(c) =>
+				c.valid &&
+				c.property === 'color' &&
+				c.expected &&
+				!c.expected.includes('calc(') &&
+				!SERIALIZED_ELSEWHERE.test(c.value) &&
+				!SPEC_NEWER.has(c.value),
 		);
 		const wrong = colors
 			.map((c) => [c, css(compile(x, `${c.property}: ${c.value}`) as Value)] as const)

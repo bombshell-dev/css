@@ -30,13 +30,16 @@ slice's report so the integrator can accept it and update this page.
 [1024, 1536)  REG      region table (16 bytes per region)
 [1536, 1600)  ENV      environment record (host writes)
 [2048, 4096)  T_TOKENIZER  slice E's static tables (engine/chartable.zena)
-[4096, 53248) T_VALUES     slice D's static tables (engine/values-data.zena)
-[53248, 65536) T_ATOMS     slice G's copy of html's atom names (engine/source-atoms.zena)
-65536         IN_BASE  input, then the decoded-value arena (3 bytes per input byte)
+[4096, 118784)   T_VALUES     slice D's static tables (engine/values-data.zena)
+[118784, 131072) T_ATOMS      slice G's copy of html's atom names (engine/source-atoms.zena)
+131072           IN_BASE  input, then the decoded-value arena (3 bytes per input byte)
 ...           regions  R_TOK, R_RULE, R_ASTR, R_ATOM, R_AIDX, R_SEL, R_COND, R_VAL, R_FLAT, R_NODE, R_NATTR,
                        R_NSTR, R_AMAP, R_RENT, R_RHASH, R_MOUT, R_NREC, R_NBYTES, R_NHASH, R_RDEP, R_CRULE,
                        R_CENT, R_CDECL, R_CNODE, R_CREC, R_CHASH, R_CSCR, R_CMEMO, R_CPACK, R_CBUILD
 ```
+
+The static tables span two memory pages; `loadValueTables` grows memory to `T_END` (= `IN_BASE`) before it copies
+them, so it runs first.
 
 A region grows in place (`regPush`) by moving every region above it. **Hold indices and offsets, never addresses,
 across a push.** An address from `regBase` or `regPush` is good only until the next push to that region or a lower
@@ -194,7 +197,8 @@ with the properties the corpus and `@clack/ui` use. Canonical values in scope:
 - numbers, correctly rounded
 - percentages
 - lengths with absolute and font-relative units
-- colors: hex, named, `rgb`/`hsl`/`hwb`, `lab`/`lch`/`oklab`/`oklch`, `color-mix`, `light-dark`, `currentcolor`
+- colors: hex, named, system, `rgb`/`hsl`/`hwb`, `lab`/`lch`/`oklab`/`oklch`, `color()`, relative colors, `alpha()`,
+  `color-mix`, `light-dark`, `contrast-color`, `currentcolor`; `engine/values-color-compute.zena` resolves them
 - keywords as atoms
 - strings and urls
 - comma- and space-separated lists
@@ -204,6 +208,15 @@ A value with `var()`, `env()` or `attr()` is stored unparsed, as its own copy of
 
 D also exports `propCount`, `propName`, `propInherited` and `initialValue` for the cascade (slice H).
 `engine/values.zena` documents the records.
+
+The property table is generated from `@webref/css` (pinned in `package.json`) with local overrides in
+`scripts/gen/values-overrides.txt`, each with its reason. Every property the specs define has an id; `P_CUSTOM` stays
+0. A legacy alias (`-webkit-transform`, `font-stretch`) has no id of its own: `propertyId` returns its target's, and
+`aliasCount`, `aliasName` and `aliasTarget` list them. `values-props.txt` lines are
+`name;inherited;initial;expansion;grammar`. A shorthand has an empty initial value and an expansion: a kind byte and
+its longhands (`engine/cascade-expand.zena` reads it). An initial value compiles against its property's grammar, so
+`initialValue` gives the record a declaration of it would. Grammars the engine can't match yet are listed in
+`docs/gaps.md`; a property whose grammar needs one of them matches only what the rest allows.
 
 ## Slice E: tokenizer speed
 
@@ -314,7 +327,8 @@ rule) and `riMatches`. Shorthands expand into longhands as `engine/cascade-expan
 
 Gaps: `@layer` statements (wave 3); an `@layer` block inside an `@media` that doesn't apply still takes its place in
 layer order; logical and physical properties are separate; `background` sets only `background-color`; `font` system
-fonts, `animation`, `grid`, `grid-template`, `list-style`, `outline` and `text-wrap` shorthands are dropped; typed
+fonts are dropped; shorthands whose table expansion is `-` (`animation`, `grid`, `grid-template`, `mask`, ...) expand
+only CSS-wide keywords and substitutions, and drop any other value; typed
 `attr()`, `inherit()` and `if()` are invalid. Values are computed values (`engine/cascade-compute.zena`): lengths in px
 against the element's font size, line height and the root's (each node keeps them in `R_CNODE`) and the viewport
 (`ENV`), math simplified by CSS Values 4 §10.10 with percentages kept, integers rounded and values clamped to the
@@ -340,9 +354,9 @@ rule's conditions read the viewport. Call `cascadeReset()` after `storeReset`.
 **Packing** (`engine/pack.zena`): `packRecord(rec)` writes the bytes after an `OP_OPEN_ELEMENT` id in
 `@bomb.sh/tty`'s encoding (mask, then color, layout, bg and border groups) to `R_CPACK`, mapped as `@bomb.sh/ui`'s
 `ttyContainerOptions` does; `cursor` maps to tty's pointer shapes. Corner radius, clip, floating and transition have no
-CSS mapping and are never written from records; `packSet*` and `packGroups` write any group. lab(), lch(), oklab(),
-oklch(), color(), color-mix() and light-dark() colors and system colors other than `canvas`, `canvastext` and
-`-ansi-*` are left out.
+CSS mapping and are never written from records; `packSet*` and `packGroups` write any group. Absolute colors in any
+space are converted to sRGB; relative colors, color-mix(), light-dark(), contrast-color() and system colors other than
+`canvas`, `canvastext` and `-ansi-*` are left out.
 
 **Test oracle:** `test/reference-cascade.ts`, written from the specs without reading the engine, compared in a
 differential fuzz (`test/cascade-differential.test.ts`); an invalidation fuzz (`test/cascade-invalidation.test.ts`);

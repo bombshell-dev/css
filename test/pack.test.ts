@@ -333,12 +333,24 @@ describe('pack records', () => {
 
 	it('leaves out what tty has no group for', () => {
 		const { e, rec } = packedOf(
-			'color: oklch(0.5 0.1 20); background-color: lab(50 10 10); border: 1px dotted red',
+			'border: 1px dotted red; color: color-mix(in srgb, red, currentcolor)',
 		);
 		expect(Array.from(e.pack(rec))).toEqual([0, 0, 0, 0]);
 		// An empty record packs as the mask alone.
 		const empty = packedOf('');
 		expect(Array.from(empty.e.pack(empty.rec))).toEqual([0, 0, 0, 0]);
+	});
+
+	it('packs colors in any space as sRGB', () => {
+		const pack = (style: string) => {
+			const { e, rec } = packedOf(style);
+			return Array.from(e.pack(rec));
+		};
+		const red = pack('color: red; background-color: #00ff0080');
+		expect(pack('color: hsl(0 100% 50%); background-color: hwb(120 0% 0% / 0.5)')).toEqual(red);
+		expect(pack('color: lab(54.29 80.8 69.89); background-color: color(srgb 0 1 0 / 0.5)')).toEqual(
+			red,
+		);
 	});
 
 	it('packs symbolic colors with the symbolic mask bits', () => {

@@ -1,39 +1,49 @@
-// Property grammars: the PROPS table (scripts/gen/values-props.txt), its grammars compiled on first use into a node
-// pool, and a matcher that walks a token range against one and writes the value's records as it goes.
+// Property grammars: the PROPS table (scripts/memoEpoch/values-props.txt, generated from the specs), its grammars compiled
+// on first use into a node pool, and a matcher that walks a token range against one and writes the value's records
+// as it goes.
 //
 // Matching is ordered and greedy with local backtracking: `|` tries every alternative and keeps the longest match,
 // multipliers take as many repetitions as match, `||` and `&&` take the first unused child that matches at each step.
 // A failed branch drops what it wrote (valReset) and its stack entries. That covers CSS's property grammars, which
-// are written to be read greedily, but not a grammar whose later part needs an earlier one to match less.
+// are written to be read greedily, but not a grammar whose later part needs an earlier one to match less. A `|`
+// remembers, per position, which alternative won (the memo), so matching the winner again doesn't try every nested
+// alternative again.
 //
 // What a match writes: each component's record (a keyword, number, color, ...) in source order, `/` as a V_DELIM, and
 // top-level commas splitting the components into groups. A value is its one record, a space V_LIST of several, or a
-// comma V_LIST of groups (each a record or a space V_LIST). Typed functions and unknown functions become V_FUNC.
-import { getU8 } from './mem.zena';
+// comma V_LIST of groups (each a record or a space V_LIST). Functions and `[]`/`()` blocks become V_FUNC.
+//
+// A shorthand whose expansion kind is `c` (values.mjs's expansionKind) also records which components each longhand's
+// grammar matched: its value is then always a fresh V_LIST with LISTF_SLOTS, followed by a V_SLOTS record of
+// (longhand, record) pairs that cascade-expand.zena reads through slotsOf.
+import { getU8, setI32 } from './mem.zena';
 import { tokKind, tokFlags, tokValAddr, tokValLen, tokNumAddr, tokNumLen, tokStart } from './tokens.zena';
 import {
-  K_IDENT, K_FUNCTION, K_NUMBER, K_PERCENTAGE, K_DIMENSION, K_STRING, K_URL, K_HASH, K_DELIM, K_COMMA,
-  K_LPAREN, K_LBRACKET, K_LBRACE, K_WHITESPACE, F_NUMBER,
+  K_IDENT, K_FUNCTION, K_NUMBER, K_PERCENTAGE, K_DIMENSION, K_STRING, K_URL, K_HASH, K_DELIM, K_COMMA, K_COLON,
+  K_SEMICOLON, K_LPAREN, K_LBRACKET, K_LBRACE, K_WHITESPACE, F_NUMBER,
 } from './tokenizer.zena';
 import { IN_BASE } from './layout.zena';
 import { atomTok, atomTokLower } from './atoms.zena';
 import { parseNumber } from './values-number.zena';
 import {
-  V_KEYWORD, V_STRING, V_URL, V_DELIM, V_FUNC, U_NONE, U_PERCENT, U_PX, U_DEG, T_NUMBER, T_LENGTH, T_PERCENT,
-  T_ANGLE, T_TIME, T_RES, T_FLEX, T_PCT, NUMF_INT, putNum, putWord, putText, putList, valNew, valAddr, header,
-  valMark, valReset, push, stackTop, stackCut, stackAt, closeOf, compEnd, skipWS, tokIs, wordIndex, unitOf, unitType,
-  lower,
+  V_KEYWORD, V_STRING, V_URL, V_DELIM, V_FUNC, V_LIST, V_SLOTS, LISTF_SLOTS, U_NONE, U_PERCENT, U_PX,
+  T_NUMBER, T_LENGTH, T_PERCENT, T_ANGLE, T_TIME, T_FREQ, T_RES, T_FLEX, T_PCT, NUMF_INT, putNum, putWord, putText,
+  putList, valNew, valAddr, header, valMark, valReset, valKind, valWord, valFlags, valSetWord, push, stackTop,
+  stackCut, stackAt, closeOf, compEnd, skipWS, tokIs, wordIndex, unitOf, unitType, lower,
 } from './values-core.zena';
 import { mathOp, parseMath, typeOf, numToken } from './values-math.zena';
-import { parseColor } from './values-color.zena';
-import { PROPS, TYPES, IMAGES, RESERVED } from './values-data.zena';
-import { setI32 } from './mem.zena';
+import { parseColor, putLightDark } from './values-color.zena';
+import { PROPS, TYPES, RESERVED, ALIASES } from './values-data.zena';
 
 // ---- The table ----
 
-// Per line, 8 words: name address, name length, 1 when inherited (2 for a `<name>` line), initial address, initial
-// length, grammar address, grammar length, compiled root node (-1 until compiled).
-let ENT_SIZE: i32 = 8;
+// Per line, 10 words: name address, name length, 1 when inherited (2 for a `<name>` line), initial address, initial
+// length, grammar address, grammar length, compiled root node (-1 until compiled), expansion address, expansion
+// length. propAddr and propLen read a part by its first word: 0 the name, 3 the initial value, 8 the expansion.
+let ENT_SIZE: i32 = 10;
+export let PART_NAME: i32 = 0;
+export let PART_INITIAL: i32 = 3;
+export let PART_EXPANSION: i32 = 8;
 var ent: FixedArray<i32> = new FixedArray<i32>(0, 0);
 var lines: i32 = 0;
 // Property id to line.
@@ -57,6 +67,7 @@ function init(): void {
     let f1 = field(s, e);
     let f2 = field(f1 + 1, e);
     let f3 = field(f2 + 1, e);
+    let f4 = field(f3 + 1, e);
     let b = lines * ENT_SIZE;
     var ns = s;
     var ne = f1;
@@ -72,9 +83,11 @@ function init(): void {
     if (rule) ent[b + 2] = 2;
     ent[b + 3] = f2 + 1;
     ent[b + 4] = f3 - f2 - 1;
-    ent[b + 5] = f3 + 1;
-    ent[b + 6] = e - f3 - 1;
+    ent[b + 5] = f4 + 1;
+    ent[b + 6] = e - f4 - 1;
     ent[b + 7] = -1;
+    ent[b + 8] = f3 + 1;
+    ent[b + 9] = f4 - f3 - 1;
     if (!rule) {
       props[nprops] = lines;
       nprops = nprops + 1;
@@ -101,21 +114,69 @@ export function propCount(): i32 {
   return nprops;
 }
 
-// The property named by the n bytes at p (already lowercased), or -1.
+// The property named by the n bytes at p (already lowercased), or -1. A legacy alias names the property it aliases.
 export function propByName(p: i32, n: i32): i32 {
   init();
-  var id = 0;
-  while (id < nprops) {
-    let b = props[id] * ENT_SIZE;
-    if (ent[b + 1] == n) {
-      let s = ent[b];
-      var j = 0;
-      while (j < n && getU8(p + j) == getU8(s + j)) j = j + 1;
-      if (j == n) return id;
+  let id = propByText(p, n);
+  if (id >= 0) return id;
+  return aliasTarget(p, n);
+}
+
+// The property legacy alias p (n bytes, lowercase) names, or -1 when it isn't one (ALIASES: alias, target pairs).
+function aliasTarget(p: i32, n: i32): i32 {
+  var idx = 0;
+  var s = ALIASES;
+  while (getU8(s) != 0) {
+    var e = s;
+    while (getU8(e) != 32) e = e + 1;
+    if ((idx & 1) == 1) {
+      // A target; its alias didn't match.
+    } else if (e - s == n && sameBytes(s, p, n)) {
+      let t = e + 1;
+      var te = t;
+      while (getU8(te) != 32) te = te + 1;
+      return propByText(t, te - t);
     }
-    id = id + 1;
+    idx = idx + 1;
+    s = e + 1;
   }
   return -1;
+}
+
+function sameBytes(a: i32, b: i32, n: i32): boolean {
+  var j = 0;
+  while (j < n && getU8(a + j) == getU8(b + j)) j = j + 1;
+  return j == n;
+}
+
+// The legacy aliases: their count, and alias i's name (address and length in ALIASES).
+export function aliasCount(): i32 {
+  var count = 0;
+  var s = ALIASES;
+  while (getU8(s) != 0) {
+    if (getU8(s) == 32) count = count + 1;
+    s = s + 1;
+  }
+  return count >> 1;
+}
+
+// The address of the word at index w of ALIASES (2i an alias, 2i + 1 its target); aliasWordLen its length.
+export function aliasWord(w: i32): i32 {
+  var idx = 0;
+  var s = ALIASES;
+  while (idx < w) {
+    while (getU8(s) != 32) s = s + 1;
+    s = s + 1;
+    idx = idx + 1;
+  }
+  return s;
+}
+
+export function aliasWordLen(w: i32): i32 {
+  let s = aliasWord(w);
+  var e = s;
+  while (getU8(e) != 32) e = e + 1;
+  return e - s;
 }
 
 export function propInherited(id: i32): boolean {
@@ -123,7 +184,7 @@ export function propInherited(id: i32): boolean {
   return ent[props[id] * ENT_SIZE + 2] == 1;
 }
 
-// The address of the property's name or initial-value text (part 0 or 3) in PROPS, and its length.
+// The address of a part (PART_*) of the property's line in PROPS, and its length.
 export function propAddr(id: i32, part: i32): i32 {
   init();
   return ent[props[id] * ENT_SIZE + part];
@@ -132,6 +193,14 @@ export function propAddr(id: i32, part: i32): i32 {
 export function propLen(id: i32, part: i32): i32 {
   init();
   return ent[props[id] * ENT_SIZE + part + 1];
+}
+
+// The first byte of the property's expansion (`c`, `4`, `2`, `=` or `-`), or 0 for a longhand.
+export function propExpandKind(id: i32): i32 {
+  init();
+  let b = props[id] * ENT_SIZE;
+  if (ent[b + 9] == 0) return 0;
+  return getU8(ent[b + 8]);
 }
 
 // ---- Compiling grammars ----
@@ -148,8 +217,10 @@ let G_ANY: i32 = 9;
 let G_ALL: i32 = 10;
 let G_MULT: i32 = 11;
 let G_HASH: i32 = 12;
+let G_BLOCK: i32 = 13;
+let G_REQ: i32 = 14;
 
-// TY_* index TYPES (scripts/gen/values.mjs).
+// TY_* index TYPES (scripts/memoEpoch/values.mjs).
 let TY_LENGTH: i32 = 0;
 let TY_LP: i32 = 1;
 let TY_PCT: i32 = 2;
@@ -162,19 +233,30 @@ let TY_FLEX: i32 = 8;
 let TY_COLOR: i32 = 9;
 let TY_STRING: i32 = 10;
 let TY_URL: i32 = 11;
-let TY_IMAGE: i32 = 12;
-let TY_CIDENT: i32 = 13;
-let TY_IDENT: i32 = 14;
-let TY_DIDENT: i32 = 15;
-let TY_ANY: i32 = 16;
-let TY_FUNCTION: i32 = 17;
+let TY_CIDENT: i32 = 12;
+let TY_IDENT: i32 = 13;
+let TY_DIDENT: i32 = 14;
+let TY_ANY: i32 = 15;
+let TY_FUNCTION: i32 = 16;
+let TY_FREQ: i32 = 17;
+let TY_AP: i32 = 18;
+let TY_TP: i32 = 19;
+let TY_FP: i32 = 20;
+let TY_ZERO: i32 = 21;
+let TY_DIM: i32 = 22;
+let TY_DECL_VALUE: i32 = 23;
+let TY_ANY_VALUE: i32 = 24;
+let TY_HASH: i32 = 25;
+let TY_TAG: i32 = 26;
+let TY_LANG_TAG: i32 = 27;
+let TY_LD_IMAGE: i32 = 28;
 
 let NO_MIN: i32 = -2147483647;
 let NO_MAX: i32 = 2147483647;
 
 // Nodes, 4 words: kind, then by kind: G_KW text address and length; G_TYPE type, min, max; G_REF line; G_PROP
-// property; G_LIT byte; G_FUNC name address, length, child; G_SEQ/G_ALT/G_ANY/G_ALL first child in kids, count;
-// G_MULT/G_HASH child, min, max.
+// property; G_LIT byte; G_FUNC name address, length, child; G_BLOCK the opening byte, child; G_SEQ/G_ALT/G_ANY/G_ALL
+// first child in kids, count; G_MULT/G_HASH child, min, max; G_REQ child. A G_ALT with no children never matches.
 var pool: FixedArray<i32> = new FixedArray<i32>(1024, 0);
 var nodes: i32 = 0;
 var kids: FixedArray<i32> = new FixedArray<i32>(512, 0);
@@ -204,10 +286,14 @@ function node(kind: i32, a: i32, b: i32, c: i32): i32 {
   return nodes - 1;
 }
 
+function never(): i32 {
+  return node(G_ALT, 0, 0, 0);
+}
+
 // A group of the nodes pushed since from; one node stands for itself.
 function group(kind: i32, from: i32): i32 {
   let n = stackTop() - from;
-  if (n == 1 && kind != G_ALT) {
+  if (n == 1) {
     let only = stackAt(from);
     stackCut(from);
     return only;
@@ -229,6 +315,11 @@ var de: i32 = 0;
 
 function peek(): i32 {
   if (dp < de) return getU8(dp);
+  return -1;
+}
+
+function peekAt(k: i32): i32 {
+  if (dp + k < de) return getU8(dp + k);
   return -1;
 }
 
@@ -255,7 +346,8 @@ function root(line: i32): i32 {
   let saveDe = de;
   dp = ent[b + 5];
   de = dp + ent[b + 6];
-  let r = alt();
+  var r = never();
+  if (dp < de) r = alt();
   dp = saveDp;
   de = saveDe;
   ent[b + 7] = r;
@@ -267,7 +359,7 @@ function alt(): i32 {
   push(any());
   while (true) {
     blank();
-    if (peek() != 124 || (dp + 1 < de && getU8(dp + 1) == 124)) break;
+    if (peek() != 124 || peekAt(1) == 124) break;
     dp = dp + 1;
     push(any());
   }
@@ -288,23 +380,32 @@ function all(): i32 {
   return group(G_ALL, from);
 }
 
+// Whether the next text is a quoted closing bracket, `']'` or `')'`.
+function quotedClose(): boolean {
+  return peek() == 39 && (peekAt(1) == 93 || peekAt(1) == 41) && peekAt(2) == 39;
+}
+
 function seq(): i32 {
   let from = stackTop();
   while (true) {
     blank();
     let c = peek();
-    if (c < 0 || c == 124 || c == 38 || c == 93 || c == 41) break;
+    if (c < 0 || c == 124 || c == 38 || c == 93 || c == 41 || quotedClose()) break;
     push(term());
   }
-  if (stackTop() == from) return group(G_ALT, from);
+  if (stackTop() == from) return never();
   return group(G_SEQ, from);
 }
 
 function term(): i32 {
   var a = atomNode();
+  var hash = false;
   while (true) {
     let c = peek();
-    if (c == 63) {
+    if (c == 63 && hash) {
+      // `#?`: a comma list that may be empty.
+      pool[a * 4 + 2] = 0;
+    } else if (c == 63) {
       a = node(G_MULT, a, 0, 1);
     } else if (c == 42) {
       a = node(G_MULT, a, 0, NO_MAX);
@@ -321,10 +422,17 @@ function term(): i32 {
         hi = NO_MAX;
         if (peek() != 125) hi = int();
       }
-      a = node(G_MULT, a, lo, hi);
+      if (hash) {
+        // `#{m,n}`: the bounds are the comma list's.
+        pool[a * 4 + 2] = lo;
+        pool[a * 4 + 3] = hi;
+      } else {
+        a = node(G_MULT, a, lo, hi);
+      }
     } else {
       break;
     }
+    hash = c == 35;
     dp = dp + 1;
   }
   return a;
@@ -333,6 +441,7 @@ function term(): i32 {
 function int(): i32 {
   blank();
   if (eat('inf')) return NO_MAX;
+  if (eat('-inf')) return NO_MIN;
   var neg = false;
   if (peek() == 45) {
     neg = true;
@@ -342,6 +451,11 @@ function int(): i32 {
   while (peek() >= 48 && peek() <= 57) {
     v = v * 10 + peek() - 48;
     dp = dp + 1;
+  }
+  // A fractional bound keeps its integer part.
+  if (peek() == 46) {
+    dp = dp + 1;
+    while (peek() >= 48 && peek() <= 57) dp = dp + 1;
   }
   if (neg) return -v;
   return v;
@@ -358,11 +472,29 @@ function atomNode(): i32 {
     dp = dp + 1;
     let r = alt();
     eat(']');
+    if (peek() == 33) {
+      dp = dp + 1;
+      return node(G_REQ, r, 0, 0);
+    }
     return r;
   }
   if (c == 44 || c == 47) {
     dp = dp + 1;
     return node(G_LIT, c, 0, 0);
+  }
+  if (c == 39) {
+    // A quoted delimiter, or `'['` / `'('` opening a block that a quoted `']'` / `')'` closes.
+    let q = peekAt(1);
+    dp = dp + 3;
+    if (q == 91 || q == 40) {
+      blank();
+      var child = -1;
+      if (!quotedClose()) child = alt();
+      blank();
+      if (quotedClose()) dp = dp + 3;
+      return node(G_BLOCK, q, child, 0);
+    }
+    return node(G_LIT, q, 0, 0);
   }
   if (c == 60) {
     dp = dp + 1;
@@ -372,10 +504,11 @@ function atomNode(): i32 {
       while (peek() != 39) dp = dp + 1;
       let id = propByText(s, dp - s);
       dp = dp + 2;
+      if (id < 0) return never();
       return node(G_PROP, id, 0, 0);
     }
     let s = dp;
-    while (isWordByte(peek())) dp = dp + 1;
+    while (isWordByte(peek()) || peek() == 40 || peek() == 41) dp = dp + 1;
     let ty = wordIndex(TYPES, s, dp - s);
     let name = dp;
     var lo = NO_MIN;
@@ -393,7 +526,9 @@ function atomNode(): i32 {
     }
     eat('>');
     if (ty >= 0) return node(G_TYPE, ty, lo, hi);
-    return node(G_REF, ruleByText(s, name - s), 0, 0);
+    let line = ruleByText(s, name - s);
+    if (line < 0) return never();
+    return node(G_REF, line, 0, 0);
   }
   let s = dp;
   while (isWordByte(peek())) dp = dp + 1;
@@ -401,13 +536,15 @@ function atomNode(): i32 {
   if (n == 0) {
     // Not grammar text: skip it, so a typo in the table can't stall the compiler.
     dp = dp + 1;
-    return node(G_ALT, 0, 0, 0);
+    return never();
   }
   if (peek() == 40) {
     dp = dp + 1;
-    let child = alt();
+    blank();
+    var fchild = -1;
+    if (peek() != 41) fchild = alt();
     eat(')');
-    return node(G_FUNC, s, n, child);
+    return node(G_FUNC, s, n, fchild);
   }
   return node(G_KW, s, n, 0);
 }
@@ -415,9 +552,7 @@ function atomNode(): i32 {
 function sameText(line: i32, s: i32, n: i32): boolean {
   let b = line * ENT_SIZE;
   if (ent[b + 1] != n) return false;
-  var j = 0;
-  while (j < n && getU8(ent[b] + j) == getU8(s + j)) j = j + 1;
-  return j == n;
+  return sameBytes(ent[b], s, n);
 }
 
 function propByText(s: i32, n: i32): i32 {
@@ -430,7 +565,7 @@ function propByText(s: i32, n: i32): i32 {
 }
 
 function ruleByText(s: i32, n: i32): i32 {
-  var line = 0;
+  var line = nprops;
   while (line < lines) {
     if (ent[line * ENT_SIZE + 2] == 2 && sameText(line, s, n)) return line;
     line = line + 1;
@@ -438,11 +573,61 @@ function ruleByText(s: i32, n: i32): i32 {
   return -1;
 }
 
+// ---- The memo: per `|` node and token position, the alternative that won (-2 when none matched) ----
+
+let MEMO_SIZE: i32 = 4096;
+var memoNode: FixedArray<i32> = new FixedArray<i32>(MEMO_SIZE, 0);
+var memoPos: FixedArray<i32> = new FixedArray<i32>(MEMO_SIZE, 0);
+var memoPick: FixedArray<i32> = new FixedArray<i32>(MEMO_SIZE, 0);
+var memoGen: FixedArray<i32> = new FixedArray<i32>(MEMO_SIZE, 0);
+var memoEpoch: i32 = 0;
+
+function slot(n: i32, p: i32): i32 {
+  return ((n * 31 + p * 7919) & 0x7fffffff) & (MEMO_SIZE - 1);
+}
+
+// The winning alternative of `|` node n at position p, -2 when none matched, or -1 when not known yet.
+function memoGet(n: i32, p: i32): i32 {
+  var s = slot(n, p);
+  var tries = 0;
+  while (tries < 8) {
+    if (memoGen[s] != memoEpoch) return -1;
+    if (memoNode[s] == n && memoPos[s] == p) return memoPick[s];
+    s = (s + 1) & (MEMO_SIZE - 1);
+    tries = tries + 1;
+  }
+  return -1;
+}
+
+function memoSet(n: i32, p: i32, pick: i32): void {
+  var s = slot(n, p);
+  var tries = 0;
+  while (tries < 8) {
+    if (memoGen[s] != memoEpoch || (memoNode[s] == n && memoPos[s] == p)) {
+      memoGen[s] = memoEpoch;
+      memoNode[s] = n;
+      memoPos[s] = p;
+      memoPick[s] = pick;
+      return;
+    }
+    s = (s + 1) & (MEMO_SIZE - 1);
+    tries = tries + 1;
+  }
+}
+
 // ---- Matching ----
 
 var lim: i32 = 0;
+// The first token of the list being matched: the value's, or a function's or block's arguments.
+var listFirst: i32 = 0;
 // A comma between groups, on the item stack.
 let COMMA: i32 = -2;
+
+// Captured longhand pieces while matching a `c` shorthand: (property, record) pairs.
+var capturing: boolean = false;
+var capProp: FixedArray<i32> = new FixedArray<i32>(32, 0);
+var capRec: FixedArray<i32> = new FixedArray<i32>(32, 0);
+var ncap: i32 = 0;
 
 // Matches tokens [first, end) against property id's grammar. Returns the value's record or -1, with nothing written.
 export function matchProperty(id: i32, first: i32, end: i32): i32 {
@@ -450,58 +635,134 @@ export function matchProperty(id: i32, first: i32, end: i32): i32 {
   let mark = valMark();
   let base = stackTop();
   let saveLim = lim;
+  let saveCapturing = capturing;
+  let saveNcap = ncap;
+  let saveFirst = listFirst;
   lim = end;
+  listFirst = first;
+  memoEpoch = memoEpoch + 1;
+  capturing = propExpandKind(id) == 99;
   var r = m(root(props[id]), first);
   if (r >= 0) r = skipWS(r, end);
   lim = saveLim;
+  listFirst = saveFirst;
   if (r != end) {
+    capturing = saveCapturing;
+    ncap = saveNcap;
     valReset(mark);
     stackCut(base);
     return -1;
   }
-  return frame(base, false);
+  var v = frame(base, false);
+  if (capturing) v = withSlots(v, saveNcap);
+  capturing = saveCapturing;
+  ncap = saveNcap;
+  return v;
 }
 
-function reset(mark: i32, base: i32): void {
+// Value v, as a fresh V_LIST flagged LISTF_SLOTS, followed by a V_SLOTS record of the captures since from.
+function withSlots(value: i32, from: i32): i32 {
+  var v = value;
+  if (valKind(v) != V_LIST || v + listSize(v) != valMark()) {
+    let s = stackTop();
+    push(v);
+    v = putList(0, s, false);
+  }
+  valSetWord(v, 0, header(V_LIST, (valWord(v, 0) >> 8) & 0xff, LISTF_SLOTS));
+  let n = ncap - from;
+  let off = valNew(8 + n * 8);
+  let a = valAddr(off);
+  setI32(a, header(V_SLOTS, 0, 0));
+  setI32(a + 4, n);
+  var i = 0;
+  while (i < n) {
+    setI32(a + 8 + i * 8, capProp[from + i]);
+    setI32(a + 12 + i * 8, capRec[from + i]);
+    i = i + 1;
+  }
+  return v;
+}
+
+function listSize(v: i32): i32 {
+  return (8 + valWord(v, 1) * 4 + 7) & -8;
+}
+
+// The V_SLOTS record following shorthand value v, or -1 when it has none.
+export function slotsOf(v: i32): i32 {
+  if (v < 0 || valKind(v) != V_LIST || (valFlags(v) & LISTF_SLOTS) == 0) return -1;
+  return v + listSize(v);
+}
+
+function reset(mark: i32, base: i32, cap: i32): void {
   valReset(mark);
   stackCut(base);
+  ncap = cap;
+}
+
+function capture(prop: i32, from: i32): void {
+  // The longhand's piece is built from copies of its items, which stay on the stack for the shorthand's value.
+  let top = stackTop();
+  var i = from;
+  while (i < top) {
+    push(stackAt(i));
+    i = i + 1;
+  }
+  let r = frame(top, false);
+  capProp = grown(capProp, ncap + 1);
+  capRec = grown(capRec, ncap + 1);
+  capProp[ncap] = prop;
+  capRec[ncap] = r;
+  ncap = ncap + 1;
 }
 
 function m(n: i32, p: i32): i32 {
   let b = n * 4;
   let kind = pool[b];
-  if (kind == G_SEQ) {
-    var q = p;
-    var i = 0;
-    while (i < pool[b + 2]) {
-      q = m(kids[pool[b + 1] + i], q);
-      if (q < 0) return -1;
-      i = i + 1;
-    }
-    return q;
-  }
+  if (kind == G_SEQ) return seqFrom(b, 0, p);
   if (kind == G_ALT) {
-    let mark = valMark();
-    let base = stackTop();
-    var best = -1;
-    var pick = -1;
-    var i = 0;
-    while (i < pool[b + 2]) {
-      let r = m(kids[pool[b + 1] + i], p);
-      reset(mark, base);
-      if (r > best) {
-        best = r;
-        pick = i;
+    let count = pool[b + 2];
+    if (count == 0) return -1;
+    var pick = memoGet(n, p);
+    if (pick == -2) return -1;
+    if (pick < 0) {
+      let mark = valMark();
+      let base = stackTop();
+      let cap = ncap;
+      var best = -1;
+      var i = 0;
+      while (i < count) {
+        let r = m(kids[pool[b + 1] + i], p);
+        reset(mark, base, cap);
+        if (r > best) {
+          best = r;
+          pick = i;
+        }
+        i = i + 1;
       }
-      i = i + 1;
+      if (pick < 0) {
+        memoSet(n, p, -2);
+        return -1;
+      }
+      memoSet(n, p, pick);
     }
-    if (pick < 0) return -1;
     return m(kids[pool[b + 1] + pick], p);
   }
   if (kind == G_ANY || kind == G_ALL) return some(b, p, kind == G_ALL);
-  if (kind == G_MULT || kind == G_HASH) return repeat(b, p, kind == G_HASH);
+  if (kind == G_MULT || kind == G_HASH) return repeat(b, p, kind == G_HASH, pool[b + 3]);
   if (kind == G_REF) return m(root(pool[b + 1]), p);
-  if (kind == G_PROP) return m(root(props[pool[b + 1]]), p);
+  if (kind == G_PROP) {
+    let from = stackTop();
+    let r = m(root(props[pool[b + 1]]), p);
+    if (r >= 0 && capturing && r > p) capture(pool[b + 1], from);
+    return r;
+  }
+  if (kind == G_REQ) {
+    let r = m(pool[b + 1], p);
+    if (r <= p) return -1;
+    return r;
+  }
+  if (kind == G_TYPE && (pool[b + 1] == TY_DECL_VALUE || pool[b + 1] == TY_ANY_VALUE)) return rest(p);
+  if (kind == G_LIT && pool[b + 1] == 44) return comma(p);
   let q = skipWS(p, lim);
   if (q >= lim) return -1;
   let k = tokKind(q);
@@ -511,13 +772,14 @@ function m(n: i32, p: i32): i32 {
     return q + 1;
   }
   if (kind == G_LIT) {
-    if (pool[b + 1] == 44) {
-      if (k != K_COMMA) return -1;
-      push(COMMA);
+    let c = pool[b + 1];
+    if (c == 58 || c == 59) {
+      if ((c == 58 && k != K_COLON) || (c == 59 && k != K_SEMICOLON)) return -1;
+      push(putWord(V_DELIM, 0, c));
       return q + 1;
     }
-    if (k != K_DELIM || getU8(IN_BASE + tokStart(q)) != pool[b + 1]) return -1;
-    push(putWord(V_DELIM, 0, pool[b + 1]));
+    if (k != K_DELIM || getU8(IN_BASE + tokStart(q)) != c) return -1;
+    push(putWord(V_DELIM, 0, c));
     return q + 1;
   }
   if (kind == G_TYPE) {
@@ -526,19 +788,65 @@ function m(n: i32, p: i32): i32 {
     push(r);
     return compEnd(q, lim);
   }
+  if (kind == G_BLOCK) {
+    let open = pool[b + 1];
+    if ((open == 91 && k != K_LBRACKET) || (open == 40 && k != K_LPAREN)) return -1;
+    var form = 2;
+    if (open == 91) form = 1;
+    return inside(q, pool[b + 2], form, -1);
+  }
   // G_FUNC
   if (k != K_FUNCTION || !keyword(q, pool[b + 1], pool[b + 2])) return -1;
+  return inside(q, pool[b + 3], 0, atomTokLower(q));
+}
+
+// A grammar's comma at position p. CSS Values 4 §2.6: it is omitted when everything before it in the list was
+// omitted, when everything after it is, and when it would be next to another comma.
+function comma(p: i32): i32 {
+  let q = skipWS(p, lim);
+  if (q >= lim || skipWS(listFirst, lim) >= q) return p;
+  var j = q - 1;
+  while (j > listFirst && tokKind(j) == K_WHITESPACE) j = j - 1;
+  if (j >= listFirst && tokKind(j) == K_COMMA) return p;
+  if (tokKind(q) != K_COMMA) return -1;
+  push(COMMA);
+  return q + 1;
+}
+
+// Matches the contents of the function or block at token q against node child (-1: nothing), and pushes a V_FUNC of
+// the given form and name. Returns the position past it, or -1.
+function inside(q: i32, child: i32, form: i32, name: i32): i32 {
   let close = closeOf(q, lim);
   let saveLim = lim;
+  let saveFirst = listFirst;
   let from = stackTop();
   lim = close;
-  var r = m(pool[b + 3], q + 1);
+  listFirst = q + 1;
+  var r = q + 1;
+  if (child >= 0) r = m(child, q + 1);
   if (r >= 0) r = skipWS(r, close);
   lim = saveLim;
+  listFirst = saveFirst;
   if (r != close) return -1;
-  let name = atomTokLower(q);
-  push(putFunc(0, name, frame(from, true)));
+  push(putFunc(form, name, frame(from, true)));
   return compEnd(q, lim);
+}
+
+// <declaration-value> and <any-value>: every component value to the end of the range, at least one.
+function rest(p: i32): i32 {
+  var q = skipWS(p, lim);
+  if (q >= lim) return -1;
+  while (q < lim) {
+    if (tokKind(q) == K_COMMA) {
+      push(putWord(V_DELIM, 0, 44));
+    } else {
+      let r = generic(q, lim);
+      if (r < 0) return -1;
+      push(r);
+    }
+    q = skipWS(compEnd(q, lim), lim);
+  }
+  return lim;
 }
 
 // `||` (at least one child) and `&&` (every child; one that can match nothing may).
@@ -555,6 +863,7 @@ function some(b: i32, p: i32, every: boolean): i32 {
       if ((used & (1 << i)) == 0) {
         let mark = valMark();
         let base = stackTop();
+        let cap = ncap;
         let r = m(kids[first + i], q);
         if (r > q) {
           used = used | (1 << i);
@@ -562,7 +871,7 @@ function some(b: i32, p: i32, every: boolean): i32 {
           progressed = true;
           break;
         }
-        reset(mark, base);
+        reset(mark, base, cap);
       }
       i = i + 1;
     }
@@ -574,8 +883,9 @@ function some(b: i32, p: i32, every: boolean): i32 {
       if ((used & (1 << i)) == 0) {
         let mark = valMark();
         let base = stackTop();
+        let cap = ncap;
         let r = m(kids[first + i], q);
-        reset(mark, base);
+        reset(mark, base, cap);
         if (r != q) return -1;
       }
       i = i + 1;
@@ -584,15 +894,51 @@ function some(b: i32, p: i32, every: boolean): i32 {
   return q;
 }
 
-function repeat(b: i32, p: i32, hash: boolean): i32 {
+// How many times the last repeat() matched its child.
+var repeated: i32 = 0;
+
+// Matches sequence b's children from child i at position p. A multiplier takes as many as it can, and gives them
+// back one at a time while the children after it fail (`<bg-layer>#? , <final-bg-layer>`).
+function seqFrom(b: i32, i: i32, p: i32): i32 {
+  let n = pool[b + 2];
+  if (i == n) return p;
+  let kid = kids[pool[b + 1] + i];
+  let kk = pool[kid * 4];
+  if (i + 1 == n || (kk != G_MULT && kk != G_HASH)) {
+    let r = m(kid, p);
+    if (r < 0) return -1;
+    return seqFrom(b, i + 1, r);
+  }
+  let mark = valMark();
+  let base = stackTop();
+  let cap = ncap;
+  let hash = kk == G_HASH;
+  var r = repeat(kid * 4, p, hash, pool[kid * 4 + 3]);
+  if (r < 0) return -1;
+  var got = repeated;
+  while (true) {
+    let r2 = seqFrom(b, i + 1, r);
+    if (r2 >= 0) return r2;
+    reset(mark, base, cap);
+    if (got <= pool[kid * 4 + 2]) return -1;
+    r = repeat(kid * 4, p, hash, got - 1);
+    if (r < 0) return -1;
+    got = repeated;
+  }
+  return -1;
+}
+
+// Matches multiplier b's child at most most times.
+function repeat(b: i32, p: i32, hash: boolean, most: i32): i32 {
   let child = pool[b + 1];
   let lo = pool[b + 2];
-  let hi = pool[b + 3];
+  let hi = most;
   var count = 0;
   var q = p;
   while (count < hi) {
     let mark = valMark();
     let base = stackTop();
+    let cap = ncap;
     var s = q;
     if (hash && count > 0) {
       s = skipWS(q, lim);
@@ -602,12 +948,13 @@ function repeat(b: i32, p: i32, hash: boolean): i32 {
     }
     let r = m(child, s);
     if (r < 0 || r == q) {
-      reset(mark, base);
+      reset(mark, base, cap);
       break;
     }
     q = r;
     count = count + 1;
   }
+  repeated = count;
   if (count < lo) return -1;
   return q;
 }
@@ -681,6 +1028,10 @@ function excluded(q: i32, s: i32, n: i32): boolean {
   return false;
 }
 
+function numeric(ty: i32): boolean {
+  return ty <= TY_FLEX || (ty >= TY_FREQ && ty <= TY_DIM);
+}
+
 function accepts(ty: i32, t: i32): boolean {
   if (ty == TY_LENGTH) return t == T_LENGTH;
   if (ty == TY_LP) return t == T_LENGTH || t == T_PERCENT || t == (T_LENGTH | T_PCT);
@@ -690,13 +1041,29 @@ function accepts(ty: i32, t: i32): boolean {
   if (ty == TY_TIME) return t == T_TIME;
   if (ty == TY_RES) return t == T_RES;
   if (ty == TY_FLEX) return t == T_FLEX;
+  if (ty == TY_FREQ) return t == T_FREQ;
+  if (ty == TY_AP) return t == T_ANGLE || t == T_PERCENT || t == (T_ANGLE | T_PCT);
+  if (ty == TY_TP) return t == T_TIME || t == T_PERCENT || t == (T_TIME | T_PCT);
+  if (ty == TY_FP) return t == T_FREQ || t == T_PERCENT || t == (T_FREQ | T_PCT);
+  if (ty == TY_DIM) return t >= T_LENGTH && t <= T_FLEX;
   return false;
+}
+
+// The type percentages resolve against inside a math function for type ty: T_* for a mixed type, -1 for
+// <percentage> alone, -2 when percentages aren't allowed.
+function basisOf(ty: i32): i32 {
+  if (ty == TY_LP) return T_LENGTH;
+  if (ty == TY_AP) return T_ANGLE;
+  if (ty == TY_TP) return T_TIME;
+  if (ty == TY_FP) return T_FREQ;
+  if (ty == TY_PCT) return -1;
+  return -2;
 }
 
 // The record for the component at token q as type ty (bounded by lo and hi when numeric), or -1.
 function typed(ty: i32, lo: i32, hi: i32, q: i32): i32 {
   let k = tokKind(q);
-  if (ty <= TY_FLEX) {
+  if (numeric(ty)) {
     if (k == K_NUMBER || k == K_PERCENTAGE || k == K_DIMENSION) {
       let v = parseNumber(tokNumAddr(q), tokNumLen(q));
       var unit = U_NONE;
@@ -707,20 +1074,18 @@ function typed(ty: i32, lo: i32, hi: i32, q: i32): i32 {
         if (k != K_NUMBER || (tokFlags(q) & F_NUMBER) != 0) return -1;
         return numToken(q);
       }
-      if (accepts(ty, unitType(unit))) return numToken(q);
-      // A unitless zero is a length (or, as browsers allow, an angle).
-      if (k == K_NUMBER && v == 0.0) {
-        if (ty == TY_LENGTH || ty == TY_LP) return putNum(U_PX, 0, v, NUMF_INT);
-        if (ty == TY_ANGLE) return putNum(U_DEG, 0, v, NUMF_INT);
+      if (ty == TY_ZERO) {
+        if (k != K_NUMBER || v != 0.0) return -1;
+        return numToken(q);
       }
+      if (accepts(ty, unitType(unit))) return numToken(q);
+      // A unitless zero is a length. An angle takes one only where its grammar says `<zero>`.
+      if (k == K_NUMBER && v == 0.0 && (ty == TY_LENGTH || ty == TY_LP)) return putNum(U_PX, 0, v, NUMF_INT);
       return -1;
     }
-    if (mathOp(q) >= 0) {
+    if (ty != TY_ZERO && mathOp(q) >= 0) {
       let mark = valMark();
-      var pct = -2;
-      if (ty == TY_LP) pct = T_LENGTH;
-      if (ty == TY_PCT) pct = -1;
-      let r = parseMath(q, lim, pct);
+      let r = parseMath(q, lim, basisOf(ty));
       if (r >= 0 && accepts(ty, typeOf(r))) return r;
       valReset(mark);
     }
@@ -731,17 +1096,30 @@ function typed(ty: i32, lo: i32, hi: i32, q: i32): i32 {
     if (k != K_STRING) return -1;
     return putText(V_STRING, tokValAddr(q), tokValLen(q));
   }
-  if (ty == TY_URL || ty == TY_IMAGE) {
-    if (k == K_URL) return putText(V_URL, tokValAddr(q), tokValLen(q));
-    if (k != K_FUNCTION) return -1;
-    if (tokIs(q, 'url') || tokIs(q, 'src')) {
-      let close = closeOf(q, lim);
-      let s = skipWS(q + 1, close);
-      if (s >= close || tokKind(s) != K_STRING || skipWS(s + 1, close) != close) return -1;
-      return putText(V_URL, tokValAddr(s), tokValLen(s));
+  if (ty == TY_TAG || ty == TY_LANG_TAG) {
+    // Fonts 4's <opentype-tag>: a string of exactly four ASCII characters from U+20 to U+7E. An OpenType language
+    // system tag (font-language-override) has one to four.
+    let n = tokValLen(q);
+    if (k != K_STRING || n > 4 || n == 0 || (ty == TY_TAG && n != 4)) return -1;
+    var i = 0;
+    while (i < n) {
+      let c = getU8(tokValAddr(q) + i);
+      if (c < 32 || c > 126) return -1;
+      i = i + 1;
     }
-    if (ty == TY_URL || wordIndex(IMAGES, tokValAddr(q), tokValLen(q)) < 0) return -1;
-    return generic(q, lim);
+    return putText(V_STRING, tokValAddr(q), n);
+  }
+  if (ty == TY_LD_IMAGE) {
+    if (k != K_FUNCTION || !tokIs(q, 'light-dark')) return -1;
+    return lightDarkImage(q);
+  }
+  if (ty == TY_URL) {
+    if (k == K_URL) return putText(V_URL, tokValAddr(q), tokValLen(q));
+    if (k != K_FUNCTION || !(tokIs(q, 'url') || tokIs(q, 'src'))) return -1;
+    let close = closeOf(q, lim);
+    let s = skipWS(q + 1, close);
+    if (s >= close || tokKind(s) != K_STRING || skipWS(s + 1, close) != close) return -1;
+    return putText(V_URL, tokValAddr(s), tokValLen(s));
   }
   if (ty == TY_CIDENT) {
     if (k != K_IDENT || wordIndex(RESERVED, tokValAddr(q), tokValLen(q)) >= 0) return -1;
@@ -756,8 +1134,74 @@ function typed(ty: i32, lo: i32, hi: i32, q: i32): i32 {
     if (k != K_IDENT || tokValLen(q) < 2 || getU8(tokValAddr(q)) != 45 || getU8(tokValAddr(q) + 1) != 45) return -1;
     return putWord(V_KEYWORD, 0, atomTok(q));
   }
+  if (ty == TY_HASH) {
+    if (k != K_HASH) return -1;
+    return putWord(V_KEYWORD, 1, atomTok(q));
+  }
   if (ty == TY_FUNCTION && k != K_FUNCTION) return -1;
   return generic(q, lim);
+}
+
+// The type line named name, or -1.
+function ruleNamed(name: String): i32 {
+  let n = name.length;
+  var line = nprops;
+  while (line < lines) {
+    let b = line * ENT_SIZE;
+    if (ent[b + 2] == 2 && ent[b + 1] == n) {
+      var j = 0;
+      while (j < n && getU8(ent[b] + j) == name.getByteAt(j)) j = j + 1;
+      if (j == n) return line;
+    }
+    line = line + 1;
+  }
+  return -1;
+}
+
+// One <image> at token q, as the table's grammar for it says: its record, or -1.
+function image(q: i32): i32 {
+  let line = ruleNamed('image');
+  if (line < 0) return -1;
+  let from = stackTop();
+  let r = m(root(line), q);
+  if (r != compEnd(q, lim) || stackTop() != from + 1) {
+    stackCut(from);
+    return -1;
+  }
+  let v = stackAt(from);
+  stackCut(from);
+  return v;
+}
+
+// light-dark() of two images or `none` (CSS Color 5 §8), a V_LIGHT_DARK record (values-color.zena), or -1.
+function lightDarkImage(q: i32): i32 {
+  let saveLim = lim;
+  let close = closeOf(q, lim);
+  lim = close;
+  var light = -1;
+  var dark = -1;
+  var j = skipWS(q + 1, close);
+  var n = 0;
+  while (n < 2 && j < close) {
+    var r = -1;
+    if (tokKind(j) == K_IDENT && tokIs(j, 'none')) {
+      r = putWord(V_KEYWORD, 0, atomTokLower(j));
+    } else {
+      r = image(j);
+    }
+    if (r < 0) break;
+    if (n == 0) light = r;
+    if (n == 1) dark = r;
+    j = skipWS(compEnd(j, close), close);
+    n = n + 1;
+    if (n == 1) {
+      if (j >= close || tokKind(j) != K_COMMA) break;
+      j = skipWS(j + 1, close);
+    }
+  }
+  lim = saveLim;
+  if (dark < 0 || j != close) return -1;
+  return putLightDark(light, dark);
 }
 
 // The record for any component value at token q: what it looks like, without a grammar.
@@ -774,6 +1218,7 @@ export function generic(q: i32, end: i32): i32 {
   }
   if (k == K_DELIM) return putWord(V_DELIM, 0, getU8(IN_BASE + tokStart(q)));
   if (k == K_COMMA) return putWord(V_DELIM, 0, 44);
+  if (k == K_COLON) return putWord(V_DELIM, 0, 58);
   var form = -1;
   if (k == K_FUNCTION) {
     if (mathOp(q) >= 0) return parseMath(q, end, T_LENGTH);

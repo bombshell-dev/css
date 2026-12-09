@@ -42,7 +42,7 @@ import { regBase, regLen, regClear, regPush } from './region.zena';
 import { R_CREC, R_CPACK } from './layout.zena';
 import { atomAddr, atomLen } from './atoms.zena';
 import { V_NUM, V_KEYWORD, V_COLOR, U_NONE, U_PX } from './values-core.zena';
-import { CS_SRGB } from './values-color.zena';
+import { CS_SRGB, col, convert } from './values-color-space.zena';
 import { recBody, recValue } from './cascade-record.zena';
 import { pidOf, expandInit } from './cascade-expand.zena';
 
@@ -329,13 +329,11 @@ function colorWord(v: i32): i32 {
   let k = kind(v);
   if (k == V_COLOR) {
     let a = vaddr(v);
-    if (((getI32(a) >> 8) & 0xff) != CS_SRGB) {
-      colorOk = false;
-      return 0;
-    }
     colorSym = false;
-    return (channel(getF64(a + 32)) << 24) | (channel(getF64(a + 8)) << 16) | (channel(getF64(a + 16)) << 8) |
-      channel(getF64(a + 24));
+    // Colors in other spaces (hsl(), lab(), color(display-p3 …)) are converted to sRGB.
+    let c = convert(col((getI32(a) >> 8) & 0xff, getF64(a + 8), getF64(a + 16), getF64(a + 24), getF64(a + 32), 0),
+      CS_SRGB);
+    return (channel(c.alpha) << 24) | (channel(c.c0) << 16) | (channel(c.c1) << 8) | channel(c.c2);
   }
   if (kw(v, 'currentcolor')) return SYMBOLIC | CURRENT;
   if (kw(v, 'canvas')) return SYMBOLIC | BG_DEFAULT;
