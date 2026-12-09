@@ -1,0 +1,626 @@
+// Slice G: the selector matcher. Matches slice B's compiled selectors (engine/selectors.zena) against the tree
+// store (engine/source.zena), right to left: a complex selector's subject compound first, then each compound to its
+// left through its combinator, backtracking over ancestors and earlier siblings.
+//
+// The document is an HTML document. Names follow Selectors 4 and HTML's case-sensitivity rules: type selectors and
+// attribute names match HTML elements ASCII case-insensitively and other elements exactly; class and ID selectors
+// match ASCII case-insensitively in quirks mode; attribute values follow the `i`/`s` modifiers, then HTML's list of
+// case-insensitive attributes. Pseudo-classes matched: the tree-structural ones, :nth-* (with `of S`), :scope,
+// :hover :active :focus :focus-visible :focus-within (the store's state bits), :any-link and :link (`a` and `area`
+// with `href`), :visited (never) and :checked (from the `checked` and `selected` attributes). Every other
+// pseudo-class, and every pseudo-element, matches nothing. :has() is correct and unoptimized.
+//
+// R_AMAP caches, per css atom, the store's id for the same name and whether it names an attribute whose value HTML
+// compares case-insensitively, so matching interns nothing and looks each name up once. Every name in the store has an
+// id, so names compare by id; only an HTML element's name with an uppercase letter needs a byte compare.
+import { getU8, getI32, setI32 } from './mem.zena';
+import { regBase, regLen, regClear, regPush } from './region.zena';
+import { R_SEL, R_AMAP, R_MOUT } from './layout.zena';
+import { atomCount, atomAddr, atomLen } from './atoms.zena';
+import {
+  SL_FIRST, SC_NEXT, SC_SUBJECT, SP_SIZE, SP_LEFT, SP_COMB, SP_COUNT, SP_FLAGS, PF_PSEUDO_ELEMENT, SS_SIZE, SS_A,
+  SS_B, SS_C, COMB_NONE, COMB_DESC, COMB_CHILD, COMB_NEXT, COMB_LATER, SK_TYPE, SK_UNIVERSAL, SK_CLASS, SK_ID,
+  SK_ATTR, SK_PSEUDO, SK_IS, SK_WHERE, SK_NOT, SK_HAS, SK_NTH, SK_NEST, NS_ANY, NS_NONE, AF_I, AF_S, AO_EXISTS,
+  AO_EQ, AO_INCLUDES, AO_DASH, AO_PREFIX, AO_SUFFIX, AO_SUBSTR, NTH_LAST_CHILD, NTH_OF_TYPE, NTH_LAST_OF_TYPE,
+  PS_HOVER, PS_ACTIVE, PS_FOCUS, PS_FOCUS_VISIBLE, PS_FOCUS_WITHIN, PS_ANY_LINK, PS_LINK, PS_SCOPE, PS_CHECKED,
+  PS_ROOT, PS_EMPTY, PS_FIRST_CHILD, PS_LAST_CHILD, PS_ONLY_CHILD, PS_FIRST_OF_TYPE, PS_LAST_OF_TYPE,
+  PS_ONLY_OF_TYPE,
+} from './selectors.zena';
+import {
+  NK_DOCUMENT, NK_ELEMENT, NK_TEXT, NS_HTML, NS_NULL, ST_HOVER, ST_ACTIVE, ST_FOCUS, ST_FOCUS_VISIBLE, ST_FOCUS_WITHIN,
+  QM_QUIRKS, parentOf, firstChild, prevSibling, nextSibling, kindOf, qOf, stateOf, nameAddr, nameLen, dataLen,
+  nsUriOf, attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen, quirksMode,
+} from './source.zena';
+import { nameFind, nameHasUpper, nameEnd, namesEpoch } from './source-names.zena';
+import { HA_A, HA_AREA, HA_CLASS, HA_ID, HA_HREF, HA_TYPE, HA_CHECKED, HA_SELECTED, HA_INPUT, HA_OPTION, HA_CI }
+  from './source-atoms.zena';
+
+// The node :scope stands for while a match runs, -1 for none (then :scope is :root).
+var scopeNode: i32 = -1;
+// The :has() anchor while its relative selectors match.
+var anchor: i32 = -1;
+var quirky: boolean = false;
+// The names R_AMAP's ids were looked up in: a reset or a new name makes a cached miss stale.
+var cachedEpoch: i32 = -1;
+var cachedEnd: i32 = -1;
+
+function w(i: i32): i32 {
+  return getI32(regBase(R_SEL) + (i << 2));
+}
+
+// ---- Per-atom cache ----
+
+let AM_DONE: i32 = 0x40000000;
+let AM_CI: i32 = 0x10000;
+
+// Sizes R_AMAP for every atom, so nothing pushes while a match runs. Entry points call it first.
+function prepare(scope: i32): void {
+  let n = atomCount();
+  var have = regLen(R_AMAP) >> 2;
+  if (namesEpoch() != cachedEpoch || nameEnd() != cachedEnd) {
+    cachedEpoch = namesEpoch();
+    cachedEnd = nameEnd();
+    have = 0;
+    regClear(R_AMAP);
+  }
+  if (n > have) {
+    regPush(R_AMAP, (n - have) << 2);
+    let base = regBase(R_AMAP);
+    var i = have;
+    while (i < n) {
+      setI32(base + (i << 2), 0);
+      i = i + 1;
+    }
+  }
+  scopeNode = scope;
+  anchor = -1;
+  quirky = quirksMode() == QM_QUIRKS;
+}
+
+// Whether the n bytes at p are a word of HTML's case-insensitive attribute list.
+function ciName(p: i32, n: i32): boolean {
+  var q = HA_CI;
+  while (getU8(q) != 0) {
+    var k = 0;
+    while (getU8(q + k) != 32) k = k + 1;
+    if (k == n && same(q, p, n, false)) return true;
+    q = q + k + 1;
+  }
+  return false;
+}
+
+function info(a: i32): i32 {
+  let at = regBase(R_AMAP) + (a << 2);
+  var v = getI32(at);
+  if (v == 0) {
+    let p = atomAddr(a);
+    let n = atomLen(a);
+    v = nameFind(p, n) | AM_DONE;
+    if (ciName(p, n)) v = v | AM_CI;
+    setI32(at, v);
+  }
+  return v;
+}
+
+// The store's name id spelled exactly as css atom a, or 0.
+function hid(a: i32): i32 {
+  return info(a) & 0xffff;
+}
+
+// ---- Bytes ----
+
+function lower(c: i32): i32 {
+  if (c >= 65 && c <= 90) return c + 32;
+  return c;
+}
+
+function same(p: i32, q: i32, n: i32, ci: boolean): boolean {
+  var i = 0;
+  if (ci) {
+    while (i < n) {
+      if (lower(getU8(p + i)) != lower(getU8(q + i))) return false;
+      i = i + 1;
+    }
+  } else {
+    while (i < n) {
+      if (getU8(p + i) != getU8(q + i)) return false;
+      i = i + 1;
+    }
+  }
+  return true;
+}
+
+function eq(p: i32, n: i32, q: i32, m: i32, ci: boolean): boolean {
+  return n == m && same(p, q, n, ci);
+}
+
+// Whether the n bytes at p are s (lowercase ASCII), ASCII case-insensitively.
+function isLiteral(p: i32, n: i32, s: String): boolean {
+  if (n != s.length) return false;
+  var i = 0;
+  while (i < n) {
+    if (lower(getU8(p + i)) != s.getByteAt(i)) return false;
+    i = i + 1;
+  }
+  return true;
+}
+
+function isSpace(c: i32): boolean {
+  return c == 32 || c == 9 || c == 10 || c == 12 || c == 13;
+}
+
+// Whether the whitespace-separated list of n bytes at p holds the m bytes at q.
+function listHas(p: i32, n: i32, q: i32, m: i32, ci: boolean): boolean {
+  var i = 0;
+  while (i < n) {
+    while (i < n && isSpace(getU8(p + i))) i = i + 1;
+    let start = i;
+    while (i < n && !isSpace(getU8(p + i))) i = i + 1;
+    if (i > start && eq(p + start, i - start, q, m, ci)) return true;
+  }
+  return false;
+}
+
+// ---- Tree ----
+
+function isElement(n: i32): boolean {
+  return n >= 0 && kindOf(n) == NK_ELEMENT;
+}
+
+function isHtml(el: i32): boolean {
+  return (qOf(el) >> 16) == NS_HTML;
+}
+
+function parentElement(n: i32): i32 {
+  let p = parentOf(n);
+  if (isElement(p)) return p;
+  return -1;
+}
+
+function prevElement(n: i32): i32 {
+  var s = prevSibling(n);
+  while (s >= 0 && kindOf(s) != NK_ELEMENT) s = prevSibling(s);
+  return s;
+}
+
+function nextElement(n: i32): i32 {
+  var s = nextSibling(n);
+  while (s >= 0 && kindOf(s) != NK_ELEMENT) s = nextSibling(s);
+  return s;
+}
+
+// The next node after n in document order within root's subtree, -1 past its end.
+function following(n: i32, root: i32): i32 {
+  let f = firstChild(n);
+  if (f >= 0) return f;
+  var m = n;
+  while (m != root && m >= 0) {
+    let s = nextSibling(m);
+    if (s >= 0) return s;
+    m = parentOf(m);
+  }
+  return -1;
+}
+
+// Whether two elements have the same namespace and local name.
+function sameType(x: i32, y: i32): boolean {
+  return qOf(x) == qOf(y) && nsUriOf(x) == nsUriOf(y);
+}
+
+// The first attribute of el without a namespace named n (an html atom id), whose lowercase spelling is s: HTML
+// elements compare it ASCII case-insensitively. -1 when there is none.
+function findAttr(el: i32, n: i32, s: String): i32 {
+  let html = isHtml(el);
+  let count = attrCount(el);
+  var i = 0;
+  while (i < count) {
+    let q = attrQ(el, i);
+    if ((q >> 16) == 0) {
+      let a = q & 0xffff;
+      if (a == n) return i;
+      if (html && nameHasUpper(a) && isLiteral(attrNameAddr(el, i), attrNameLen(el, i), s)) return i;
+    }
+    i = i + 1;
+  }
+  return -1;
+}
+
+// The index of el's class and id attributes, as matching reads them, or -1.
+export function classAttr(el: i32): i32 {
+  return findAttr(el, HA_CLASS, 'class');
+}
+
+export function idAttr(el: i32): i32 {
+  return findAttr(el, HA_ID, 'id');
+}
+
+// ---- Simple selectors ----
+
+function typeMatches(s: i32, el: i32): boolean {
+  let ea = qOf(el) & 0xffff;
+  if (isHtml(el)) {
+    let la = w(s + SS_A);
+    if (hid(la) == ea) return true;
+    return nameHasUpper(ea) && eq(atomAddr(la), atomLen(la), nameAddr(el), nameLen(el), true);
+  }
+  return hid(w(s + SS_B)) == ea;
+}
+
+// Whether attribute i of el has the selector's name: la lowercase, xa as written.
+function attrNamed(el: i32, i: i32, la: i32, xa: i32, html: boolean): boolean {
+  let q = attrQ(el, i);
+  let a = q & 0xffff;
+  if ((q >> 16) == 0) {
+    if (html) {
+      if (hid(la) == a) return true;
+      return nameHasUpper(a) && eq(atomAddr(la), atomLen(la), attrNameAddr(el, i), attrNameLen(el, i), true);
+    }
+    return hid(xa) == a;
+  }
+  // A namespaced attribute: compare its local name, after the prefix.
+  var p = attrNameAddr(el, i);
+  var n = attrNameLen(el, i);
+  var k = 0;
+  while (k < n && getU8(p + k) != 58) k = k + 1;
+  if (k < n) {
+    p = p + k + 1;
+    n = n - k - 1;
+  }
+  if (html) return eq(atomAddr(la), atomLen(la), p, n, true);
+  return eq(atomAddr(xa), atomLen(xa), p, n, false);
+}
+
+function valueMatches(op: i32, v: i32, vn: i32, s: i32, sn: i32, ci: boolean): boolean {
+  if (op == AO_EQ) return eq(v, vn, s, sn, ci);
+  if (op == AO_INCLUDES) {
+    if (sn == 0) return false;
+    var k = 0;
+    while (k < sn) {
+      if (isSpace(getU8(s + k))) return false;
+      k = k + 1;
+    }
+    return listHas(v, vn, s, sn, ci);
+  }
+  if (op == AO_DASH) {
+    if (vn == sn) return same(v, s, sn, ci);
+    return vn > sn && getU8(v + sn) == 45 && same(v, s, sn, ci);
+  }
+  if (sn == 0 || vn < sn) return false;
+  if (op == AO_PREFIX) return same(v, s, sn, ci);
+  if (op == AO_SUFFIX) return same(v + vn - sn, s, sn, ci);
+  if (op == AO_SUBSTR) {
+    var i = 0;
+    while (i + sn <= vn) {
+      if (same(v + i, s, sn, ci)) return true;
+      i = i + 1;
+    }
+  }
+  return false;
+}
+
+function attrMatches(s: i32, el: i32): boolean {
+  let head = w(s);
+  let flags = (head >> 8) & 255;
+  let op = (head >> 16) & 0xffff;
+  let la = w(s + SS_A);
+  let xa = w(s + SS_C);
+  let html = isHtml(el);
+  var ci = false;
+  if ((flags & AF_I) != 0) {
+    ci = true;
+  } else if ((flags & AF_S) == 0) {
+    ci = html && (info(la) & AM_CI) != 0;
+  }
+  let count = attrCount(el);
+  var i = 0;
+  while (i < count) {
+    if (((flags & NS_ANY) != 0 || (attrQ(el, i) >> 16) == 0) && attrNamed(el, i, la, xa, html)) {
+      if (op == AO_EXISTS) return true;
+      let va = w(s + SS_B);
+      if (valueMatches(op, attrValueAddr(el, i), attrValueLen(el, i), atomAddr(va), atomLen(va), ci)) return true;
+    }
+    i = i + 1;
+  }
+  return false;
+}
+
+function classMatches(a: i32, el: i32): boolean {
+  let i = findAttr(el, HA_CLASS, 'class');
+  if (i < 0) return false;
+  return listHas(attrValueAddr(el, i), attrValueLen(el, i), atomAddr(a), atomLen(a), quirky);
+}
+
+function idMatches(a: i32, el: i32): boolean {
+  let i = findAttr(el, HA_ID, 'id');
+  if (i < 0) return false;
+  return eq(attrValueAddr(el, i), attrValueLen(el, i), atomAddr(a), atomLen(a), quirky);
+}
+
+// Whether i = a*n + b for some integer n >= 0.
+function nthOk(a: i32, b: i32, i: i32): boolean {
+  let d = (i as i64) - (b as i64);
+  if (a == 0) return d == 0;
+  let x = a as i64;
+  if (d % x != 0) return false;
+  return d == 0 || ((d > 0) == (x > 0));
+}
+
+// el's 1-based position among its element siblings that pass (of-type: the same type; with list: matching it),
+// counted from the end when last. A parentless element is the only one.
+function position(el: i32, ofType: boolean, list: i32, last: boolean): i32 {
+  if (parentOf(el) < 0) return 1;
+  var i = 1;
+  var s = el;
+  while (true) {
+    if (last) {
+      s = nextElement(s);
+    } else {
+      s = prevElement(s);
+    }
+    if (s < 0) break;
+    if (ofType) {
+      if (sameType(s, el)) i = i + 1;
+    } else if (list >= 0) {
+      if (matchList(list, s)) i = i + 1;
+    } else {
+      i = i + 1;
+    }
+  }
+  return i;
+}
+
+function nthMatches(s: i32, el: i32): boolean {
+  let aux = (w(s) >> 16) & 0xffff;
+  let ofType = aux == NTH_OF_TYPE || aux == NTH_LAST_OF_TYPE;
+  let last = aux == NTH_LAST_CHILD || aux == NTH_LAST_OF_TYPE;
+  var list = -1;
+  if (!ofType) list = w(s + SS_C);
+  if (list >= 0 && !matchList(list, el)) return false;
+  return nthOk(w(s + SS_A), w(s + SS_B), position(el, ofType, list, last));
+}
+
+function isRoot(el: i32): boolean {
+  let p = parentOf(el);
+  return p >= 0 && kindOf(p) == NK_DOCUMENT;
+}
+
+function isEmpty(el: i32): boolean {
+  var c = firstChild(el);
+  while (c >= 0) {
+    let k = kindOf(c);
+    if (k == NK_ELEMENT) return false;
+    if (k == NK_TEXT && dataLen(c) > 0) return false;
+    c = nextSibling(c);
+  }
+  return true;
+}
+
+function isScope(el: i32): boolean {
+  if (scopeNode < 0) return isRoot(el);
+  return el == scopeNode;
+}
+
+// Whether el relates to the :has() anchor through comb, read right to left (COMB_CHILD: el is the anchor's child).
+function relatedToAnchor(el: i32, comb: i32): boolean {
+  if (comb == COMB_CHILD) return parentOf(el) == anchor;
+  if (comb == COMB_DESC) {
+    var p = parentOf(el);
+    while (p >= 0) {
+      if (p == anchor) return true;
+      p = parentOf(p);
+    }
+    return false;
+  }
+  if (comb == COMB_NEXT) return prevElement(el) == anchor;
+  var s = prevElement(el);
+  while (s >= 0) {
+    if (s == anchor) return true;
+    s = prevElement(s);
+  }
+  return false;
+}
+
+function pseudoMatches(s: i32, el: i32): boolean {
+  let id = (w(s) >> 16) & 0xffff;
+  if (id == PS_HOVER) return (stateOf(el) & ST_HOVER) != 0;
+  if (id == PS_ACTIVE) return (stateOf(el) & ST_ACTIVE) != 0;
+  if (id == PS_FOCUS) return (stateOf(el) & ST_FOCUS) != 0;
+  if (id == PS_FOCUS_VISIBLE) return (stateOf(el) & ST_FOCUS_VISIBLE) != 0;
+  if (id == PS_FOCUS_WITHIN) return (stateOf(el) & ST_FOCUS_WITHIN) != 0;
+  if (id == PS_ROOT) return isRoot(el);
+  if (id == PS_EMPTY) return isEmpty(el);
+  if (id == PS_FIRST_CHILD) return parentOf(el) < 0 || prevElement(el) < 0;
+  if (id == PS_LAST_CHILD) return parentOf(el) < 0 || nextElement(el) < 0;
+  if (id == PS_ONLY_CHILD) return parentOf(el) < 0 || (prevElement(el) < 0 && nextElement(el) < 0);
+  if (id == PS_FIRST_OF_TYPE) return position(el, true, -1, false) == 1;
+  if (id == PS_LAST_OF_TYPE) return position(el, true, -1, true) == 1;
+  if (id == PS_ONLY_OF_TYPE) return position(el, true, -1, false) == 1 && position(el, true, -1, true) == 1;
+  if (id == PS_SCOPE) return isScope(el);
+  if (id == PS_ANY_LINK || id == PS_LINK) {
+    let a = qOf(el);
+    return (a == HA_A || a == HA_AREA) && findAttr(el, HA_HREF, 'href') >= 0;
+  }
+  if (id == PS_CHECKED) {
+    let a = qOf(el);
+    if (a == HA_OPTION) return findAttr(el, HA_SELECTED, 'selected') >= 0;
+    if (a != HA_INPUT || findAttr(el, HA_CHECKED, 'checked') < 0) return false;
+    let t = findAttr(el, HA_TYPE, 'type');
+    if (t < 0) return false;
+    let p = attrValueAddr(el, t);
+    let n = attrValueLen(el, t);
+    return isLiteral(p, n, 'checkbox') || isLiteral(p, n, 'radio');
+  }
+  return false;
+}
+
+// Whether element el is in the :has() relation to some element matching rel's relative selectors.
+function hasMatches(rel: i32, el: i32): boolean {
+  let saved = anchor;
+  anchor = el;
+  var found = false;
+  var c = w(rel + SL_FIRST);
+  while (c >= 0 && !found) {
+    var p = w(c + SC_SUBJECT);
+    while (w(p + SP_LEFT) >= 0) p = w(p + SP_LEFT);
+    let comb = w(p + SP_COMB);
+    if (comb == COMB_NEXT || comb == COMB_LATER) {
+      // Later siblings and their subtrees.
+      var s = nextSibling(el);
+      while (s >= 0 && !found) {
+        var n = s;
+        while (n >= 0 && !found) {
+          if (kindOf(n) == NK_ELEMENT && complexMatches(c, n)) found = true;
+          n = following(n, s);
+        }
+        s = nextSibling(s);
+      }
+    } else {
+      var n = following(el, el);
+      while (n >= 0 && !found) {
+        if (kindOf(n) == NK_ELEMENT && complexMatches(c, n)) found = true;
+        n = following(n, el);
+      }
+    }
+    c = w(c + SC_NEXT);
+  }
+  anchor = saved;
+  return found;
+}
+
+// A type or universal selector's namespace: `|x` matches only elements without one; `x` and `*|x` match any (no
+// stylesheet here declares a default namespace).
+function nsMatches(head: i32, el: i32): boolean {
+  return ((head >> 8) & NS_NONE) == 0 || (qOf(el) >> 16) == NS_NULL;
+}
+
+function simpleMatches(s: i32, el: i32): boolean {
+  let head = w(s);
+  let kind = head & 255;
+  if (kind == SK_TYPE) return nsMatches(head, el) && typeMatches(s, el);
+  if (kind == SK_UNIVERSAL) return nsMatches(head, el);
+  if (kind == SK_CLASS) return classMatches(w(s + SS_A), el);
+  if (kind == SK_ID) return idMatches(w(s + SS_A), el);
+  if (kind == SK_ATTR) return attrMatches(s, el);
+  if (kind == SK_PSEUDO) return pseudoMatches(s, el);
+  if (kind == SK_IS || kind == SK_WHERE) return matchList(w(s + SS_A), el);
+  if (kind == SK_NOT) return !matchList(w(s + SS_A), el);
+  if (kind == SK_HAS) return hasMatches(w(s + SS_A), el);
+  if (kind == SK_NTH) return nthMatches(s, el);
+  if (kind == SK_NEST) {
+    let parent = w(s + SS_A);
+    if (parent < 0) return isScope(el);
+    return matchList(parent, el);
+  }
+  // SK_PSEUDO_ELEMENT, and anything unknown.
+  return false;
+}
+
+// ---- Compounds and complex selectors ----
+
+function compoundMatches(p: i32, el: i32): boolean {
+  var s = p + SP_SIZE;
+  let e = s + w(p + SP_COUNT) * SS_SIZE;
+  while (s < e) {
+    if (!simpleMatches(s, el)) return false;
+    s = s + SS_SIZE;
+  }
+  return true;
+}
+
+// Whether compound p matches el, and the compounds to its left match through their combinators.
+function chainMatches(p: i32, el: i32): boolean {
+  if (!compoundMatches(p, el)) return false;
+  let left = w(p + SP_LEFT);
+  let comb = w(p + SP_COMB);
+  if (left < 0) {
+    // A relative selector's leftmost compound relates to the :has() anchor.
+    if (comb == COMB_NONE) return true;
+    return relatedToAnchor(el, comb);
+  }
+  if (comb == COMB_CHILD) {
+    let e = parentElement(el);
+    return e >= 0 && chainMatches(left, e);
+  }
+  if (comb == COMB_DESC) {
+    var e = parentElement(el);
+    while (e >= 0) {
+      if (chainMatches(left, e)) return true;
+      e = parentElement(e);
+    }
+    return false;
+  }
+  if (comb == COMB_NEXT) {
+    let e = prevElement(el);
+    return e >= 0 && chainMatches(left, e);
+  }
+  if (comb == COMB_LATER) {
+    var e = prevElement(el);
+    while (e >= 0) {
+      if (chainMatches(left, e)) return true;
+      e = prevElement(e);
+    }
+  }
+  return false;
+}
+
+// Whether complex selector c matches element el. A selector with a pseudo-element matches no element.
+function complexMatches(c: i32, el: i32): boolean {
+  let subject = w(c + SC_SUBJECT);
+  if ((w(subject + SP_FLAGS) & PF_PSEUDO_ELEMENT) != 0) return false;
+  return chainMatches(subject, el);
+}
+
+function matchList(list: i32, el: i32): boolean {
+  if (list < 0) return false;
+  var c = w(list + SL_FIRST);
+  while (c >= 0) {
+    if (complexMatches(c, el)) return true;
+    c = w(c + SC_NEXT);
+  }
+  return false;
+}
+
+// ---- Entry points ----
+
+// Whether node matches selector list `list` (an R_SEL record), with :scope standing for node scope (-1: :root).
+export function matches(list: i32, node: i32, scope: i32): boolean {
+  if (!isElement(node)) return false;
+  prepare(scope);
+  return matchList(list, node);
+}
+
+// Whether complex selector c matches node: what the rule index's candidates are confirmed with.
+export function matchesComplex(c: i32, node: i32, scope: i32): boolean {
+  if (!isElement(node)) return false;
+  prepare(scope);
+  return complexMatches(c, node);
+}
+
+// node or its nearest ancestor element that matches list, or -1.
+export function closest(list: i32, node: i32, scope: i32): i32 {
+  prepare(scope);
+  var n = node;
+  if (!isElement(n)) n = parentElement(n);
+  while (n >= 0) {
+    if (matchList(list, n)) return n;
+    n = parentElement(n);
+  }
+  return -1;
+}
+
+// Writes into R_MOUT, as i32 node ids in document order, the elements below root (root excluded) that match list,
+// with :scope standing for root. Returns how many.
+export function querySelectorAll(list: i32, root: i32): i32 {
+  prepare(root);
+  regClear(R_MOUT);
+  var count = 0;
+  var n = following(root, root);
+  while (n >= 0) {
+    if (kindOf(n) == NK_ELEMENT && matchList(list, n)) {
+      setI32(regPush(R_MOUT, 4), n);
+      count = count + 1;
+    }
+    n = following(n, root);
+  }
+  return count;
+}

@@ -3,7 +3,7 @@
 // another slice reads belongs here.
 //
 // Memory, low to high:
-//   [1024, 1280)   REG, the region table (engine/region.zena)
+//   [1024, 1536)   REG, the region table (engine/region.zena), 16 bytes per region
 //   [1536, 1600)   ENV, the environment record the host writes before evaluating conditions
 //   [2048, 65536)  static tables, copied in at instantiation (mem.zena's loadBytes), one area per owner below
 //   IN_BASE        the input (inbuf's capacity), then the arena of decoded token values (3 bytes per input byte)
@@ -17,7 +17,8 @@ export let IN_BASE: i32 = 65536;
 // Static table areas. The module's first memory page holds them, so they need no memory.grow. A generated table
 // module checks its size against its area's end (scripts/gen/table.mjs).
 export let T_TOKENIZER: i32 = 2048; // [2048, 4096): engine/chartable.zena, slice E
-export let T_VALUES: i32 = 4096; // [4096, 65536): engine/values-data.zena, slice D
+export let T_VALUES: i32 = 4096; // [4096, 53248): engine/values-data.zena, slice D
+export let T_ATOMS: i32 = 53248; // [53248, 65536): engine/source-atoms.zena, slice G (html's pinned atom names)
 export let T_END: i32 = 65536;
 
 // Regions. Records in a region are addressed by index or byte offset, never by address: growing a region moves every
@@ -32,7 +33,18 @@ export let R_SEL: i32 = 5; // compiled: selectors (engine/selectors.zena)
 export let R_COND: i32 = 6; // compiled: conditions (engine/conditions.zena)
 export let R_VAL: i32 = 7; // compiled: values (engine/values.zena)
 export let R_FLAT: i32 = 8; // compiled: flat style rules (engine/flatten.zena)
-export let R_LAST: i32 = 8;
+export let R_NODE: i32 = 9; // persistent: the tree store's node records (engine/source.zena)
+export let R_NATTR: i32 = 10; // persistent: the tree store's attribute records
+export let R_NSTR: i32 = 11; // persistent: the tree store's string arena (attribute values, text)
+export let R_AMAP: i32 = 12; // persistent: per css atom, what matching derives from it (engine/match.zena)
+export let R_RENT: i32 = 13; // persistent: the rule index's entries (engine/ruleindex.zena)
+export let R_RHASH: i32 = 14; // persistent: the rule index's buckets
+export let R_MOUT: i32 = 15; // scratch: matcher and rule index results; the store's compaction space
+export let R_NREC: i32 = 16; // persistent: the store's interned names past html's atoms (engine/source.zena)
+export let R_NBYTES: i32 = 17; // persistent: their bytes
+export let R_NHASH: i32 = 18; // persistent: their seeded hash index
+export let R_RDEP: i32 = 19; // persistent: the rule index's attribute-name dependencies (engine/ruleindex.zena)
+export let R_LAST: i32 = 19;
 
 // A token record in R_TOK, 24 bytes: kind | flags << 8, then byte offsets from IN_BASE. A value at or past the input's
 // length lives in the arena. engine/tokenizer.zena's K_* and F_* name the kinds and flags.

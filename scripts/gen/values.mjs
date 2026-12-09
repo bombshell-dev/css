@@ -208,7 +208,7 @@ function area(layout) {
 		if (!m) throw new GeneratorError(GENERATOR, `engine/layout.zena has no ${name}`);
 		return Number(m[1]);
 	};
-	return { base: at('T_VALUES'), limit: at('T_END') };
+	return { base: at('T_VALUES'), limit: at('T_ATOMS') };
 }
 
 /** values-props.txt without its comment lines, each line ending in a newline. */

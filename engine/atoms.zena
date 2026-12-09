@@ -103,6 +103,22 @@ function intern(p: i32, n: i32, lower: boolean): i32 {
   return a;
 }
 
+// The existing atom for the n bytes at p (ASCII-lowercased when lower), or -1 when there is none. Interns nothing,
+// so lookups from untrusted bytes (attribute values, in the rule index) can't grow the table.
+export function atomFind(p: i32, n: i32, lower: boolean): i32 {
+  let size = slots();
+  if (size == 0) return -1;
+  let h = hash(p, n, lower);
+  var s = h & (size - 1);
+  while (true) {
+    let v = getI32(regBase(R_AIDX) + s * 4);
+    if (v == 0) return -1;
+    if (getI32(regBase(R_ATOM) + (v - 1) * ATOM_SIZE + 8) == h && same(v - 1, p, n, lower)) return v - 1;
+    s = (s + 1) & (size - 1);
+  }
+  return -1;
+}
+
 // The atom for the n bytes at p, exactly. p must not point into a region above R_ASTR.
 export function atom(p: i32, n: i32): i32 {
   return intern(p, n, false);

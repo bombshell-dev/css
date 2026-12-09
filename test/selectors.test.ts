@@ -37,11 +37,14 @@ describe('records', () => {
 		const [first, second] = d.selectors;
 		expect(first!.compounds.map((c) => c.combinator)).toEqual(['', '>', '~', '+', ' ']);
 		expect(first!.compounds[1]!.simples).toEqual([
-			{ kind: 'type', name: 'p', ns: 'default' },
+			{ kind: 'type', name: 'p', exact: 'p', ns: 'default' },
 			{ kind: 'class', name: 'Foo' },
 			{ kind: 'id', name: 'Bar' },
 		]);
-		expect(first!.compounds[0]!.simples).toEqual([{ kind: 'type', name: 'div', ns: 'default' }]);
+		// Type and attribute names keep their written spelling too, for elements outside the HTML namespace.
+		expect(first!.compounds[0]!.simples).toEqual([
+			{ kind: 'type', name: 'div', exact: 'DIV', ns: 'default' },
+		]);
 		expect(second!.compounds).toEqual([
 			{ combinator: '', pseudoElement: false, simples: [{ kind: 'class', name: 'c' }] },
 		]);
@@ -53,6 +56,7 @@ describe('records', () => {
 		expect(attr('[a]')).toEqual({
 			kind: 'attr',
 			name: 'a',
+			exact: 'a',
 			ns: 'default',
 			op: '',
 			value: null,
@@ -60,7 +64,12 @@ describe('records', () => {
 		});
 		const ops = ['=', '~=', '|=', '^=', '$=', '*='];
 		for (const op of ops) expect(attr(`[a${op}"B"]`)).toMatchObject({ op, value: 'B' });
-		expect(attr('[HREF = x i]')).toMatchObject({ name: 'href', value: 'x', modifier: 'i' });
+		expect(attr('[HREF = x i]')).toMatchObject({
+			name: 'href',
+			exact: 'HREF',
+			value: 'x',
+			modifier: 'i',
+		});
 		expect(attr('[a=x S]')).toMatchObject({ modifier: 's' });
 		expect(attr('[*|a]')).toMatchObject({ ns: 'any' });
 		expect(attr('[|a]')).toMatchObject({ ns: 'none' });
@@ -69,8 +78,8 @@ describe('records', () => {
 	});
 
 	it('keep type and universal namespaces', () => {
-		expect(simples('*|a')).toEqual([{ kind: 'type', name: 'a', ns: 'any' }]);
-		expect(simples('|a')).toEqual([{ kind: 'type', name: 'a', ns: 'none' }]);
+		expect(simples('*|a')).toEqual([{ kind: 'type', name: 'a', exact: 'a', ns: 'any' }]);
+		expect(simples('|A')).toEqual([{ kind: 'type', name: 'a', exact: 'A', ns: 'none' }]);
 		expect(simples('*|*')).toEqual([{ kind: 'universal', ns: 'any' }]);
 		expect(simples('|*')).toEqual([{ kind: 'universal', ns: 'none' }]);
 		expect(simples('*')).toEqual([{ kind: 'universal', ns: 'default' }]);

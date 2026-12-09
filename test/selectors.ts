@@ -55,13 +55,14 @@ const LIST_ARG = new Set([PS_HOST, PS_HOST_CONTEXT, PS_CUE, PS_SLOTTED]);
 export type Ns = 'default' | 'any' | 'none';
 
 export type Simple =
-	| { kind: 'type'; name: string; ns: Ns }
+	| { kind: 'type'; name: string; exact: string; ns: Ns }
 	| { kind: 'universal'; ns: Ns }
 	| { kind: 'class'; name: string }
 	| { kind: 'id'; name: string }
 	| {
 			kind: 'attr';
 			name: string;
+			exact: string;
 			ns: Ns;
 			op: string;
 			value: string | null;
@@ -137,7 +138,7 @@ export function decode(x: Probe, list: number): List {
 		const c = at(s + 3);
 		switch (kind) {
 			case SK_TYPE:
-				return { kind: 'type', name: text(a), ns: ns(flags) };
+				return { kind: 'type', name: text(a), exact: text(b), ns: ns(flags) };
 			case SK_UNIVERSAL:
 				return { kind: 'universal', ns: ns(flags) };
 			case SK_CLASS:
@@ -148,6 +149,7 @@ export function decode(x: Probe, list: number): List {
 				return {
 					kind: 'attr',
 					name: text(a),
+					exact: text(c),
 					ns: ns(flags),
 					op: AO[aux]!,
 					value: aux === 0 ? null : text(b),
