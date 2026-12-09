@@ -717,7 +717,7 @@ text-fit;i;none;;[ none | grow | shrink ] [ consistent | per-line | per-line-all
 text-group-align;-;none;;none | start | end | left | right | center
 text-indent;i;0;;<length-percentage> && hanging? && each-line?
 text-justify;i;auto;;[ auto | none | inter-word | inter-character | ruby ] || no-compress
-text-orientation;i;mixed;;mixed | upright | sideways
+text-orientation;i;mixed;;mixed | upright | sideways | sideways-right
 text-overflow;-;clip;;[ clip | ellipsis | <string> | fade | <fade()> ]{1,2}
 text-rendering;i;auto;;auto | optimizespeed | optimizelegibility | geometricprecision
 text-shadow;i;none;;none | <shadow>#
@@ -791,7 +791,7 @@ wrap-before;-;auto;;auto | avoid | avoid-line | avoid-flex | line | flex
 wrap-flow;-;auto;;auto | both | start | end | minimum | maximum | clear
 wrap-inside;-;auto;;auto | avoid
 wrap-through;-;wrap;;wrap | none
-writing-mode;i;horizontal-tb;;horizontal-tb | vertical-rl | vertical-lr | sideways-rl | sideways-lr
+writing-mode;i;horizontal-tb;;horizontal-tb | vertical-rl | vertical-lr | sideways-rl | sideways-lr | lr | lr-tb | rl | rl-tb | tb | tb-rl
 x;-;0;;<length-percentage>
 y;-;0;;<length-percentage>
 z-align-items;-;normal;;<overflow-position>? [ normal | front | center | back ] | anchor-origin

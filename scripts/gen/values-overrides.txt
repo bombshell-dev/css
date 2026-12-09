@@ -171,3 +171,10 @@ font-synthesis;syntax;none | [ weight || [ style | oblique-only ] || small-caps 
 
 # Scroll Animations 1's view-timeline also sets view-timeline-inset, which its grammar names; the extract lists two.
 view-timeline;longhands;view-timeline-name view-timeline-axis view-timeline-inset
+
+# Writing Modes 4 §3.1.1: UAs that support SVG 1.1's writing-mode values compute lr, lr-tb, rl and rl-tb to
+# horizontal-tb, and tb and tb-rl to vertical-rl (engine/cascade-compute.zena).
+writing-mode;syntax;horizontal-tb | vertical-rl | vertical-lr | sideways-rl | sideways-lr | lr | lr-tb | rl | rl-tb | tb | tb-rl
+
+# Writing Modes 4 §5.1: UAs may accept sideways-right as a value that computes to sideways, as browsers do.
+text-orientation;syntax;mixed | upright | sideways | sideways-right

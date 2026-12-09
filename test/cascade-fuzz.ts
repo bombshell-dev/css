@@ -57,6 +57,21 @@ export const PROPERTIES: Record<string, readonly string[]> = {
 	gap: ['1px', '1px 2px', 'normal', 'var(--a)'],
 	'line-height': ['1', '1.5', 'normal', '2px', '150%', '1.5em'],
 	all: ['initial', 'inherit', 'unset', 'revert', 'revert-layer'],
+	'writing-mode': [
+		'horizontal-tb',
+		'vertical-rl',
+		'vertical-lr',
+		'sideways-lr',
+		'var(--d, sideways-rl)',
+	],
+	direction: ['ltr', 'rtl'],
+	'text-orientation': ['mixed', 'upright', 'sideways'],
+	'margin-inline-start': LENGTHS,
+	'margin-block': ['1px', '1px 2px', 'auto var(--a)'],
+	'padding-inline-end': LENGTHS,
+	'border-block-start-style': ['solid', 'none', 'dotted'],
+	'border-inline-width': ['1px', '2px 3px', 'thick'],
+	'inline-size': [...LENGTHS, 'auto'],
 };
 const PROPERTY_NAMES = Object.keys(PROPERTIES);
 const CUSTOM_NAMES = ['--a', '--b', '--c', '--d'];

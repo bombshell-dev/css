@@ -89,8 +89,15 @@ Left:
 
 ## 5. Logical and physical properties
 
-No mapping between flow-relative and physical properties yet (`margin-inline-start` and `margin-left`, and so on),
-which depends on `writing-mode` and `direction`.
+Done: every logical property group @webref/css lists maps flow-relative longhands to physical ones by the element's
+computed writing-mode, direction and text-orientation, and the two cascade as one (`engine/cascade-logical.zena`).
+SVG 1.1's writing-mode values and `text-orientation: sideways-right` compute as Writing Modes 4 says.
+
+Left:
+
+- The root's used writing mode isn't propagated from `<body>` (Writing Modes 4 §8); that is a used value for layout.
+- Logical values of `float`, `clear`, `resize` and `caption-side` keep their keywords as computed values; mapping them
+  is used-value work.
 
 ## 6. Substitution and registration
 

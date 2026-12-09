@@ -1,0 +1,255 @@
+// Slice H: logical property groups (CSS Logical Properties 1 §4, CSS Writing Modes 4). A flow-relative longhand and
+// the physical longhand it maps to by the element's own writing mode share one computed value: their declarations
+// cascade together as one property. cascade.zena does that by mapping each flow-relative declaration onto its
+// physical longhand as it walks the element's declarations, once writing-mode, direction and text-orientation are
+// decided (they never map, so they're decided first), and by copying every physical value of a group into the record
+// under its flow-relative name too, so both read the same.
+//
+// The groups are the ones @webref/css lists (logicalPropertyGroup): sides (block-start, block-end, inline-start,
+// inline-end over top, right, bottom, left), corners (start-start, start-end, end-start and end-end, block side
+// first, over top-left, top-right, bottom-right and bottom-left) and axes (inline and block over horizontal and
+// vertical).
+//
+// A writing mode is a key: its writing-mode (WM_*) | rtl << 3 | text-orientation << 4 (0 mixed, 1 upright,
+// 2 sideways). Writing Modes 4 §5.1: upright makes the used direction ltr in vertical writing modes.
+import { pidRange, kwIs } from './cascade-expand-core.zena';
+import { propCount } from './values.zena';
+
+export let WM_HTB: i32 = 0;
+export let WM_VRL: i32 = 1;
+export let WM_VLR: i32 = 2;
+export let WM_SRL: i32 = 3;
+export let WM_SLR: i32 = 4;
+
+let SHAPE_SIDES: i32 = 0;
+let SHAPE_CORNERS: i32 = 1;
+let SHAPE_AXES: i32 = 2;
+
+let K_NONE: i32 = 0;
+let K_LOGICAL: i32 = 1;
+let K_PHYSICAL: i32 = 2;
+
+export var P_WRITING_MODE: i32 = -1;
+export var P_DIRECTION_WM: i32 = -1;
+export var P_TEXT_ORIENTATION: i32 = -1;
+
+// Per property: its kind, group and slot in the group.
+var kind: FixedArray<i32> = new FixedArray<i32>(0, 0);
+var group: FixedArray<i32> = new FixedArray<i32>(0, 0);
+var slot: FixedArray<i32> = new FixedArray<i32>(0, 0);
+// Per group: its shape, and four physical then four flow-relative ids (axes use two of each), -1 when missing.
+var gShape: FixedArray<i32> = new FixedArray<i32>(32, 0);
+var gPhys: FixedArray<i32> = new FixedArray<i32>(128, -1);
+var gLog: FixedArray<i32> = new FixedArray<i32>(128, -1);
+var nGroups: i32 = 0;
+
+// Adds a group: the space-separated physical longhands, then the flow-relative ones, in the shape's slot order.
+function def(shape: i32, names: String): void {
+  let n = names.length;
+  var per = 4;
+  if (shape == SHAPE_AXES) per = 2;
+  let total = per * 2;
+  if (nGroups == gShape.length) return;
+  let g = nGroups;
+  nGroups = nGroups + 1;
+  gShape[g] = shape;
+  var i = 0;
+  var k = 0;
+  while (i < n && k < total) {
+    var j = i;
+    while (j < n && names.getByteAt(j) != 32) j = j + 1;
+    let p = pidRange(names, i, j);
+    if (p > 0) {
+      var s = k;
+      var isLogical = false;
+      if (k >= per) {
+        s = k - per;
+        isLogical = true;
+      }
+      if (isLogical) {
+        gLog[g * 4 + s] = p;
+        kind[p] = K_LOGICAL;
+      } else {
+        gPhys[g * 4 + s] = p;
+        kind[p] = K_PHYSICAL;
+      }
+      group[p] = g;
+      slot[p] = s;
+    }
+    k = k + 1;
+    i = j + 1;
+  }
+}
+
+export function logicalInit(): void {
+  if (kind.length > 0) return;
+  let count = propCount();
+  kind = new FixedArray<i32>(count, 0);
+  group = new FixedArray<i32>(count, -1);
+  slot = new FixedArray<i32>(count, 0);
+  P_WRITING_MODE = pidRange('writing-mode', 0, 12);
+  P_DIRECTION_WM = pidRange('direction', 0, 9);
+  P_TEXT_ORIENTATION = pidRange('text-orientation', 0, 16);
+  def(SHAPE_SIDES, 'margin-top margin-right margin-bottom margin-left margin-block-start margin-block-end margin-inline-start margin-inline-end');
+  def(SHAPE_SIDES, 'padding-top padding-right padding-bottom padding-left padding-block-start padding-block-end padding-inline-start padding-inline-end');
+  def(SHAPE_SIDES, 'top right bottom left inset-block-start inset-block-end inset-inline-start inset-inline-end');
+  def(SHAPE_SIDES, 'border-top-width border-right-width border-bottom-width border-left-width border-block-start-width border-block-end-width border-inline-start-width border-inline-end-width');
+  def(SHAPE_SIDES, 'border-top-style border-right-style border-bottom-style border-left-style border-block-start-style border-block-end-style border-inline-start-style border-inline-end-style');
+  def(SHAPE_SIDES, 'border-top-color border-right-color border-bottom-color border-left-color border-block-start-color border-block-end-color border-inline-start-color border-inline-end-color');
+  def(SHAPE_SIDES, 'border-top-clip border-right-clip border-bottom-clip border-left-clip border-block-start-clip border-block-end-clip border-inline-start-clip border-inline-end-clip');
+  def(SHAPE_SIDES, 'scroll-margin-top scroll-margin-right scroll-margin-bottom scroll-margin-left scroll-margin-block-start scroll-margin-block-end scroll-margin-inline-start scroll-margin-inline-end');
+  def(SHAPE_SIDES, 'scroll-padding-top scroll-padding-right scroll-padding-bottom scroll-padding-left scroll-padding-block-start scroll-padding-block-end scroll-padding-inline-start scroll-padding-inline-end');
+  def(SHAPE_SIDES, 'overflow-clip-margin-top overflow-clip-margin-right overflow-clip-margin-bottom overflow-clip-margin-left overflow-clip-margin-block-start overflow-clip-margin-block-end overflow-clip-margin-inline-start overflow-clip-margin-inline-end');
+  def(SHAPE_CORNERS, 'border-top-left-radius border-top-right-radius border-bottom-right-radius border-bottom-left-radius border-start-start-radius border-start-end-radius border-end-start-radius border-end-end-radius');
+  def(SHAPE_CORNERS, 'corner-top-left-shape corner-top-right-shape corner-bottom-right-shape corner-bottom-left-shape corner-start-start-shape corner-start-end-shape corner-end-start-shape corner-end-end-shape');
+  def(SHAPE_AXES, 'width height inline-size block-size');
+  def(SHAPE_AXES, 'min-width min-height min-inline-size min-block-size');
+  def(SHAPE_AXES, 'max-width max-height max-inline-size max-block-size');
+  def(SHAPE_AXES, 'overflow-x overflow-y overflow-inline overflow-block');
+  def(SHAPE_AXES, 'overscroll-behavior-x overscroll-behavior-y overscroll-behavior-inline overscroll-behavior-block');
+  def(SHAPE_AXES, 'contain-intrinsic-width contain-intrinsic-height contain-intrinsic-inline-size contain-intrinsic-block-size');
+  def(SHAPE_AXES, 'background-position-x background-position-y background-position-inline background-position-block');
+  def(SHAPE_AXES, 'background-repeat-x background-repeat-y background-repeat-inline background-repeat-block');
+}
+
+// Whether p is a flow-relative longhand of a group.
+export function isLogical(p: i32): boolean {
+  return p > 0 && p < kind.length && kind[p] == K_LOGICAL;
+}
+
+// Whether p is one of the properties the mapping reads.
+export function isWritingModeProp(p: i32): boolean {
+  return p > 0 && (p == P_WRITING_MODE || p == P_DIRECTION_WM || p == P_TEXT_ORIENTATION);
+}
+
+// ---- Writing modes ----
+
+export function wmKey(mode: i32, rtl: i32, orient: i32): i32 {
+  return mode | (rtl << 3) | (orient << 4);
+}
+
+export function wmMode(key: i32): i32 {
+  return key & 7;
+}
+
+export function wmRtl(key: i32): i32 {
+  return (key >> 3) & 1;
+}
+
+export function wmOrient(key: i32): i32 {
+  return (key >> 4) & 3;
+}
+
+// writing-mode's keyword v (an R_VAL record) as WM_*, the SVG 1.1 values included (Writing Modes 4 §3.1.1), or -1.
+export function writingModeOf(v: i32): i32 {
+  if (kwIs(v, 'horizontal-tb') || kwIs(v, 'lr') || kwIs(v, 'lr-tb') || kwIs(v, 'rl') || kwIs(v, 'rl-tb')) {
+    return WM_HTB;
+  }
+  if (kwIs(v, 'vertical-rl') || kwIs(v, 'tb') || kwIs(v, 'tb-rl')) return WM_VRL;
+  if (kwIs(v, 'vertical-lr')) return WM_VLR;
+  if (kwIs(v, 'sideways-rl')) return WM_SRL;
+  if (kwIs(v, 'sideways-lr')) return WM_SLR;
+  return -1;
+}
+
+// direction's keyword v: 1 for rtl, 0 for ltr, -1 otherwise.
+export function directionOf(v: i32): i32 {
+  if (kwIs(v, 'rtl')) return 1;
+  if (kwIs(v, 'ltr')) return 0;
+  return -1;
+}
+
+// text-orientation's keyword v: 0 mixed, 1 upright, 2 sideways (and its alias sideways-right), -1 otherwise.
+export function orientationOf(v: i32): i32 {
+  if (kwIs(v, 'mixed')) return 0;
+  if (kwIs(v, 'upright')) return 1;
+  if (kwIs(v, 'sideways') || kwIs(v, 'sideways-right')) return 2;
+  return -1;
+}
+
+// ---- The mapping ----
+
+// The physical side (0 top, 1 right, 2 bottom, 3 left) of block-start and inline-start in writing mode key.
+function blockStart(key: i32): i32 {
+  let m = wmMode(key);
+  if (m == WM_HTB) return 0;
+  if (m == WM_VRL || m == WM_SRL) return 1;
+  return 3;
+}
+
+function inlineStart(key: i32): i32 {
+  let m = wmMode(key);
+  var rtl = wmRtl(key);
+  if ((m == WM_VRL || m == WM_VLR) && wmOrient(key) == 1) rtl = 0;
+  if (m == WM_HTB) {
+    if (rtl == 1) return 1;
+    return 3;
+  }
+  if (m == WM_SLR) {
+    if (rtl == 1) return 0;
+    return 2;
+  }
+  if (rtl == 1) return 2;
+  return 0;
+}
+
+// Flow-relative side s (0 block-start, 1 block-end, 2 inline-start, 3 inline-end) as a physical side.
+function side(s: i32, key: i32): i32 {
+  var base = 0;
+  if (s < 2) {
+    base = blockStart(key);
+  } else {
+    base = inlineStart(key);
+  }
+  if ((s & 1) == 1) return (base + 2) & 3;
+  return base;
+}
+
+// The physical slot of flow-relative slot s of a group of shape shape.
+function physicalSlot(shape: i32, s: i32, key: i32): i32 {
+  if (shape == SHAPE_SIDES) return side(s, key);
+  if (shape == SHAPE_AXES) {
+    let horizontal = wmMode(key) == WM_HTB;
+    if ((s == 0) == horizontal) return 0;
+    return 1;
+  }
+  // A corner: its block side, then its inline side.
+  let b = side(s >> 1, key);
+  let i = side(2 + (s & 1), key);
+  var v = b;
+  var h = i;
+  if ((b & 1) == 1) {
+    v = i;
+    h = b;
+  }
+  if (v == 0) {
+    if (h == 3) return 0;
+    return 1;
+  }
+  if (h == 1) return 2;
+  return 3;
+}
+
+// The physical longhand flow-relative longhand p maps to in writing mode key; p itself for any other property.
+export function physicalOf(p: i32, key: i32): i32 {
+  if (!isLogical(p)) return p;
+  let g = group[p];
+  let q = gPhys[g * 4 + physicalSlot(gShape[g], slot[p], key)];
+  if (q < 0) return p;
+  return q;
+}
+
+// The flow-relative longhand that maps to physical longhand p in writing mode key, or -1.
+export function logicalFor(p: i32, key: i32): i32 {
+  if (p <= 0 || p >= kind.length || kind[p] != K_PHYSICAL) return -1;
+  let g = group[p];
+  let shape = gShape[g];
+  var n = 4;
+  if (shape == SHAPE_AXES) n = 2;
+  var s = 0;
+  while (s < n) {
+    if (physicalSlot(shape, s, key) == slot[p]) return gLog[g * 4 + s];
+    s = s + 1;
+  }
+  return -1;
+}

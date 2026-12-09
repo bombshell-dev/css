@@ -60,7 +60,7 @@ one.
 | `R_MOUT` | scratch | G | `querySelectorAll` ids and rule index lookups; the store's compaction space |
 | `R_NREC`, `R_NBYTES`, `R_NHASH` | persistent | G (`source-names.zena`) | the store's interned names: records, bytes, seeded hash index |
 | `R_CRULE`, `R_CENT`, `R_CDECL` | persistent | H (`cascade-sheets.zena`) | every sheet's rule records, index entry to rule, expanded declarations |
-| `R_CNODE`, `R_CREC`, `R_CHASH` | persistent | H (`cascade.zena`, `cascade-record.zena`) | per node: record, flags, font size, line height, root font size and line height, font weight; computed style records; their hash table |
+| `R_CNODE`, `R_CREC`, `R_CHASH` | persistent | H (`cascade.zena`, `cascade-record.zena`) | per node: record, flags, font size, line height, root font size and line height, font weight, writing mode; computed style records; their hash table |
 | `R_CSCR`, `R_CMEMO`, `R_CBUILD` | scratch | H | var() substitution output, an element's computed custom values, the record being built |
 | `R_CPACK` | scratch | H (`pack.zena`) | a record packed as tty property groups |
 
@@ -378,7 +378,10 @@ of appearance. `initial`, `inherit`, `unset`, `revert`, `revert-layer`; `all` (e
 themselves substitutions, escapes), `env()` (always its fallback) and `attr()` (as a string). A value with `var()` is
 substituted when it wins and recompiled with `compileValue`. `@media` conditions are evaluated against `ENV`, with
 `@custom-media` names defined from every live sheet in order (a later definition wins). Candidates come from the rule
-index (payload: the flat rule) and `riCandidates`, confirmed with `matchesComplex`.
+index (payload: the flat rule) and `riCandidates`, confirmed with `matchesComplex`. Flow-relative longhands cascade
+together with the physical longhands they map to by the element's computed writing-mode, direction and
+text-orientation (CSS Logical 1 §4, `engine/cascade-logical.zena`), and a record holds a group's physical values under
+both names.
 
 **Container queries** (`engine/cascade-container.zena`): a rule inside `@container` holds for an element when each
 enclosing `@container` has a condition that holds. Each condition picks its container: the nearest ancestor with a
@@ -402,7 +405,7 @@ through the probe's `probeExpand`, `probeLonghandCount` and `probeLonghandAt`.
 Gaps: `@layer` statements (wave 3); an `@layer` block inside an `@media` that doesn't apply still takes its place in
 layer order; an implicit `@scope` in a `<style>` element is rooted at the document, not the element's parent (the
 engine doesn't know a sheet's owner), and `:scope` against a document root matches `:root` (CSS Cascade 6 says it
-matches nothing); a scoping root's attributes aren't in the rule index's dependency summary; logical and physical properties are separate; typed
+matches nothing); a scoping root's attributes aren't in the rule index's dependency summary; typed
 `attr()`, `inherit()` and `if()` are invalid. Values are computed values (`engine/cascade-compute.zena`): lengths in px
 against the element's font size, line height and the root's (each node keeps them in `R_CNODE`) and the viewport
 (`ENV`), math simplified by CSS Values 4 §10.10 with percentages kept, integers rounded and values clamped to the
