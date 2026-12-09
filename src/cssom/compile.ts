@@ -10,6 +10,7 @@ import { serializeIdent } from './serialize.ts';
 import { K, normalizeTokens, parseSheet, splitCommas, tokenize } from './syntax.ts';
 import type { RawItem, Token } from './syntax.ts';
 import { expandShorthand, longhandsOf } from './shorthands.ts';
+import { canonical } from './canonical.ts';
 import { decodeValue, serializeValue } from './values.ts';
 
 let shared: Engine | undefined;
@@ -81,7 +82,7 @@ export function compileDecl(rawName: string, value: string, important: boolean):
 	const len = e.input(`${serializeIdent(name)}:${value}`);
 	const rec = e.check('compileValue', e.x.probeValue(len));
 	if (rec < 0) return null;
-	return [{ name, value: serializeValue(decodeValue(e, rec)), important }];
+	return [{ name, value: serializeValue(canonical(name, decodeValue(e, rec))), important }];
 }
 
 /**

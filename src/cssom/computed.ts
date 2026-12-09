@@ -30,6 +30,7 @@ import {
 	serializeColor,
 	serializeValue,
 } from './values.ts';
+import { blockify, computedCanonical, displayInsides, webkitDisplay } from './canonical.ts';
 import { computedShorthand } from './shorthands.ts';
 
 /** What getComputedStyle needs from the document that owns the element. */
@@ -457,8 +458,8 @@ class Computed {
 	/** The resolved value of longhand p as text, given node's computed values. */
 	#resolved(node: number, p: number): string {
 		const values = this.#valuesOf(node);
-		const v = values[p]!;
 		const name = this.#props.names[p]!;
+		const v = this.#adjusted(node, p);
 		if (name === 'color') {
 			const c = this.#colorOf(node);
 			return c ? resolvedColorText(c) : '';
@@ -483,6 +484,59 @@ class Computed {
 		};
 		const physical = physicalKeywords(keyword('writing-mode'), keyword('direction'));
 		return computedText(resolveColors(v, { scheme: ctx.scheme, colorText }), physical);
+	}
+
+	/** A computed value that the cascade alone settles after the engine's record: the rules of canonical.ts. */
+	#adjusted(node: number, p: number): Value {
+		const values = this.#valuesOf(node);
+		const name = this.#props.names[p]!;
+		const keyword = (n: string) => {
+			const k = values[this.#engine.propId(n)];
+			return k?.kind === 'keyword' ? k.name : '';
+		};
+		let v = values[p]!;
+		if (name === 'display') {
+			const text = (n: string) => {
+				const k = values[this.#engine.propId(n)];
+				return k ? serializeValue(k) : '';
+			};
+			const vertical = ['vertical', 'block-axis'].includes(keyword('-webkit-box-orient'));
+			const clamped =
+				text('max-lines') !== 'auto' ||
+				text('block-ellipsis') !== 'no-ellipsis' ||
+				!['auto', 'normal'].includes(text('continue'));
+			v = webkitDisplay(v, vertical && clamped);
+			const parent = this.#host.parent(node);
+			const container =
+				parent >= 0 && displayInsides(this.#valuesOf(parent)[this.#engine.propId('display')]!);
+			const position = keyword('position');
+			if (
+				parent < 0 ||
+				container ||
+				position === 'absolute' ||
+				position === 'fixed' ||
+				keyword('float') !== 'none'
+			)
+				v = blockify(v);
+		} else if (name === 'justify-items' && v.kind === 'keyword' && v.name === 'legacy') {
+			// CSS Box Alignment 3 §6.2: a bare `legacy` is the parent's `legacy left|right|center`, else `normal`.
+			const parent = this.#host.parent(node);
+			const inherited = parent < 0 ? null : this.#adjusted(parent, p);
+			const legacy =
+				inherited?.kind === 'list' &&
+				inherited.items.some((i) => i.kind === 'keyword' && i.name === 'legacy');
+			v = legacy ? inherited : { kind: 'keyword', name: 'normal' };
+		} else if (name === 'overflow-x' || name === 'overflow-y') {
+			// CSS Overflow 3 §3.1: `visible` beside a scrollable value computes to `auto`.
+			const other = keyword(name === 'overflow-x' ? 'overflow-y' : 'overflow-x');
+			if (
+				v.kind === 'keyword' &&
+				v.name === 'visible' &&
+				['hidden', 'scroll', 'auto'].includes(other)
+			)
+				v = { kind: 'keyword', name: 'auto' };
+		}
+		return computedCanonical(name, v);
 	}
 
 	decls(node: number): Decl[] {

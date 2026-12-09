@@ -331,7 +331,7 @@ export function serializeValue(v: Value): string {
 		case 'num':
 			return v.constant ?? `${serializeNumber(v.value)}${v.unit}`;
 		case 'keyword':
-			return v.hash ? `#${serializeIdent(v.name)}` : v.name;
+			return v.hash ? `#${serializeIdent(v.name)}` : serializeIdent(v.name);
 		case 'wide':
 			return v.name;
 		case 'string':
