@@ -3,9 +3,9 @@
 // returns a negative status (engine/region.zena's ST_*) on failure.
 import { inbuf as inbufImpl, inputFits } from './input.zena';
 import { fillTokens, tokCount } from './tokens.zena';
-import { regBase, regLen, regClear, regTruncate, statusOf, ST_INPUT } from './region.zena';
-import { getF64 } from './mem.zena';
-import { ENV, IN_BASE, ENV_WIDTH, ENV_HEIGHT, R_TOK, R_RULE, R_COND } from './layout.zena';
+import { regBase, regLen, regClear, regPush, regTruncate, statusOf, ST_INPUT } from './region.zena';
+import { getF64, setI32 } from './mem.zena';
+import { ENV, IN_BASE, ENV_WIDTH, ENV_HEIGHT, R_TOK, R_RULE, R_COND, R_MOUT } from './layout.zena';
 import { loadChartable } from './chartable.zena';
 import { loadValueTables } from './values-data.zena';
 import {
@@ -40,6 +40,7 @@ import {
   aliasName, aliasTarget,
 } from './values.zena';
 import { flatten } from './flatten.zena';
+import { functionPrelude, fpName, fpReturn, fpCount, fpPName, fpPType, fpPDefault } from './flatten-function.zena';
 import {
   setCurrent, clearCurrent, setContext, resolveColor, outPart, convertOut,
 } from './values-color-compute.zena';
@@ -1279,6 +1280,35 @@ export function probePropertyCheck(synLen: i32, iniLen: i32): i32 {
   if (!inputFits(n)) return -ST_INPUT;
   return try {
     propertyCheck(synLen, iniLen)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// An @function rule's prelude (flatten-function.zena's functionPrelude), the input, for the CSSOM: 1 when it is valid,
+// else 0. A valid one writes atoms to R_MOUT: the name, the return type's syntax string (-1: universal), the parameter
+// count, then each parameter's name, type's syntax string (-1: universal) and default value as written (-1: none).
+export function probeFunctionPrelude(len: i32): i32 {
+  if (!inputFits(len)) return -ST_INPUT;
+  return try {
+    let n = fillTokens(len);
+    var r = 0;
+    if (functionPrelude(0, n - 1)) {
+      r = 1;
+      regClear(R_MOUT);
+      let p = regPush(R_MOUT, (3 + fpCount * 3) * 4);
+      setI32(p, fpName);
+      setI32(p + 4, fpReturn);
+      setI32(p + 8, fpCount);
+      var i = 0;
+      while (i < fpCount) {
+        setI32(p + 12 + i * 12, fpPName[i]);
+        setI32(p + 16 + i * 12, fpPType[i]);
+        setI32(p + 20 + i * 12, fpPDefault[i]);
+        i = i + 1;
+      }
+    }
+    r
   } catch (e) {
     -statusOf(e)
   };

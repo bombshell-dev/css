@@ -82,9 +82,23 @@ viewport, math simplified, font-size, line-height, font-weight and border widths
   `size`, and no percentage). Intrinsic bases, percentages and `auto` bases wait for layout (the rest of
   `calc-size-width`, `-height`, `-flex-*`, `-replaced-element`, `-out-of-flow`, `-list-box`, `-table`, the box-sizing
   files). `calc-size-typed-om` needs `computedStyleMap()` and CSSStyleValue, which no part of this repository has.
-- `@function` (CSS Functions and Mixins) isn't implemented: no parser, `--fn()` call or `result` descriptor.
-  `random-in-custom-function.tentative` (63) needs all of it: custom function rules, argument and local variable
-  scoping, a call in substitution, and a random cache name per call site.
+- Custom functions (`@function`) follow the CSS Functions and Mixins Editor's Draft, which differs from WPT in places:
+  - `dashed-function-parsing` expects empty arguments (`--func(asdf,)`, `--func(,)`, `--func(a,,b)`) and an empty
+    `{}` argument (`--func({})`, `--func(1, {})`) to be invalid. The ED's grammar
+    (`<dashed-function> = --*( [ <declaration-value>? ]#? ,? )`, §3) allows them, so they stay valid.
+  - `revert-rule` isn't a CSS-wide keyword here, so the `dashed-function-eval` case for it fails.
+  - A parameter with no argument and no default is the guaranteed-invalid value, as the ED's "evaluate a custom
+    function" says (§3.1, and "--one has no default value" in its example). `dashed-function-eval`'s "Missing only
+    argument" and "Missing one argument of several" expect the call to be invalid.
+  - Only a function's own parameters are registrations while its body resolves (§3.1). The
+    `function-parameter-types.tentative` cases that expect a caller's parameter type, or an `@property` registration,
+    to apply to a `style()` query in the body fail.
+  - The WPT runner can't load `<template>` fixtures, so most `css-mixins/functions` files (`dashed-function-eval`,
+    `-cycles`, `function-conditionals`, `-layer`, `-shadow*`, `local-*` and others) don't run there.
+    `test/cascade-function.test.ts` covers the same rules.
+  - `function-invalidation`'s "Deleting a rule" reads `width` as a used value (42px) where the engine has no layout and
+    returns `auto`.
+  - Named arguments (`dashed-function-named-arg.tentative`) and `@mixin` (`css-mixins/mixins`) aren't implemented.
 - `font-property-unit-cycles.tentative` expects font-relative units in `font-weight`, `font-stretch`, `font-style`,
   `font-size-adjust` and the font settings to resolve against the parent, and a registered custom property used by
   one of them to compute against the parent too. Properties and Values API §2.7.1 says only that a font-relative unit

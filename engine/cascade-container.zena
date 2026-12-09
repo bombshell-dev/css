@@ -39,6 +39,10 @@ import {
   NEED_INLINE, NEED_BLOCK, NEED_SCROLL,
 } from './conditions.zena';
 import { orderPendingCount, orderPendingRule, orderPendingDrop } from './cascade-order.zena';
+import { fnField, fnItem, FN_ITEMS, FI_COND } from './flatten-function.zena';
+import {
+  functionsCount, functionsRecord, functionContainersBegin, functionContainerKnown, functionContainerSet,
+} from './cascade-function.zena';
 import { styleQueryOn } from './cascade-var.zena';
 import { computeBegin, lineHeightPx } from './cascade-compute.zena';
 import { setElementContext } from './cascade-compute-calc.zena';
@@ -309,8 +313,13 @@ function supports(n: i32, rec: i32, needs: i32): boolean {
 
 // The query container element el's condition selects: the nearest ancestor named name (an atom, -1 for any) that
 // supports needs; -1 for none.
+// Set while the conditions evaluated are for a pseudo-element of the element.
+var forPseudo: boolean = false;
+
 function select(el: i32, name: i32, needs: i32): i32 {
   var x = elementParent(el);
+  // A pseudo-element's query containers start at its originating element (CSS Conditional 5 §2.1).
+  if (forPseudo) x = el;
   while (x >= 0) {
     let rec = recOf(x);
     if ((name < 0 || hasName(rec, name)) && supports(x, rec, needs)) return x;
@@ -404,8 +413,9 @@ export function clearContainerViewportRead(): void {
 }
 
 // Drops element el's pending rules whose @container conditions don't hold.
-export function containerFilter(el: i32): void {
+export function containerFilter(el: i32, pseudo: boolean): void {
   containerRead = false;
+  forPseudo = pseudo;
   let n = orderPendingCount();
   var i = 0;
   while (i < n) {
@@ -413,7 +423,39 @@ export function containerFilter(el: i32): void {
     if (rule >= 0 && ruleContained(rule) && !ruleHolds(el, ruleFlat(rule))) orderPendingDrop(i);
     i = i + 1;
   }
+  forPseudo = false;
   if (containerRead) setElementContext(el);
+}
+
+// Evaluates the @container conditions in the bodies of the custom functions in effect for element el, as its own
+// @container rules evaluate (CSS Functions and Mixins §3.1: they refer to the calling context's root element).
+export function functionContainers(el: i32, pseudo: boolean): void {
+  functionContainersBegin();
+  forPseudo = pseudo;
+  var any = false;
+  let n = functionsCount();
+  var i = 0;
+  while (i < n) {
+    let f = functionsRecord(i);
+    let items = fnField(f, FN_ITEMS);
+    var t = 0;
+    while (t < items) {
+      var c = fnItem(f, t, FI_COND);
+      while (c >= 0) {
+        if (condKind(c) == FCK_CONTAINER && !functionContainerKnown(c)) {
+          props();
+          containerRead = true;
+          any = true;
+          functionContainerSet(c, listHolds(el, condRecord(c)));
+        }
+        c = condParent(c);
+      }
+      t = t + 1;
+    }
+    i = i + 1;
+  }
+  forPseudo = false;
+  if (any) setElementContext(el);
 }
 
 function ruleHolds(el: i32, r: i32): boolean {

@@ -72,14 +72,14 @@ import {
   riDeps, riStateDeps, riDependsOnAttr, DEP_NTH, DEP_EDGE, DEP_EMPTY, DEP_SIBLING, DEP_HAS, DEP_TREE, DEP_TEXT,
   DEP_ATTRS, DEP_CUSTOM_STATE,
 } from './ruleindex.zena';
-import { sheetsRebuild, sheetsEnvRefresh, sheetsViewport, O_UA } from './cascade-sheets.zena';
+import { sheetsRebuild, sheetsEnvRefresh, sheetsViewport, entryTree, O_UA } from './cascade-sheets.zena';
 import {
   expandInit, isShorthand, expandPick, cdProp, cdValue, cdSrc, cdCount, cdTruncate, CDV_INITIAL, P_ALL, P_COLOR,
   P_DIRECTION, P_UNICODE_BIDI, pidOf,
 } from './cascade-expand.zena';
 import { orderMatch, orderFinish, listCount, listEntry, listKey, listOrigin } from './cascade-order.zena';
 import {
-  containerFilter, containerRead, containerUnitsBegin, containerSetSize, containerSetScroll, containerForget,
+  containerFilter, functionContainers, containerRead, containerUnitsBegin, containerSetSize, containerSetScroll, containerForget,
   containerReset, containerViewportRead, clearContainerViewportRead,
 } from './cascade-container.zena';
 import {
@@ -87,6 +87,7 @@ import {
   customsEnvChanged, revertLayerLow, revertLayerLow2, revertLayerHigh2,
 } from './cascade-var.zena';
 import { propertiesAny, propertiesReset } from './cascade-property.zena';
+import { functionsAny } from './cascade-function.zena';
 import {
   buildBegin, buildProp, buildCustom, buildWrite, intern, recRelease, recBody, recValue, recSameProp,
   recSameCustoms, recCompactDue, recCompactPlan, recForward, recCompactFinish, recReset,
@@ -488,7 +489,8 @@ function computeFor(el: i32, parent: i32): i32 {
   let vmark = valMark();
   let cmark = cdCount();
   orderMatch(el, pseudoTarget);
-  containerFilter(el);
+  containerFilter(el, pseudoTarget >= 0);
+  functionContainers(el, pseudoTarget >= 0);
   orderFinish(el, pseudoTarget);
   let read = containerRead;
   containerUnitsBegin(el);
@@ -498,9 +500,10 @@ function computeFor(el: i32, parent: i32): i32 {
   nEx = 0;
   memoValue = -1;
   wmFirst = listHasLogical();
-  if (propertiesAny()) {
+  if (propertiesAny() || functionsAny()) {
     // Registered custom properties compute against the font metrics, so font-size, then line-height, are decided
-    // first, each with the units it can't use guarded (CSS Properties and Values API 1 §2.6).
+    // first, each with the units it can't use guarded (CSS Properties and Values API 1 §2.6). A custom function's
+    // typed values compute against them too, in the calling property's context (CSS Functions and Mixins §3.1).
     let root = parent < 0;
     metrics(parent);
     customsGuard(1, root);
@@ -654,7 +657,7 @@ function apply(p: i32, i: i32, e: i32): void {
     return;
   }
   if (kind == V_UNPARSED) {
-    let r = substituted(v, cdSrc(e), curDecl);
+    let r = substituted(v, cdSrc(e), curDecl, e);
     if (r == R_INVALID) {
       decide(p, S_UNSET, 0);
     } else if (r == R_INIT) {
@@ -703,16 +706,16 @@ function exclude(p: i32, low: i32, high: i32): void {
   nEx = nEx + 1;
 }
 
-// Substitutes V_UNPARSED value v for longhand p (src: the shorthand it came from, or -1). Returns a record, or
-// R_INVALID, R_INIT, R_WIDE - w.
-function substituted(v: i32, src: i32, p: i32): i32 {
+// Substitutes V_UNPARSED value v, of R_CDECL entry e, for longhand p (src: the shorthand it came from, or -1). Returns
+// a record, or R_INVALID, R_INIT, R_WIDE - w.
+function substituted(v: i32, src: i32, p: i32, e: i32): i32 {
   var target = src;
   if (target < 0) target = p;
   if (v != memoValue || src != memoSrc || (src < 0 && p != memoProp)) {
     memoValue = v;
     memoSrc = src;
     memoProp = p;
-    let count = substituteToInput(v + 8, valWord(v, 1));
+    let count = substituteToInput(v + 8, valWord(v, 1), entryTree(e));
     if (count < 0) {
       memoResult = R_INVALID;
     } else if (wideResult >= 0) {

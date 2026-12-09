@@ -32,8 +32,9 @@
 // :scope, with the specificity CSS Cascade 6 gives them.
 //
 // @property (CSS Properties and Values API 1) writes a registration record: its name and descriptors as written,
-// checked and compiled by the cascade (engine/cascade-property.zena). Any other at-rule, and any other at-rule
-// without a block, is skipped with its contents: flattenAt is where a later wave adds one.
+// checked and compiled by the cascade (engine/cascade-property.zena). @function (CSS Functions and Mixins) writes a
+// function record (engine/flatten-function.zena). Any other at-rule, and any other at-rule without a block, is
+// skipped with its contents: flattenAt is where a later wave adds one.
 //
 // An @import with a block is an imported sheet the host inlined where its @import stands (importBlock,
 // docs/contracts.md#imported-sheets). It and the sheet are containers, each with its own @import and @namespace zone.
@@ -55,6 +56,7 @@
 //            FH_PROPS        the first @property record, -1 when none
 //            FH_MARKS        the first layer mark, -1 when none
 //            FH_CUSTOM       the first @custom-media record, -1 when none
+//            FH_FUNCS        the first @function record (engine/flatten-function.zena), -1 when none
 //   rule     FR_SIZE words, then FR_COUNT declarations of FD_SIZE words each, in source order
 //            FR_NEXT         the next rule in document order, -1 at the end
 //            FR_SEL          its selector list (an R_SEL word index), already resolved
@@ -128,6 +130,7 @@ import {
 } from './conditions.zena';
 import { propertyId, compileValue, P_CUSTOM } from './values.zena';
 import { valMark, valReset, srcAddr, srcLen } from './values-core.zena';
+import { functionRule, fnField, FN_NEXT } from './flatten-function.zena';
 
 export let FH_FIRST: i32 = 0;
 export let FH_COUNT: i32 = 1;
@@ -136,7 +139,8 @@ export let FH_LAYER_COUNT: i32 = 3;
 export let FH_PROPS: i32 = 4;
 export let FH_MARKS: i32 = 5;
 export let FH_CUSTOM: i32 = 6;
-export let FH_SIZE: i32 = 7;
+export let FH_FUNCS: i32 = 7;
+export let FH_SIZE: i32 = 8;
 
 export let FR_NEXT: i32 = 0;
 export let FR_SEL: i32 = 1;
@@ -268,6 +272,7 @@ var lastRule: i32 = -1;
 var lastMark: i32 = -1;
 var lastProp: i32 = -1;
 var lastCustom: i32 = -1;
+var lastFunc: i32 = -1;
 
 // The word index of the header being written or read: 0 after flatten, the new sheet's header after flattenAppend.
 var base: i32 = 0;
@@ -292,14 +297,16 @@ export function flattenAppend(): i32 {
 function run(): i32 {
   selNamespaceClear();
   emit4(-1, 0, -1, 0);
-  let tail = alloc(3);
+  let tail = alloc(4);
   wr(tail, -1);
   wr(tail + 1, -1);
   wr(tail + 2, -1);
+  wr(tail + 3, -1);
   lastRule = -1;
   lastMark = -1;
   lastProp = -1;
   lastCustom = -1;
+  lastFunc = -1;
   let count = divU(regLen(R_RULE), NODE_SIZE);
   let need = count * CX;
   if (need > cx.length) cx = new FixedArray<i32>(need, 0);
@@ -474,9 +481,10 @@ function flattenAt(n: i32, owner: i32): void {
       mark(l, cx[o + CX_COND]);
     }
   } else {
-    // @property is read here and keeps nothing; @font-face, @keyframes, @page, @starting-style and unknown
-    // at-rules are skipped with their contents.
+    // @property and @function are read here and keep nothing; @font-face, @keyframes, @page, @starting-style and
+    // unknown at-rules are skipped with their contents.
     if (nameIs(name, 'property') && owner < 0) property(n, first, end, cx[o + CX_COND], cx[o + CX_LAYER]);
+    if (nameIs(name, 'function') && owner < 0) customFunction(n, first, end, cx[o + CX_COND], cx[o + CX_LAYER]);
     keep = false;
   }
   if (!keep) {
@@ -922,6 +930,18 @@ function property(n: i32, first: i32, end: i32, cond: i32, inLayer: i32): void {
   lastProp = r;
 }
 
+// @function rule n: its record, linked after the sheet's last one, when its prelude is valid.
+function customFunction(n: i32, first: i32, end: i32, cond: i32, inLayer: i32): void {
+  let r = functionRule(n, first, end, cond, inLayer);
+  if (r < 0) return;
+  if (lastFunc < 0) {
+    wr(base + FH_FUNCS, r);
+  } else {
+    wr(lastFunc + FN_NEXT, r);
+  }
+  lastFunc = r;
+}
+
 // An @custom-media rule's prelude, tokens [first, end) (Media Queries 5 §custom-mq): a record when it is valid.
 function customMedia(first: i32, end: i32): void {
   let v = compileCustomMedia(first, end);
@@ -1115,6 +1135,15 @@ export function customMediaNext(c: i32): i32 {
 
 export function customMediaField(c: i32, f: i32): i32 {
   return rd(c + f);
+}
+
+// The header at word h's first @function record, and the record after f; -1 past the end.
+export function flatSheetFunctions(h: i32): i32 {
+  return rd(h + FH_FUNCS);
+}
+
+export function functionNext(f: i32): i32 {
+  return fnField(f, FN_NEXT);
 }
 
 // Record p's field (PR_NAME, PR_SYNTAX, PR_INHERITS, PR_INITIAL, PR_COND, PR_LAYER).

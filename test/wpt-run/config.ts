@@ -39,6 +39,11 @@ import {
 	CSSStartingStyleRule,
 	CSSViewTransitionRule,
 } from '../../src/cssom/rules-at.ts';
+import {
+	CSSFunctionDeclarations,
+	CSSFunctionDescriptors,
+	CSSFunctionRule,
+} from '../../src/cssom/function.ts';
 import { dispatch } from './events.ts';
 import { installInput, KeyboardEvent, MouseEvent, PointerEvent, UIEvent } from './input.ts';
 import {
@@ -122,6 +127,9 @@ const config: Config = {
 		CSSFontFeatureValuesMap,
 		CSSFontFeatureValuesRule,
 		CSSFontPaletteValuesRule,
+		CSSFunctionDeclarations,
+		CSSFunctionDescriptors,
+		CSSFunctionRule,
 		CSSKeyframeRule,
 		CSSKeyframesRule,
 		CSSMarginRule,
