@@ -403,9 +403,9 @@ first; unscoped rules are farthest. An implicit top-level scope is rooted at the
 through the probe's `probeExpand`, `probeLonghandCount` and `probeLonghandAt`.
 
 Gaps: `@layer` statements (wave 3); an `@layer` block inside an `@media` that doesn't apply still takes its place in
-layer order; an implicit `@scope` in a `<style>` element is rooted at the document, not the element's parent (the
-engine doesn't know a sheet's owner), and `:scope` against a document root matches `:root` (CSS Cascade 6 says it
-matches nothing); a scoping root's attributes aren't in the rule index's dependency summary; typed
+layer order; a scoped rule matches in its sheet's tree and styles pseudo-elements, and an implicit `@scope` is rooted
+at the parent of the sheet's owner node (`sheetSetOwner`), else at the shadow host or the document (`:scope` matches no
+element there); a scoping root's attributes aren't in the rule index's dependency summary; typed
 `attr()`, `inherit()` and `if()` are invalid. Values are computed values (`engine/cascade-compute.zena`): lengths in px
 against the element's font size, line height and the root's (each node keeps them in `R_CNODE`) and the viewport
 (`ENV`), math simplified by CSS Values 4 §10.10 with percentages kept, integers rounded and values clamped to the

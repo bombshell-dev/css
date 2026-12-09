@@ -3,7 +3,7 @@
 // document is rooted at the document, which no element matches as :scope.
 import { describe, expect, it } from 'vitest';
 import { CSSStyleSheet } from '../src/cssom/rules.ts';
-import { createHTMLDocument, Window } from './wpt-run/dom.ts';
+import { createHTMLDocument, type Element, Window } from './wpt-run/dom.ts';
 
 function page() {
 	const doc = createHTMLDocument();
@@ -74,7 +74,7 @@ describe('@scope in a constructed stylesheet adopted by the document', () => {
 });
 
 describe('@scope in a shadow tree', () => {
-	it('matches the shadow tree\'s elements, and none outside it', () => {
+	it("matches the shadow tree's elements, and none outside it", () => {
 		const p = page();
 		const { root } = p.host();
 		p.adopt('@scope { .a { z-index: 1; } }', root);
@@ -148,7 +148,9 @@ describe('@scope on pseudo-elements', () => {
 
 	it('orders by scope proximity', () => {
 		const p = page();
-		p.adopt('@scope (#outer) { .a::before { z-index: 1; } } @scope (.limit) { .a::before { z-index: 2; } }');
+		p.adopt(
+			'@scope (#outer) { .a::before { z-index: 1; } } @scope (.limit) { .a::before { z-index: 2; } }',
+		);
 		expect(p.z(p.q('#limited'), '::before')).toBe('2');
 	});
 
@@ -162,7 +164,7 @@ describe('@scope on pseudo-elements', () => {
 });
 
 describe('implicit @scope in a style element', () => {
-	it('is rooted at the style element\'s parent', () => {
+	it("is rooted at the style element's parent", () => {
 		const p = page();
 		const style = p.doc.createElement('style');
 		style.textContent = '@scope { :scope { z-index: 1; } .a { z-index: 2; } }';

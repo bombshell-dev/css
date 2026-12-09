@@ -4,7 +4,7 @@
 // or right, and to start on the root.
 import { describe, expect, it } from 'vitest';
 import { CSSStyleDeclaration } from '../src/cssom/declaration.ts';
-import { createHTMLDocument, Window } from './wpt-run/dom.ts';
+import { createHTMLDocument, type Element, Window } from './wpt-run/dom.ts';
 
 function page() {
 	const doc = createHTMLDocument();
@@ -17,7 +17,7 @@ function page() {
 	outer.id = 'outer';
 	parent.id = 'parent';
 	target.id = 'target';
-	const get = (el: typeof target, name: string) => win.getComputedStyle(el).getPropertyValue(name);
+	const get = (el: Element, name: string) => win.getComputedStyle(el).getPropertyValue(name);
 	return { doc, sheet, outer, parent, target, get };
 }
 
@@ -45,6 +45,13 @@ describe('flow-relative values of other properties', () => {
 			}
 		});
 	}
+
+	it('blockifies display for a flow-relative float', () => {
+		const p = page();
+		p.sheet.textContent = '#target { display: inline; float: inline-start; }';
+		expect(p.get(p.target, 'display')).toBe('block');
+		expect(p.get(p.target, 'float')).toBe('inline-start');
+	});
 
 	it('rejects the block-flow caption-side values', () => {
 		for (const value of ['block-start', 'block-end']) {
@@ -114,12 +121,15 @@ describe('text-align: match-parent', () => {
 	it('applies to text-align-last, whose parent value auto stays auto', () => {
 		const m = '#target { text-align-last: match-parent; }';
 		expect(run(`#parent { text-align-last: end; } ${m}`, 'text-align-last')).toBe('right');
-		expect(run(`#parent { text-align-last: end; direction: rtl; } ${m}`, 'text-align-last')).toBe('left');
+		expect(run(`#parent { text-align-last: end; direction: rtl; } ${m}`, 'text-align-last')).toBe(
+			'left',
+		);
 		expect(run(m, 'text-align-last')).toBe('auto');
 	});
 
 	it('sets both longhands from the shorthand', () => {
-		const css = '#parent { text-align: end; text-align-last: start; } #target { text-align: match-parent; }';
+		const css =
+			'#parent { text-align: end; text-align-last: start; } #target { text-align: match-parent; }';
 		expect(run(css, 'text-align-all')).toBe('right');
 		expect(run(css, 'text-align-last')).toBe('left');
 	});
