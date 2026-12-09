@@ -1,0 +1,158 @@
+// Slice H: the custom functions in effect (CSS Functions and Mixins, Editor's Draft, §2.1). Each rebuild of the
+// sheets (engine/cascade-sheets.zena) offers every @function rule whose @media conditions apply, with its sheet's tree
+// scope, its layer's sort key and its position; a <dashed-function> (engine/cascade-var.zena) looks its name up as a
+// tree-scoped reference (CSS Scoping §3.5): in the reference's tree, then each shadow host's tree out to the
+// document's. Within one tree the rule in the stronger origin and layer wins, then the later one.
+//
+// A sheet's tree scope is a root node (0 the document's), or -1 for a user-agent or user sheet, whose functions every
+// tree sees.
+import { fnField, FN_NAME } from './flatten-function.zena';
+import { parentOf, hostOf } from './source.zena';
+
+// The functions offered: name atom, record, tree scope, sort key, position.
+var oName: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var oRec: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var oScope: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var oKey: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var oOrder: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var no: i32 = 0;
+
+// The function lookup found: its record and tree scope.
+export var fnFound: i32 = -1;
+export var fnFoundScope: i32 = -1;
+
+function grown(a: FixedArray<i32>, n: i32): FixedArray<i32> {
+  if (n < a.length) return a;
+  var size = a.length * 2;
+  while (size <= n) size = size * 2;
+  let b = new FixedArray<i32>(size, 0);
+  var i = 0;
+  while (i < a.length) {
+    b[i] = a[i];
+    i = i + 1;
+  }
+  return b;
+}
+
+export function functionsBegin(): void {
+  no = 0;
+}
+
+// Offers function record f, from a sheet with tree scope scope, with sort key key ((origin << 18) | layer rank) at
+// position order.
+export function functionsOffer(f: i32, scope: i32, key: i32, order: i32): void {
+  oName = grown(oName, no);
+  oRec = grown(oRec, no);
+  oScope = grown(oScope, no);
+  oKey = grown(oKey, no);
+  oOrder = grown(oOrder, no);
+  oName[no] = fnField(f, FN_NAME);
+  oRec[no] = f;
+  oScope[no] = scope;
+  oKey[no] = key;
+  oOrder[no] = order;
+  no = no + 1;
+}
+
+export function functionsAny(): boolean {
+  return no > 0;
+}
+
+// The offered function i's record, for walking every function in effect.
+export function functionsCount(): i32 {
+  return no;
+}
+
+export function functionsRecord(i: i32): i32 {
+  return oRec[i];
+}
+
+function treeRootOf(n: i32): i32 {
+  var c = n;
+  while (parentOf(c) >= 0) c = parentOf(c);
+  return c;
+}
+
+// Looks up the function named by atom name as referenced from the tree whose root is tree. Sets fnFound (-1 when none
+// exists) and fnFoundScope, the tree scope it was defined in (the tree it was found in for a user-agent or user one).
+export function functionLookup(name: i32, tree: i32): void {
+  fnFound = -1;
+  fnFoundScope = -1;
+  var t = tree;
+  while (t >= 0) {
+    let best = bestIn(name, t);
+    if (best >= 0) {
+      fnFound = oRec[best];
+      fnFoundScope = t;
+      return;
+    }
+    let host = hostOf(t);
+    if (host < 0) break;
+    t = treeRootOf(host);
+  }
+  let best = bestIn(name, -1);
+  if (best >= 0) {
+    fnFound = oRec[best];
+    fnFoundScope = tree;
+  }
+}
+
+// The winning offer named name in tree scope scope, or -1.
+function bestIn(name: i32, scope: i32): i32 {
+  var best = -1;
+  var i = 0;
+  while (i < no) {
+    if (oName[i] == name && oScope[i] == scope) {
+      if (best < 0 || oKey[i] > oKey[best] || (oKey[i] == oKey[best] && oOrder[i] > oOrder[best])) best = i;
+    }
+    i = i + 1;
+  }
+  return best;
+}
+
+// The tree a reference in a declaration from tree scope scope resolves in, for element el: scope's tree, or el's own
+// for a user-agent, user or style attribute declaration (scope negative).
+export function referenceTree(scope: i32, el: i32): i32 {
+  if (scope >= 0) return scope;
+  return treeRootOf(el);
+}
+
+// ---- @container in function bodies ----
+
+// The element's results for the body conditions that are @container rules (CSS Functions and Mixins §4.1), which
+// evaluate against the calling context's root element: condition record and whether it holds. The cascade fills them
+// in (engine/cascade-container.zena's functionContainers) before the element's custom properties compute.
+var ccCond: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var ccOn: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var ncc: i32 = 0;
+
+export function functionContainersBegin(): void {
+  ncc = 0;
+}
+
+export function functionContainerKnown(c: i32): boolean {
+  var i = 0;
+  while (i < ncc) {
+    if (ccCond[i] == c) return true;
+    i = i + 1;
+  }
+  return false;
+}
+
+export function functionContainerSet(c: i32, on: boolean): void {
+  ccCond = grown(ccCond, ncc);
+  ccOn = grown(ccOn, ncc);
+  ccCond[ncc] = c;
+  ccOn[ncc] = 0;
+  if (on) ccOn[ncc] = 1;
+  ncc = ncc + 1;
+}
+
+export function functionContainerHolds(c: i32): boolean {
+  var i = 0;
+  while (i < ncc) {
+    if (ccCond[i] == c) return ccOn[i] != 0;
+    i = i + 1;
+  }
+  return false;
+}

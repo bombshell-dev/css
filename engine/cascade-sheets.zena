@@ -15,6 +15,8 @@
 // - the registered custom properties (engine/cascade-property.zena): every @property rule whose @media conditions
 //   apply, with its layer's sort key and position; A rule's normal sort key is tier << 18 | rank, its important key reverses both (tier 5 -
 //   origin, 0xffff - rank), so one integer compare orders origin, importance and layer.
+// - the custom functions (engine/cascade-function.zena): every @function rule whose @media conditions apply, with
+//   its sheet's tree scope, its layer's sort key and position;
 // - the rule index (engine/ruleindex.zena), every live rule's selector list with the flat rule as payload, and R_CENT
 //   mapping each index entry back to its rule record;
 // - each rule's global order and whether its conditions apply: every enclosing @media must be true against ENV; an
@@ -42,8 +44,11 @@ import {
   ruleDecl, declProp, declValue, declName, declImportant, condKind, condRecord, condParent, layerNext, layerParent,
   layerName, layerOrder, FCK_MEDIA, flatSheetMarks, markNext, markLayer, markCondition, flatSheetProperties,
   flatSheetCustomMedia, customMediaNext, customMediaField, CM_NAME, CM_VALUE,
-  propertyNext, propertyField, PR_NAME, PR_SYNTAX, PR_INHERITS, PR_INITIAL, PR_COND, PR_LAYER,
+  propertyNext, propertyField, PR_NAME, PR_SYNTAX, PR_INHERITS, PR_INITIAL, PR_COND, PR_LAYER, flatSheetFunctions,
+  functionNext,
 } from './flatten.zena';
+import { fnField, FN_COND, FN_LAYER } from './flatten-function.zena';
+import { functionsBegin, functionsOffer } from './cascade-function.zena';
 import { propertiesBegin, propertiesOffer, propertiesEnd, propertiesDirty } from './cascade-property.zena';
 import { riReset, riAdd, riCount } from './ruleindex.zena';
 import { evalMedia, mediaViewport, customMediaClear, customMediaSet } from './conditions.zena';
@@ -73,6 +78,9 @@ var shRuleFirst: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var shRuleCount: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var shScope: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var shOwner: FixedArray<i32> = new FixedArray<i32>(16, -1);
+// The sheet's R_CDECL entries, [first, end).
+var shEntFirst: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var shEntEnd: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var nSheets: i32 = 0;
 
 // Set when the list changes; the next pass rebuilds and restyles everything.
@@ -116,6 +124,8 @@ export function sheetAdd(len: i32, origin: i32): i32 {
     shRuleCount = grow(shRuleCount);
     shScope = grow(shScope);
     shOwner = grow(shOwner);
+    shEntFirst = grow(shEntFirst);
+    shEntEnd = grow(shEntEnd);
   }
   let s = nSheets;
   nSheets = nSheets + 1;
@@ -178,6 +188,7 @@ function load(s: i32, len: i32): void {
   let h = flattenAppend();
   shHeader[s] = h;
   shRuleFirst[s] = ruleCount();
+  shEntFirst[s] = cdCount();
   var count = 0;
   var r = flatSheetFirst(h);
   while (r >= 0) {
@@ -196,6 +207,7 @@ function load(s: i32, len: i32): void {
     r = flatNext(r);
   }
   shRuleCount[s] = count;
+  shEntEnd[s] = cdCount();
   changed = true;
 }
 
@@ -222,6 +234,17 @@ export function ruleOrigin(i: i32): i32 {
 // The tree rule i's selectors match in (its sheet's scope): a root node, or -1 for the element's own tree.
 export function ruleTreeScope(i: i32): i32 {
   return shScope[rr(i, CR_SHEET)];
+}
+
+// The tree scope of the live sheet R_CDECL entry e came from (sheetScope's), or -2 when it came from none: the style
+// attribute's and presentational hints' entries, which are the element's own.
+export function entryTree(e: i32): i32 {
+  var s = 0;
+  while (s < nSheets) {
+    if (shLive[s] != 0 && e >= shEntFirst[s] && e < shEntEnd[s]) return shScope[s];
+    s = s + 1;
+  }
+  return -2;
 }
 
 // The node that owns rule i's sheet, -1 for a constructed one.
@@ -294,6 +317,12 @@ var opRec: FixedArray<i32> = new FixedArray<i32>(8, 0);
 var opOrigin: FixedArray<i32> = new FixedArray<i32>(8, 0);
 var opLayer: FixedArray<i32> = new FixedArray<i32>(8, 0);
 var nop: i32 = 0;
+// The @function rules offered: record, origin, global layer, sheet.
+var ofRec: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var ofOrigin: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var ofLayer: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var ofSheet: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var nof: i32 = 0;
 // Every mark's and @property rule's condition result at the last rebuild, in order across live sheets.
 var seen: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var nseen: i32 = 0;
@@ -385,7 +414,7 @@ function defineCustomMedia(): void {
   }
 }
 
-// Records every mark's and @property rule's condition result in seen; returns whether any differs from before.
+// Records every mark's, @property rule's and @function rule's condition result in seen; returns whether any differs from before.
 function noteConditions(): boolean {
   var differs = false;
   var n = 0;
@@ -412,6 +441,16 @@ function noteConditions(): boolean {
         n = n + 1;
         p = propertyNext(p);
       }
+      var f = flatSheetFunctions(shHeader[s]);
+      while (f >= 0) {
+        var on = 0;
+        if (condOn(fnField(f, FN_COND))) on = 1;
+        if (n == seen.length) seen = grow(seen);
+        if (n >= nseen || seen[n] != on) differs = true;
+        seen[n] = on;
+        n = n + 1;
+        f = functionNext(f);
+      }
     }
     s = s + 1;
   }
@@ -428,6 +467,7 @@ export function sheetsRebuild(): boolean {
   regClear(R_CENT);
   ng = 0;
   nop = 0;
+  nof = 0;
   defineCustomMedia();
   noteConditions();
   var order = 0;
@@ -473,6 +513,26 @@ export function sheetsRebuild(): boolean {
         }
         p = propertyNext(p);
       }
+      var f = flatSheetFunctions(shHeader[s]);
+      while (f >= 0) {
+        if (condOn(fnField(f, FN_COND))) {
+          let ly = fnField(f, FN_LAYER);
+          var g = -1;
+          if (ly >= 0) g = lmap[layerOrder(ly)];
+          if (nof == ofRec.length) {
+            ofRec = grow(ofRec);
+            ofOrigin = grow(ofOrigin);
+            ofLayer = grow(ofLayer);
+            ofSheet = grow(ofSheet);
+          }
+          ofRec[nof] = f;
+          ofOrigin[nof] = origin;
+          ofLayer[nof] = g;
+          ofSheet[nof] = s;
+          nof = nof + 1;
+        }
+        f = functionNext(f);
+      }
       var i = shRuleFirst[s];
       let end = i + shRuleCount[s];
       while (i < end) {
@@ -513,6 +573,14 @@ export function sheetsRebuild(): boolean {
     k = k + 1;
   }
   propertiesEnd();
+  functionsBegin();
+  k = 0;
+  while (k < nof) {
+    var rank = rootRank[ofOrigin[k]];
+    if (ofLayer[k] >= 0) rank = glRank[ofLayer[k]];
+    functionsOffer(ofRec[k], shScope[ofSheet[k]], (ofOrigin[k] << 18) | rank, k);
+    k = k + 1;
+  }
   viewport = false;
   s = 0;
   while (s < nSheets) {

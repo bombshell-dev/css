@@ -31,6 +31,7 @@ const SUITES = [
 	'css/css-fonts',
 	'css/css-counter-styles',
 	'css/css-page',
+	'css/css-mixins',
 	'css/cssom',
 ];
 const CSSOM_SUBSET =
