@@ -493,7 +493,10 @@ export class Tree implements TreeSink<number> {
 
 	/** Sets a shadow root's slot assignment, `'named'` (the default) or `'manual'` (`assignSlot` decides). */
 	setSlotAssignment(root: number, mode: 'named' | 'manual'): void {
-		this.#check(this.#x.storeSlotAssignment(root, mode === 'manual' ? 1 : 0), 'set slot assignment');
+		this.#check(
+			this.#x.storeSlotAssignment(root, mode === 'manual' ? 1 : 0),
+			'set slot assignment',
+		);
 	}
 
 	/**

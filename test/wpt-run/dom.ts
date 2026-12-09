@@ -3641,7 +3641,7 @@ export class CustomStateSet {
 	}
 
 	forEach(cb: (value: string, key: string, set: CustomStateSet) => void, thisArg?: unknown): void {
-		for (const v of [...this.#set]) cb.call(thisArg, v, v, this);
+		this.#set.forEach((v) => cb.call(thisArg, v, v, this));
 	}
 
 	values(): IterableIterator<string> {
