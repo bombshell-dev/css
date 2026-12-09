@@ -196,7 +196,11 @@ function counterFunctions(v: Value): Value {
 			const last = v.name === 'counter' ? 2 : 3;
 			const args = v.args.map((a, i) => (i === last - 1 ? symbols(a) : a));
 			const style = args[last - 1];
-			if (args.length === last && style?.kind === 'keyword' && style.name.toLowerCase() === 'decimal')
+			if (
+				args.length === last &&
+				style?.kind === 'keyword' &&
+				style.name.toLowerCase() === 'decimal'
+			)
 				args.pop();
 			return { ...v, args };
 		}
