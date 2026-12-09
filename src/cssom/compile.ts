@@ -4,7 +4,8 @@
 // sheets of its own, so clearing its compiled regions before each parse loses nothing.
 import { Engine, R_COND } from './engine.ts';
 import { serializeSelectorList } from './selectors.ts';
-import { serializeIdent } from './serialize.ts';
+import type { SelectorNamespaces } from './selectors.ts';
+import { serializeIdent, serializeUrl } from './serialize.ts';
 import { K, normalizeTokens, parseDeclList, parseSheet, splitCommas, tokenize } from './syntax.ts';
 import type { RawItem, Token } from './syntax.ts';
 import { expandShorthand, longhandsOf } from './shorthands.ts';
@@ -30,6 +31,12 @@ export interface Decl {
 	pending?: string;
 }
 
+/** A sheet's @namespace rule: the prefix ('' for the default namespace) and the namespace. */
+export interface Namespace {
+	prefix: string;
+	uri: string;
+}
+
 /** Parses text as a stylesheet into raw rules, clearing the parser's compiled records first. */
 export function parseRaw(text: string): RawItem[] {
 	const e = parser();
@@ -38,12 +45,28 @@ export function parseRaw(text: string): RawItem[] {
 }
 
 /** A selector list serialized, or null when it is invalid (nested: as a nested style rule's prelude). */
-export function compileSelector(text: string, nested: boolean): string | null {
+export function compileSelector(
+	text: string,
+	nested: boolean,
+	namespaces: readonly Namespace[] = [],
+): string | null {
 	const e = parser();
+	e.x.probeNamespaceClear();
+	const prefixes = new Map<string, string>();
+	const ctx: SelectorNamespaces = { default: null, prefixes };
+	for (const ns of namespaces) {
+		const len = e.input(
+			`${ns.prefix === '' ? '' : `${serializeIdent(ns.prefix)} `}${serializeUrl(ns.uri)}`,
+		);
+		if (e.x.probeNamespace(len) !== 1) continue;
+		if (ns.prefix === '') ctx.default = ns.uri;
+		else prefixes.set(ns.prefix, ns.uri);
+	}
 	const len = e.input(text);
 	const list = e.check('compileSelector', nested ? e.x.probeNested(len) : e.x.probeSelector(len));
+	e.x.probeNamespaceClear();
 	if (list < 0) return null;
-	return serializeSelectorList(e, list);
+	return serializeSelectorList(e, list, ctx);
 }
 
 /**

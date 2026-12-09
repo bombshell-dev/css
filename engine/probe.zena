@@ -42,7 +42,7 @@ import {
   setCurrent, clearCurrent, setContext, resolveColor, outPart, convertOut,
 } from './values-color-compute.zena';
 import { sheetAdd, sheetReplace, sheetRemove, sheetsClear } from './cascade-sheets.zena';
-import { propertyRegisterInput } from './cascade-property.zena';
+import { propertyCheck, propertyRegisterInput } from './cascade-property.zena';
 import { customsEnvSetInput } from './cascade-var.zena';
 import {
   cascadeResolve, cascadeUpdate, cascadeFull, cascadeCompute, cascadeReset, cascadeViewport, recOf, cascadeInitial,
@@ -1103,4 +1103,18 @@ export function colorOut(i: i32): f64 {
 export function colorConvert(space: i32, c0: f64, c1: f64, c2: f64, alpha: f64, none: i32, dst: i32): i32 {
   convertOut(space, c0, c1, c2, alpha, none, dst);
   return 0;
+}
+
+// An @property rule's syntax and initial value checked (cascade-property.zena's propertyCheck): the input holds the
+// syntax's synLen bytes then the initial value's iniLen (-1: absent).
+export function probePropertyCheck(synLen: i32, iniLen: i32): i32 {
+  var n = 0;
+  if (synLen > 0) n = synLen;
+  if (iniLen > 0) n = n + iniLen;
+  if (!inputFits(n)) return -ST_INPUT;
+  return try {
+    propertyCheck(synLen, iniLen)
+  } catch (e) {
+    -statusOf(e)
+  };
 }

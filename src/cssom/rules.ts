@@ -14,7 +14,7 @@ import {
 	parseRaw,
 	setDecl,
 } from './compile.ts';
-import type { Decl } from './compile.ts';
+import type { Decl, Namespace } from './compile.ts';
 import {
 	addDecl,
 	CSSStyleDeclaration,
@@ -22,177 +22,25 @@ import {
 	serializeDecls,
 	setDeclOwner,
 } from './declaration.ts';
-import { indexed } from './indexed.ts';
 import { MediaList } from './media.ts';
+import './rules-at.ts';
 import { serializeUrl } from './serialize.ts';
 import { K, normalizeTokens, splitCommas } from './syntax.ts';
 import type { RawItem, RawRule, Token } from './syntax.ts';
+import {
+	adopt,
+	arity,
+	CSSGroupingRule,
+	CSSRule,
+	CSSRuleList,
+	NONE,
+	atRules,
+	ruleParsing,
+	tagClasses,
+} from './rule-base.ts';
+import type { Parent } from './rule-base.ts';
 
-// ---- Rule lists ----
-
-interface Parent {
-	/** The sheet the rules belong to. */
-	sheet(): CSSStyleSheet | null;
-	/** The rule the list belongs to, null for a sheet's. */
-	rule(): CSSRule | null;
-	/** Whether rules in this list parse as nested in a style rule. */
-	nested(): boolean;
-}
-
-const lists = new WeakMap<object, CSSRule[]>();
-
-/** WebIDL's check that a call passed its required arguments. */
-function arity(args: unknown[], n: number, name: string): void {
-	if (args.length < n)
-		throw new TypeError(
-			`${name}: ${n} argument${n > 1 ? 's' : ''} required, but only ${args.length} present`,
-		);
-}
-
-export class CSSRuleList {
-	readonly [index: number]: CSSRule;
-
-	constructor(rules: CSSRule[]) {
-		const proxy: CSSRuleList = indexed(this, {
-			length: () => rulesOf(proxy).length,
-			item: (i) => rulesOf(proxy)[i],
-		});
-		lists.set(proxy, rules);
-		return proxy;
-	}
-
-	get length(): number {
-		return rulesOf(this).length;
-	}
-
-	item(index: number): CSSRule | null {
-		return rulesOf(this)[index >>> 0] ?? null;
-	}
-
-	[Symbol.iterator](): Iterator<CSSRule> {
-		return rulesOf(this)[Symbol.iterator]();
-	}
-}
-
-function rulesOf(list: object): CSSRule[] {
-	const r = lists.get(list);
-	if (!r) throw new TypeError('Illegal invocation');
-	return r;
-}
-
-// ---- Rules ----
-
-const NONE: Parent = { sheet: () => null, rule: () => null, nested: () => false };
-
-export abstract class CSSRule {
-	/** @internal */
-	_parent: Parent = NONE;
-
-	abstract get type(): number;
-	get cssText(): string {
-		return this._cssText();
-	}
-
-	// Setting a rule's cssText does nothing (CSSOM).
-	set cssText(_: string) {}
-
-	/** @internal The rule's serialization. */
-	abstract _cssText(): string;
-
-	get parentRule(): CSSRule | null {
-		return this._parent.rule();
-	}
-
-	get parentStyleSheet(): CSSStyleSheet | null {
-		return this._parent.sheet();
-	}
-
-	/** @internal Tells the sheet its rules changed. */
-	_changed(): void {
-		this.parentStyleSheet?._changed();
-	}
-}
-
-for (const [k, v] of Object.entries({
-	STYLE_RULE: 1,
-	CHARSET_RULE: 2,
-	IMPORT_RULE: 3,
-	MEDIA_RULE: 4,
-	FONT_FACE_RULE: 5,
-	PAGE_RULE: 6,
-	KEYFRAMES_RULE: 7,
-	KEYFRAME_RULE: 8,
-	MARGIN_RULE: 9,
-	NAMESPACE_RULE: 10,
-	COUNTER_STYLE_RULE: 11,
-	SUPPORTS_RULE: 12,
-	FONT_FEATURE_VALUES_RULE: 14,
-})) {
-	Object.defineProperty(CSSRule, k, { value: v, enumerable: true });
-	Object.defineProperty(CSSRule.prototype, k, { value: v, enumerable: true });
-}
-
-/** A rule with child rules: grouping rules and style rules. */
-export abstract class CSSGroupingRule extends CSSRule {
-	/** @internal */
-	_rules: CSSRule[] = [];
-	#list: CSSRuleList | undefined;
-
-	get cssRules(): CSSRuleList {
-		this.#list ??= new CSSRuleList(this._rules);
-		return this.#list;
-	}
-
-	/** @internal Whether this rule's children parse as nested in a style rule. */
-	_nestedChildren(): boolean {
-		return this._parent.nested();
-	}
-
-	insertRule(...args: [rule: string, index?: number]): number {
-		arity(args, 1, 'insertRule');
-		const [rule, index = 0] = args;
-		const i = index >>> 0;
-		if (i > this._rules.length) throw new DOMException('Index out of range', 'IndexSizeError');
-		const nested = this._nestedChildren();
-		const r = parseOneRule(String(rule), nested);
-		if (r instanceof CSSImportRule || r instanceof CSSNamespaceRule)
-			throw new DOMException('Not allowed in a grouping rule', 'HierarchyRequestError');
-		if (r instanceof CSSNestedDeclarations && !nested)
-			throw new DOMException('Declarations need a style rule', 'HierarchyRequestError');
-		this._rules.splice(i, 0, r);
-		adopt(r, this._childParent());
-		this._changed();
-		return i;
-	}
-
-	deleteRule(...args: [index: number]): void {
-		arity(args, 1, 'deleteRule');
-		const i = args[0] >>> 0;
-		if (i >= this._rules.length) throw new DOMException('Index out of range', 'IndexSizeError');
-		const [r] = this._rules.splice(i, 1);
-		r!._parent = NONE;
-		this._changed();
-	}
-
-	/** @internal */
-	_childParent(): Parent {
-		return {
-			sheet: () => this.parentStyleSheet,
-			rule: () => this,
-			nested: () => this._nestedChildren(),
-		};
-	}
-
-	/** @internal The child rules' text, each on its own line indented by two spaces. */
-	_block(): string {
-		let s = ' {';
-		for (const r of this._rules) {
-			const text = r.cssText;
-			if (text !== '') s += `\n  ${text}`;
-		}
-		return `${s}\n}`;
-	}
-}
+export { CSSGroupingRule, CSSRule, CSSRuleList } from './rule-base.ts';
 
 export class CSSStyleRule extends CSSGroupingRule {
 	#selector: string;
@@ -214,7 +62,8 @@ export class CSSStyleRule extends CSSGroupingRule {
 	}
 
 	set selectorText(text: string) {
-		const s = compileSelector(String(text), this._parent.nested());
+		const sheet = this.parentStyleSheet;
+		const s = compileSelector(String(text), this._parent.nested(), sheet?._namespaces() ?? []);
 		if (s === null) return;
 		this.#selector = s;
 		this._changed();
@@ -263,6 +112,14 @@ export class CSSNestedDeclarations extends CSSRule {
 
 	set style(text: string) {
 		this.#style.cssText = text;
+	}
+
+	override _groupable(nested: boolean): boolean {
+		return nested;
+	}
+
+	override _topLevel(): boolean {
+		return false;
 	}
 
 	_cssText(): string {
@@ -451,6 +308,10 @@ export class CSSImportRule extends CSSRule {
 		return null;
 	}
 
+	override _groupable(): boolean {
+		return false;
+	}
+
 	_cssText(): string {
 		let s = `@import ${serializeUrl(this.#href)}`;
 		if (this.#layer !== null) s += this.#layer === '' ? ' layer' : ` layer(${this.#layer})`;
@@ -483,14 +344,13 @@ export class CSSNamespaceRule extends CSSRule {
 		return this.#prefix;
 	}
 
+	override _groupable(): boolean {
+		return false;
+	}
+
 	_cssText(): string {
 		return `@namespace ${this.#prefix === '' ? '' : `${this.#prefix} `}${serializeUrl(this.#uri)};`;
 	}
-}
-
-function adopt(r: CSSRule, parent: Parent): void {
-	r._parent = parent;
-	if (r instanceof CSSGroupingRule) for (const c of r._rules) adopt(c, r._childParent());
 }
 
 // ---- Building rules from the parse ----
@@ -524,6 +384,8 @@ function childRules(block: RawItem[], nested: boolean, group: boolean): CSSRule[
 			if (d.length > 0) out.push(new CSSNestedDeclarations(d));
 			continue;
 		}
+		// @import and @namespace are only allowed at the top level of a sheet.
+		if (item.type === 'at' && (item.name === 'import' || item.name === 'namespace')) continue;
 		const r = buildRule(item, nested);
 		if (r) out.push(r);
 	}
@@ -532,7 +394,7 @@ function childRules(block: RawItem[], nested: boolean, group: boolean): CSSRule[
 
 function buildStyle(raw: RawRule, nested: boolean): CSSStyleRule | null {
 	if (!raw.block) return null;
-	const selector = compileSelector(raw.preludeText, nested);
+	const selector = compileSelector(raw.preludeText, nested, namespaces);
 	if (selector === null) return null;
 	const own = decls(raw.block);
 	const rule = new CSSStyleRule(selector, own);
@@ -567,10 +429,15 @@ function withChildren<R extends CSSGroupingRule>(rule: R, raw: RawRule, nested: 
 	return rule;
 }
 
+/** The @namespace rules style rules being built are in the scope of. */
+let namespaces: readonly Namespace[] = [];
+
 /** One raw rule as a CSSOM rule, or null when it is invalid or of a kind the CSSOM doesn't keep. */
 function buildRule(raw: RawRule, nested: boolean): CSSRule | null {
 	if (raw.type === 'qualified') return buildStyle(raw, nested);
-	switch (raw.name) {
+	const builder = atRules.get(raw.name.toLowerCase());
+	if (builder) return builder(raw, nested);
+	switch (raw.name.toLowerCase()) {
 		case 'media':
 			if (!raw.block) return null;
 			return withChildren(new CSSMediaRule(raw.preludeText), raw, nested);
@@ -667,13 +534,33 @@ function buildNamespace(prelude: Token[]): CSSNamespaceRule | null {
 		i = 1;
 	}
 	const u = t[i];
-	if (!u || t.length !== i + 1) return null;
-	if (u.kind === K.String || u.kind === K.Url) return new CSSNamespaceRule(prefix, u.value);
+	if (!u) return null;
+	if ((u.kind === K.String || u.kind === K.Url) && t.length === i + 1)
+		return new CSSNamespaceRule(prefix, u.value);
+	// url("…"): the function with one string argument.
+	if (
+		u.kind === K.Function &&
+		u.value.toLowerCase() === 'url' &&
+		t[i + 1]?.kind === K.String &&
+		t[i + 2]?.kind === K.RParen &&
+		t.length === i + 3
+	)
+		return new CSSNamespaceRule(prefix, t[i + 1]!.value);
 	return null;
 }
 
 /** CSSOM's parse a CSS rule: exactly one rule, or (nested) a non-empty declaration list. */
-function parseOneRule(text: string, nested: boolean): CSSRule {
+function parseOneRule(text: string, nested: boolean, sheet: CSSStyleSheet | null): CSSRule {
+	const saved = namespaces;
+	namespaces = sheet?._namespaces() ?? [];
+	try {
+		return parseOne(text, nested);
+	} finally {
+		namespaces = saved;
+	}
+}
+
+function parseOne(text: string, nested: boolean): CSSRule {
 	const items = parseRaw(text);
 	const rules = items.filter((i): i is RawRule => i.type === 'qualified' || i.type === 'at');
 	if (rules.length === 1 && items.length === 1) {
@@ -773,7 +660,7 @@ export class CSSStyleSheet {
 		const [rule, index = 0] = args;
 		const i = index >>> 0;
 		if (i > this._rules.length) throw new DOMException('Index out of range', 'IndexSizeError');
-		const r = parseOneRule(String(rule), false);
+		const r = parseOneRule(String(rule), false, this);
 		if (r instanceof CSSImportRule && this.#constructed)
 			throw new DOMException('@import is not allowed in a constructed sheet', 'SyntaxError');
 		const before = this._rules.slice(0, i);
@@ -793,8 +680,7 @@ export class CSSStyleSheet {
 			throw new DOMException('Rules cannot come before @import', 'HierarchyRequestError');
 		if (!early(r) && after.some((x) => x instanceof CSSNamespaceRule))
 			throw new DOMException('Rules cannot come before @namespace', 'HierarchyRequestError');
-		if (r instanceof CSSNestedDeclarations)
-			throw new DOMException('Declarations need a style rule', 'HierarchyRequestError');
+		if (!r._topLevel()) throw new DOMException('Not allowed in a sheet', 'HierarchyRequestError');
 		this._rules.splice(i, 0, r);
 		adopt(r, this.#childParent());
 		this._changed();
@@ -805,6 +691,11 @@ export class CSSStyleSheet {
 		arity(args, 1, 'deleteRule');
 		const i = args[0] >>> 0;
 		if (i >= this._rules.length) throw new DOMException('Index out of range', 'IndexSizeError');
+		if (
+			this._rules[i] instanceof CSSNamespaceRule &&
+			this._rules.some((x) => !(x instanceof CSSImportRule || x instanceof CSSNamespaceRule))
+		)
+			throw new DOMException('@namespace rules can only be deleted alone', 'InvalidStateError');
 		const [r] = this._rules.splice(i, 1);
 		r!._parent = NONE;
 		this._changed();
@@ -842,20 +733,36 @@ export class CSSStyleSheet {
 	#load(text: string, constructed: boolean): void {
 		const items = parseRaw(text);
 		const rules: CSSRule[] = [];
+		const declared: Namespace[] = [];
+		const saved = namespaces;
+		namespaces = declared;
 		// @import and @namespace count only before every other rule (but @layer statements).
 		let early = true;
-		for (const item of items) {
-			if (item.type !== 'qualified' && item.type !== 'at') continue;
-			const r = buildRule(item, false);
-			if (!r) continue;
-			if (r instanceof CSSImportRule || r instanceof CSSNamespaceRule) {
-				if (!early || (constructed && r instanceof CSSImportRule)) continue;
-			} else if (!(r instanceof CSSLayerStatementRule)) early = false;
-			rules.push(r);
+		try {
+			for (const item of items) {
+				if (item.type !== 'qualified' && item.type !== 'at') continue;
+				const r = buildRule(item, false);
+				if (!r) continue;
+				if (r instanceof CSSImportRule || r instanceof CSSNamespaceRule) {
+					if (!early || (constructed && r instanceof CSSImportRule)) continue;
+					if (r instanceof CSSNamespaceRule)
+						declared.push({ prefix: r.prefix, uri: r.namespaceURI });
+				} else if (!(r instanceof CSSLayerStatementRule)) early = false;
+				rules.push(r);
+			}
+		} finally {
+			namespaces = saved;
 		}
 		this._rules.splice(0, this._rules.length, ...rules);
 		for (const r of rules) adopt(r, this.#childParent());
 		this.#source = text;
+	}
+
+	/** @internal The sheet's @namespace rules, in order. */
+	_namespaces(): Namespace[] {
+		return this._rules.flatMap((r) =>
+			r instanceof CSSNamespaceRule ? [{ prefix: r.prefix, uri: r.namespaceURI }] : [],
+		);
 	}
 
 	/** @internal */
@@ -909,3 +816,20 @@ export function sheetText(sheet: CSSStyleSheet): string {
 export function setSheetOwner(sheet: CSSStyleSheet, owner: SheetOwner | null): void {
 	sheet._setOwner(owner);
 }
+
+ruleParsing.parse = parseOneRule;
+ruleParsing.children = (block, nested) => childRules(block, nested, true);
+
+tagClasses([
+	CSSRuleList,
+	CSSStyleRule,
+	CSSNestedDeclarations,
+	CSSMediaRule,
+	CSSSupportsRule,
+	CSSContainerRule,
+	CSSLayerBlockRule,
+	CSSLayerStatementRule,
+	CSSImportRule,
+	CSSNamespaceRule,
+	CSSStyleSheet,
+]);

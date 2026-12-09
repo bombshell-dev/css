@@ -24,6 +24,7 @@ const AF_I = 4;
 const AF_S = 8;
 const SF_FUNC = 16;
 const SF_IMPLIED = 32;
+const NS_NAMED = 64;
 const AO = ['', '=', '~=', '|=', '^=', '$=', '*='] as const;
 const NTH = ['nth-child', 'nth-last-child', 'nth-of-type', 'nth-last-of-type'] as const;
 // Pseudo ids whose argument is a selector list, and the one whose arguments are integers.
@@ -42,8 +43,21 @@ function anb(a: number, b: number): string {
 	return head;
 }
 
+/** The namespaces a selector was compiled with: the default one, and the namespace of each prefix. */
+export interface SelectorNamespaces {
+	default: string | null;
+	prefixes: ReadonlyMap<string, string>;
+}
+
+const NO_NAMESPACES: SelectorNamespaces = { default: null, prefixes: new Map() };
+
 /** Serializes the selector list record at word index list. */
-export function serializeSelectorList(engine: Engine, list: number): string {
+// oxlint-disable-next-line bombshell-dev/max-params -- the namespaces are optional context for the one record.
+export function serializeSelectorList(
+	engine: Engine,
+	list: number,
+	namespaces: SelectorNamespaces = NO_NAMESPACES,
+): string {
 	const w = engine.words(R_SEL);
 	const text = (a: number) => engine.atom(a);
 
@@ -55,15 +69,28 @@ export function serializeSelectorList(engine: Engine, list: number): string {
 		const a = w[s + 1]!;
 		const b = w[s + 2]!;
 		const c = w[s + 3]!;
-		// CSSOM's serialize a simple selector, with no default namespace (the engine has no @namespace): `*|` on a type
-		// or universal selector is the same as none, and so is `|` on an attribute.
+		// CSSOM's serialize a simple selector: a type or universal selector's namespace is written unless it is the
+		// default namespace, and `*|` only when there is a default namespace (without one, it is the same as none).
+		// An attribute's `|` is the same as none.
 		const ns = flags & NS_ANY ? '*|' : flags & NS_NONE ? '|' : '';
-		const elementNs = ns === '*|' ? '' : ns;
+		const elementNs = (uri: number) => {
+			if (flags & NS_NAMED) {
+				const u = text(uri);
+				if (u === namespaces.default) return '';
+				for (const [prefix, v] of namespaces.prefixes)
+					if (v === u) return `${serializeIdent(prefix)}|`;
+				return '';
+			}
+			return ns === '*|' && namespaces.default === null ? '' : ns;
+		};
 		switch (kind) {
 			case SK_TYPE:
-				return elementNs + serializeIdent(text(b));
-			case SK_UNIVERSAL:
-				return elementNs !== '' || alone ? `${elementNs}*` : '';
+				return elementNs(c) + serializeIdent(text(b));
+			case SK_UNIVERSAL: {
+				if (flags & SF_IMPLIED) return '';
+				const prefix = elementNs(a);
+				return prefix !== '' || alone ? `${prefix}*` : '';
+			}
 			case SK_CLASS:
 				return `.${serializeIdent(text(a))}`;
 			case SK_ID:
