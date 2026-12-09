@@ -56,12 +56,16 @@ export class MediaList {
 		s.changed();
 	}
 
-	deleteMedium(medium: string): void {
+	deleteMedium(...args: [medium: string]): void {
+		if (args.length === 0)
+			throw new TypeError('deleteMedium: 1 argument required, but only 0 present');
 		const s = state(this);
-		const q = serializeMedia(String(medium));
-		const i = s.queries.indexOf(q);
-		if (i < 0) throw new DOMException(`${medium} is not in the list`, 'NotFoundError');
-		s.queries.splice(i, 1);
+		const q = serializeMedia(String(args[0]));
+		// CSSOM's delete a medium: every query that compares equal goes.
+		const kept = s.queries.filter((x) => x !== q);
+		if (kept.length === s.queries.length)
+			throw new DOMException(`${args[0]} is not in the list`, 'NotFoundError');
+		s.queries.splice(0, s.queries.length, ...kept);
 		s.changed();
 	}
 

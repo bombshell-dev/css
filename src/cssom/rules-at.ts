@@ -72,7 +72,11 @@ abstract class TopLevelRule extends CSSRule {
 
 // ---- @font-face ----
 
-const FONT_FACE_SET: DescriptorSet = { descriptors: FONT_FACE };
+// CSS Fonts 4 renamed the font-stretch descriptor font-width and kept the old name as an alias of it.
+const FONT_FACE_SET: DescriptorSet = {
+	descriptors: FONT_FACE,
+	aliases: { 'font-stretch': 'font-width' },
+};
 
 export class CSSFontFaceDescriptors extends CSSDescriptors {}
 defineAccessors(CSSFontFaceDescriptors.prototype, Object.keys(FONT_FACE));
@@ -342,13 +346,14 @@ export class CSSFontPaletteValuesRule extends TopLevelRule {
 	}
 
 	_cssText(): string {
-		return block(`@font-palette-values ${this.#name}`, serializeBlock(this.#decls));
+		return block(`@font-palette-values ${serializeIdent(this.#name)}`, serializeBlock(this.#decls));
 	}
 }
 
 atRules.set('font-palette-values', (raw, nested) => {
 	if (nested || !raw.block) return null;
-	const name = dashedName(raw.prelude);
+	// The rule's name is the identifier itself; its text escapes it.
+	const name = dashedName(raw.prelude) === null ? null : nonWs(raw.prelude)[0]!.value;
 	if (name === null) return null;
 	return new CSSFontPaletteValuesRule(name, compileDescriptors(PALETTE_SET, blockDecls(raw.block)));
 });

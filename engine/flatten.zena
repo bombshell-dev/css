@@ -440,8 +440,11 @@ function flattenAt(n: i32, owner: i32): void {
   var keep = node(n, NODE_BLOCK) >= 0;
   var scoped = false;
   if (!keep) {
-    // A statement: `@layer a, b;` declares layers; `@import ...;` and the rest are skipped.
-    if (nameIs(name, 'layer') && owner < 0) layerStatement(first, end, cx[o + CX_LAYER], cx[o + CX_COND]);
+    // A statement: `@layer a, b;` declares layers; `@import ...;` and the rest are skipped. One inside an @scope
+    // (an at-rule owner) declares them as it does outside: the scope doesn't touch it.
+    if (nameIs(name, 'layer') && (owner < 0 || kindOf(owner) == NK_AT)) {
+      layerStatement(first, end, cx[o + CX_LAYER], cx[o + CX_COND]);
+    }
     if (nameIs(name, 'custom-media') && owner < 0) customMedia(first, end);
     if (nameIs(name, 'namespace')) namespaceRule(n, first, end);
   } else if (nameIs(name, 'import')) {

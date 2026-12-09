@@ -2179,6 +2179,16 @@ export class HTMLTemplateElement extends HTMLElement {
 }
 
 /** The slot a slottable is assigned to: the first slot in its parent's shadow tree with its slot name. */
+/** Whether the node has a place in the flat tree: no ancestor shadow host leaves it unassigned to a slot. */
+function inFlatTree(n: Node): boolean {
+	for (let node: Node | null = n; node;) {
+		const parent: Node | null = node.parentNode;
+		if (parent instanceof Element && parent._shadow && !assignedSlotOf(node)) return false;
+		node = parent instanceof ShadowRoot ? parent.host : parent;
+	}
+	return true;
+}
+
 function assignedSlotOf(n: Node): HTMLSlotElement | null {
 	const host = n.parentNode;
 	if (!(host instanceof Element) || !host._shadow) return null;
@@ -3320,6 +3330,10 @@ class MediaQueryList extends EventTargetBase {
 
 // Windows are made by giving a scope Window's prototype (Window.init), so they hold no private fields.
 const navigators = new WeakMap<Window, object>();
+const cssNamespaces = new WeakMap<
+	Window,
+	typeof CSS & { registerProperty(definition: unknown): void }
+>();
 /** Node's navigator, read before any window's scope can shadow it. */
 const hostNavigator = globalThis.navigator as Navigator | undefined;
 
@@ -3367,10 +3381,20 @@ export class Window extends EventTargetBase {
 
 	get CSS(): typeof CSS & { registerProperty(definition: unknown): void } {
 		const engine = this.document._engine;
-		return {
-			...CSS,
-			registerProperty: (definition: unknown) => registerProperty(engine, definition),
-		};
+		// One namespace object per window, with the class string a namespace object has (WebIDL §3.13).
+		let css = cssNamespaces.get(this);
+		if (!css) {
+			css = Object.defineProperty(
+				{
+					...CSS,
+					registerProperty: (definition: unknown) => registerProperty(engine, definition),
+				},
+				Symbol.toStringTag,
+				{ value: 'CSS', configurable: true },
+			);
+			cssNamespaces.set(this, css);
+		}
+		return css;
 	}
 
 	getComputedStyle(element: Element, pseudo?: string | null): CSSStyleProperties {
@@ -3388,7 +3412,7 @@ export class Window extends EventTargetBase {
 				const node = doc._node(id);
 				return (node && assignedSlotOf(node)?._id) ?? p;
 			},
-			connected: () => element.isConnected,
+			connected: () => element.isConnected && inFlatTree(element),
 		};
 		const pe = pseudoId(pseudo);
 		if (pe !== undefined) host.pseudo = pe;

@@ -168,7 +168,12 @@ interface Numeric {
 /** One component as a number of a kind, a math function of that kind included; min and max bound plain values. */
 function numeric(
 	c: Token[] | undefined,
-	{ kind, min = -Infinity, max = Infinity }: { kind: Kind; min?: number; max?: number },
+	{
+		kind,
+		min = -Infinity,
+		max = Infinity,
+		tree = true,
+	}: { kind: Kind; min?: number; max?: number; tree?: boolean },
 ): Numeric | null {
 	if (!c) return null;
 	const t = c[0]!;
@@ -197,6 +202,9 @@ function numeric(
 		return { text: `${serializeNumber(n)}${kind === 'percentage' ? '%' : ''}`, value: n };
 	}
 	if (t.kind !== K.Function || !MATH_FUNCTIONS.has(t.value.toLowerCase())) return null;
+	// Tree-counting functions (CSS Values 5 §tree-counting) count an element's siblings, which a descriptor has none of.
+	if (!tree && c.some((x) => x.kind === K.Function && /^sibling-(?:index|count)$/i.test(x.value)))
+		return null;
 	const [property] = CARRIER[kind];
 	const text = asProperty(property, c.map((x) => x.raw).join(''));
 	return text === null ? null : { text, value: Number.NaN };
@@ -572,7 +580,7 @@ const basePalette: Grammar = (text) => {
 	const cs = components(tokensOf(text));
 	if (cs.length !== 1) return null;
 	if (isIdent(cs[0], 'light', 'dark')) return cs[0]![0]!.value.toLowerCase();
-	return numeric(cs[0], { kind: 'integer', min: 0 })?.text ?? null;
+	return numeric(cs[0], { kind: 'integer', min: 0, tree: false })?.text ?? null;
 };
 
 const overrideColors: Grammar = (text) => {
@@ -580,12 +588,18 @@ const overrideColors: Grammar = (text) => {
 	for (const part of splitCommas(tokensOf(text))) {
 		const cs = components(part);
 		if (cs.length !== 2) return null;
-		const index = numeric(cs[0], { kind: 'integer', min: 0 });
+		const index = numeric(cs[0], { kind: 'integer', min: 0, tree: false });
 		if (!index) return null;
 		const color = asProperty('color', cs[1]!.map((t) => t.raw).join(''));
 		// Absolute colors only: no currentcolor, system colors or light-dark().
 		if (color === null || /currentcolor|light-dark|var\(|attr\(/i.test(color)) return null;
-		if (/^[a-z]+$/i.test(color) && SYSTEM_COLORS.has(color.toLowerCase())) return null;
+		if (
+			color
+				.toLowerCase()
+				.match(/[a-z-]+/g)
+				?.some((word) => SYSTEM_COLORS.has(word))
+		)
+			return null;
 		out.push(`${index.text} ${color}`);
 	}
 	return out.length > 0 ? out.join(', ') : null;

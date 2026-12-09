@@ -172,9 +172,6 @@
 	"css/css-cascade/scope-invalidation.html": [
 		"WPT harness completion"
 	],
-	"css/css-cascade/scope-layer.html": [
-		"Style rules within @layer are scoped"
-	],
 	"css/css-cascade/scope-name-defining-rules.html": [
 		"WPT harness completion"
 	],
@@ -1075,21 +1072,6 @@
 	],
 	"css/css-fonts/parsing/font-computed.html": [
 		"WPT harness completion"
-	],
-	"css/css-fonts/parsing/font-face-width.html": [
-		"font-width and font-stretch address the same descriptor",
-		"font-width: 125% is valid",
-		"font-width: 75% 125% is valid",
-		"font-width: auto is valid",
-		"font-width: condensed is valid",
-		"font-width: normal is valid"
-	],
-	"css/css-fonts/parsing/font-palette-values-invalid.html": [
-		"CSS Fonts Module Level 4: parsing @font-palette-values 23",
-		"sibling-index() is invalid in base-palette descriptor"
-	],
-	"css/css-fonts/parsing/font-palette-values-valid.html": [
-		"CSS Fonts Module Level 4: parsing @font-palette-values 35"
 	],
 	"css/css-fonts/parsing/font-size-adjust-computed.html": [
 		"CSS Fonts Module Level 5: getComputedStyle().fontSizeAdjust"
@@ -6701,11 +6683,6 @@
 	"css/css-view-transitions/parsing/view-transition-name-computed.html": [
 		"Property view-transition-name value 'maTch-element'"
 	],
-	"css/css-will-change/parsing/will-change-invalid.html": [
-		"e.style['will-change'] = \"revert-rule, revert-rule\" should not set the property value",
-		"e.style['will-change'] = \"revert-rule, transform\" should not set the property value",
-		"e.style['will-change'] = \"transform, revert-rule\" should not set the property value"
-	],
 	"css/css-writing-modes/bidi-line-break-001.html": [
 		"\n    <bdi dir=\"ltr\">00</bdi> <bdi dir=\"ltr\">00</bdi>\n  ",
 		"\n    <bdo dir=\"ltr\">00</bdo> <bdo dir=\"ltr\">00</bdo>\n  ",
@@ -6923,18 +6900,6 @@
 		"Scroll to scrollLeft = 1000 should not be possible.",
 		"WPT harness completion"
 	],
-	"css/cssom/CSS-namespace-object-class-string.html": [
-		"@@toStringTag exists on the namespace object with the appropriate descriptor",
-		"Object.prototype.toString applied after deleting @@toStringTag",
-		"Object.prototype.toString applied after modifying the namespace object's @@toStringTag",
-		"Object.prototype.toString applied to the namespace object"
-	],
-	"css/cssom/CSS-supports.html": [
-		"CSS.supports() requires at least one argument"
-	],
-	"css/cssom/CSSStyleDeclaration-iterator.html": [
-		"CSSStyleDeclaration should expose Symbol.iterator"
-	],
 	"css/cssom/CSSStyleSheet-constructable-baseURL.html": [
 		"Constructing sheet with custom base URL ueses that URL for CSS rules",
 		"Constructing sheet with relative URL adds to the constructor document's base URL"
@@ -6954,10 +6919,8 @@
 		"CSSStyleSheet.replace allows, but ignores, import rule inside",
 		"CSSStyleSheet.replace ignores @import rule but still loads other rules",
 		"CSSStyleSheet.replaceSync should not trigger any loads from @import rules",
-		"Constructed stylesheet can be used and modified in multiple TreeScopes",
 		"Constructing a sheet with the default base URL uses the constructor document's base URL for CSS rules",
 		"Importing a shadow host will not copy shadow root, and also adoptedStyleSheets",
-		"Re-attaching shadow host with adopted stylesheets work",
 		"Stylesheet constructed on iframe cannot be used in the main Document",
 		"Stylesheets constructed on the main Document cannot be used in iframes"
 	],
@@ -7010,19 +6973,12 @@
 	"css/cssom/cssstyledeclaration-csstext.html": [
 		"Shorthands aren't serialized if there are other properties with different logical groups in between"
 	],
-	"css/cssom/escape.html": [
-		"Number of arguments"
-	],
 	"css/cssom/getComputedStyle-calc.html": [
 		"getComputedStyle() returns computed value for calc(100% - 40px)"
 	],
 	"css/cssom/getComputedStyle-detached-subtree.html": [
-		"getComputedStyle returns no style for descendant outside the flat tree",
-		"getComputedStyle returns no style for detached element",
 		"getComputedStyle returns no style for element in non-rendered iframe (display: none)",
-		"getComputedStyle returns no style for element in non-rendered iframe (display: none) from iframe's window",
-		"getComputedStyle returns no style for element outside the flat tree",
-		"getComputedStyle returns no style for shadow tree outside of flattened tree"
+		"getComputedStyle returns no style for element in non-rendered iframe (display: none) from iframe's window"
 	],
 	"css/cssom/getComputedStyle-mutations.html": [
 		"Replacing an attribute updates the computed style"
@@ -7031,18 +6987,9 @@
 		"The constructor of inserted rule object must be from iframe",
 		"The constructor of inserted rule object must be from iframe for new CSSStyleSheet()"
 	],
-	"css/cssom/medialist-deletemedium-parse-and-remove-all.html": [
-		"deleteMedium removes every matching query, not only the first"
-	],
-	"css/cssom/medialist-interfaces-002.html": [
-		"deleteMedium_called_without_argument"
-	],
 	"css/cssom/mediaquery-sort-dedup.html": [
 		"Media queries are not deduplicated",
 		"Media queries are not sorted lexicographically"
-	],
-	"css/cssom/serialize-media-rule.html": [
-		"type - omission of all"
 	],
 	"css/cssom/serialize-values.html": [
 		"outline-color: invert"
@@ -7058,9 +7005,6 @@
 	],
 	"css/cssom/style-set-cssText.html": [
 		"sets only the valid properties for partially valid cssText"
-	],
-	"css/cssom/style-set-property.html": [
-		"set Symbol for div.style[property]"
 	],
 	"css/mediaqueries/aspect-ratio-serialization.html": [
 		"<ratio> serializes with spaces around the integer."
