@@ -32,6 +32,15 @@
 // depends on (the change log, engine/source.zena: tree changes when a selector reads structure, attribute names a
 // selector reads, state bits a selector reads, text when a selector uses :has()). cascadeCompute computes one element
 // on demand (getComputedStyle): its ancestors first, each only if it needs it.
+//
+// ## Shadow trees and pseudo-elements
+//
+// Elements inherit through the flat tree (CSS Scoping §2.3): a shadow tree's top-level elements from its host, an
+// element assigned to a slot from the slot, every other element from its parent. The walk visits a host's shadow tree
+// before its children, so a slot is current before the elements assigned to it, which recompute when it changed.
+//
+// cascadeComputePseudo computes one pseudo-element's record on demand, inheriting from its element; it isn't kept
+// past the next call. Only the properties that apply to the pseudo-element are cascaded (engine/match-pseudo.zena).
 import { getI32, setI32, getF64, setF64 } from './mem.zena';
 import { regBase, regLen, regPush, statusOf } from './region.zena';
 import { R_CNODE, R_CREC, R_VAL, ENV, ENV_WIDTH, ENV_HEIGHT } from './layout.zena';
@@ -45,8 +54,11 @@ import { V_WIDE, V_UNPARSED, V_KEYWORD, valKind, valSub, valWord, valMark, valRe
 import {
   NK_ELEMENT, NK_FREE, D_STYLE, D_CHILD, D_BUILD, CHG_TREE, CHG_TEXT, CHG_OVERFLOW, CHG_STATE_SHIFT, nodeCount,
   kindOf, parentOf, firstChild, nextSibling, dirtyOf, markDirty, clearDirty, changesOf, changedAttrCount,
-  changedAttr, freedCount, freedId, changesReset,
+  changedAttr, freedCount, freedId, changesReset, shadowRootOf, hostOf, qOf,
 } from './source.zena';
+import { HA_SLOT } from './source-atoms.zena';
+import { assignedSlot } from './match-dom.zena';
+import { peAllows } from './match-pseudo.zena';
 import { nameAddrOf, nameLenOf } from './source-names.zena';
 import {
   riDeps, riDependsOnAttr, DEP_NTH, DEP_EDGE, DEP_EMPTY, DEP_SIBLING, DEP_HAS, DEP_STATE_SHIFT,
@@ -56,7 +68,7 @@ import {
   expandInit, isShorthand, expandPick, cdProp, cdValue, cdSrc, cdCount, cdTruncate, CDV_INITIAL, P_ALL, P_COLOR,
   P_DIRECTION, P_UNICODE_BIDI,
 } from './cascade-expand.zena';
-import { orderBuild, listCount, listEntry, listKey, listOrigin } from './cascade-order.zena';
+import { orderBuildPseudo, listCount, listEntry, listKey, listOrigin } from './cascade-order.zena';
 import {
   customsBegin, customsWalk, customsNext, cAtom, vReg, vOff, vLen, substituteToInput, wideResult, customsGuard,
   customsEnvChanged, revertLayerLow, revertLayerLow2, revertLayerHigh2,
@@ -78,7 +90,7 @@ import { U_NONE, U_PX } from './values-core.zena';
 // Per node: its record, flags, and the font metrics its children's values resolve against: computed font size,
 // line-height (kind and value, cascade-compute.zena's lineHeightOf), the root's font size and line height in px, and
 // the computed font weight.
-let CN_SIZE: i32 = 56;
+let CN_SIZE: i32 = 64;
 let CN_REC: i32 = 0;
 let CN_FLAGS: i32 = 4;
 let CN_FS: i32 = 8;
@@ -87,6 +99,10 @@ let CN_RFS: i32 = 24;
 let CN_RLH: i32 = 32;
 let CN_FW: i32 = 40;
 let CN_LHK: i32 = 48;
+// The pass that last recomputed the node (pass << 2), with PM_CHANGED and PM_SPREAD for what recompute returned.
+let CN_PASS: i32 = 56;
+let PM_CHANGED: i32 = 1;
+let PM_SPREAD: i32 = 2;
 let F_READS_PARENT: i32 = 1;
 
 // Decision states.
@@ -161,6 +177,7 @@ function ensureNodes(): void {
     setF64(p + CN_RLH, 0.0);
     setF64(p + CN_FW, 0.0);
     setI32(p + CN_LHK, 0);
+    setI32(p + CN_PASS, 0);
     have = have + CN_SIZE;
   }
 }
@@ -199,11 +216,62 @@ function sameF(a: f64, b: f64): boolean {
   return a == b || (a != a && b != b);
 }
 
-// The element whose computed style el inherits from, or -1.
+// The element whose computed style el inherits from, or -1: its parent in the flat tree, or its parent when it isn't
+// in the flat tree.
 function styleParent(el: i32): i32 {
   let p = parentOf(el);
-  if (p < 0 || kindOf(p) != NK_ELEMENT) return -1;
+  if (p < 0) return -1;
+  if (kindOf(p) != NK_ELEMENT) return hostOf(p);
+  if (shadowRootOf(p) >= 0) {
+    let slot = assignedSlot(el);
+    if (slot >= 0) return slot;
+  }
   return p;
+}
+
+// The node the walk visits first below n: a host's shadow root, else its first child.
+function firstKid(n: i32): i32 {
+  if (kindOf(n) == NK_ELEMENT) {
+    let sr = shadowRootOf(n);
+    if (sr >= 0) return sr;
+  }
+  return firstChild(n);
+}
+
+// Marks what inherits from n for the next pass, after n's record changed (r as recompute returns): its children,
+// its shadow tree's top-level elements, and the elements assigned to it when it is a slot.
+function markKids(n: i32, r: i32): void {
+  markKidsOf(firstChild(n), r);
+  let sr = shadowRootOf(n);
+  if (sr >= 0) markKidsOf(firstChild(sr), r);
+  if (qOf(n) == HA_SLOT) {
+    let host = hostOf(rootOf(n));
+    if (host >= 0) {
+      var c = firstChild(host);
+      while (c >= 0) {
+        if (kindOf(c) == NK_ELEMENT && assignedSlot(c) == n) markKid(c, r);
+        c = nextSibling(c);
+      }
+    }
+  }
+}
+
+function markKidsOf(first: i32, r: i32): void {
+  var c = first;
+  while (c >= 0) {
+    if (kindOf(c) == NK_ELEMENT) markKid(c, r);
+    c = nextSibling(c);
+  }
+}
+
+function markKid(c: i32, r: i32): void {
+  if (r == 2 || (flagsOf(c) & F_READS_PARENT) != 0) markDirty(c, D_STYLE);
+}
+
+function rootOf(n: i32): i32 {
+  var c = n;
+  while (parentOf(c) >= 0) c = parentOf(c);
+  return c;
 }
 
 // ---- One element ----
@@ -368,8 +436,16 @@ function widthPass(): void {
   }
 }
 
+// The pseudo-element being computed (a PS_* id), -1 for an element.
+var pseudoTarget: i32 = -1;
+
 // Computes element el's record (its parent's must be current) and returns it, with a reference for the caller.
 function computeElement(el: i32): i32 {
+  return computeFor(el, styleParent(el));
+}
+
+// Computes the record of el (or its pseudo-element pseudoTarget) inheriting from parent.
+function computeFor(el: i32, parent: i32): i32 {
   init();
   let count = propCount();
   if (dGen.length < count) {
@@ -379,13 +455,12 @@ function computeElement(el: i32): i32 {
     dRev = new FixedArray<i32>(count, 0);
     dEx = new FixedArray<i32>(count, 0);
   }
-  let parent = styleParent(el);
   curParentRec = recOf(parent);
   curFlags = 0;
   setElementContext(el);
   let vmark = valMark();
   let cmark = cdCount();
-  orderBuild(el);
+  orderBuildPseudo(el, pseudoTarget);
   customsBegin(el, curParentRec);
   stamp = stamp + 1;
   nDecided = 0;
@@ -429,8 +504,10 @@ function computeElement(el: i32): i32 {
   let id = intern(buildWrite());
   valReset(vmark);
   cdTruncate(cmark);
-  setFlags(el, curFlags);
-  storeMetrics(el);
+  if (pseudoTarget < 0) {
+    setFlags(el, curFlags);
+    storeMetrics(el);
+  }
   if (viewportUsed) vpUsed = true;
   return id;
 }
@@ -445,14 +522,21 @@ function applyList(count: i32, pass: i32): void {
     if (p == P_ALL) {
       var q = 1;
       while (q < count) {
-        if (!isShorthand(q) && q != P_DIRECTION && q != P_UNICODE_BIDI && inPass(q, pass)) apply(q, i, e);
+        if (!isShorthand(q) && q != P_DIRECTION && q != P_UNICODE_BIDI && inPass(q, pass) && applies(q)) {
+          apply(q, i, e);
+        }
         q = q + 1;
       }
-    } else if (p != P_CUSTOM && inPass(p, pass)) {
+    } else if (p != P_CUSTOM && inPass(p, pass) && applies(p)) {
       apply(p, i, e);
     }
     i = i + 1;
   }
+}
+
+// Whether longhand p applies to what is being computed.
+function applies(p: i32): boolean {
+  return pseudoTarget < 0 || peAllows(pseudoTarget, p);
 }
 
 function inPass(p: i32, pass: i32): boolean {
@@ -736,12 +820,27 @@ function recompute(el: i32): i32 {
 
 var stSpread: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var stChanged: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var pass: i32 = 0;
+
+function passMark(n: i32): i32 {
+  return getI32(regBase(R_CNODE) + n * CN_SIZE + CN_PASS);
+}
+
+// Whether element n's style parent, when it isn't its DOM parent (a slot), changed in this pass: PM_* bits.
+function slotChanged(n: i32): i32 {
+  let sp = styleParent(n);
+  if (sp < 0 || sp == parentOf(n)) return 0;
+  let m = passMark(sp);
+  if ((m >> 2) != pass) return 0;
+  return m & 3;
+}
 
 // Brings every connected element's record up to date. Returns the number of elements recomputed.
 export function cascadeUpdate(): i32 {
   escalate();
   let all = allPending;
   allPending = false;
+  pass = (pass + 1) & 0x3fffffff;
   var computed = 0;
   if ((dirtyOf(0) & (D_STYLE | D_CHILD)) != 0) clearDirty(0, D_STYLE | D_CHILD);
   var n = firstChild(0);
@@ -754,20 +853,33 @@ export function cascadeUpdate(): i32 {
     var spread = 0;
     var changed = 0;
     if (kindOf(n) == NK_ELEMENT) {
-      let need = all || (dirty & D_STYLE) != 0 || stSpread[d] != 0 ||
-        (stChanged[d] != 0 && (flagsOf(n) & F_READS_PARENT) != 0) || recOf(n) < 0;
+      var ps = stSpread[d];
+      var pc = stChanged[d];
+      let slot = slotChanged(n);
+      if (slot != 0) {
+        ps = slot & PM_SPREAD;
+        pc = slot & PM_CHANGED;
+      }
+      let need = all || (dirty & D_STYLE) != 0 || ps != 0 || (pc != 0 && (flagsOf(n) & F_READS_PARENT) != 0) ||
+        recOf(n) < 0;
       if (need) {
         computed = computed + 1;
         let r = recompute(n);
         if (r > 0) changed = 1;
         if (r == 2) spread = 1;
+        setI32(regBase(R_CNODE) + n * CN_SIZE + CN_PASS, (pass << 2) | (changed * PM_CHANGED) | (spread * PM_SPREAD));
       }
+      descend = all || spread != 0 || changed != 0 || (dirty & D_CHILD) != 0;
+    } else if (hostOf(n) >= 0) {
+      // A shadow root: its top-level elements inherit from the host.
+      spread = stSpread[d];
+      changed = stChanged[d];
       descend = all || spread != 0 || changed != 0 || (dirty & D_CHILD) != 0;
     } else {
       descend = (dirty & D_CHILD) != 0 || all;
     }
     if ((dirty & (D_STYLE | D_CHILD)) != 0) clearDirty(n, D_STYLE | D_CHILD);
-    let c = firstChild(n);
+    let c = firstKid(n);
     if (descend && c >= 0) {
       d = d + 1;
       stSpread = grown(stSpread, d);
@@ -776,7 +888,7 @@ export function cascadeUpdate(): i32 {
       stChanged[d] = changed;
       n = c;
     } else {
-      // The next node in pre-order, climbing out of finished subtrees.
+      // The next node in pre-order, climbing out of finished subtrees; after a shadow tree, its host's children.
       var m = n;
       while (true) {
         let s = nextSibling(m);
@@ -784,7 +896,17 @@ export function cascadeUpdate(): i32 {
           n = s;
           break;
         }
-        m = parentOf(m);
+        let host = hostOf(m);
+        if (host >= 0) {
+          let lc = firstChild(host);
+          if (lc >= 0) {
+            n = lc;
+            break;
+          }
+          m = host;
+        } else {
+          m = parentOf(m);
+        }
         d = d - 1;
         if (m <= 0 || d < 0) {
           n = -1;
@@ -839,12 +961,8 @@ export function cascadeCompute(el: i32): i32 {
       let r = recompute(n);
       if (r > 0) {
         changed = true;
-        // The next pass must reach this element's other children.
-        var c = firstChild(n);
-        while (c >= 0) {
-          if (kindOf(c) == NK_ELEMENT && (r == 2 || (flagsOf(c) & F_READS_PARENT) != 0)) markDirty(c, D_STYLE);
-          c = nextSibling(c);
-        }
+        // The next pass must reach what else inherits from this element.
+        markKids(n, r);
       }
       if (r == 2) spread = true;
       if (!allPending) clearDirty(n, D_STYLE);
@@ -852,6 +970,21 @@ export function cascadeCompute(el: i32): i32 {
     k = k - 1;
   }
   return recOf(el);
+}
+
+var pseudoRec: i32 = -1;
+
+// Computes the record of element el's pseudo-element pe (a PS_* id), its element's first. Returns it; it lives until
+// the next call.
+export function cascadeComputePseudo(el: i32, pe: i32): i32 {
+  recRelease(pseudoRec);
+  pseudoRec = -1;
+  if (cascadeCompute(el) < 0) return -1;
+  pseudoTarget = pe;
+  let made = computeFor(el, el);
+  pseudoTarget = -1;
+  pseudoRec = made;
+  return made;
 }
 
 // Whether any condition in the live sheets reads the viewport, so a viewport resize may restyle.

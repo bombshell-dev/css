@@ -11,11 +11,8 @@ const suite = loadSuite();
 // Cases the engine fails, each with why. Every other case must pass, and every case here must still fail, so the list
 // stays exact.
 const KNOWN: Record<string, string> = {
-	// Pseudo-classes the matcher doesn't implement: they need document state or HTML semantics the store lacks.
+	// The host sets :target's state bit; the suite's harness has no URL fragment to set it from.
 	':target': 'no URL fragment in the store',
-	':lang': ':lang() is not implemented',
-	':enabled': ':enabled is not implemented',
-	':disabled': ':disabled is not implemented',
 	// setupSpecialElements sets a title attribute in the example.org namespace, which the plain tree can't hold.
 	'[*|TiTlE]': "attribute in a namespace outside html's four",
 };

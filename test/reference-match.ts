@@ -168,6 +168,13 @@ function matchSimple(s: Simple, el: RefElement, ctx: RefContext): boolean {
 		case 'class': {
 			const value = findAttr(el, 'class')?.value;
 			if (value === undefined) return false;
+			// Selectors 5's class prefix: the class goes on past the prefix, and not with `-`; quirks mode lowercases
+			// the class and compares it with the prefix as written.
+			if (s.prefix)
+				return tokens(value).some((t) => {
+					const c = ctx.quirks ? asciiLower(t) : t;
+					return c.length > s.name.length && c.startsWith(s.name) && c[s.name.length] !== '-';
+				});
 			return tokens(value).some((t) =>
 				ctx.quirks ? asciiLower(t) === asciiLower(s.name) : t === s.name,
 			);
@@ -182,6 +189,7 @@ function matchSimple(s: Simple, el: RefElement, ctx: RefContext): boolean {
 		case 'pseudo':
 			return matchPseudo(s.id, el, ctx);
 		case 'pseudo-element':
+		case 'raw':
 			return false;
 		case 'is':
 		case 'where':
@@ -302,11 +310,21 @@ function matchPseudo(id: number, el: RefElement, ctx: RefContext): boolean {
 			const type = asciiLower(findAttr(el, 'type')?.value ?? '');
 			return (type === 'checkbox' || type === 'radio') && findAttr(el, 'checked') !== undefined;
 		}
+		case 62:
+			// :defined: everything but an HTML custom element the host hasn't defined.
+			return !(el.ns === 'html' && isCustomName(el.name)) || (el.state & 8192) !== 0;
 		default:
-			// :visited (15) never matches; every other pseudo-class is unsupported and matches nothing.
+			// :visited (15) never matches; the fuzz's other pseudo-classes match nothing on its trees.
 			return false;
 	}
 }
+
+// HTML's valid custom element name, for the names the fuzz uses: a lowercase ASCII letter first, a `-`, no
+// uppercase letter, and not one of the reserved names.
+const isCustomName = (name: string) =>
+	/^[a-z][^A-Z]*-[^A-Z]*$/.test(name) &&
+	!['annotation-xml', 'color-profile', 'font-face', 'font-face-src', 'font-face-uri', 'font-face-format',
+		'font-face-name', 'missing-glyph'].includes(name);
 
 // ---- API ----
 

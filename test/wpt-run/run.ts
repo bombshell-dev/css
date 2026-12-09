@@ -25,6 +25,7 @@ const SUITES = [
 	'css/css-values',
 	'css/css-properties-values-api',
 	'css/css-env',
+	'css/css-shadow',
 	'css/cssom',
 ];
 const CSSOM_SUBSET =

@@ -17,7 +17,7 @@ import { R_SEL, R_RENT, R_RHASH, R_MOUT, R_RDEP } from './layout.zena';
 import { atomAddr, atomLen, atomLower, atomFind } from './atoms.zena';
 import {
   SL_FIRST, SC_NEXT, SC_SUBJECT, SP_SIZE, SP_COUNT, SP_LEFT, SP_COMB, SS_SIZE, SS_A, SS_C, SK_TYPE, SK_CLASS, SK_ID,
-  SK_ATTR, SK_PSEUDO, SK_PSEUDO_ELEMENT, SK_IS, SK_WHERE, SK_NOT, SK_HAS, SK_NTH, SK_NEST, NS_NONE, COMB_NEXT,
+  SK_ATTR, SK_PSEUDO, SK_PSEUDO_ELEMENT, SK_IS, SK_WHERE, SK_NOT, SK_HAS, SK_NTH, SK_NEST, NS_NONE, SF_PREFIX, COMB_NEXT,
   COMB_LATER, NTH_OF_TYPE, NTH_LAST_OF_TYPE, PS_HOVER, PS_ACTIVE, PS_FOCUS, PS_FOCUS_VISIBLE, PS_FOCUS_WITHIN,
   PS_ANY_LINK, PS_LINK, PS_CHECKED, PS_EMPTY, PS_FIRST_CHILD, PS_LAST_CHILD, PS_ONLY_CHILD, PS_FIRST_OF_TYPE,
   PS_LAST_OF_TYPE, PS_ONLY_OF_TYPE,
@@ -140,7 +140,7 @@ function keyOf(c: i32): i32 {
     let kind = head & 255;
     if (kind == SK_PSEUDO_ELEMENT) break;
     if (kind == SK_ID) return KEY_ID | (lowered(w(s + SS_A)) << 2);
-    if (kind == SK_CLASS && cls < 0) cls = w(s + SS_A);
+    if (kind == SK_CLASS && cls < 0 && ((head >> 8) & SF_PREFIX) == 0) cls = w(s + SS_A);
     if (kind == SK_TYPE && tag < 0 && ((head >> 8) & NS_NONE) == 0) tag = w(s + SS_A);
     s = s + SS_SIZE;
   }

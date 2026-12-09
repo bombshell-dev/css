@@ -1,9 +1,15 @@
 // Slice H: an element's declarations in cascade order (CSS Cascade 5 6.1). The rule index gives the rules whose
 // selectors match (each rule once, with the highest specificity among its matching selectors); rules whose conditions
-// don't apply are skipped. The style attribute's declarations are parsed here, compiled and expanded onto the end of
-// R_CDECL (the caller truncates it). Each rule contributes a normal and an !important candidate; candidates sort by
-// key (origin and importance, then the style attribute over rules, then layer), then specificity, then order, and the
-// list holds every candidate's entries, the highest precedence first (later entries of one candidate first).
+// don't apply are skipped. A rule's selectors match in its sheet's tree (CSS Scoping §3: the element's own tree, its
+// shadow tree's :host rules, its slot's tree's ::slotted() rules, a ::part() rule of its host's tree). The style
+// attribute's declarations are parsed here, compiled and expanded onto the end of R_CDECL (the caller truncates it).
+// Each rule contributes a normal and an !important candidate; candidates sort by origin and importance, then context
+// (the outer tree's normal declarations win, the inner tree's important ones), then the style attribute over rules,
+// then layer, then specificity, then order, and the list holds every candidate's entries, the highest precedence
+// first (later entries of one candidate first).
+//
+// orderBuildPseudo builds the list for one of the element's pseudo-elements instead: the rules whose subject ends
+// with it, and no style attribute.
 //
 // The list is what both cascades walk: a property's value is its first entry that isn't excluded by revert or
 // revert-layer. Each list item carries its candidate's key, which is also its revert-layer group (one origin,
@@ -17,12 +23,14 @@ import { fillTokens } from './tokens.zena';
 import { parseDeclarationList } from './parser.zena';
 import { atomTok, atomTokLower } from './atoms.zena';
 import { propertyId, compileValue, P_CUSTOM } from './values.zena';
-import { riMatches, riComplex } from './ruleindex.zena';
+import { riCandidates, riComplex } from './ruleindex.zena';
+import { matchesIn, matchesPseudo } from './match.zena';
+import { treeRoot, treeDepth } from './match-dom.zena';
 import { specificity } from './selectors.zena';
 import { attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen } from './source.zena';
 import {
   entryRule, ruleOn, ruleOrigin, ruleNormalFirst, ruleNormalCount, ruleImportantFirst, ruleImportantCount,
-  ruleNormalKey, ruleImportantKey, ruleOrder, O_AUTHOR,
+  ruleNormalKey, ruleImportantKey, ruleOrder, ruleScope, O_AUTHOR,
 } from './cascade-sheets.zena';
 import { expandDecl, ensureInput, cdCount } from './cascade-expand.zena';
 
@@ -31,6 +39,7 @@ export let KEY_INLINE: i32 = 1 << 17;
 
 // Candidates.
 var kHi: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var kCtx: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var kSpec: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var kOrder: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var kFirst: FixedArray<i32> = new FixedArray<i32>(64, 0);
@@ -57,15 +66,18 @@ function grown(a: FixedArray<i32>, n: i32): FixedArray<i32> {
   return b;
 }
 
-function candidate(hi: i32, spec: i32, order: i32, first: i32, count: i32, origin: i32): void {
+// ctx ranks the candidate's tree context: higher wins.
+function candidate(hi: i32, ctx: i32, spec: i32, order: i32, first: i32, count: i32, origin: i32): void {
   if (count == 0) return;
   kHi = grown(kHi, nk);
+  kCtx = grown(kCtx, nk);
   kSpec = grown(kSpec, nk);
   kOrder = grown(kOrder, nk);
   kFirst = grown(kFirst, nk);
   kCount = grown(kCount, nk);
   kOrigin = grown(kOrigin, nk);
   kHi[nk] = hi;
+  kCtx[nk] = ctx;
   kSpec[nk] = spec;
   kOrder[nk] = order;
   kFirst[nk] = first;
@@ -74,14 +86,18 @@ function candidate(hi: i32, spec: i32, order: i32, first: i32, count: i32, origi
   nk = nk + 1;
 }
 
-function addRule(rule: i32, spec: i32): void {
+// depth: how many shadow trees deep the rule's tree is.
+function addRule(rule: i32, spec: i32, depth: i32): void {
   let o = ruleOrigin(rule);
-  candidate(ruleNormalKey(rule), spec, ruleOrder(rule), ruleNormalFirst(rule), ruleNormalCount(rule), o);
-  candidate(ruleImportantKey(rule), spec, ruleOrder(rule), ruleImportantFirst(rule), ruleImportantCount(rule), o);
+  let order = ruleOrder(rule);
+  candidate(ruleNormalKey(rule), 0 - depth, spec, order, ruleNormalFirst(rule), ruleNormalCount(rule), o);
+  candidate(ruleImportantKey(rule), depth, spec, order, ruleImportantFirst(rule), ruleImportantCount(rule), o);
 }
 
-// Whether candidate a goes before (wins over) candidate b.
+// Whether candidate a goes before (wins over) candidate b. A key's bits from 18 are its origin and importance.
 function before(a: i32, b: i32): boolean {
+  if ((kHi[a] >> 18) != (kHi[b] >> 18)) return kHi[a] > kHi[b];
+  if (kCtx[a] != kCtx[b]) return kCtx[a] > kCtx[b];
   if (kHi[a] != kHi[b]) return kHi[a] > kHi[b];
   if (kSpec[a] != kSpec[b]) return kSpec[a] > kSpec[b];
   return kOrder[a] > kOrder[b];
@@ -89,26 +105,45 @@ function before(a: i32, b: i32): boolean {
 
 // Builds element el's list. The style attribute's entries go onto R_CDECL's end.
 export function orderBuild(el: i32): void {
+  orderBuildPseudo(el, -1);
+}
+
+// Builds the list of el's pseudo-element pe (a PS_* id), or of el itself for -1.
+export function orderBuildPseudo(el: i32, pe: i32): void {
   nk = 0;
-  let count = riMatches(el, -1);
+  let own = treeRoot(el);
+  let count = riCandidates(el);
   var lastRule = -1;
   var lastSpec = 0;
+  var lastDepth = 0;
   var i = 0;
   while (i < count) {
     let e = getI32(regBase(R_MOUT) + i * 4);
     let rule = entryRule(e);
-    let spec = specificity(riComplex(e));
-    if (rule == lastRule) {
-      if (spec > lastSpec) lastSpec = spec;
+    let c = riComplex(e);
+    var tree = ruleScope(rule);
+    if (tree < 0) tree = own;
+    var hit = false;
+    if (pe < 0) {
+      hit = matchesIn(c, el, -1, tree);
     } else {
-      if (lastRule >= 0 && ruleOn(lastRule)) addRule(lastRule, lastSpec);
-      lastRule = rule;
-      lastSpec = spec;
+      hit = matchesPseudo(c, el, -1, tree, pe);
+    }
+    if (hit) {
+      let spec = specificity(c);
+      if (rule == lastRule) {
+        if (spec > lastSpec) lastSpec = spec;
+      } else {
+        if (lastRule >= 0 && ruleOn(lastRule)) addRule(lastRule, lastSpec, lastDepth);
+        lastRule = rule;
+        lastSpec = spec;
+        lastDepth = treeDepth(tree);
+      }
     }
     i = i + 1;
   }
-  if (lastRule >= 0 && ruleOn(lastRule)) addRule(lastRule, lastSpec);
-  styleDecls(el);
+  if (lastRule >= 0 && ruleOn(lastRule)) addRule(lastRule, lastSpec, lastDepth);
+  if (pe < 0) styleDecls(el, treeDepth(own));
   // Insertion sort: lists are short.
   var perm = new FixedArray<i32>(nk, 0);
   var a = 0;
@@ -186,7 +221,7 @@ function nodeWord(n: i32, f: i32): i32 {
 
 // Parses el's style attribute (CSS Style Attributes: a declaration list, author origin, above every author rule) and
 // adds its candidates. Its values compile into R_VAL and its entries onto R_CDECL; both are the caller's to drop.
-function styleDecls(el: i32): void {
+function styleDecls(el: i32, depth: i32): void {
   let at = styleAttr(el);
   if (at < 0) return;
   let len = attrValueLen(el, at);
@@ -230,8 +265,12 @@ function styleDecls(el: i32): void {
       i = i + 1;
     }
     var hi = (O_AUTHOR << 18) | KEY_INLINE;
-    if (pass == 1) hi = ((5 - O_AUTHOR) << 18) | KEY_INLINE;
-    candidate(hi, 0, 0x7fffffff, first, cdCount() - first, O_AUTHOR);
+    var ctx = 0 - depth;
+    if (pass == 1) {
+      hi = ((5 - O_AUTHOR) << 18) | KEY_INLINE;
+      ctx = depth;
+    }
+    candidate(hi, ctx, 0, 0x7fffffff, first, cdCount() - first, O_AUTHOR);
     pass = pass + 1;
   }
 }

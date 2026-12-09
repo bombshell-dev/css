@@ -26,6 +26,37 @@ const NAMED = [
 	'selected',
 	'input',
 	'option',
+	'lang',
+	'xml:lang',
+	'dir',
+	'bdi',
+	'script',
+	'style',
+	'textarea',
+	'h1',
+	'h6',
+	'button',
+	'select',
+	'fieldset',
+	'legend',
+	'optgroup',
+	'disabled',
+	'readonly',
+	'required',
+	'placeholder',
+	'value',
+	'form',
+	'details',
+	'dialog',
+	'open',
+	'contenteditable',
+	'progress',
+	'name',
+	'slot',
+	'template',
+	'multiple',
+	'min',
+	'max',
 ];
 
 // Flags per id.
@@ -128,7 +159,7 @@ export let HF_ADJUSTED: i32 = ${HF_ADJUSTED};
 	for (const n of NAMED) {
 		const id = names.indexOf(n) + 1;
 		if (id === 0) throw new GeneratorError(GENERATOR, `html-atoms.json lacks ${n}`);
-		out += `export let HA_${n.toUpperCase()}: i32 = ${id};\n`;
+		out += `export let HA_${n.toUpperCase().replace(/[^A-Z0-9]/g, '_')}: i32 = ${id};\n`;
 	}
 	out += '\n// Addresses of the tables.\n';
 	let at = base;

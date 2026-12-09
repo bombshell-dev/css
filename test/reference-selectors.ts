@@ -26,6 +26,9 @@ interface Block {
 	/** The function's name (decoded); empty for the other blocks. */
 	name: string;
 	children: CV[];
+	/** Source offsets: the opening token's start, and the closing token's end. */
+	start: number;
+	end: number;
 }
 
 type CV = Leaf | Block;
@@ -49,7 +52,14 @@ function buildTree(tokens: Token[], cps: string[]): CV[] | null {
 			case 'bad-url':
 				return null;
 			case 'function': {
-				const block: Block = { type: 'block', open: 'function', name: token.value, children: [] };
+				const block: Block = {
+					type: 'block',
+					open: 'function',
+					name: token.value,
+					children: [],
+					start: token.start,
+					end: -1,
+				};
 				current().push(block);
 				open.push(block);
 				break;
@@ -57,7 +67,14 @@ function buildTree(tokens: Token[], cps: string[]): CV[] | null {
 			case '(':
 			case '[':
 			case '{': {
-				const block: Block = { type: 'block', open: token.type, name: '', children: [] };
+				const block: Block = {
+					type: 'block',
+					open: token.type,
+					name: '',
+					children: [],
+					start: token.start,
+					end: -1,
+				};
 				current().push(block);
 				open.push(block);
 				break;
@@ -67,6 +84,7 @@ function buildTree(tokens: Token[], cps: string[]): CV[] | null {
 			case '}': {
 				const top = open.at(-1);
 				if (!top || CLOSER[top.open] !== token.type) return null;
+				top.end = token.end;
 				open.pop();
 				break;
 			}
@@ -79,7 +97,19 @@ function buildTree(tokens: Token[], cps: string[]): CV[] | null {
 				current().push(token);
 		}
 	}
+	// A block left open ends where its last token that isn't whitespace does, as a trimmed piece would.
+	const last = tokens.findLast((t) => t.type !== 'whitespace');
+	for (const block of open) block.end = last?.end ?? block.start;
 	return root;
+}
+
+/** The input being compiled, for the text of forgiving pieces that don't parse. */
+let source = '';
+
+/** The source text of items, from the first one's start to the last one's end. */
+function sourceText(items: CV[]): string {
+	if (items.length === 0) return '';
+	return source.slice(items[0]!.start, items.at(-1)!.end);
 }
 
 const isWs = (cv: CV | undefined) => cv?.type === 'whitespace';
@@ -137,7 +167,8 @@ type Simple =
 	| { kind: 'type'; ns: Namespace; name: string }
 	| { kind: 'universal'; ns: Namespace }
 	| { kind: 'id'; name: string }
-	| { kind: 'class'; name: string }
+	| { kind: 'class'; name: string; prefix: boolean }
+	| { kind: 'raw'; text: string }
 	| {
 			kind: 'attr';
 			ns: Namespace;
@@ -167,11 +198,14 @@ interface Ctx {
 	inHas: boolean;
 	/** A single compound selector is expected: no combinators. */
 	compoundOnly: boolean;
-	/** Inside :is/:where/:not written after ::part(): compounds hold only pseudo-classes. */
-	partOnly: boolean;
+	/**
+	 * Inside :is/:where/:not (or nth `of S`) written after a pseudo-element: that pseudo-element. Compounds hold only
+	 * the pseudo-classes it allows.
+	 */
+	afterPE: string | null;
 }
 
-const TOP: Ctx = { noPseudoElements: false, inHas: false, compoundOnly: false, partOnly: false };
+const TOP: Ctx = { noPseudoElements: false, inHas: false, compoundOnly: false, afterPE: null };
 
 // ---------------------------------------------------------------------------
 // Names.
@@ -180,22 +214,32 @@ const TOP: Ctx = { noPseudoElements: false, inHas: false, compoundOnly: false, p
 const set = (names: string) => new Set(names.split(' '));
 
 const PC_PLAIN = set(
-	'hover active focus focus-visible focus-within any-link link visited local-link target target-within scope current past future playing paused seeking buffering stalled muted volume-locked open closed modal fullscreen picture-in-picture popover-open enabled disabled read-only read-write placeholder-shown autofill default checked indeterminate blank valid invalid in-range out-of-range required optional user-valid user-invalid root empty first-child last-child only-child first-of-type last-of-type only-of-type defined',
+	'hover active focus focus-visible focus-within any-link link visited local-link target target-within scope current past future playing paused seeking buffering stalled muted volume-locked open closed modal fullscreen picture-in-picture popover-open enabled disabled read-only read-write placeholder-shown autofill default checked indeterminate blank valid invalid in-range out-of-range required optional user-valid user-invalid root empty first-child last-child only-child first-of-type last-of-type only-of-type defined active-view-transition target-current',
 );
-const PC_BOTH = set('host heading');
+const PC_BOTH = set('host heading has-slotted');
 const PC_FUNC = set(
-	'not is where has nth-child nth-last-child nth-of-type nth-last-of-type host-context lang dir state',
+	'not is where has nth-child nth-last-child nth-of-type nth-last-of-type host-context lang dir state active-view-transition-type',
 );
 const PE_PLAIN = set(
-	'before after first-line first-letter marker placeholder selection backdrop file-selector-button grammar-error spelling-error target-text view-transition details-content checkmark picker-icon scroll-marker scroll-marker-group',
+	'before after first-line first-letter marker placeholder selection backdrop file-selector-button grammar-error spelling-error target-text view-transition details-content checkmark picker-icon scroll-marker scroll-marker-group search-text',
 );
 const PE_BOTH = set('cue');
 const PE_FUNC = set(
-	'part slotted highlight view-transition-group view-transition-image-pair view-transition-old view-transition-new picker',
+	'part slotted highlight view-transition-group view-transition-image-pair view-transition-old view-transition-new picker scroll-button',
 );
 const LEGACY_PE = set('before after first-line first-letter');
 const USER_ACTION = set('hover active focus focus-visible focus-within');
-const SLOTTED_THEN = set('before after marker placeholder file-selector-button');
+const SLOTTED_THEN = set(
+	'before after marker placeholder file-selector-button details-content checkmark picker-icon scroll-marker scroll-marker-group picker scroll-button',
+);
+const LOGICAL = set('is where not');
+const HIGHLIGHT = set('selection target-text spelling-error grammar-error highlight');
+const STRUCTURAL = set(
+	'nth-child nth-last-child nth-of-type nth-last-of-type root empty first-child last-child only-child first-of-type last-of-type only-of-type host host-context scope has',
+);
+const NAMED_VT = set('view-transition-group view-transition-image-pair view-transition-old view-transition-new');
+/** Selectors 4 §17 (compatibility): any `::-webkit-` pseudo-element is valid and matches nothing. */
+const isWebkit = (name: string) => name.startsWith('-webkit-');
 
 /** May pseudo-element `name` follow pseudo-element `last` (null: none yet) in one compound? */
 function peAllowedAfter(last: string | null, name: string): boolean {
@@ -210,8 +254,12 @@ function peAllowedAfter(last: string | null, name: string): boolean {
 function pcAllowedAfter(last: string | null, pc: { name: string; functional: boolean }): boolean {
 	const { name, functional } = pc;
 	if (last === null) return true;
-	if (last === 'part') return name !== 'has';
-	if (last === 'slotted') return false;
+	if (LOGICAL.has(name)) return true;
+	if (name === 'has' || last === 'slotted' || HIGHLIGHT.has(last)) return false;
+	if (last === 'part') return !STRUCTURAL.has(name);
+	if (NAMED_VT.has(last)) return name === 'only-child';
+	if (last === 'view-transition') return false;
+	if (last === 'search-text') return name === 'current';
 	return !functional && USER_ACTION.has(name);
 }
 
@@ -294,7 +342,9 @@ function serializeSimple(s: Simple): string {
 		case 'id':
 			return `#${serializeIdent(s.name)}`;
 		case 'class':
-			return `.${serializeIdent(s.name)}`;
+			return `.${serializeIdent(s.name)}${s.prefix ? '*' : ''}`;
+		case 'raw':
+			return s.text;
 		case 'attr': {
 			const name = (s.ns === 'any' ? '*|' : '') + serializeIdent(asciiLower(s.name));
 			const matcher = s.op === null ? '' : s.op + serializeString(s.value);
@@ -305,7 +355,7 @@ function serializeSimple(s: Simple): string {
 		case 'pc':
 			return `:${s.name}${serializeArg(s.arg)}`;
 		case 'pe':
-			return `::${s.name}${serializeArg(s.arg)}`;
+			return `::${serializeIdent(s.name)}${serializeArg(s.arg)}`;
 	}
 }
 
@@ -373,6 +423,7 @@ function specSimple(s: Simple, parent: Spec): Spec {
 		case 'type':
 			return TYPE;
 		case 'universal':
+		case 'raw':
 			return ZERO;
 		case 'nesting':
 			return parent;
@@ -589,14 +640,18 @@ function parseArg(fn: Block, ctx: Ctx): PseudoArg | null {
 		noPseudoElements: true,
 		inHas: ctx.inHas,
 		compoundOnly: true,
-		partOnly: false,
+		afterPE: null,
 	};
 	switch (name) {
 		case 'is':
 		case 'where': {
-			const list = splitComma(children)
-				.map((piece) => parseComplex(piece, inner))
-				.filter((c): c is Complex => c !== null);
+			// A piece that doesn't parse stays, as written: it matches nothing and serializes as it was.
+			const list = splitComma(children).map(
+				(piece): Complex =>
+					parseComplex(piece, inner) ?? {
+						parts: [{ comb: ' ', simples: [{ kind: 'raw', text: sourceText(trim(piece)) }] }],
+					},
+			);
 			return { t: 'list', list };
 		}
 		case 'not': {
@@ -609,14 +664,14 @@ function parseArg(fn: Block, ctx: Ctx): PseudoArg | null {
 				noPseudoElements: true,
 				inHas: true,
 				compoundOnly: false,
-				partOnly: false,
+				afterPE: null,
 			};
 			const list = parseList(children, (piece) => parseRelative(piece, hasCtx));
 			return list && { t: 'list', list };
 		}
 		case 'nth-child':
 		case 'nth-last-child':
-			return parseNth(children, { ...ctx, noPseudoElements: true, partOnly: false });
+			return parseNth(children, { ...ctx, noPseudoElements: true });
 		case 'nth-of-type':
 		case 'nth-last-of-type':
 			return parseNth(children, null);
@@ -629,6 +684,27 @@ function parseArg(fn: Block, ctx: Ctx): PseudoArg | null {
 		case 'cue': {
 			const list = parseList(children, (piece) => parseComplex(piece, compound));
 			return list && { t: 'list', list };
+		}
+		case 'has-slotted': {
+			// One complex selector whose combinators are `+` and `~`.
+			const c = parseComplex(children, { ...compound, compoundOnly: false });
+			if (!c || c.parts.slice(1).some((p) => p.comb !== '+' && p.comb !== '~')) return null;
+			return { t: 'list', list: [c] };
+		}
+		case 'active-view-transition-type': {
+			const items: string[] = [];
+			for (const piece of splitComma(children)) {
+				const t = onlyItem(piece);
+				if (t?.type !== 'ident') return null;
+				items.push(serializeIdent(t.value));
+			}
+			return text(items.join(', '));
+		}
+		case 'scroll-button': {
+			const t = onlyItem(children);
+			if (isDelim(t ?? undefined, '*')) return text('*');
+			if (t?.type !== 'ident' || !SCROLL_DIRECTIONS.has(asciiLower(t.value))) return null;
+			return text(asciiLower(t.value));
 		}
 		case 'heading': {
 			const items: string[] = [];
@@ -669,14 +745,37 @@ function parseArg(fn: Block, ctx: Ctx): PseudoArg | null {
 		case 'view-transition-group':
 		case 'view-transition-image-pair':
 		case 'view-transition-old':
-		case 'view-transition-new': {
-			const t = onlyItem(children);
-			if (t?.type === 'ident') return text(serializeIdent(t.value));
-			return isDelim(t ?? undefined, '*') ? text('*') : null;
-		}
+		case 'view-transition-new':
+			return parsePtName(trim(children));
 		default:
 			return null;
 	}
+}
+
+const SCROLL_DIRECTIONS = set('up down left right block-start block-end inline-start inline-end');
+const NOT_CUSTOM_IDENT = set('initial inherit unset revert revert-layer default');
+const customIdent = (cv: CV | undefined): cv is Leaf & { type: 'ident'; value: string } =>
+	cv?.type === 'ident' && !NOT_CUSTOM_IDENT.has(asciiLower(cv.value));
+
+/** A view transition <pt-name-and-class-selector>: `*` or a name, then `.class`es, or classes alone. */
+function parsePtName(items: CV[]): PseudoArg | null {
+	let out = '';
+	let i = 0;
+	const first = items[0];
+	if (isDelim(first, '*')) {
+		out = '*';
+		i = 1;
+	} else if (customIdent(first)) {
+		out = serializeIdent(first.value);
+		i = 1;
+	}
+	while (i < items.length) {
+		const cls = items[i + 1];
+		if (!isDelim(items[i], '.') || !customIdent(cls)) return null;
+		out += `.${serializeIdent(cls.value)}`;
+		i += 2;
+	}
+	return out === '' ? null : text(out);
 }
 
 /** The pseudo-class or pseudo-element starting at the colon at `i`. */
@@ -705,7 +804,7 @@ function parsePseudo(
 		if (ctx.noPseudoElements) return null;
 		const known = functional
 			? PE_FUNC.has(name) || PE_BOTH.has(name)
-			: PE_PLAIN.has(name) || PE_BOTH.has(name);
+			: PE_PLAIN.has(name) || PE_BOTH.has(name) || (double && isWebkit(name));
 		if (!known || !peAllowedAfter(lastPE, name)) return null;
 		const arg = fn ? parseArg(fn, ctx) : ({ t: 'none' } as const);
 		return arg && { simple: { kind: 'pe', name, arg }, next };
@@ -715,7 +814,7 @@ function parsePseudo(
 		? PC_FUNC.has(name) || PC_BOTH.has(name)
 		: PC_PLAIN.has(name) || PC_BOTH.has(name);
 	if (!known || !pcAllowedAfter(lastPE, { name, functional })) return null;
-	const argCtx = lastPE === 'part' ? { ...ctx, partOnly: true } : ctx;
+	const argCtx = lastPE === null ? ctx : { ...ctx, afterPE: lastPE, compoundOnly: true };
 	const arg = fn ? parseArg(fn, argCtx) : ({ t: 'none' } as const);
 	return arg && { simple: { kind: 'pc', name, arg }, next };
 }
@@ -728,9 +827,9 @@ function parseCompound(
 	const { start, ctx } = at;
 	const simples: Simple[] = [];
 	let i = start;
-	let lastPE: string | null = null;
+	let lastPE: string | null = ctx.afterPE;
 
-	const q = parseQName(items, { i, allowStar: true });
+	const q = lastPE === null ? parseQName(items, { i, allowStar: true }) : undefined;
 	if (q === null) return null;
 	if (q) {
 		simples.push(
@@ -750,8 +849,10 @@ function parseCompound(
 		} else if (isDelim(t, '.')) {
 			const n = items[i + 1];
 			if (n?.type !== 'ident' || lastPE !== null) return null;
-			simples.push({ kind: 'class', name: n.value });
-			i += 2;
+			// Selectors 5's class prefix selector: `.foo-*`.
+			const prefix = n.value.endsWith('-') && isDelim(items[i + 2], '*');
+			simples.push({ kind: 'class', name: n.value, prefix });
+			i += prefix ? 3 : 2;
 		} else if (isDelim(t, '&')) {
 			if (lastPE !== null) return null;
 			simples.push({ kind: 'nesting' });
@@ -774,8 +875,7 @@ function parseCompound(
 	}
 
 	if (simples.length === 0) return null;
-	if (ctx.partOnly && simples.some((s) => s.kind !== 'pc')) return null;
-	return { simples, next: i, hasPE: lastPE !== null };
+	return { simples, next: i, hasPE: lastPE !== null && ctx.afterPE === null };
 }
 
 /** A relative selector: a complex selector that may start with a combinator. */
@@ -824,6 +924,7 @@ export function refCompile(
 	opts: { nested?: boolean; parentSpecificity?: number } = {},
 ): RefResult | null {
 	const nested = opts.nested ?? false;
+	source = css;
 	const parent = unpack(opts.parentSpecificity ?? 0);
 	const tree = buildTree(reference(css), codePoints(css));
 	if (!tree) return null;

@@ -16,6 +16,37 @@ export let HA_CHECKED: i32 = 221;
 export let HA_SELECTED: i32 = 316;
 export let HA_INPUT: i32 = 65;
 export let HA_OPTION: i32 = 91;
+export let HA_LANG: i32 = 273;
+export let HA_XML_LANG: i32 = 366;
+export let HA_DIR: i32 = 36;
+export let HA_BDI: i32 = 13;
+export let HA_SCRIPT: i32 = 107;
+export let HA_STYLE: i32 = 119;
+export let HA_TEXTAREA: i32 = 127;
+export let HA_H1: i32 = 50;
+export let HA_H6: i32 = 55;
+export let HA_BUTTON: i32 = 21;
+export let HA_SELECT: i32 = 110;
+export let HA_FIELDSET: i32 = 42;
+export let HA_LEGEND: i32 = 71;
+export let HA_OPTGROUP: i32 = 90;
+export let HA_DISABLED: i32 = 239;
+export let HA_READONLY: i32 = 304;
+export let HA_REQUIRED: i32 = 307;
+export let HA_PLACEHOLDER: i32 = 297;
+export let HA_VALUE: i32 = 334;
+export let HA_FORM: i32 = 47;
+export let HA_DETAILS: i32 = 33;
+export let HA_DIALOG: i32 = 35;
+export let HA_OPEN: i32 = 293;
+export let HA_CONTENTEDITABLE: i32 = 230;
+export let HA_PROGRESS: i32 = 98;
+export let HA_NAME: i32 = 287;
+export let HA_SLOT: i32 = 112;
+export let HA_TEMPLATE: i32 = 126;
+export let HA_MULTIPLE: i32 = 285;
+export let HA_MIN: i32 = 283;
+export let HA_MAX: i32 = 279;
 
 // Addresses of the tables.
 // Name length per id, u8, id 0 included.
