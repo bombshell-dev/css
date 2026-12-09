@@ -19,7 +19,7 @@ import {
 import {
   M_CALC, M_SUM, M_NEGATE, M_PRODUCT, M_INVERT, M_MIN, M_MAX, M_CLAMP, M_ROUND, M_MOD, M_REM, M_ABS, M_SIGN, M_SIN,
   M_COS, M_TAN, M_ASIN, M_ACOS, M_ATAN, M_ATAN2, M_POW, M_SQRT, M_HYPOT, M_LOG, M_EXP,
-} from './values-math.zena';
+} from './values-math-ops.zena';
 import {
   sqrt, abs, floor, exp, log, pow, sin, cos, tan, asin, acos, atan, atan2, PI,
 } from './values-color-math.zena';

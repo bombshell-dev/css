@@ -1122,12 +1122,19 @@ export class Element extends Node {
 		return 0;
 	}
 
+	// CSSOM View: the root element of a no-quirks document reports the viewport (no scroll bar is rendered). There
+	// is no layout, so every other element is 0.
 	get clientWidth(): number {
-		return 0;
+		return this._isViewportRoot() ? VIEWPORT.width : 0;
 	}
 
 	get clientHeight(): number {
-		return 0;
+		return this._isViewportRoot() ? VIEWPORT.height : 0;
+	}
+
+	private _isViewportRoot(): boolean {
+		const doc = this.ownerDocument;
+		return doc !== null && doc.documentElement === this && doc.compatMode === 'CSS1Compat';
 	}
 
 	get scrollTop(): number {

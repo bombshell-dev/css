@@ -50,8 +50,19 @@ export type CssValue =
 	| { type: 'list'; separator: ' ' | ','; items: CssValue[] }
 	/** A function, or a simple block when `name` is `''`. */
 	| { type: 'function'; name: string; open: '(' | '[' | '{'; args: CssValue[] }
-	/** A math function's tree (`calc`, `min`, `round`, ...). A `null` argument is `none`. */
-	| { type: 'math'; op: string; args: (CssValue | null)[]; rounding?: string }
+	/**
+	 * A math function's tree (`calc`, `min`, `round`, `random`, ...). A `null` argument is `none`. `noClamp` marks
+	 * `progress(no-clamp ...)`.
+	 */
+	| { type: 'math'; op: string; args: (CssValue | null)[]; rounding?: string; noClamp?: boolean }
+	/** A random() key: its dashed ident, element-scoped, its ua ident (generated ones written out), or `fixed`. */
+	| {
+			type: 'random-key';
+			dashed: string | null;
+			element: boolean;
+			ua: string | null;
+			fixed: CssValue | null;
+	  }
 	/**
 	 * A color function kept with its channels: a relative color (`origin`), `alpha()`, or one whose channels hold math
 	 * functions. A `null` channel or alpha is omitted.
@@ -98,7 +109,7 @@ const SPACES: readonly ColorSpace[] = [
 	'display-p3-linear',
 ];
 const OPS =
-	'calc sum negate product invert min max clamp round mod rem abs sign sin cos tan asin acos atan atan2 pow sqrt hypot log exp'.split(
+	'calc sum negate product invert min max clamp round mod rem abs sign sin cos tan asin acos atan atan2 pow sqrt hypot log exp progress calc-mix random sibling-index sibling-count calc-size size random-key'.split(
 		' ',
 	);
 const WIDE = ['initial', 'inherit', 'unset', 'revert', 'revert-layer'];
@@ -179,6 +190,21 @@ export function decodeValue(from: ValueSource, offset: number): CssValue {
 				};
 			}
 			case 10: {
+				if (sub === 32) {
+					// engine/values-math.zena's random key: RK_ELEMENT 1, RK_FIXED 2, RK_GEN 4; children dashed, ua,
+					// index, fixed.
+					const part = (i: number) => (w(o, 2 + i) < 0 ? null : from.atom(w(w(o, 2 + i), 1)));
+					const index = w(o, 4) < 0 ? 0 : f(w(o, 4), 8);
+					let ua = part(1);
+					if (flags & 4) ua = `ua-${ua ?? ''}${index > 0 ? `-${index}` : ''}`;
+					return {
+						type: 'random-key',
+						dashed: part(0),
+						element: (flags & 1) !== 0,
+						ua,
+						fixed: flags & 2 ? go(w(o, 5)) : null,
+					};
+				}
 				const v: CssValue = {
 					type: 'math',
 					op: OPS[sub]!,
@@ -187,6 +213,7 @@ export function decodeValue(from: ValueSource, offset: number): CssValue {
 					),
 				};
 				if (v.op === 'round') v.rounding = ROUNDING[flags >> 8] ?? 'nearest';
+				if (v.op === 'progress' && flags & 0x100) v.noClamp = true;
 				return v;
 			}
 			case 11:
@@ -310,42 +337,110 @@ function colorFunction(v: Extract<CssValue, { type: 'color-function' }>): string
 }
 
 type MathValue = Extract<CssValue, { type: 'math' }>;
+type NumberValue = Extract<CssValue, { type: 'number' }>;
 
-/** CSS Values 4 §10.13's serialization of a math function; `top` is false for a nested calculation. */
-function math(v: MathValue, top = true): string {
-	const arg = (a: CssValue | null) =>
-		a === null ? 'none' : a.type === 'math' ? math(a, false) : serializeValue(a);
+// CSS Values 4 §10.13: serializing a calculation tree. A sum or product is parenthesized, and a function argument or
+// a calc()'s calculation drops those outer parentheses again.
+const strip = (s: string) => (s.startsWith('(') && s.endsWith(')') ? s.slice(1, -1) : s);
+
+/** A numeric leaf: an infinite or NaN value as `infinity * 1px`. */
+function leaf(v: NumberValue): string {
+	if (Number.isFinite(v.value) || v.unit === '') return `${num(v.value)}${v.unit}`;
+	return `${num(v.value)} * 1${v.unit}`;
+}
+
+/** §10.13's sort: the number, the percentage, dimensions by unit, then everything else in order. */
+function sortTerms(nodes: CssValue[]): CssValue[] {
+	const nums = nodes.filter((v): v is NumberValue => v.type === 'number');
+	const dims = nums
+		.filter((v) => v.unit !== '' && v.unit !== '%')
+		.sort((x, y) => {
+			const a = x.unit.toLowerCase();
+			const b = y.unit.toLowerCase();
+			return a < b ? -1 : a > b ? 1 : 0;
+		});
+	return [
+		...nums.filter((v) => v.unit === ''),
+		...nums.filter((v) => v.unit === '%'),
+		...dims,
+		...nodes.filter((v) => v.type !== 'number'),
+	];
+}
+
+function tree(v: CssValue): string {
+	if (v.type === 'number') return leaf(v);
+	if (v.type !== 'math') return serializeValue(v);
+	const kids = v.args as CssValue[];
 	switch (v.op) {
-		case 'calc': {
-			const a = v.args[0]!;
-			const inner = a.type === 'math' ? math(a).replace(/^calc\((.*)\)$/s, '$1') : arg(a);
-			return top ? `calc(${inner})` : `(${inner})`;
-		}
 		case 'negate':
-			return `-1 * ${arg(v.args[0]!)}`;
+			return `(-1 * ${tree(kids[0]!)})`;
 		case 'invert':
-			return `1 / ${arg(v.args[0]!)}`;
+			return `(1 / ${tree(kids[0]!)})`;
 		case 'sum': {
-			let out = arg(v.args[0]!);
-			for (const a of v.args.slice(1)) {
-				if (a?.type === 'math' && a.op === 'negate') out += ` - ${arg(a.args[0]!)}`;
-				else if (a?.type === 'number' && a.value < 0)
-					out += ` - ${serializeValue({ ...a, value: -a.value })}`;
-				else out += ` + ${arg(a)}`;
+			const [first, ...rest] = sortTerms(kids);
+			let out = tree(first!);
+			for (const a of rest) {
+				if (a.type === 'math' && a.op === 'negate') out += ` - ${tree(a.args[0]!)}`;
+				else if (a.type === 'number' && a.value < 0) out += ` - ${leaf({ ...a, value: -a.value })}`;
+				else out += ` + ${tree(a)}`;
 			}
-			return top ? `calc(${out})` : `(${out})`;
+			return `(${out})`;
 		}
 		case 'product': {
-			let out = arg(v.args[0]!);
-			for (const a of v.args.slice(1)) {
-				if (a?.type === 'math' && a.op === 'invert') out += ` / ${arg(a.args[0]!)}`;
-				else out += ` * ${arg(a)}`;
+			const [first, ...rest] = sortTerms(kids);
+			let out = tree(first!);
+			for (const a of rest) {
+				if (a.type === 'math' && a.op === 'invert') out += ` / ${tree(a.args[0]!)}`;
+				else out += ` * ${tree(a)}`;
 			}
-			return top ? `calc(${out})` : out;
+			return `(${out})`;
+		}
+		case 'size':
+			return 'size';
+	}
+	return math(v);
+}
+
+const arg = (a: CssValue | null) => (a === null ? 'none' : strip(tree(a)));
+
+/** A random() key (CSS Values 5 §9.4). */
+function randomKey(k: CssValue): string {
+	if (k.type !== 'random-key') return serializeValue(k);
+	if (k.fixed) return `fixed ${serializeValue(k.fixed)}`;
+	return [k.dashed, k.element ? 'element-scoped' : null, k.ua].filter((p) => p !== null).join(' ');
+}
+
+/** CSS Values 4 §10.13's serialization of a math function: calc() around its calculation, or its root function. */
+function math(v: MathValue): string {
+	const args = v.args;
+	switch (v.op) {
+		case 'calc':
+			return `calc(${arg(args[0]!)})`;
+		case 'sibling-index':
+		case 'sibling-count':
+			return `${v.op}()`;
+		case 'progress':
+			return `progress(${v.noClamp ? 'no-clamp ' : ''}${args.map(arg).join(', ')})`;
+		case 'calc-mix': {
+			const items: string[] = [];
+			for (let i = 0; i < args.length; i += 2) {
+				const w = args[i + 1];
+				items.push(w ? `${arg(args[i]!)} ${serializeValue(w)}` : arg(args[i]!));
+			}
+			return `calc-mix(${items.join(', ')})`;
+		}
+		case 'random': {
+			const key = randomKey(args[0]!);
+			return `random(${[key, ...args.slice(1).map(arg)].filter((t) => t !== '').join(', ')})`;
+		}
+		case 'calc-size': {
+			const basis = args[0]!;
+			const b = basis.type === 'math' && basis.op === 'calc-size' ? math(basis) : arg(basis);
+			return `calc-size(${b}, ${arg(args[1]!)})`;
 		}
 	}
 	const rounding = v.rounding && v.rounding !== 'nearest' ? `${v.rounding}, ` : '';
-	return `${v.op}(${rounding}${v.args.map(arg).join(', ')})`;
+	return `${v.op}(${rounding}${args.map(arg).join(', ')})`;
 }
 
 /** A value as CSS text, close to CSSOM's serialization. */
@@ -371,6 +466,8 @@ export function serializeValue(v: CssValue): string {
 		}
 		case 'math':
 			return math(v);
+		case 'random-key':
+			return randomKey(v);
 		case 'color-mix':
 			return mix(v);
 		case 'light-dark':

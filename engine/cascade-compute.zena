@@ -32,9 +32,8 @@ import {
   T_FREQ, T_RES, T_FLEX, T_PERCENT, valKind, valSub, valWord, valF64, valMark, valReset, valNew, valAddr, header,
   putWord, unitType,
 } from './values-core.zena';
-import {
-  setFontContext, setPercent, canon, computeMath, mkNum, readViewport, clearViewportUse,
-} from './cascade-compute-calc.zena';
+import { setFontContext, setPercent, canon, mkNum, readViewport, clearViewportUse } from './values-math-simplify.zena';
+import { computeMath } from './cascade-compute-calc.zena';
 import { ffloor, isNaN } from './cascade-compute-math.zena';
 
 // Property classes.

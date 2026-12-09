@@ -40,6 +40,7 @@ import {
   srcAddr, srcLen, unitAt, closeOf, skipWS,
 } from './values-core.zena';
 import { putColor, CS_SRGB, COLORF_LEGACY, COLORF_NAMED } from './values-color.zena';
+import { setMathDeclaration } from './values-math.zena';
 import {
   matchProperty, propByName, propCount as countImpl, propInherited as inheritedImpl, propAddr, propLen, aliasCount
   as aliasCountImpl, aliasWord, aliasWordLen, PART_NAME, PART_INITIAL,
@@ -179,6 +180,7 @@ export function compileValue(prop: i32, first: i32, end: i32): i32 {
     if (!wellFormed(f, e) || !namesOk(f, e)) return -1;
     return putText(V_UNPARSED, srcAddr(f), srcLen(f, e));
   }
+  setMathDeclaration(atomLower(propAddr(prop, PART_NAME), propLen(prop, PART_NAME)), f);
   return matchProperty(prop, f, e);
 }
 
