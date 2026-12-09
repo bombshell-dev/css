@@ -3,7 +3,7 @@
 // goes to it), DOM objects are views over node ids, and stylesheets come from <style> elements through the CSSOM in
 // src/cssom/. Not a product: it exists so WPT exercises the real store, matcher and cascade.
 import { serialize } from '@bomb.sh/html/sink';
-import { parseFragment as parseFragmentTree } from '@bomb.sh/html';
+import { parse as parseTree, parseFragment as parseFragmentTree } from '@bomb.sh/html';
 import type { ChildNode as HtmlNode } from '@bomb.sh/html';
 import { computedStyle } from '../../src/cssom/computed.ts';
 import type { ComputeHost } from '../../src/cssom/computed.ts';
@@ -456,7 +456,7 @@ export class Node extends EventTargetBase {
 	set textContent(_: string | null) {}
 
 	get baseURI(): string {
-		return this._doc.URL;
+		return this._doc._address?.base ?? this._doc.URL;
 	}
 
 	hasChildNodes(): boolean {
@@ -545,7 +545,12 @@ export class Node extends EventTargetBase {
 		for (const e of child instanceof Element
 			? [child, ...child._descendants()]
 			: child._descendants())
-			if (e instanceof HTMLStyleElement || e instanceof HTMLLinkElement) e._detach();
+			if (
+				e instanceof HTMLStyleElement ||
+				e instanceof HTMLLinkElement ||
+				e instanceof HTMLIFrameElement
+			)
+				e._detach();
 		return child;
 	}
 
@@ -1539,12 +1544,12 @@ export class Element extends Node {
 	// CSSOM View: the root element of a no-quirks document reports the viewport (no scroll bar is rendered). Every
 	// other element is its padding box as offsetWidth estimates it, with no scroll bar.
 	get clientWidth(): number {
-		if (this._isViewportRoot()) return VIEWPORT.width;
+		if (this._isViewportRoot()) return this._doc._viewportSize().width;
 		return this._box('width', ['padding-left', 'padding-right']);
 	}
 
 	get clientHeight(): number {
-		if (this._isViewportRoot()) return VIEWPORT.height;
+		if (this._isViewportRoot()) return this._doc._viewportSize().height;
 		return this._box('height', ['padding-top', 'padding-bottom']);
 	}
 
@@ -1823,6 +1828,12 @@ export class HTMLStyleElement extends HTMLElement {
 		this._sheet = undefined;
 	}
 
+	override _attributeChanged(name: string): void {
+		super._attributeChanged(name);
+		// The document's list of sheets holds the old sheet until it is made again.
+		if (name === 'media' || name === 'type' || name === 'title') this._doc._mutated();
+	}
+
 	get media(): string {
 		return this.getAttribute('media') ?? '';
 	}
@@ -1899,6 +1910,12 @@ export class HTMLLinkElement extends HTMLElement {
 		if (this.isConnected && this.#isStyleSheet()) fireSheetLoad(this);
 	}
 
+	override _attributeChanged(name: string): void {
+		super._attributeChanged(name);
+		// The document's list of sheets holds the old sheet until it is made again.
+		if (['rel', 'href', 'media', 'type', 'title', 'charset'].includes(name)) this._doc._mutated();
+	}
+
 	/** @internal */
 	_detach(): void {
 		if (this._sheet) setSheetOwner(this._sheet.sheet, null);
@@ -1922,14 +1939,200 @@ export class HTMLLinkElement extends HTMLElement {
 	}
 }
 
+/** HTML's "rules for parsing dimension values", as far as pixels: a width or height attribute's px, or null. */
+function dimensionAttribute(value: string | null): number | null {
+	const m = value === null ? null : /^\s*(\d+(?:\.\d+)?)(?:px)?\s*$/i.exec(value);
+	return m ? Number(m[1]) : null;
+}
+
+/** An iframe's initial size, when neither its styles nor its attributes give one (HTML §15.5.5). */
+const DEFAULT_FRAME_SIZE = { width: 300, height: 150 };
+
 export class HTMLIFrameElement extends HTMLElement {
+	/** @internal The nested browsing context, once the iframe is connected and has been navigated. */
+	_frame: { window: Window; document: Document } | null = null;
+	onload: ((event: Event) => unknown) | null = null;
+
 	get contentDocument(): Document | null {
-		return null;
+		return this._content()?.document ?? null;
 	}
 
 	get contentWindow(): Window | null {
-		return null;
+		return this._content()?.window ?? null;
 	}
+
+	private _content(): { window: Window; document: Document } | null {
+		if (!this.isConnected) return null;
+		return this._frame ?? this._navigate();
+	}
+
+	get src(): string {
+		const raw = this.getAttribute('src');
+		if (raw === null) return '';
+		try {
+			return new URL(raw, this.baseURI).href;
+		} catch {
+			return raw;
+		}
+	}
+
+	set src(v: string) {
+		this.setAttribute('src', v);
+	}
+
+	get srcdoc(): string {
+		return this.getAttribute('srcdoc') ?? '';
+	}
+
+	set srcdoc(v: string) {
+		this.setAttribute('srcdoc', v);
+	}
+
+	get width(): string {
+		return this.getAttribute('width') ?? '';
+	}
+
+	set width(v: string) {
+		this.setAttribute('width', v);
+	}
+
+	get height(): string {
+		return this.getAttribute('height') ?? '';
+	}
+
+	set height(v: string) {
+		this.setAttribute('height', v);
+	}
+
+	/**
+	 * @internal The size of the iframe's content box in px, which is its content document's viewport: the computed
+	 * width and height, else the attributes (the presentational hints), else 300 by 150.
+	 */
+	_contentSize(): [number, number] {
+		const doc = this._doc;
+		doc._flush();
+		const cs = doc._computedNoFlush(this._id);
+		const px = (v: string) => (/^-?[\d.]+px$/.test(v.trim()) ? Number.parseFloat(v) : Number.NaN);
+		const axis = (prop: 'width' | 'height', sides: [string, string]): number => {
+			let size = px(cs.getPropertyValue(prop));
+			if (Number.isNaN(size))
+				return dimensionAttribute(this.getAttribute(prop)) ?? DEFAULT_FRAME_SIZE[prop];
+			if (cs.getPropertyValue('box-sizing') === 'border-box') {
+				for (const side of sides) {
+					size -= px(cs.getPropertyValue(`padding-${side}`)) || 0;
+					size -= px(cs.getPropertyValue(`border-${side}-width`)) || 0;
+				}
+				size = Math.max(size, 0);
+			}
+			return size;
+		};
+		return [axis('width', ['left', 'right']), axis('height', ['top', 'bottom'])];
+	}
+
+	/**
+	 * @internal Navigates the nested browsing context to what `srcdoc` and `src` name: a new window and document, a
+	 * `load` event once the task is done. A source that can't be read (a cross-origin or missing file) is `about:blank`.
+	 */
+	_navigate(): { window: Window; document: Document } {
+		this._detach();
+		const parent = this._doc;
+		let html: string | null = null;
+		let address: { url: string; base: string } | null = null;
+		const srcdoc = this.getAttribute('srcdoc');
+		const src = this.getAttribute('src');
+		if (srcdoc !== null) {
+			html = srcdoc;
+			address = { url: 'about:srcdoc', base: this.baseURI };
+		} else if (src !== null && src.trim() !== '') {
+			try {
+				const url = new URL(src, this.baseURI).href;
+				html = url === 'about:blank' ? null : loadSheet(url);
+				if (html !== null) address = { url, base: url };
+			} catch {
+				html = null;
+			}
+		}
+		const document = html === null ? createHTMLDocument() : parseDocument(html);
+		document._owner = this;
+		document._address = address ?? { url: 'about:blank', base: this.baseURI };
+		const saved = current;
+		const window = Window.init(Object.create(namedProperties(document)) as Window, document);
+		current = saved;
+		const top = parent.defaultView;
+		Object.defineProperties(window, {
+			DOMException: { value: globalThis.DOMException, configurable: true },
+			window: { value: window, configurable: true },
+			self: { value: window, configurable: true },
+			parent: { value: top ?? window, configurable: true },
+			top: { value: (top as { top?: Window } | null)?.top ?? top ?? window, configurable: true },
+			frameElement: {
+				get: () => (this._frame?.document === document ? this : null),
+				configurable: true,
+			},
+		});
+		const frame = { window, document };
+		this._frame = frame;
+		parent._frames.add(this);
+		document._setLoaded(false);
+		setTimeout(() => {
+			if (this._frame !== frame) return;
+			document._setLoaded(true);
+			const event = new Event('load');
+			dispatch(event, [window], document);
+			this.dispatchEvent(new Event('load'));
+		}, 0);
+		return frame;
+	}
+
+	override _inserted(): void {
+		if (this.isConnected) this._navigate();
+	}
+
+	override _attributeChanged(name: string): void {
+		super._attributeChanged(name);
+		if ((name === 'src' || name === 'srcdoc') && this._frame && this.isConnected) this._navigate();
+	}
+
+	/** @internal Removed from its document: the nested browsing context goes. */
+	_detach(): void {
+		this._frame = null;
+		this._doc._frames.delete(this);
+	}
+}
+
+/** The element a window's named property reaches: the first with that `id`, or that `name` when it's an `img` or alike. */
+function namedElement(document: Document, key: PropertyKey): Element | undefined {
+	if (typeof key !== 'string' || key === '') return undefined;
+	const all = document._descendants();
+	return (
+		all.find((e) => e.getAttribute('id') === key) ??
+		all.find(
+			(e) =>
+				e.namespaceURI === HTML_NS &&
+				['embed', 'form', 'img', 'object'].includes(e.localName) &&
+				e.getAttribute('name') === key,
+		)
+	);
+}
+
+/**
+ * A prototype for an iframe's window with the document's named elements on it, so `win.target` finds `<div
+ * id=target>` (HTML §7.3.3). Like the harness does for the test's own window: names are never own properties.
+ */
+function namedProperties(document: Document): object {
+	const base = Object.create(Window.prototype) as object;
+	return new Proxy(base, {
+		get: (target, key, receiver) =>
+			Reflect.has(target, key) ? Reflect.get(target, key, receiver) : namedElement(document, key),
+		has: (target, key) => Reflect.has(target, key) || namedElement(document, key) !== undefined,
+	});
+}
+
+/** A document for HTML text, with scripts left inert. */
+function parseDocument(html: string): Document {
+	const doc = new Document();
+	for (const c of parseTree(html, { scripting: true }).children) doc.appendChild(doc._build(c));
+	return doc;
 }
 
 export class HTMLTemplateElement extends HTMLElement {
@@ -2331,8 +2534,8 @@ function currentDocument(): Document {
 	return current;
 }
 
-/** The test window's viewport, the environment media queries read. */
-const VIEWPORT = { width: 800, height: 600, dppx: 1 };
+/** The test window's viewport, the environment media queries read; an iframe's document has its own. */
+const TOP_VIEWPORT = { width: 800, height: 600, dppx: 1 };
 
 export class Document extends Node {
 	/** @internal */
@@ -2376,10 +2579,70 @@ export class Document extends Node {
 		this._html = html;
 		// oxlint-disable-next-line typescript/no-this-alias -- `current` is the document new nodes belong to.
 		current ??= this;
-		const env = new DataView(engine.x.memory.buffer, engine.x.env(), 40);
-		env.setFloat64(0, VIEWPORT.width, true);
-		env.setFloat64(8, VIEWPORT.height, true);
-		env.setFloat64(16, VIEWPORT.dppx, true);
+		this.#writeViewport();
+	}
+
+	/** The viewport this document's environment holds. */
+	#viewport = { ...TOP_VIEWPORT };
+	/** @internal The `<iframe>` this is the content document of. */
+	_owner: HTMLIFrameElement | null = null;
+	/** @internal The address and base URL of an iframe's document, when it isn't the test's. */
+	_address: { url: string; base: string } | null = null;
+	/** @internal The iframes whose content documents exist. */
+	readonly _frames = new Set<HTMLIFrameElement>();
+	/** @internal MediaQueryLists with change listeners, checked when the window updates the rendering. */
+	readonly _mediaLists = new Set<MediaQueryList>();
+	/** The viewport size the last rendering update reported (a window `resize` event follows a change), if any. */
+	#frameReported: { width: number; height: number } | null = null;
+	#readyState = 'complete';
+
+	#writeViewport(): void {
+		const v = this.#viewport;
+		const env = new DataView(this._x.memory.buffer, this._x.env(), 40);
+		env.setFloat64(0, v.width, true);
+		env.setFloat64(8, v.height, true);
+		env.setFloat64(16, v.dppx, true);
+	}
+
+	/** @internal The viewport, for an iframe's document brought up to date with its element's size first. */
+	_viewportSize(): { width: number; height: number; dppx: number } {
+		const owner = this._owner;
+		if (owner) {
+			const [width, height] = owner._contentSize();
+			const v = this.#viewport;
+			if (width !== v.width || height !== v.height) {
+				v.width = width;
+				v.height = height;
+				this.#writeViewport();
+			}
+			this.#frameReported ??= { width, height };
+		}
+		return this.#viewport;
+	}
+
+	/** @internal Marks the document as loading (`false`) or loaded. */
+	_setLoaded(loaded: boolean): void {
+		this.#readyState = loaded ? 'complete' : 'loading';
+	}
+
+	get readyState(): string {
+		return this.#readyState;
+	}
+
+	/**
+	 * @internal HTML's "update the rendering" for this document and its frames: a `resize` event when the viewport's
+	 * size changed since the last update, then the media query lists and container query lists whose result flipped.
+	 */
+	_updateRendering(): void {
+		const size = this._viewportSize();
+		const last = this.#frameReported;
+		if (last && (last.width !== size.width || last.height !== size.height)) {
+			this.#frameReported = { width: size.width, height: size.height };
+			this._window?.dispatchEvent(new Event('resize'));
+		}
+		for (const list of Array.from(this._mediaLists)) list._check();
+		for (const list of this._containerLists) list._check();
+		for (const frame of Array.from(this._frames)) frame._frame?.document._updateRendering();
 	}
 
 	override _nodeName(): string {
@@ -2492,6 +2755,7 @@ export class Document extends Node {
 
 	/** @internal Brings the engine's sheets up to date. */
 	_flush(): void {
+		this._viewportSize();
 		const sheets = [...this.styleSheets, ...this.#adopted].filter(
 			(s) => !s.disabled && this._mediaMatches(s.media.mediaText),
 		);
@@ -2646,6 +2910,7 @@ export class Document extends Node {
 	/** @internal Whether a media query list matches the viewport. */
 	_mediaMatches(text: string): boolean {
 		if (text.trim() === '') return true;
+		this._viewportSize();
 		const e = this._engine;
 		const m = e.check('compileMedia', e.x.probeMediaList(e.input(text)));
 		return m >= 0 && e.x.probeEvalMedia(m) === 1;
@@ -2700,7 +2965,11 @@ export class Document extends Node {
 
 	// The test's own address, when the harness gives one (it runs each file at its URL).
 	get URL(): string {
-		return (globalThis as { location?: { href: string } }).location?.href ?? 'about:blank';
+		return (
+			this._address?.url ??
+			(globalThis as { location?: { href: string } }).location?.href ??
+			'about:blank'
+		);
 	}
 
 	get documentURI(): string {
@@ -2946,7 +3215,8 @@ class ContainerQueryList extends EventTargetBase {
 class MediaQueryList extends EventTargetBase {
 	readonly media: string;
 	readonly #doc: Document;
-	onchange: unknown = null;
+	#last: boolean | null = null;
+	#onchange: ((e: Event) => void) | null = null;
 	constructor(doc: Document, query: string) {
 		super();
 		this.#doc = doc;
@@ -2957,12 +3227,50 @@ class MediaQueryList extends EventTargetBase {
 		return this.#doc._mediaMatches(this.media === '' ? 'all' : this.media);
 	}
 
+	get onchange(): ((e: Event) => void) | null {
+		return this.#onchange;
+	}
+
+	set onchange(handler: ((e: Event) => void) | null) {
+		this.#onchange = typeof handler === 'function' ? handler : null;
+		if (this.#onchange) this.#watch();
+	}
+
+	/** Starts checking for a change at each rendering update, from the result as it is now. */
+	#watch(): void {
+		if (this.#last === null) this.#last = this.matches;
+		this.#doc._mediaLists.add(this);
+	}
+
+	override addEventListener(
+		type: string,
+		callback: EventListenerOrEventListenerObject | null,
+		options?: boolean | AddEventListenerOptions,
+	): void {
+		if (type === 'change') this.#watch();
+		super.addEventListener(type, callback, options);
+	}
+
 	addListener(cb: EventListener | null): void {
 		this.addEventListener('change', cb);
 	}
 
 	removeListener(cb: EventListener | null): void {
 		this.removeEventListener('change', cb);
+	}
+
+	/** @internal Fires `change` when matches flipped since the last check. */
+	_check(): void {
+		const m = this.matches;
+		if (m === this.#last) return;
+		this.#last = m;
+		const event = new Event('change');
+		Object.defineProperties(event, {
+			media: { value: this.media },
+			matches: { value: m },
+		});
+		dispatch(event, [this]);
+		this.#onchange?.call(this, event);
 	}
 }
 
@@ -2982,15 +3290,15 @@ export class Window extends EventTargetBase {
 	}
 
 	get innerWidth(): number {
-		return VIEWPORT.width;
+		return this.document._viewportSize().width;
 	}
 
 	get innerHeight(): number {
-		return VIEWPORT.height;
+		return this.document._viewportSize().height;
 	}
 
 	get devicePixelRatio(): number {
-		return VIEWPORT.dppx;
+		return this.document._viewportSize().dppx;
 	}
 
 	/** A navigator with navigator.preferences (preferences.ts) over this window's document. */
@@ -3051,8 +3359,8 @@ export class Window extends EventTargetBase {
 		// Tests call it bare, so `this` may be unset; the latest document is the window's.
 		const doc = (this as Window | undefined)?.document ?? current;
 		return (globalThis.setTimeout as (f: () => void, d: number) => number)(() => {
-			// Updating the rendering evaluates container query lists first.
-			if (doc) for (const list of doc._containerLists) list._check();
+			// Updating the rendering reports resizes and evaluates media and container query lists first.
+			doc?._updateRendering();
 			cb(performance.now());
 		}, 16);
 	}

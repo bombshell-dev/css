@@ -72,10 +72,6 @@
 		"Property padding-right value 'calc(10% + 40px)'",
 		"Property padding-top value 'calc(10% - 40px)'"
 	],
-	"css/css-cascade/all-prop-initial-xml.html": [
-		"WPT harness completion",
-		"setup"
-	],
 	"css/css-cascade/declaration-context.html": [
 		"@keyframes inside @scope vs. in the stylesheet accepts the same properties set",
 		"@keyframes inside @scope vs. in the stylesheet parses the same declarations",
@@ -97,9 +93,6 @@
 		"@scope cannot relax keyframe declaration restrictions",
 		"@scope cannot relax page declaration restrictions",
 		"Declarations after a nested @page inside @scope are not restricted"
-	],
-	"css/css-cascade/duplicate-stylesheets.html": [
-		"Identical implicitly scoped sheets keep their own scope roots"
 	],
 	"css/css-cascade/idlharness.html": [
 		"WPT harness completion"
@@ -130,17 +123,6 @@
 		"@keyframes override update with appended sheet 1",
 		"@keyframes override update with appended sheet 2",
 		"@keyframes unlayered overrides layered"
-	],
-	"css/css-cascade/layer-media-query.html": [
-		"A1 Basic",
-		"A2 Basic",
-		"B1 Basic import",
-		"B2 Basic import",
-		"C1 Reordering",
-		"C2 Reordering",
-		"C3 Reordering",
-		"C4 Reordering",
-		"WPT harness completion"
 	],
 	"css/css-cascade/parsing/supports-import-parsing.html": [
 		"@import \"nonexist.css\" supports(display:block); should be a valid supports() import rule",
@@ -687,25 +669,11 @@
 		"display: table",
 		"display: table-cell"
 	],
-	"css/css-conditional/container-queries/container-units-media-queries.html": [
-		"@media(height:100cqb) applies",
-		"@media(height:100cqh) applies",
-		"@media(height:100cqmin) applies",
-		"@media(height:90cqh) does not apply",
-		"@media(width:100cqi) applies",
-		"@media(width:100cqmax) applies",
-		"@media(width:100cqw) applies",
-		"@media(width:90cqw) does not apply",
-		"WPT harness completion"
-	],
 	"css/css-conditional/container-queries/container-units-selection.html": [
 		"Units respond to the writing-mode of the element"
 	],
 	"css/css-conditional/container-queries/container-units-shadow.html": [
 		"WPT harness completion"
-	],
-	"css/css-conditional/container-queries/container-units-small-viewport-fallback.html": [
-		"Use small viewport size as fallback"
 	],
 	"css/css-conditional/container-queries/container-units-svglength.html": [
 		"CSS Container Queries Test: container-relative units in SVGLength",
@@ -1228,7 +1196,6 @@
 	],
 	"css/css-conditional/match-container-change-event.tentative.html": [
 		"No change event fires while the target is in a document that is not fully active.",
-		"WPT harness completion",
 		"change event fires after the target is adopted into another document and changes again there.",
 		"change event fires for a container change made inside a hidden subtree once revealed.",
 		"change event fires when a hidden ancestor container becomes rendered.",
@@ -1237,8 +1204,7 @@
 	],
 	"css/css-conditional/match-container.tentative.html": [
 		"Element.matchContainer .matches stays correct after the target is adopted into another document and moved again there.",
-		"Element.matchContainer .matches updates when an ancestor is moved with moveBefore().",
-		"WPT harness completion"
+		"Element.matchContainer .matches updates when an ancestor is moved with moveBefore()."
 	],
 	"css/css-contain/parsing/contain-computed.html": [
 		"Property contain value 'size style layout paint'",
@@ -2545,35 +2511,6 @@
 		"Properties declared with @property reify correctly",
 		"Re-declaring a property with a different type affects reification"
 	],
-	"css/css-properties-values-api/at-property-viewport-units-dynamic.html": [
-		"@property: viewport units in initial value (dynamic)"
-	],
-	"css/css-properties-values-api/at-property-viewport-units.html": [
-		"10dvb is 20px",
-		"10dvh is 20px",
-		"10dvi is 40px",
-		"10dvmax is 40px",
-		"10dvmin is 20px",
-		"10dvw is 40px",
-		"10lvb is 20px",
-		"10lvh is 20px",
-		"10lvi is 40px",
-		"10lvmax is 40px",
-		"10lvmin is 20px",
-		"10lvw is 40px",
-		"10svb is 20px",
-		"10svh is 20px",
-		"10svi is 40px",
-		"10svmax is 40px",
-		"10svmin is 20px",
-		"10svw is 40px",
-		"10vb is 20px",
-		"10vh is 20px",
-		"10vi is 40px",
-		"10vmax is 40px",
-		"10vmin is 20px",
-		"10vw is 40px"
-	],
 	"css/css-properties-values-api/at-property.html": [
 		"Attribute 'inherits' makes the @property rule invalid for [\"false\"]",
 		"Attribute 'inherits' makes the @property rule invalid for [\"true\"]",
@@ -3169,21 +3106,6 @@
 	"css/css-values/attr-security.html": [
 		"'background-image: image(\"https://does-not-exist.test/404.png\")' with data-foo=\"https://does-not-exist.test/404.png\"",
 		"'background-image: src(\"https://does-not-exist.test/404.png\")' with data-foo=\"https://does-not-exist.test/404.png\""
-	],
-	"css/css-values/calc-in-media-queries-with-mixed-units.html": [
-		"WPT harness completion",
-		"box should be orange if the calc between px-em in @media was correct",
-		"box should be orange if the calc between px/em*em in @media was correct",
-		"box should be orange if the calc between vh*em in @media was correct",
-		"box should be orange if the calc between vh*vw/em*px in @media was correct",
-		"box should be orange if the calc between vh*vw/em*px/vh in @media was correct",
-		"box should be orange if the calc between vh+em in @media was correct",
-		"box should be orange if the calc between vh+px in @media was correct",
-		"box should be orange if the calc between vw*vh*px*em/px/px/px in @media was correct",
-		"box should be orange if the calc between vw+px in @media was correct",
-		"box should be orange if the calc between vw+vh in @media was correct",
-		"box should be orange if the calc between vw-em in @media was correct",
-		"box should be orange if the calc between vw/px*vh in @media was correct"
 	],
 	"css/css-values/calc-infinity-nan-computed.html": [
 		"Property margin-left value 'calc(min(1px, -infinity * 1%))'",
@@ -6249,9 +6171,6 @@
 		"The revert-rule works as a branch in if()",
 		"The revert-rule works as a branch in if(), earlier return"
 	],
-	"css/css-values/if-media-invalidation.html": [
-		"CSS Values and Units Test: if() media() condition invalidation"
-	],
 	"css/css-values/if-supports-quirks.html": [
 		"WPT harness completion"
 	],
@@ -6579,6 +6498,15 @@
 		"Property color value 'rgb(random(30, 10) random(60, 10) random(90, 10))'",
 		"Property font-palette value 'palette-mix(in lch, --blue random(90%, 10%), --yellow 10%)'",
 		"Property math-depth value 'add(random(30, 10))'",
+		"Property scale value 'random(--foo property-index-scoped, 0, 1)' differs across documents",
+		"Property scale value 'random(--foo property-scoped, 0, 1)' differs across documents",
+		"Property scale value 'random(--foo ua-scale, 0, 1)' differs across documents",
+		"Property scale value 'random(--foo ua-scale-1, 0, 1)' differs across documents",
+		"Property scale value 'random(--foo, 0, 1)' differs across documents",
+		"Property scale value 'random(property-index-scoped, 0, 1)' differs across documents",
+		"Property scale value 'random(property-scoped, 0, 1)' differs across documents",
+		"Property scale value 'random(ua-scale, 0, 1)' differs across documents",
+		"Property scale value 'random(ua-scale-1, 0, 1)' differs across documents",
 		"Property translate value 'random(fixed random(-2, -1), 10%, 100%)'",
 		"Property view-transition-name value 'ident(\"myident\" random(30, 10))'",
 		"Property width value 'random(fixed random(1, 2), 10px, 100px)'",
@@ -6902,55 +6830,8 @@
 		"Property font-variation-settings value '\"xhgt\" calc(1em / 1px)'",
 		"Property font-width value 'calc(1em / 1px * 1%)'"
 	],
-	"css/css-values/viewport-relative-lengths-scaled-viewport.html": [
-		"viewport relative units in scaled viewport"
-	],
-	"css/css-values/viewport-units-after-font-load.html": [
-		"Viewport units are correctly updated after resize even if a font load has happened before"
-	],
 	"css/css-values/viewport-units-compute.html": [
-		"100dvb computes to 100px",
-		"100dvh computes to 100px",
-		"100dvi computes to 200px",
-		"100dvmax computes to 200px",
-		"100dvmin computes to 100px",
-		"100dvw computes to 200px",
-		"100lvb computes to 100px",
-		"100lvh computes to 100px",
-		"100lvi computes to 200px",
-		"100lvmax computes to 200px",
-		"100lvmin computes to 100px",
-		"100lvw computes to 200px",
-		"100svb computes to 100px",
-		"100svh computes to 100px",
-		"100svi computes to 200px",
-		"100svmax computes to 200px",
-		"100svmin computes to 100px",
-		"100svw computes to 200px",
-		"100vb computes to 100px",
-		"100vh computes to 100px",
-		"100vi computes to 200px",
-		"100vmax computes to 200px",
-		"100vmin computes to 100px",
-		"100vw computes to 200px",
-		"10dvh computes to 10px",
-		"10dvw computes to 20px",
-		"1dvh computes to 1px",
-		"1dvw computes to 2px",
-		"WPT harness completion",
-		"calc(1dvw + 10%) computes to 12px",
-		"calc(1dvw + 100px) computes to 102px",
-		"calc(1dvw + 1dvh) computes to 3px",
-		"calc(1dvw + 1dvw) computes to 4px",
-		"max(1svw, 1svh) computes to 2px",
-		"min(1lvw, 1lvh) computes to 1px"
-	],
-	"css/css-values/viewport-units-extreme-scale.html": [
-		"100vh computes to 480px",
-		"100vw computes to 640px",
-		"WPT harness completion",
-		"calc((100vh - 479px) * 60000) computes to 60000px",
-		"calc((1vw - 6.3999px) * 10000000) computes to 1000px"
+		"calc(1dvw + 10%) computes to 12px"
 	],
 	"css/css-values/viewport-units-gutter-001.html": [
 		"#test-div 1"
@@ -6976,33 +6857,6 @@
 	"css/css-values/viewport-units-gutter-008.html": [
 		"#test-div 1"
 	],
-	"css/css-values/viewport-units-invalidation.html": [
-		"100dvb computes to 300px after frame resize",
-		"100dvh computes to 300px after frame resize",
-		"100dvi computes to 400px after frame resize",
-		"100dvmax computes to 400px after frame resize",
-		"100dvmin computes to 300px after frame resize",
-		"100dvw computes to 400px after frame resize",
-		"100lvb computes to 300px after frame resize",
-		"100lvh computes to 300px after frame resize",
-		"100lvi computes to 400px after frame resize",
-		"100lvmax computes to 400px after frame resize",
-		"100lvmin computes to 300px after frame resize",
-		"100lvw computes to 400px after frame resize",
-		"100svb computes to 300px after frame resize",
-		"100svh computes to 300px after frame resize",
-		"100svi computes to 400px after frame resize",
-		"100svmax computes to 400px after frame resize",
-		"100svmin computes to 300px after frame resize",
-		"100svw computes to 400px after frame resize",
-		"100vb computes to 300px after frame resize",
-		"100vh computes to 300px after frame resize",
-		"100vi computes to 400px after frame resize",
-		"100vmax computes to 400px after frame resize",
-		"100vmin computes to 300px after frame resize",
-		"100vw computes to 400px after frame resize",
-		"WPT harness completion"
-	],
 	"css/css-values/viewport-units-keyframes.html": [
 		"Interpolation from 0px to 100dvb is 50px at 50%",
 		"Interpolation from 0px to 100dvh is 50px at 50%",
@@ -7027,37 +6881,7 @@
 		"Interpolation from 0px to 100vi is 100px at 50%",
 		"Interpolation from 0px to 100vmax is 100px at 50%",
 		"Interpolation from 0px to 100vmin is 50px at 50%",
-		"Interpolation from 0px to 100vw is 100px at 50%",
-		"WPT harness completion"
-	],
-	"css/css-values/viewport-units-media-queries.html": [
-		"@media(height:100dvb) applies",
-		"@media(height:100dvh) applies",
-		"@media(height:100dvmin) applies",
-		"@media(height:100lvb) applies",
-		"@media(height:100lvh) applies",
-		"@media(height:100lvmin) applies",
-		"@media(height:100svb) applies",
-		"@media(height:100svh) applies",
-		"@media(height:100svmin) applies",
-		"@media(height:100vb) applies",
-		"@media(height:100vh) applies",
-		"@media(height:100vmin) applies",
-		"@media(height:90vh) does not apply",
-		"@media(width:100dvi) applies",
-		"@media(width:100dvmax) applies",
-		"@media(width:100dvw) applies",
-		"@media(width:100lvi) applies",
-		"@media(width:100lvmax) applies",
-		"@media(width:100lvw) applies",
-		"@media(width:100svi) applies",
-		"@media(width:100svmax) applies",
-		"@media(width:100svw) applies",
-		"@media(width:100vi) applies",
-		"@media(width:100vmax) applies",
-		"@media(width:100vw) applies",
-		"@media(width:90vw) does not apply",
-		"WPT harness completion"
+		"Interpolation from 0px to 100vw is 100px at 50%"
 	],
 	"css/css-values/viewport-units-scroll-no-cycles-001.tentative.html": [
 		"CSS Values and Units Test: Viewport units and scrollbars"
@@ -7091,7 +6915,6 @@
 		"10dvw computes to 18.5px",
 		"1dvh computes to 0.84375px",
 		"1dvw computes to 1.84375px",
-		"WPT harness completion",
 		"calc(1dvw + 10%) computes to 10.3438px",
 		"calc(1dvw + 100px) computes to 101.844px",
 		"calc(1dvw + 1dvh) computes to 2.6875px",
@@ -7107,8 +6930,7 @@
 		"100svb computes to 200px with vertical writing-mode",
 		"100svi computes to 100px with vertical writing-mode",
 		"100vb computes to 200px with vertical writing-mode",
-		"100vi computes to 100px with vertical writing-mode",
-		"WPT harness completion"
+		"100vi computes to 100px with vertical writing-mode"
 	],
 	"css/css-variables/missing-closing-nested-fallback.html": [
 		"Variable substitution with missing closing parenthesis"
@@ -7242,9 +7064,6 @@
 		"var() as first value with keyword",
 		"var() as second value of perspective-origin",
 		"var() as second value with keyword"
-	],
-	"css/css-variables/variable-reference-refresh.html": [
-		"WPT harness completion"
 	],
 	"css/css-variables/variable-substitution-shadow-properties.html": [
 		"box-shadow",
@@ -7551,7 +7370,6 @@
 		"Adopting a shadow host will empty adoptedStyleSheets if adopting to a different document",
 		"Adopting a shadow host's ancestor will empty adoptedStyleSheets if adopting to a different document",
 		"CSSStyleSheet.replace allows, but ignores, import rule inside",
-		"CSSStyleSheet.replace does not reject on failed imports",
 		"CSSStyleSheet.replace ignores @import rule but still loads other rules",
 		"CSSStyleSheet.replaceSync should not trigger any loads from @import rules",
 		"Constructed stylesheet can be used and modified in multiple TreeScopes",
@@ -7559,12 +7377,10 @@
 		"Importing a shadow host will not copy shadow root, and also adoptedStyleSheets",
 		"Re-attaching shadow host with adopted stylesheets work",
 		"Stylesheet constructed on iframe cannot be used in the main Document",
-		"Stylesheets constructed on the main Document cannot be used in iframes",
-		"WPT harness completion"
+		"Stylesheets constructed on the main Document cannot be used in iframes"
 	],
 	"css/cssom/CSSStyleSheet-modify-after-removal.html": [
-		"Modify constructed sheet from removed iframe",
-		"Modify sheet from removed iframe"
+		"Modify constructed sheet from removed iframe"
 	],
 	"css/cssom/CSSStyleSheet-template-adoption.html": [
 		"WPT harness completion"
@@ -7619,8 +7435,12 @@
 		"getComputedStyle() returns computed value for calc(100% - 40px)"
 	],
 	"css/cssom/getComputedStyle-detached-subtree.html": [
-		"WPT harness completion",
-		"getComputedStyle returns no style for detached element"
+		"getComputedStyle returns no style for descendant outside the flat tree",
+		"getComputedStyle returns no style for detached element",
+		"getComputedStyle returns no style for element in non-rendered iframe (display: none)",
+		"getComputedStyle returns no style for element in non-rendered iframe (display: none) from iframe's window",
+		"getComputedStyle returns no style for element outside the flat tree",
+		"getComputedStyle returns no style for shadow tree outside of flattened tree"
 	],
 	"css/cssom/getComputedStyle-mutations.html": [
 		"Replacing an attribute updates the computed style"
@@ -7653,8 +7473,7 @@
 		"style attribute: {}color: red; z-index: 1"
 	],
 	"css/cssom/style-attr-update-across-documents.html": [
-		"Changing the style of a node that switched documents works",
-		"WPT harness completion"
+		"Changing the style of a node that switched documents works"
 	],
 	"css/cssom/style-set-cssText.html": [
 		"sets only the valid properties for partially valid cssText"
@@ -7674,43 +7493,10 @@
 		"Test parsing '(resolution: calc(5x - 2x))' with matchMedia",
 		"Test parsing '(resolution: calc(6x / 2))' with matchMedia"
 	],
-	"css/mediaqueries/media-query-matches-in-iframe.html": [
-		"WPT harness completion",
-		"matchMedia('(aspect-ratio: 1/1)') should not receive a change event until update the rendering step of HTML5 event loop",
-		"matchMedia('(aspect-ratio: 1/1)') should receive a change event after resize event on the window but before a requestAnimationFrame callback is called",
-		"matchMedia('(aspect-ratio: 1/1)').matches should update immediately",
-		"matchMedia('(aspect-ratio: 1/2)').matches should update immediately",
-		"matchMedia('(height: 100px)').matches should update immediately",
-		"matchMedia('(max-aspect-ratio: 4/3)') should not receive a change event until update the rendering step of HTML5 event loop",
-		"matchMedia('(max-aspect-ratio: 4/3)') should receive a change event after resize event on the window but before a requestAnimationFrame callback is called",
-		"matchMedia('(max-aspect-ratio: 4/3)').matches should update immediately",
-		"matchMedia('(max-height: 150px)').matches should update immediately",
-		"matchMedia('(max-width: 150px)') should not receive a change event until update the rendering step of HTML5 event loop",
-		"matchMedia('(max-width: 150px)') should receive a change event after resize event on the window but before a requestAnimationFrame callback is called",
-		"matchMedia('(max-width: 150px)').matches should update immediately",
-		"matchMedia('(min-aspect-ratio: 3/4)').matches should update immediately",
-		"matchMedia('(min-aspect-ratio: 4/3)').matches should update immediately",
-		"matchMedia('(min-height: 150px)').matches should update immediately",
-		"matchMedia('(min-width: 150px)').matches should update immediately",
-		"matchMedia('(orientation: portrait)') should not receive a change event until update the rendering step of HTML5 event loop",
-		"matchMedia('(orientation: portrait)') should receive a change event after resize event on the window but before a requestAnimationFrame callback is called",
-		"matchMedia('(orientation: portrait)').matches should update immediately",
-		"matchMedia('(width: 100px)') should not receive a change event until update the rendering step of HTML5 event loop",
-		"matchMedia('(width: 100px)') should receive a change event after resize event on the window but before a requestAnimationFrame callback is called",
-		"matchMedia('(width: 100px)').matches should update immediately"
-	],
-	"css/mediaqueries/mq-dynamic-empty-children.html": [
-		"Dynamic evaluation of media queries works fine in presence of empty media rule",
-		"WPT harness completion"
-	],
 	"css/mediaqueries/relative-units-005.html": [
 		"ch unit in media queries should match initial font",
 		"ex unit in media queries should match initial font",
 		"ic unit in media queries should match initial font"
-	],
-	"css/mediaqueries/style-media-attribute-change-in-iframe.html": [
-		"Changing style media accounts for the new viewport dependency",
-		"WPT harness completion"
 	],
 	"css/mediaqueries/test_media_queries.html": [
 		"WPT harness completion"
@@ -7759,15 +7545,24 @@
 	],
 	"css/selectors/attribute-selectors/attribute-case/semantics.html": [
 		"@namespace x 'http://www.w3.org/XML/1998/namespace'; [x|lang='A'] /* sanity check (no match) */ <div {http://www.w3.org/XML/1998/namespace}lang=\"a\"> in standards mode",
+		"@namespace x 'http://www.w3.org/XML/1998/namespace'; [x|lang='A'] /* sanity check (no match) */ <div {http://www.w3.org/XML/1998/namespace}lang=\"a\"> in undefined",
 		"WPT harness completion",
 		"[*|lang='A'] /* sanity check (no match) */ <div {http://www.w3.org/XML/1998/namespace}lang=\"a\"> in standards mode",
+		"[*|lang='A'] /* sanity check (no match) */ <div {http://www.w3.org/XML/1998/namespace}lang=\"a\"> in undefined",
 		"[*|lang='A'] /* sanity check (no match) */ <div {http://www.w3.org/XML/1998/namespace}lang=\"a\"> with querySelector in standards mode",
+		"[*|lang='A'] /* sanity check (no match) */ <div {http://www.w3.org/XML/1998/namespace}lang=\"a\"> with querySelector in undefined",
 		"[*|lang='a'] /* sanity check (no match) */ <div {http://www.w3.org/XML/1998/namespace}lang=\"A\"> in standards mode",
+		"[*|lang='a'] /* sanity check (no match) */ <div {http://www.w3.org/XML/1998/namespace}lang=\"A\"> in undefined",
 		"[*|lang='a'] /* sanity check (no match) */ <div {http://www.w3.org/XML/1998/namespace}lang=\"A\"> with querySelector in standards mode",
+		"[*|lang='a'] /* sanity check (no match) */ <div {http://www.w3.org/XML/1998/namespace}lang=\"A\"> with querySelector in undefined",
 		"[foo='bar' i] <div FOO=\"bar\"> in standards mode",
+		"[foo='bar' i] <div FOO=\"bar\"> in undefined",
 		"[foo='bar' i] <div FOO=\"bar\"> with querySelector in standards mode",
+		"[foo='bar' i] <div FOO=\"bar\"> with querySelector in undefined",
 		"[foo='bar' s] <div FOO=\"bar\"> in standards mode",
-		"[foo='bar' s] <div FOO=\"bar\"> with querySelector in standards mode"
+		"[foo='bar' s] <div FOO=\"bar\"> in undefined",
+		"[foo='bar' s] <div FOO=\"bar\"> with querySelector in standards mode",
+		"[foo='bar' s] <div FOO=\"bar\"> with querySelector in undefined"
 	],
 	"css/selectors/attribute-selectors/attribute-case/syntax.html": [
 		"WPT harness completion"
