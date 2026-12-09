@@ -29,6 +29,7 @@
 import { getU8, getF64, setI32, divU } from './mem.zena';
 import { ENV, ENV_WIDTH, ENV_HEIGHT } from './layout.zena';
 import { atomAddr, atomLen } from './atoms.zena';
+import { seedWord } from './source-names.zena';
 import { UNITS } from './values-data.zena';
 import {
   V_NUM, V_MATH, V_KEYWORD, U_NONE, U_PERCENT, U_OTHER, U_PX, U_DEG, U_S, T_LENGTH, T_ANGLE, T_TIME, T_FREQ, T_RES,
@@ -765,13 +766,36 @@ function product(from: i32, flags: i32): i32 {
       }
     }
   }
-  // Keep the product, its numbers folded into one in front.
-  let out = nk;
-  if (numbers > 1) kidPush(mkNum(U_NONE, 0, factor));
+  // Keep the product, its numeric factors folded into one: the numbers and at most one dimension (or percentage) of a
+  // canonical unit multiply out, whatever else the product holds (2rad * pi * sibling-index() is 360deg *
+  // sibling-index()).
+  var dims = 0;
+  var dimLeaf = -1;
   i = flat;
   while (i < end) {
     let c = kids[i];
-    if (numbers <= 1 || !(isNum(c) && valSub(c) == U_NONE)) kidPush(c);
+    if (isNum(c) && valSub(c) != U_NONE && baseType(c) > 0) {
+      dims = dims + 1;
+      dimLeaf = c;
+    }
+    i = i + 1;
+  }
+  let foldDim = dims == 1 && numbers >= 1;
+  let out = nk;
+  if (foldDim) {
+    kidPush(mkNum(valSub(dimLeaf), valWord(dimLeaf, 1), factor * num(dimLeaf)));
+  } else if (numbers > 1) {
+    kidPush(mkNum(U_NONE, 0, factor));
+  }
+  i = flat;
+  while (i < end) {
+    let c = kids[i];
+    let isFactor = isNum(c) && valSub(c) == U_NONE;
+    if (foldDim) {
+      if (!isFactor && c != dimLeaf) kidPush(c);
+    } else if (numbers <= 1 || !isFactor) {
+      kidPush(c);
+    }
     i = i + 1;
   }
   let count = nk - out;
@@ -811,8 +835,9 @@ function minMax(op: i32, from: i32, flags: i32): i32 {
   var i = from;
   while (i < end) {
     let c = kids[i];
-    // A percentage may resolve against a negative basis, so it compares with nothing until it resolves.
-    if (isNum(c) && (valSub(c) != U_PERCENT || !cSpecified)) {
+    // A percentage may resolve against a negative basis (CSS Values 4 §10.9.1), so it compares with nothing, even at
+    // computed-value time.
+    if (isNum(c) && valSub(c) != U_PERCENT) {
       var seen = false;
       var k = out;
       while (k < nk) {
@@ -858,7 +883,7 @@ function clamp(from: i32, flags: i32): i32 {
     nk = from;
     return v;
   }
-  if (isNum(v) && (valSub(v) != U_PERCENT || !cSpecified) && (lo < 0 || (isNum(lo) && sameUnit(lo, v))) &&
+  if (isNum(v) && valSub(v) != U_PERCENT && (lo < 0 || (isNum(lo) && sameUnit(lo, v))) &&
     (hi < 0 || (isNum(hi) && sameUnit(hi, v)))) {
     var r = num(v);
     if (hi >= 0) r = pick(true, r, num(hi));
@@ -1027,24 +1052,44 @@ function fn(op: i32, from: i32, flags: i32): i32 {
     }
     r = rad * 180.0 / PI;
   } else if (op == M_POW) {
-    r = fpow(x, num(kids[from + 1]));
+    // NaN is infectious even for pow(NaN, 0) and pow(1, NaN), and a base of 1 or -1 under an infinite exponent is
+    // NaN (CSS Values 4 §10.5.1).
+    let y = num(kids[from + 1]);
+    if (isNaN(x) || isNaN(y) || (fabs(x) == 1.0 && isInf(y))) {
+      r = NAN;
+    } else {
+      r = fpow(x, y);
+    }
   } else if (op == M_SQRT) {
     r = fsqrt(x);
   } else if (op == M_EXP) {
     r = fexp(x);
   } else if (op == M_LOG) {
     r = flog(x);
-    if (n > 1) r = r / flog(num(kids[from + 1]));
+    if (n > 1) {
+      let b = num(kids[from + 1]);
+      // A base of 1 has no logarithm; log(1, B) is 0+.
+      if (b == 1.0) {
+        r = NAN;
+      } else {
+        r = r / flog(b);
+        if (x == 1.0) r = 0.0;
+      }
+    }
   } else if (op == M_HYPOT) {
     var big = 0.0;
+    var anyNaN = false;
     i = 0;
     while (i < n) {
       let v = fabs(num(kids[from + i]));
+      if (isNaN(v)) anyNaN = true;
       if (isInf(v)) big = v;
       if (!isInf(big) && v > big) big = v;
       i = i + 1;
     }
-    if (isInf(big) || big == 0.0) {
+    if (anyNaN) {
+      r = NAN;
+    } else if (isInf(big) || big == 0.0) {
       r = big;
     } else {
       var acc = 0.0;
@@ -1148,7 +1193,11 @@ function calcMix(off: i32, flags: i32): i32 {
       omitted = omitted + 1;
       wv[i] = -1.0;
     } else if (isOp(w, M_CALC)) {
+      // A weight is a percentage whatever the property does with percentages.
+      let outerPct = cPct;
+      cPct = 0;
       let inner = simplify(valWord(w, 2));
+      cPct = outerPct;
       wrec[i] = one(M_CALC, valFlags(w), inner);
       if (cSpecified || !isNum(inner) || valSub(inner) != U_PERCENT || isNaN(num(inner))) {
         known = false;
@@ -1291,6 +1340,11 @@ function baseOf(key: i32): f64 {
   }
   mixByte(0);
   if ((flags & RK_ELEMENT) != 0) mixInt(cNode);
+  // The random cache name includes the document (CSS Values 5 §9.4): the host's per-document seed stands for it.
+  mixInt(seedWord(0));
+  mixInt(seedWord(1));
+  mixInt(seedWord(2));
+  mixInt(seedWord(3));
   // MurmurHash3's finalizer.
   var h = hash;
   h = (h ^ (h >>> 16)) * -2048144789;

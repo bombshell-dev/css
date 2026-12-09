@@ -31,6 +31,7 @@ import {
 	serializeValue,
 } from './values.ts';
 import { blockify, computedCanonical, displayInsides, webkitDisplay } from './canonical.ts';
+import { resolvedCalcSize } from './calc-size.ts';
 import { computedShorthand } from './shorthands.ts';
 import { canonical, computed as computedRewrite, paletteMixText } from './text-values.ts';
 import type { Box } from './transforms.ts';
@@ -535,7 +536,7 @@ class Computed {
 		const physical = physicalKeywords(keyword('writing-mode'), keyword('direction'));
 		const mode = keyword('writing-mode');
 		const vertical = mode !== '' && mode !== 'horizontal-tb';
-		let canonicalV = computedValue(name, v);
+		let canonicalV = resolvedCalcSize(name, computedValue(name, v));
 		if (name === 'animation-duration') {
 			// Resolved `auto` is 0s whenever the used value is (CSS Animations 2 §4.1): a time-based animation, which a
 			// lone `animation-timeline: auto` makes every one.

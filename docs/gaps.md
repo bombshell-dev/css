@@ -71,6 +71,33 @@ viewport, math simplified, font-size, line-height, font-weight and border widths
 - Computed rules that aren't written yet: `background-position` keywords as percentages (`object-position` and the other `<position>` properties are
   done), `vertical-align`, and the property ranges that the grammar
   probe can't see (`span calc(-1)`).
+- Math functions leave percentages uncompared at computed-value time too (CSS Values 4 §10.9.1: a percentage may
+  resolve against a negative basis), so `min(1%, 2%)` stays as written and `margin-left: min(20%, max(10%, 15%))`
+  resolves only against a containing block's width. WPT's `*-computed` and `*-serialize` "used value" tests (the
+  `margin-left` ones with percentages: `calc-percentage-in-number-functions`, `minmax-*`, `round-mod-rem-computed`,
+  `signs-abs-computed`, `typed_arithmetic`, `calc-mix-*`, `progress-computed`) need that width, which the engine
+  doesn't have. `minmax-percentage-computed` used to pass only because both sides stayed unresolved text.
+- `calc-size()`: a box size's resolved value is its used value, so `src/cssom/calc-size.ts` resolves it in
+  `getComputedStyle` when no layout is needed (an `any` or px-length basis, or a calculation that doesn't use
+  `size`, and no percentage). Intrinsic bases, percentages and `auto` bases wait for layout (the rest of
+  `calc-size-width`, `-height`, `-flex-*`, `-replaced-element`, `-out-of-flow`, `-list-box`, `-table`, the box-sizing
+  files). `calc-size-typed-om` needs `computedStyleMap()` and CSSStyleValue, which no part of this repository has.
+- `@function` (CSS Functions and Mixins) isn't implemented: no parser, `--fn()` call or `result` descriptor.
+  `random-in-custom-function.tentative` (63) needs all of it: custom function rules, argument and local variable
+  scoping, a call in substitution, and a random cache name per call site.
+- `font-property-unit-cycles.tentative` expects font-relative units in `font-weight`, `font-stretch`, `font-style`,
+  `font-size-adjust` and the font settings to resolve against the parent, and a registered custom property used by
+  one of them to compute against the parent too. Properties and Values API §2.7.1 says only that a font-relative unit
+  in a registered property used by `font-size` is a cycle (the property is then invalid at computed-value time, as
+  the engine does); CSSWG issue 8169 is open, so those 60 stay.
+- `rotate(calc(infinity * 1deg))` is expected to compute as `rotate(0deg)` by `calc-infinity-nan-computed`; CSS Values 4
+  §10.9 censors an infinity to the largest finite value, which the engine does, and Transforms 2 says nothing more.
+- A product keeps one numeric factor: the numbers and at most one dimension of the product multiply out
+  (`calc(sibling-index() * 2rad * pi)` is `calc(360deg * sibling-index())`).
+- `pow()`, `hypot()` and `log()` follow CSS Values 4 §10.5.1: NaN is infectious (`pow(NaN, 0)`, `pow(1, NaN)`), a base
+  of 1 or -1 under an infinite exponent is NaN, `log(A, 1)` is NaN and `log(1, B)` is 0+.
+- `random()`'s base value is keyed by the document too (CSS Values 5 §9.4's random cache name names its `Document`):
+  each engine instance hashes its seed in. A `random()` of percentages (`random(10%, 30%)`)   bounds may resolve against a negative basis.
 - Math that needs layout or animation: `calc-size()` and `interpolate-size` resolve only at used-value time; the `ch`
   unit's line breaking (`line-break-ch-unit`) needs text layout; `random()` inside a color channel folds only when
   its arguments are numbers (percentages there stay unresolved).
