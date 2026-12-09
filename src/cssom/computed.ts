@@ -102,7 +102,7 @@ interface Context {
 }
 
 // Image functions whose arguments hold colors and images to resolve.
-const IMAGE_FUNCTIONS = /gradient$|^image$|^image-set$|cross-fade$/;
+const IMAGE_FUNCTIONS = /gradient$|^image$|^image-set$|cross-fade$|^drop-shadow$/;
 
 /** v with its colors resolved (CSS Color 4 "resolving color values"), including those inside image functions. */
 function resolveColors(v: Value, c: Context): Value {
@@ -496,7 +496,7 @@ class Computed {
 			return k?.kind === 'keyword' ? k.name : '';
 		};
 		const physical = physicalKeywords(keyword('writing-mode'), keyword('direction'));
-		const canonical = canonicalValue(name, v);
+		const canonical = canonicalValue(name, v, true);
 		if (name === 'transform-origin') return computedText(originValue(canonical, this.#box(values)));
 		if (name === 'perspective-origin' && canonical.kind === 'list') {
 			return computedText(positionOffsets(canonical, physical, this.#box(values)));
