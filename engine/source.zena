@@ -30,11 +30,15 @@
 //   N_DIRTY                                 D_* invalidation bits
 //   N_VALUE N_VLEN                          element: the form control value the host set (N_VLEN -1 for none)
 //   N_SHADOW                                element: its shadow root; shadow root: its host; otherwise -1
+//   N_SLOT                                  element or text: the slot it is manually assigned to (-1 for none);
+//                                           shadow root: 1 when its slot assignment is manual
+//   N_CSTATE N_CSLEN                        element: its custom states (CustomStateSet), NUL-separated
 //
 // Shadow trees (DOM §4.8): attachShadow gives an element a shadow root, a fragment (N_Q -1) that lives and dies with
 // its host and has no parent. The store's tree walks stay inside one tree, as the DOM's do; connectedness, dirty bits
 // and the change log treat the shadow root as its host's child, so a shadow tree under a connected host is connected.
-// Slot assignment isn't stored: matching derives it from slot names (DOM §4.2.2.3, named assignment).
+// Named slot assignment isn't stored: matching derives it from slot names (DOM §4.2.2.3). A shadow root whose slot
+// assignment is manual keeps each slottable's slot in N_SLOT, as slot.assign() sets it.
 //
 // Strings (data, ids, attribute values) live in R_NSTR as (offset, length), never shared. A replaced or freed string
 // becomes waste; a string that fits its old place is overwritten there. When waste passes half the arena, the next
@@ -50,9 +54,9 @@
 //
 // The change log tells a cascade what kind of change marked those bits, so it can apply a policy wider than the bits
 // (@bomb.sh/ui's style RFC: a change some selector depends on restyles the whole document). Writers that mark a
-// connected node log CHG_TREE (insert, remove, move), CHG_TEXT (data), the state bits that flipped (<< CHG_STATE_SHIFT)
-// and the name ids of attributes set or removed; release logs the freed ids, whose old records are void. changesReset
-// starts a new log.
+// connected node log CHG_TREE (insert, remove, move, slot assignment), CHG_TEXT (data), CHG_CUSTOM_STATE (custom
+// states), the state bits that flipped (stateChangesOf) and the name ids of attributes set or removed; release logs
+// the freed ids, whose old records are void. changesReset starts a new log.
 import { getI32, setI32, memMove, divU } from './mem.zena';
 import { regBase, regLen, regClear, regPush, fail } from './region.zena';
 import { IN_BASE, R_NODE, R_NATTR, R_NSTR, R_MOUT } from './layout.zena';
@@ -104,6 +108,19 @@ export let ST_INDETERMINATE: i32 = 4096;
 export let ST_DEFINED: i32 = 8192;
 // :user-valid and :user-invalid: the user interacted with the control.
 export let ST_USER_INTERACTED: i32 = 16384;
+// The media pseudo-classes (HTML §4.16.3): :playing (a media element whose paused attribute is false), :paused (true),
+// :seeking, :buffering, :stalled, :muted and :volume-locked.
+export let ST_PLAYING: i32 = 32768;
+export let ST_PAUSED: i32 = 65536;
+export let ST_SEEKING: i32 = 131072;
+export let ST_BUFFERING: i32 = 262144;
+export let ST_STALLED: i32 = 524288;
+export let ST_MUTED: i32 = 1048576;
+export let ST_VOLUME_LOCKED: i32 = 2097152;
+// :autofill: the user agent autofilled the control.
+export let ST_AUTOFILL: i32 = 4194304;
+// :picture-in-picture: the element is in picture-in-picture mode.
+export let ST_PICTURE_IN_PICTURE: i32 = 8388608;
 
 export let D_STYLE: i32 = 1;
 export let D_CHILD: i32 = 2;
@@ -119,13 +136,14 @@ export let CHG_TREE: i32 = 1;
 export let CHG_TEXT: i32 = 2;
 // Too many attribute names or freed ids to list: treat every attribute as changed and every record as void.
 export let CHG_OVERFLOW: i32 = 4;
-export let CHG_STATE_SHIFT: i32 = 8;
+// An element's custom states changed.
+export let CHG_CUSTOM_STATE: i32 = 8;
 
 // The status a writer fails with when given a node that isn't live, or asked for a tree the store doesn't allow (a
 // cycle, a child under a text node, a ref that isn't the parent's child).
 export let ST_NODE: i32 = 3;
 
-let NODE_SIZE: i32 = 80;
+let NODE_SIZE: i32 = 88;
 let N_PARENT: i32 = 0;
 let N_FIRST: i32 = 4;
 let N_LAST: i32 = 8;
@@ -145,6 +163,9 @@ let N_DIRTY: i32 = 60;
 let N_VALUE: i32 = 64;
 let N_VLEN: i32 = 68;
 let N_SHADOW: i32 = 72;
+let N_SLOT: i32 = 76;
+let N_CSTATE: i32 = 80;
+let N_CSLEN: i32 = 84;
 
 let ATTR_SIZE: i32 = 16;
 let A_Q: i32 = 0;
@@ -167,6 +188,7 @@ var attrRecs: i32 = 0;
 var attrWaste: i32 = 0;
 
 var changes: i32 = 0;
+var stateChanges: i32 = 0;
 let LOG_CAP: i32 = 64;
 var changedAttrs: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var nChangedAttrs: i32 = 0;
@@ -225,6 +247,7 @@ function compactStrings(): void {
     if (k == NK_PI || k == NK_DOCTYPE) moveString(id, N_STR, N_SLEN);
     if (k == NK_DOCTYPE) moveString(id, N_ATTR, N_ACAP);
     if (k == NK_ELEMENT && get(id, N_VLEN) >= 0) moveString(id, N_VALUE, N_VLEN);
+    if (k == NK_ELEMENT && get(id, N_CSLEN) > 0) moveString(id, N_CSTATE, N_CSLEN);
     if (k == NK_ELEMENT) {
       let count = get(id, N_NATTR);
       var i = 0;
@@ -526,6 +549,9 @@ function newNode(kind: i32): i32 {
   setI32(r + N_VALUE, 0);
   setI32(r + N_VLEN, -1);
   setI32(r + N_SHADOW, -1);
+  setI32(r + N_SLOT, -1);
+  setI32(r + N_CSTATE, 0);
+  setI32(r + N_CSLEN, 0);
   return id;
 }
 
@@ -543,6 +569,7 @@ function freeNode(id: i32): void {
     }
     attrWaste = attrWaste + get(id, N_ACAP);
     if (get(id, N_VLEN) > 0) strWaste = strWaste + get(id, N_VLEN);
+    strWaste = strWaste + get(id, N_CSLEN);
     let content = get(id, N_DATA);
     if (content >= 0) freeSubtree(content);
     let sr = get(id, N_SHADOW);
@@ -559,6 +586,8 @@ function freeNode(id: i32): void {
   setI32(r + N_DIRTY, 0);
   setI32(r + N_SHADOW, -1);
   setI32(r + N_VLEN, -1);
+  setI32(r + N_SLOT, -1);
+  setI32(r + N_CSLEN, 0);
   setI32(r + N_DATA, freeHead);
   freeHead = id;
   live = live - 1;
@@ -942,7 +971,58 @@ export function setState(node: i32, bits: i32): void {
   let old = get(node, N_STATE);
   if (old == bits) return;
   put(node, N_STATE, bits);
-  if (touch(node)) changes = changes | ((old ^ bits) << CHG_STATE_SHIFT);
+  if (touch(node)) stateChanges = stateChanges | (old ^ bits);
+}
+
+// Sets element el's custom states (its CustomStateSet, for :state()) to dataLen input bytes at dataOff: the states,
+// each followed by a NUL. Marks el Style and logs CHG_CUSTOM_STATE.
+export function setCustomStates(el: i32, dataOff: i32, dataLen: i32): void {
+  needKind(el, NK_ELEMENT);
+  replaceString(el, N_CSTATE, N_CSLEN, dataOff, dataLen);
+  if (touch(el)) changes = changes | CHG_CUSTOM_STATE;
+}
+
+// Sets shadow root sr's slot assignment: manual (slot.assign() decides, N_SLOT) or named. Marks the shadow tree and
+// the host's children.
+export function setSlotAssignment(sr: i32, manual: boolean): void {
+  need(sr);
+  if (!isShadowRoot(sr)) fail(ST_NODE);
+  var v = -1;
+  if (manual) v = 1;
+  if (get(sr, N_SLOT) == v) return;
+  put(sr, N_SLOT, v);
+  slotsChanged(get(sr, N_SHADOW));
+}
+
+// Assigns slottable node (an element or text node) to slot (an element; -1 for none), as slot.assign() does for a
+// shadow root whose slot assignment is manual. It counts only while node is a child of the host and slot is in the
+// host's shadow tree (DOM §4.2.2.3). Marks node and its old and new slots.
+export function setManualSlot(node: i32, slot: i32): void {
+  need(node);
+  let k = get(node, N_KIND);
+  if (k != NK_ELEMENT && k != NK_TEXT) fail(ST_NODE);
+  if (slot >= 0) needKind(slot, NK_ELEMENT);
+  let old = get(node, N_SLOT);
+  if (old == slot) return;
+  put(node, N_SLOT, slot);
+  var hit = touch(node);
+  if (old >= 0 && isLive(old) && touch(old)) hit = true;
+  if (slot >= 0 && touch(slot)) hit = true;
+  if (hit) changes = changes | CHG_TREE;
+}
+
+// Marks what slot assignment under host can change: its children and its shadow tree.
+function slotsChanged(host: i32): void {
+  if (host < 0 || !connected(host)) return;
+  var c = get(host, N_FIRST);
+  while (c >= 0) {
+    markStyle(c);
+    c = get(c, N_NEXT);
+  }
+  let sr = get(host, N_SHADOW);
+  if (sr >= 0) markSubtree(sr);
+  orUp(host, D_CHILD);
+  changes = changes | CHG_TREE;
 }
 
 // Sets D_* bits on a connected node: D_STYLE adds D_CHILD up the ancestors, D_CHILD and D_BUILD go up themselves.
@@ -968,9 +1048,14 @@ export function storeCompact(): void {
 
 // ---- The change log ----
 
-// CHG_* flags, and the state bits that flipped << CHG_STATE_SHIFT, since changesReset.
+// CHG_* flags since changesReset.
 export function changesOf(): i32 {
   return changes;
+}
+
+// The ST_* bits that flipped on connected elements since changesReset.
+export function stateChangesOf(): i32 {
+  return stateChanges;
 }
 
 // The name ids of the attributes set or removed on connected elements since changesReset (the local name for an
@@ -994,6 +1079,7 @@ export function freedId(i: i32): i32 {
 
 export function changesReset(): void {
   changes = 0;
+  stateChanges = 0;
   nChangedAttrs = 0;
   nFreed = 0;
 }
@@ -1092,6 +1178,25 @@ export function nsUriOf(el: i32): i32 {
 export function shadowRootOf(el: i32): i32 {
   if (get(el, N_KIND) != NK_ELEMENT) return -1;
   return get(el, N_SHADOW);
+}
+
+// Whether shadow root sr's slot assignment is manual.
+export function manualSlots(sr: i32): boolean {
+  return get(sr, N_SLOT) == 1;
+}
+
+// The slot node is manually assigned to, -1 for none. Whether it counts is the matcher's question.
+export function manualSlotOf(node: i32): i32 {
+  return get(node, N_SLOT);
+}
+
+// Element el's custom states, each followed by a NUL: the address and the byte count.
+export function customStatesAddr(el: i32): i32 {
+  return regBase(R_NSTR) + get(el, N_CSTATE);
+}
+
+export function customStatesLen(el: i32): i32 {
+  return get(el, N_CSLEN);
 }
 
 export function hostOf(root: i32): i32 {

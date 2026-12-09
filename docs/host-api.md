@@ -59,7 +59,13 @@ call, because a DOM's `style` attribute and its `element.style` are the same sta
   `createDoctype`, `createProcessingInstruction`, `templateContents`, `insert`, `remove`, `moveChildren`,
   `appendText`, `addAttributes`, `setQuirksMode`.
 - the DOM's mutations: `insert` moves an attached node, `setAttribute`, `removeAttribute`, `setData`, `setState`
-  (user-action state as `State` bits) and `release` (frees a detached subtree's ids).
+  (user-action, form, media, autofill and picture-in-picture state as `State` bits) and `release` (frees a detached
+  subtree's ids).
+- `setCustomStates(el, states)`: a custom element's CustomStateSet, which `:state()` reads. A state holding NUL is
+  left out.
+- `setSlotAssignment(root, 'named' | 'manual')` and `assignSlot(node, slot | null)`: a shadow root's slot assignment
+  mode and, in manual mode, the slot a host child is assigned to (`attachShadow({ slotAssignment })` and
+  `HTMLSlotElement.assign()`).
 - the dirty bits of ui's rendering RFC: `dirty(node)`, `markDirty(node, bits)` and `clearDirty(node, bits)`, with
   `Dirty.Style`, `Dirty.ChildStyle` and `Dirty.Build`.
 - `doc.tree.source`, a `TreeSource<number>` that html's serializer reads.

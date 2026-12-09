@@ -6,16 +6,18 @@
 // (setValue); everything else derives from the tree.
 import { getU8 } from './mem.zena';
 import {
-  NK_DOCUMENT, NK_FRAGMENT, NK_ELEMENT, NK_TEXT, NS_HTML, ST_CHECKED_SET, ST_CHECKED, ST_INDETERMINATE,
+  NK_DOCUMENT, NK_FRAGMENT, NK_ELEMENT, NK_TEXT, NS_HTML, NS_SVG, ST_CHECKED_SET, ST_CHECKED, ST_INDETERMINATE,
   parentOf, firstChild, nextSibling, kindOf, qOf, stateOf, dataAddr, dataLen, attrCount, attrQ, attrNameAddr,
   attrNameLen, attrValueAddr, attrValueLen, hasValue, valueAddr, valueLen, hostOf, shadowRootOf, nameAddr, nameLen,
+  isLive, manualSlots, manualSlotOf,
 } from './source.zena';
 import { nameHasUpper } from './source-names.zena';
 import {
   HA_A, HA_AREA, HA_TYPE, HA_CHECKED, HA_SELECTED, HA_INPUT, HA_OPTION, HA_LANG, HA_XML_LANG, HA_DIR, HA_BDI,
   HA_SCRIPT, HA_STYLE, HA_TEXTAREA, HA_H1, HA_H6, HA_BUTTON, HA_SELECT, HA_FIELDSET, HA_LEGEND, HA_OPTGROUP,
   HA_DISABLED, HA_READONLY, HA_REQUIRED, HA_PLACEHOLDER, HA_VALUE, HA_FORM, HA_DETAILS, HA_DIALOG, HA_OPEN,
-  HA_CONTENTEDITABLE, HA_PROGRESS, HA_NAME, HA_SLOT, HA_MULTIPLE, HA_MIN, HA_MAX, HA_HREF,
+  HA_CONTENTEDITABLE, HA_PROGRESS, HA_NAME, HA_SLOT, HA_MULTIPLE, HA_MIN, HA_MAX, HA_HREF, HA_DATALIST, HA_HR,
+  HA_XLINK_HREF,
 } from './source-atoms.zena';
 
 // ---- Bytes ----
@@ -179,12 +181,14 @@ function attrIs(el: i32, i: i32, s: String): boolean {
 // ---- Shadow trees and slots ----
 
 // The slot that slottable n (an element or text node whose parent is a shadow host) is assigned to, or -1 (DOM's
-// find a slot, named assignment): the first slot in tree order in the host's shadow tree whose name is n's slot name.
+// find a slot). Named assignment: the first slot in tree order in the host's shadow tree whose name is n's slot name.
+// Manual assignment: the slot slot.assign() gave n, while that slot is in the host's shadow tree.
 export function assignedSlot(n: i32): i32 {
   let host = parentOf(n);
   if (!isElement(host)) return -1;
   let sr = shadowRootOf(host);
   if (sr < 0) return -1;
+  if (manualSlots(sr)) return manualSlot(n, sr);
   var np = 0;
   var nn = 0;
   if (kindOf(n) == NK_ELEMENT) {
@@ -211,6 +215,99 @@ export function assignedSlot(n: i32): i32 {
     c = following(c, sr);
   }
   return -1;
+}
+
+function manualSlot(n: i32, sr: i32): i32 {
+  let k = kindOf(n);
+  if (k != NK_ELEMENT && k != NK_TEXT) return -1;
+  let slot = manualSlotOf(n);
+  if (slot < 0 || !isLive(slot) || !isElement(slot) || !isA(slot, HA_SLOT) || treeRoot(slot) != sr) return -1;
+  return slot;
+}
+
+// ---- Shadow parts (CSS Shadow Parts §4) ----
+
+// Whether the whitespace-separated list of n bytes at p holds the m bytes at q, compared exactly.
+function hasToken(p: i32, n: i32, q: i32, m: i32): boolean {
+  var i = 0;
+  while (i < n) {
+    while (i < n && isSpace(getU8(p + i))) i = i + 1;
+    let start = i;
+    while (i < n && !isSpace(getU8(p + i))) i = i + 1;
+    if (i > start && eq(p + start, i - start, q, m, false)) return true;
+  }
+  return false;
+}
+
+// Whether element el is in shadow root sr's part element map under the part name of m bytes at q: el is in sr's tree
+// and its part attribute names it, or el is in the shadow tree of a host in sr's tree (at any depth) that forwards
+// one of el's names under it through exportparts.
+export function inPartMap(el: i32, sr: i32, q: i32, m: i32): boolean {
+  let t = treeRoot(el);
+  if (t == sr) {
+    let a = findAttrNamed(el, 'part');
+    return a >= 0 && hasToken(attrValueAddr(el, a), attrValueLen(el, a), q, m);
+  }
+  var h = hostOf(t);
+  while (h >= 0 && treeRoot(h) != sr) h = hostOf(treeRoot(h));
+  if (h < 0) return false;
+  return forwards(el, h, q, m);
+}
+
+// One part mapping (CSS Shadow Parts §4.2, parsing exportparts), set by partMapping: the inner name's bytes, then
+// the outer one's.
+var mapIn: i32 = 0;
+var mapInLen: i32 = 0;
+var mapOut: i32 = 0;
+var mapOutLen: i32 = 0;
+
+function nameByte(c: i32): boolean {
+  return !isSpace(c) && c != 58;
+}
+
+// Parses the bytes [p, e) as a part mapping, `name` or `inner : outer`, into mapIn and mapOut. False for an error.
+function partMapping(p: i32, e: i32): boolean {
+  var i = p;
+  while (i < e && isSpace(getU8(i))) i = i + 1;
+  let first = i;
+  while (i < e && nameByte(getU8(i))) i = i + 1;
+  if (i == first) return false;
+  mapIn = first;
+  mapInLen = i - first;
+  mapOut = first;
+  mapOutLen = i - first;
+  while (i < e && isSpace(getU8(i))) i = i + 1;
+  if (i == e) return true;
+  if (getU8(i) != 58) return false;
+  i = i + 1;
+  while (i < e && isSpace(getU8(i))) i = i + 1;
+  let second = i;
+  while (i < e && nameByte(getU8(i))) i = i + 1;
+  if (i == second) return false;
+  mapOut = second;
+  mapOutLen = i - second;
+  while (i < e && isSpace(getU8(i))) i = i + 1;
+  return i == e;
+}
+
+// Whether host h forwards, through its exportparts attribute, a name under the outer name of m bytes at q that el
+// has in h's shadow root's part element map.
+function forwards(el: i32, h: i32, q: i32, m: i32): boolean {
+  let a = findAttrNamed(h, 'exportparts');
+  let inner = shadowRootOf(h);
+  if (a < 0 || inner < 0) return false;
+  let p = attrValueAddr(h, a);
+  let e = p + attrValueLen(h, a);
+  var i = p;
+  while (i <= e) {
+    let start = i;
+    while (i < e && getU8(i) != 44) i = i + 1;
+    if (partMapping(start, i) && eq(mapOut, mapOutLen, q, m, false) && inPartMap(el, inner, mapIn, mapInLen)) {
+      return true;
+    }
+    i = i + 1;
+  }
+  return false;
 }
 
 // The first node assigned to slot el, or -1.
@@ -626,10 +723,25 @@ export function headingLevel(el: i32): i32 {
 
 // ---- Links ----
 
+// XLink's attribute namespace (engine/source.zena).
+let ANS_XLINK: i32 = 1;
+
+// :any-link and :link: an HTML a or area with href (HTML §4.16.3), or an SVG a with href or xlink:href (SVG 2
+// §16.2).
 export function isLink(el: i32): boolean {
   let a = qOf(el);
-  return (a == HA_A || a == HA_AREA) && findAttr(el, HA_HREF, 'href') >= 0;
+  if (a == HA_A || a == HA_AREA) return findAttr(el, HA_HREF, 'href') >= 0;
+  if (a != (HA_A | (NS_SVG << 16))) return false;
+  if (findAttr(el, HA_HREF, 'href') >= 0) return true;
+  let count = attrCount(el);
+  var i = 0;
+  while (i < count) {
+    if (attrQ(el, i) == (HA_XLINK_HREF | (ANS_XLINK << 16))) return true;
+    i = i + 1;
+  }
+  return false;
 }
+
 
 // ---- Form controls (HTML §4.10, §4.16.3) ----
 
@@ -656,16 +768,34 @@ function inDisabledFieldset(el: i32): boolean {
   return false;
 }
 
+// Whether the nearest ancestor select of option or optgroup el is disabled (HTML §4.15.1): the first select among
+// its ancestors, where a datalist, hr or option ancestor before it means none.
+function selectDisabled(el: i32): boolean {
+  var c = parentOf(el);
+  while (isElement(c)) {
+    if (isHtml(c)) {
+      let q = qOf(c);
+      if (q == HA_SELECT) return disabledState(c) == 1;
+      if (q == HA_DATALIST || q == HA_HR || q == HA_OPTION) return false;
+    }
+    c = parentOf(c);
+  }
+  return false;
+}
+
 // Whether el is actually disabled (HTML §4.16.3 :disabled). -1 when el can't be disabled at all.
 function disabledState(el: i32): i32 {
   if (!isElement(el) || !isHtml(el)) return -1;
   let q = qOf(el);
-  if (q == HA_OPTGROUP) return if (has(el, HA_DISABLED, 'disabled')) 1 else 0;
+  if (q == HA_OPTGROUP) {
+    if (has(el, HA_DISABLED, 'disabled')) return 1;
+    return if (selectDisabled(el)) 1 else 0;
+  }
   if (q == HA_OPTION) {
     if (has(el, HA_DISABLED, 'disabled')) return 1;
     let p = parentOf(el);
     if (isElement(p) && isA(p, HA_OPTGROUP) && has(p, HA_DISABLED, 'disabled')) return 1;
-    return 0;
+    return if (selectDisabled(el)) 1 else 0;
   }
   if (!disablable(el)) return -1;
   if (has(el, HA_DISABLED, 'disabled')) return 1;

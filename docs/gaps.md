@@ -230,10 +230,13 @@ Left:
 Lower priority, because they are not properties or values:
 
 - At-rules skipped today: `@starting-style`, `@font-face`, `@keyframes`, `@page`.
-- Selectors the matcher doesn't support: media pseudo-classes (`:playing`, `:muted`, ...), `:autofill`, `:visited`
-  (never matches, by design), `:picture-in-picture`, `:state()`, `::cue`, XML
-  documents. Pseudo-elements match through `::slotted()` and `::part()` and compute on demand, but nothing renders
-  them, and `::first-line` / `::first-letter` don't inherit into their text. `:dir(auto)` approximates the bidi
-  algorithm with a strong-character scan. Slots assign by name only (no manual assignment).
+- Selectors the matcher doesn't support: `::cue`, `:xr-overlay`, XML documents. `:visited` never matches, by
+  design. The media pseudo-classes (`:playing`, `:muted`, ...), `:autofill`, `:picture-in-picture`, `:open`,
+  `:modal` and `:state()` read what the host reports (docs/host-api.md); the engine knows no media or form state.
+  Pseudo-elements match through `::slotted()` and `::part()` and compute on demand, but nothing renders them, and
+  `::first-line` / `::first-letter` don't inherit into their text. `:dir(auto)` approximates the bidi algorithm with
+  a strong-character scan.
+- `at-rule()` in `@supports` knows the at-rules by name. It doesn't check the context they're valid in, which the
+  spec's "within any context" doesn't need.
 - `@scope` rules with a `::slotted()` or `::part()` subject never match. A pseudo-element's scope proximity is its
   element's (the spec doesn't say).

@@ -35,8 +35,8 @@ import { ruleFlat, ruleContained } from './cascade-sheets.zena';
 import { ruleCondition, condKind, condRecord, condParent, FCK_CONTAINER } from './flatten.zena';
 import {
   containerName, containerNext, containerNeeds, containerStyleFirst, containerStyleNext, containerStyleText,
-  containerStyleResult, containerContext, containerUnits, evalContainer, NEED_WIDTH, NEED_HEIGHT, NEED_INLINE,
-  NEED_BLOCK, NEED_SCROLL,
+  containerStyleResult, containerContext, containerUnits, evalContainer, containerViewport, NEED_WIDTH, NEED_HEIGHT,
+  NEED_INLINE, NEED_BLOCK, NEED_SCROLL,
 } from './conditions.zena';
 import { orderPendingCount, orderPendingRule, orderPendingDrop } from './cascade-order.zena';
 import { styleQueryOn } from './cascade-var.zena';
@@ -353,6 +353,13 @@ export function containerUnitsBegin(el: i32): void {
 
 // Set when containerFilter evaluated a container condition for the element.
 export var containerRead: boolean = false;
+// Set when a container condition compared a size with a relative length (viewport units among them); the cascade
+// clears it.
+export var containerViewportRead: boolean = false;
+
+export function clearContainerViewportRead(): void {
+  containerViewportRead = false;
+}
 
 // Drops element el's pending rules whose @container conditions don't hold.
 export function containerFilter(el: i32): void {
@@ -421,5 +428,6 @@ function conditionResult(el: i32, c: i32): i32 {
   containerContext(containerWidth(q), containerHeight(q), vertical(q), rtl(q), scrollOf(q));
   unitSizes(q);
   containerUnits(fs, rfs, lh, rlh, uW, uH, uI, uB);
+  if (containerViewport(c)) containerViewportRead = true;
   return evalContainer(c);
 }

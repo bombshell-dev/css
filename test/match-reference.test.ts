@@ -384,6 +384,17 @@ describe('state and form pseudo-classes', () => {
 		expect(refMatches(just(pseudo(VISITED)), h('a', { href: 'x' }), ctx())).toBe(false);
 	});
 
+	it(':any-link matches an SVG a with href or xlink:href', () => {
+		const svgA = (attrs: RefAttr[]): RefElement => ({ ...h('a'), ns: 'svg', attrs });
+		expect(
+			refMatches(just(pseudo(ANY_LINK)), svgA([{ ns: 'none', name: 'href', value: '' }]), ctx()),
+		).toBe(true);
+		expect(
+			refMatches(just(pseudo(ANY_LINK)), svgA([{ ns: 'xlink', name: 'href', value: 'u' }]), ctx()),
+		).toBe(true);
+		expect(refMatches(just(pseudo(ANY_LINK)), svgA([]), ctx())).toBe(false);
+	});
+
 	it(':checked', () => {
 		const checked = (name: string, attrs: Record<string, string>) =>
 			refMatches(just(pseudo(CHECKED)), h(name, attrs), ctx());

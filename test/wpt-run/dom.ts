@@ -521,6 +521,7 @@ export class Node extends EventTargetBase {
 		doc._tree.insert(this._id, child._id, ref ? ref._id : null);
 		doc._mutated();
 		if (old !== this) child._inserted();
+		connectCustom(child);
 		return child;
 	}
 
@@ -1424,6 +1425,32 @@ export class Element extends Node {
 		return wrap.innerHTML;
 	}
 
+	insertAdjacentElement(position: string, element: Element): Element | null {
+		const parent = this.parentNode;
+		switch (String(position).toLowerCase()) {
+			case 'beforebegin':
+				if (!parent) return null;
+				parent.insertBefore(element, this);
+				return element;
+			case 'afterbegin':
+				this.insertBefore(element, this.firstChild);
+				return element;
+			case 'beforeend':
+				this.appendChild(element);
+				return element;
+			case 'afterend':
+				if (!parent) return null;
+				parent.insertBefore(element, this.nextSibling);
+				return element;
+			default:
+				throw new DOMException(`Invalid position ${position}`, 'SyntaxError');
+		}
+	}
+
+	insertAdjacentText(position: string, data: string): void {
+		this.insertAdjacentElement(position, this._doc.createTextNode(data) as unknown as Element);
+	}
+
 	insertAdjacentHTML(position: string, html: string): void {
 		const tmp = this._doc.createElement(this.parentElement?.localName ?? 'div');
 		tmp.innerHTML = html;
@@ -1665,6 +1692,7 @@ export class Element extends Node {
 		root._mode = mode;
 		root.delegatesFocus = Boolean(init.delegatesFocus);
 		root.slotAssignment = init.slotAssignment === 'manual' ? 'manual' : 'named';
+		if (root.slotAssignment === 'manual') this._doc._tree.setSlotAssignment(root._id, 'manual');
 		this._shadow = root;
 		this._doc._shadows.push(root);
 		this._doc._mutated();
@@ -1701,6 +1729,13 @@ export class Element extends Node {
 }
 
 export class HTMLElement extends Element {
+	/** @internal A custom element's constructor runs here: an upgrade constructs over the existing element. */
+	constructor() {
+		const upgraded = constructCustom(new.target);
+		if (upgraded) return upgraded as this;
+		super();
+	}
+
 	// Without layout, innerText is textContent; setting it doesn't turn newlines into <br>.
 	get innerText(): string {
 		return this.textContent ?? '';
@@ -2148,6 +2183,7 @@ function assignedSlotOf(n: Node): HTMLSlotElement | null {
 	const host = n.parentNode;
 	if (!(host instanceof Element) || !host._shadow) return null;
 	if (!(n instanceof Element) && !(n instanceof Text)) return null;
+	if (host._shadow.slotAssignment === 'manual') return manualSlotOf(n, host._shadow);
 	const name = n instanceof Element ? (n.getAttribute('slot') ?? '') : '';
 	return (
 		(host._shadow
@@ -2171,7 +2207,10 @@ export class HTMLSlotElement extends HTMLElement {
 	assignedNodes(options?: { flatten?: boolean }): Node[] {
 		const root = this.getRootNode();
 		if (!(root instanceof ShadowRoot)) return [];
-		const nodes = root.host._children().filter((c) => assignedSlotOf(c) === this);
+		const nodes =
+			root.slotAssignment === 'manual'
+				? manualAssignedNodes(this, root)
+				: root.host._children().filter((c) => assignedSlotOf(c) === this);
 		if (!options?.flatten) return nodes;
 		return nodes.flatMap((n) => (n instanceof HTMLSlotElement ? n.assignedNodes(options) : [n]));
 	}
@@ -2671,6 +2710,8 @@ export class Document extends Node {
 			case K_ELEMENT: {
 				const ns = this._tree.source.namespace(id);
 				const name = this._tree.source.name(id);
+				const custom = ns === HTML_NS ? definitionByName(this, name) : undefined;
+				if (custom) return wrapCustom(this, id, custom);
 				node = make(
 					ns === HTML_NS
 						? (HTML_CLASSES[name] ?? htmlInterfaces.HTMLElement!)
@@ -3046,7 +3087,10 @@ export class Document extends Node {
 		const local = this._html ? String(name).toLowerCase() : String(name);
 		if (!/^[A-Za-z][^\s/>\0]*$/.test(local))
 			throw new DOMException(`Invalid element name ${name}`, 'InvalidCharacterError');
-		return this._node(this._tree.createElement(local, this._html ? HTML_NS : null)) as HTMLElement;
+		const id = this._tree.createElement(local, this._html ? HTML_NS : null);
+		const state = initialState(local, this._html);
+		if (state) this._tree.setState(id, state);
+		return this._node(id) as HTMLElement;
 	}
 
 	createElementNS(ns: string | null, qualified: string): Element {
@@ -3380,4 +3424,522 @@ export class Window extends EventTargetBase {
 	override dispatchEvent(event: Event): boolean {
 		return dispatch(event, [this]);
 	}
+}
+
+// ---- Custom elements (HTML §4.13) ----
+// A registry per document. Defining a name upgrades the document's elements with it (shadow trees included): the
+// constructor runs with the element as `this`, the element is :defined (State.Defined), and connectedCallback runs
+// for a connected one. Elements created with a defined name are built by their constructor; connectedCallback runs
+// when one is inserted into the document. Customized built-ins and the other reactions aren't supported.
+
+interface CustomDefinition {
+	readonly name: string;
+	readonly ctor: CustomElementConstructor;
+}
+
+const customDefinitions = new WeakMap<Document, Map<string, CustomDefinition>>();
+const definedPromises = new WeakMap<
+	Document,
+	Map<string, { promise: Promise<unknown>; resolve(v: unknown): void }>
+>();
+/** The element an upgrade constructs over: HTMLElement's constructor returns it. */
+let upgrading: HTMLElement | null = null;
+
+function definitionByName(doc: Document, name: string): CustomDefinition | undefined {
+	return customDefinitions.get(doc)?.get(name);
+}
+
+function definitionByCtor(doc: Document, ctor: unknown): CustomDefinition | undefined {
+	for (const d of customDefinitions.get(doc)?.values() ?? []) if (d.ctor === ctor) return d;
+	return undefined;
+}
+
+/** HTMLElement's constructor: the element being upgraded, or null after preparing `new` of a defined element. */
+function constructCustom(target: unknown): HTMLElement | null {
+	const up = upgrading;
+	if (up) {
+		upgrading = null;
+		return up;
+	}
+	if (!pending) {
+		const doc = currentDocument();
+		const def = definitionByCtor(doc, target);
+		if (!def) throw new TypeError('Illegal constructor');
+		const id = doc._tree.createElement(def.name, HTML_NS);
+		doc._tree.setState(id, State.Defined);
+		pending = [doc, id];
+	}
+	return null;
+}
+
+/** Builds the wrapper of a new element with a defined name through its constructor, and marks it :defined. */
+function wrapCustom(doc: Document, id: number, def: CustomDefinition): Node {
+	pending = [doc, id];
+	const el = Reflect.construct(def.ctor, []) as unknown as HTMLElement;
+	el._setState(State.Defined, true);
+	return el;
+}
+
+/** Every element below root, shadow trees included, in tree order. */
+function shadowIncluding(root: Node): Element[] {
+	const out: Element[] = [];
+	const walk = (n: Node) => {
+		const sr = n instanceof Element ? n._shadow : null;
+		if (sr) walk(sr);
+		for (const c of n._children()) {
+			if (c instanceof Element) out.push(c);
+			walk(c);
+		}
+	};
+	walk(root);
+	return out;
+}
+
+function upgrade(doc: Document, el: Element, def: CustomDefinition): void {
+	if (el instanceof def.ctor) return;
+	Object.setPrototypeOf(el, def.ctor.prototype as object);
+	upgrading = el as HTMLElement;
+	try {
+		Reflect.construct(def.ctor, []);
+	} finally {
+		upgrading = null;
+	}
+	(el as HTMLElement)._setState(State.Defined, true);
+	if (el.isConnected) connected(el);
+}
+
+function connected(el: Element): void {
+	const cb = (el as { connectedCallback?: () => void }).connectedCallback;
+	if (typeof cb === 'function') cb.call(el);
+}
+
+/** Runs connectedCallback for the custom elements a node's insertion connected. */
+function connectCustom(node: Node): void {
+	const defs = customDefinitions.get(node._doc);
+	if (!defs || defs.size === 0 || !node.isConnected) return;
+	const all = node instanceof Element ? [node, ...shadowIncluding(node)] : shadowIncluding(node);
+	for (const el of all) {
+		const def = el.namespaceURI === HTML_NS ? defs.get(el.localName) : undefined;
+		if (def && el instanceof def.ctor) connected(el);
+	}
+}
+
+export class CustomElementRegistry {
+	readonly #doc: Document;
+
+	constructor(doc: Document) {
+		this.#doc = doc;
+	}
+
+	define(name: string, ctor: CustomElementConstructor): void {
+		const n = String(name);
+		if (typeof ctor !== 'function') throw new TypeError('The constructor is not a function');
+		if (!isCustomName(n))
+			throw new DOMException(`${n} is not a valid custom element name`, 'SyntaxError');
+		let defs = customDefinitions.get(this.#doc);
+		if (!defs) customDefinitions.set(this.#doc, (defs = new Map()));
+		if (defs.has(n)) throw new DOMException(`${n} is already defined`, 'NotSupportedError');
+		if (definitionByCtor(this.#doc, ctor))
+			throw new DOMException('The constructor is already defined', 'NotSupportedError');
+		const def = { name: n, ctor };
+		defs.set(n, def);
+		for (const el of shadowIncluding(this.#doc))
+			if (el.namespaceURI === HTML_NS && el.localName === n) upgrade(this.#doc, el, def);
+		definedPromises.get(this.#doc)?.get(n)?.resolve(ctor);
+	}
+
+	get(name: string): CustomElementConstructor | undefined {
+		return definitionByName(this.#doc, String(name))?.ctor;
+	}
+
+	getName(ctor: unknown): string | null {
+		return definitionByCtor(this.#doc, ctor)?.name ?? null;
+	}
+
+	whenDefined(name: string): Promise<unknown> {
+		const n = String(name);
+		if (!isCustomName(n))
+			return Promise.reject(
+				new DOMException(`${n} is not a valid custom element name`, 'SyntaxError'),
+			);
+		const def = definitionByName(this.#doc, n);
+		if (def) return Promise.resolve(def.ctor);
+		let map = definedPromises.get(this.#doc);
+		if (!map) definedPromises.set(this.#doc, (map = new Map()));
+		let entry = map.get(n);
+		if (!entry) {
+			let resolve!: (v: unknown) => void;
+			const promise = new Promise((r) => {
+				resolve = r;
+			});
+			entry = { promise, resolve };
+			map.set(n, entry);
+		}
+		return entry.promise;
+	}
+
+	upgrade(root: Node): void {
+		for (const el of [root, ...shadowIncluding(root)]) {
+			if (!(el instanceof Element) || el.namespaceURI !== HTML_NS) continue;
+			const def = definitionByName(this.#doc, el.localName);
+			if (def) upgrade(this.#doc, el, def);
+		}
+	}
+}
+
+const registries = new WeakMap<Document, CustomElementRegistry>();
+
+Object.defineProperty(Window.prototype, 'customElements', {
+	configurable: true,
+	get(this: Window): CustomElementRegistry {
+		let r = registries.get(this.document);
+		if (!r) registries.set(this.document, (r = new CustomElementRegistry(this.document)));
+		return r;
+	},
+});
+
+/** CustomStateSet: an element's custom states, which :state() matches (Tree.setCustomStates). */
+export class CustomStateSet {
+	readonly #el: Element;
+	readonly #set = new Set<string>();
+
+	constructor(el: Element) {
+		this.#el = el;
+	}
+
+	#sync(): void {
+		this.#el._doc._tree.setCustomStates(this.#el._id, this.#set);
+	}
+
+	add(value: string): this {
+		const v = String(value);
+		if (!this.#set.has(v)) {
+			this.#set.add(v);
+			this.#sync();
+		}
+		return this;
+	}
+
+	delete(value: string): boolean {
+		const had = this.#set.delete(String(value));
+		if (had) this.#sync();
+		return had;
+	}
+
+	has(value: string): boolean {
+		return this.#set.has(String(value));
+	}
+
+	clear(): void {
+		if (this.#set.size === 0) return;
+		this.#set.clear();
+		this.#sync();
+	}
+
+	get size(): number {
+		return this.#set.size;
+	}
+
+	forEach(cb: (value: string, key: string, set: CustomStateSet) => void, thisArg?: unknown): void {
+		this.#set.forEach((v) => cb.call(thisArg, v, v, this));
+	}
+
+	values(): IterableIterator<string> {
+		return this.#set.values();
+	}
+
+	keys(): IterableIterator<string> {
+		return this.#set.keys();
+	}
+
+	entries(): IterableIterator<[string, string]> {
+		return this.#set.entries();
+	}
+
+	[Symbol.iterator](): IterableIterator<string> {
+		return this.#set.values();
+	}
+}
+
+export class ElementInternals {
+	readonly #el: HTMLElement;
+	readonly states: CustomStateSet;
+
+	constructor(el: HTMLElement) {
+		this.#el = el;
+		this.states = new CustomStateSet(el);
+	}
+
+	get shadowRoot(): ShadowRoot | null {
+		return this.#el._shadow;
+	}
+}
+
+const internals = new WeakMap<Element, ElementInternals>();
+
+Object.defineProperty(HTMLElement.prototype, 'attachInternals', {
+	configurable: true,
+	writable: true,
+	value(this: HTMLElement): ElementInternals {
+		if (!isCustomName(this.localName))
+			throw new DOMException('attachInternals is only for custom elements', 'NotSupportedError');
+		if (internals.has(this))
+			throw new DOMException('Internals are already attached', 'NotSupportedError');
+		const i = new ElementInternals(this);
+		internals.set(this, i);
+		return i;
+	},
+});
+
+// ---- Manual slot assignment (DOM §4.2.2.3) ----
+// slot.assign() keeps each slottable's slot here and in the store (Tree.assignSlot); a shadow root attached with
+// slotAssignment: 'manual' tells the store too (Tree.setSlotAssignment).
+
+const manualSlot = new WeakMap<Node, HTMLSlotElement>();
+const manuallyAssigned = new WeakMap<HTMLSlotElement, Node[]>();
+
+/** The slot slottable n is manually assigned to, while that slot is in the shadow tree root. */
+function manualSlotOf(n: Node, root: ShadowRoot): HTMLSlotElement | null {
+	const slot = manualSlot.get(n);
+	return slot && slot.getRootNode() === root ? slot : null;
+}
+
+/** The nodes slot.assign() gave a slot that are children of its root's host, in the order given. */
+function manualAssignedNodes(slot: HTMLSlotElement, root: ShadowRoot): Node[] {
+	return (manuallyAssigned.get(slot) ?? []).filter((n) => n.parentNode === root.host);
+}
+
+function assignSlot(this: HTMLSlotElement, ...nodes: Node[]): void {
+	for (const n of nodes)
+		if (!(n instanceof Element) && !(n instanceof Text))
+			throw new TypeError('assign() takes elements and text nodes');
+	const tree = this._doc._tree;
+	for (const n of manuallyAssigned.get(this) ?? []) {
+		manualSlot.delete(n);
+		tree.assignSlot(n._id, -1);
+	}
+	const set: Node[] = [];
+	for (const n of nodes) {
+		if (set.includes(n)) continue;
+		const old = manualSlot.get(n);
+		if (old && old !== this)
+			manuallyAssigned.set(
+				old,
+				(manuallyAssigned.get(old) ?? []).filter((m) => m !== n),
+			);
+		manualSlot.set(n, this);
+		tree.assignSlot(n._id, this._id);
+		set.push(n);
+	}
+	manuallyAssigned.set(this, set);
+}
+
+Object.defineProperty(HTMLSlotElement.prototype, 'assign', {
+	configurable: true,
+	writable: true,
+	value: assignSlot,
+});
+
+// ---- Dialogs, details and media elements ----
+
+/** The dialog element (HTML §4.11.4): show() and showModal() open it, close() and requestClose() close it. */
+export class HTMLDialogElement extends HTMLElement {
+	returnValue = '';
+
+	get open(): boolean {
+		return this.hasAttribute('open');
+	}
+
+	set open(v: boolean) {
+		if (v) this.setAttribute('open', '');
+		else this.#closed(null);
+	}
+
+	show(): void {
+		if (this.open) return;
+		this.setAttribute('open', '');
+	}
+
+	showModal(): void {
+		const modal = (this._doc._x.nodeState(this._id) & State.Modal) !== 0;
+		if (this.open && modal) return;
+		if (this.open) throw new DOMException('The dialog is already open', 'InvalidStateError');
+		if (!this.isConnected)
+			throw new DOMException('The dialog is not connected', 'InvalidStateError');
+		this.setAttribute('open', '');
+		this._setState(State.Modal, true);
+	}
+
+	close(result?: string): void {
+		this.#closed(result ?? null);
+	}
+
+	requestClose(result?: string): void {
+		if (!this.open) return;
+		this.dispatchEvent(new Event('cancel', { cancelable: true }));
+		this.#closed(result ?? null);
+	}
+
+	#closed(result: string | null): void {
+		if (!this.open) return;
+		this.removeAttribute('open');
+		this._setState(State.Modal, false);
+		if (result !== null) this.returnValue = result;
+		setTimeout(() => this.dispatchEvent(new Event('close')), 0);
+	}
+}
+
+/** The details element's open attribute, reflected. */
+export class HTMLDetailsElement extends HTMLElement {
+	get open(): boolean {
+		return this.hasAttribute('open');
+	}
+
+	set open(v: boolean) {
+		if (v) this.setAttribute('open', '');
+		else this.removeAttribute('open');
+	}
+}
+
+/**
+ * A media element without media (HTML §4.8.11): setting src loads at once (loadedmetadata, loadeddata, canplay),
+ * play() and pause() switch the paused attribute, muted and currentTime set :muted and :seeking. Each change sets the
+ * store's state bits (State.Playing, Paused, Seeking, Muted); a media element starts paused (Document.createElement).
+ */
+export class HTMLMediaElement extends HTMLElement {
+	#paused = true;
+	#muted = false;
+	#time = 0;
+	#seeking = false;
+	#src = '';
+	volume = 1;
+	readyState = 0;
+
+	get src(): string {
+		return this.getAttribute('src') ?? '';
+	}
+
+	set src(v: string) {
+		this.setAttribute('src', v);
+		this.#load();
+	}
+
+	load(): void {
+		this.#load();
+	}
+
+	get currentSrc(): string {
+		return this.#src;
+	}
+
+	/** The media element load algorithm's resets: not seeking, at time 0, paused. */
+	#load(): void {
+		this.#src = this.src;
+		this.#time = 0;
+		if (this.#seeking) {
+			this.#seeking = false;
+			this._setState(State.Seeking, false);
+		}
+		if (!this.#paused) {
+			this.#paused = true;
+			this._setState(State.Playing, false);
+			this._setState(State.Paused, true);
+			setTimeout(() => this.dispatchEvent(new Event('pause')), 0);
+		}
+		if (!this.#src) return;
+		setTimeout(() => {
+			this.readyState = 4;
+			for (const type of ['loadedmetadata', 'loadeddata', 'canplay', 'canplaythrough'])
+				this.dispatchEvent(new Event(type));
+		}, 0);
+	}
+
+	get paused(): boolean {
+		return this.#paused;
+	}
+
+	play(): Promise<void> {
+		if (this.#paused) {
+			this.#paused = false;
+			this._setState(State.Paused, false);
+			this._setState(State.Playing, true);
+			setTimeout(() => {
+				this.dispatchEvent(new Event('play'));
+				this.dispatchEvent(new Event('playing'));
+			}, 0);
+		}
+		return Promise.resolve();
+	}
+
+	pause(): void {
+		if (this.#paused) return;
+		this.#paused = true;
+		this._setState(State.Playing, false);
+		this._setState(State.Paused, true);
+		setTimeout(() => this.dispatchEvent(new Event('pause')), 0);
+	}
+
+	get muted(): boolean {
+		return this.#muted;
+	}
+
+	set muted(v: boolean) {
+		this.#muted = Boolean(v);
+		this._setState(State.Muted, this.#muted);
+		setTimeout(() => this.dispatchEvent(new Event('volumechange')), 0);
+	}
+
+	get defaultMuted(): boolean {
+		return this.hasAttribute('muted');
+	}
+
+	set defaultMuted(v: boolean) {
+		if (v) this.setAttribute('muted', '');
+		else this.removeAttribute('muted');
+	}
+
+	get seeking(): boolean {
+		return this.#seeking;
+	}
+
+	get currentTime(): number {
+		return this.#time;
+	}
+
+	set currentTime(v: number) {
+		this.#time = Number(v);
+		this.#seeking = true;
+		this._setState(State.Seeking, true);
+		setTimeout(() => {
+			this.dispatchEvent(new Event('seeking'));
+			setTimeout(() => {
+				this.#seeking = false;
+				this._setState(State.Seeking, false);
+				this.dispatchEvent(new Event('timeupdate'));
+				this.dispatchEvent(new Event('seeked'));
+			}, 0);
+		}, 0);
+	}
+}
+
+export class HTMLVideoElement extends HTMLMediaElement {}
+export class HTMLAudioElement extends HTMLMediaElement {}
+
+Object.assign(htmlInterfaces, {
+	HTMLDialogElement,
+	HTMLDetailsElement,
+	HTMLMediaElement,
+	HTMLVideoElement,
+	HTMLAudioElement,
+});
+Object.assign(HTML_CLASSES, {
+	dialog: HTMLDialogElement,
+	details: HTMLDetailsElement,
+	video: HTMLVideoElement,
+	audio: HTMLAudioElement,
+});
+
+/** Whether a new element starts with state the host owns: a media element is paused. */
+function initialState(local: string, html: boolean): number {
+	return html && (local === 'video' || local === 'audio') ? State.Paused : 0;
 }

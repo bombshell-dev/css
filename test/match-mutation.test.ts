@@ -27,7 +27,6 @@ import type { List } from './selectors.ts';
 // engine/ruleindex.zena's DEP_* flags.
 const DEP_TREE = 4 | 8 | 16 | 32 | 64;
 const DEP_HAS = 64;
-const DEP_STATE_SHIFT = 8;
 
 // Selectors that match on something other than the element a change touches.
 const REACHING = [
@@ -276,7 +275,7 @@ class Run {
 			if (changed) touched.push(e);
 			e.state = bits;
 			tree.setState(this.id.get(e)!, bits);
-			return ((deps >> DEP_STATE_SHIFT) & changed) !== 0;
+			return (this.x.probeRiStateDeps() & changed) !== 0;
 		}
 		// op 10: text data, or moving children.
 		const texts = this.live.filter((n) => n.kind === 'text');

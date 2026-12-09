@@ -24,18 +24,20 @@ import {
   PS_POPOVER_OPEN, PS_ENABLED, PS_DISABLED, PS_READ_ONLY, PS_READ_WRITE, PS_PLACEHOLDER_SHOWN, PS_DEFAULT,
   PS_INDETERMINATE, PS_BLANK, PS_VALID, PS_INVALID, PS_IN_RANGE, PS_OUT_OF_RANGE, PS_REQUIRED, PS_OPTIONAL,
   PS_USER_VALID, PS_USER_INVALID, PS_DEFINED, PS_HOST_CONTEXT, PS_HEADING, PS_LANG, PS_DIR, PS_PART, PS_SLOTTED,
-  PS_HAS_SLOTTED, SS_B, argIsList,
+  PS_HAS_SLOTTED, PS_PLAYING, PS_PAUSED, PS_SEEKING, PS_BUFFERING, PS_STALLED, PS_MUTED, PS_VOLUME_LOCKED,
+  PS_AUTOFILL, PS_PICTURE_IN_PICTURE, PS_STATE, SS_B, argIsList,
 } from './selectors.zena';
 import { nameAddrOf, nameLenOf } from './source-names.zena';
 import {
   HA_CLASS, HA_ID, HA_HREF, HA_CHECKED, HA_SELECTED, HA_TYPE, HA_LANG, HA_DIR, HA_DISABLED, HA_READONLY,
   HA_REQUIRED, HA_PLACEHOLDER, HA_VALUE, HA_OPEN, HA_CONTENTEDITABLE, HA_MULTIPLE, HA_MIN, HA_MAX, HA_NAME, HA_SLOT,
-  HA_FORM,
+  HA_FORM, HA_XLINK_HREF,
 } from './source-atoms.zena';
 import {
   NK_ELEMENT, ST_HOVER, ST_ACTIVE, ST_FOCUS, ST_FOCUS_VISIBLE, ST_FOCUS_WITHIN, ST_TARGET, ST_MODAL,
   ST_POPOVER_OPEN, ST_FULLSCREEN, ST_PICKER_OPEN, ST_CHECKED_SET, ST_CHECKED, ST_INDETERMINATE, ST_DEFINED,
-  ST_USER_INTERACTED, kindOf, nameAddr, nameLen, attrValueAddr, attrValueLen,
+  ST_USER_INTERACTED, ST_PLAYING, ST_PAUSED, ST_SEEKING, ST_BUFFERING, ST_STALLED, ST_MUTED, ST_VOLUME_LOCKED,
+  ST_AUTOFILL, ST_PICTURE_IN_PICTURE, kindOf, nameAddr, nameLen, attrValueAddr, attrValueLen,
 } from './source.zena';
 import { matchesComplex, classAttr, idAttr } from './match.zena';
 
@@ -57,6 +59,8 @@ let KEY_TAG: i32 = 3;
 var entries: i32 = 0;
 // The DEP_* flags of the selectors added since riReset (the dependency summary, below).
 var deps: i32 = 0;
+// The ST_* bits they read.
+var stateDeps: i32 = 0;
 var buckets: i32 = 0;
 // Buckets the current lookup merges: each slot holds an entry index, the next one to take from that bucket.
 var cursors: FixedArray<i32> = new FixedArray<i32>(16, 0);
@@ -131,15 +135,34 @@ export function riReset(): void {
   regClear(R_RHASH);
   regClear(R_RDEP);
   deps = 0;
+  stateDeps = 0;
   entries = 0;
   buckets = 0;
   capacity = 0;
 }
 
+// Whether compound p's pseudo-element is ::part() or ::slotted(), whose compound before it matches another element
+// (the host, the slot) than the one the selector applies to.
+function crossesTrees(p: i32): boolean {
+  var s = p + SP_SIZE;
+  let e = s + w(p + SP_COUNT) * SS_SIZE;
+  while (s < e) {
+    let head = w(s);
+    if ((head & 255) == SK_PSEUDO_ELEMENT) {
+      let id = (head >> 16) & 0xffff;
+      return id == PS_PART || id == PS_SLOTTED;
+    }
+    s = s + SS_SIZE;
+  }
+  return false;
+}
+
 // The key of complex selector c: its subject compound's first ID, else first class, else type, else universal.
-// Simple selectors after a pseudo-element apply to the pseudo-element, so they don't count.
+// Simple selectors after a pseudo-element apply to the pseudo-element, so they don't count, and neither do those
+// before ::part() or ::slotted().
 function keyOf(c: i32): i32 {
   let p = w(c + SC_SUBJECT);
+  if (crossesTrees(p)) return KEY_UNIVERSAL;
   var s = p + SP_SIZE;
   let e = s + w(p + SP_COUNT) * SS_SIZE;
   var cls = -1;
@@ -315,7 +338,7 @@ export function riMatches(node: i32, scope: i32): i32 {
 //
 // What any indexed selector reads, for invalidation: a host that changes something no selector reads can skip it,
 // and one that changes something a selector reads escalates as its policy says (docs/tree-source.md). DEP_* flags
-// cover the structural features and the state bits (ST_* << DEP_STATE_SHIFT); attribute names are a bitmap over css's
+// cover the structural features, riStateDeps the state bits (ST_*); attribute names are a bitmap over css's
 // lowercase atoms in R_RDEP. Class and ID selectors count as reading the `class` and `id` attributes, :any-link and
 // :link `href`, and :checked `checked`, `selected` and `type`. The pseudo-classes the matcher derives from the tree
 // (:lang(), :dir(), the form ones, :heading()) read their attributes on other elements too, so they add DEP_TREE;
@@ -331,13 +354,14 @@ export let DEP_EMPTY: i32 = 16;
 // The + and ~ combinators, :has()'s relative ones included.
 export let DEP_SIBLING: i32 = 32;
 export let DEP_HAS: i32 = 64;
-export let DEP_STATE_SHIFT: i32 = 8;
 // A tree change can change what the selector matches anywhere (it reads ancestors, descendants or other elements).
 export let DEP_TREE: i32 = 128;
 // A text change (or a control's value) can change what it matches.
 export let DEP_TEXT: i32 = 1 << 24;
 // Any attribute change can change what it matches.
 export let DEP_ATTRS: i32 = 1 << 25;
+// :state(): a change of custom states can change what it matches.
+export let DEP_CUSTOM_STATE: i32 = 256;
 
 
 function depAttrAtom(a: i32): void {
@@ -360,11 +384,11 @@ function depName(htmlAtom: i32): void {
 }
 
 function depPseudo(id: i32): void {
-  if (id == PS_HOVER) deps = deps | (ST_HOVER << DEP_STATE_SHIFT);
-  if (id == PS_ACTIVE) deps = deps | (ST_ACTIVE << DEP_STATE_SHIFT);
-  if (id == PS_FOCUS) deps = deps | (ST_FOCUS << DEP_STATE_SHIFT);
-  if (id == PS_FOCUS_VISIBLE) deps = deps | (ST_FOCUS_VISIBLE << DEP_STATE_SHIFT);
-  if (id == PS_FOCUS_WITHIN) deps = deps | (ST_FOCUS_WITHIN << DEP_STATE_SHIFT);
+  if (id == PS_HOVER) stateDeps = stateDeps | ST_HOVER;
+  if (id == PS_ACTIVE) stateDeps = stateDeps | ST_ACTIVE;
+  if (id == PS_FOCUS) stateDeps = stateDeps | ST_FOCUS;
+  if (id == PS_FOCUS_VISIBLE) stateDeps = stateDeps | ST_FOCUS_VISIBLE;
+  if (id == PS_FOCUS_WITHIN) stateDeps = stateDeps | ST_FOCUS_WITHIN;
   if (id == PS_EMPTY) deps = deps | DEP_EMPTY;
   if (
     id == PS_FIRST_CHILD || id == PS_LAST_CHILD || id == PS_ONLY_CHILD || id == PS_FIRST_OF_TYPE ||
@@ -372,22 +396,36 @@ function depPseudo(id: i32): void {
   ) {
     deps = deps | DEP_EDGE;
   }
-  if (id == PS_ANY_LINK || id == PS_LINK) depName(HA_HREF);
+  if (id == PS_ANY_LINK || id == PS_LINK) {
+    depName(HA_HREF);
+    depName(HA_XLINK_HREF);
+  }
   if (id == PS_CHECKED) {
     depName(HA_CHECKED);
     depName(HA_SELECTED);
     depName(HA_TYPE);
-    deps = deps | DEP_TREE | ((ST_CHECKED_SET | ST_CHECKED) << DEP_STATE_SHIFT);
+    deps = deps | DEP_TREE;
+    stateDeps = stateDeps | ST_CHECKED_SET | ST_CHECKED;
   }
-  if (id == PS_TARGET || id == PS_TARGET_WITHIN) deps = deps | (ST_TARGET << DEP_STATE_SHIFT);
-  if (id == PS_MODAL) deps = deps | (ST_MODAL << DEP_STATE_SHIFT);
-  if (id == PS_FULLSCREEN) deps = deps | (ST_FULLSCREEN << DEP_STATE_SHIFT);
-  if (id == PS_POPOVER_OPEN) deps = deps | (ST_POPOVER_OPEN << DEP_STATE_SHIFT);
-  if (id == PS_DEFINED) deps = deps | (ST_DEFINED << DEP_STATE_SHIFT);
+  if (id == PS_TARGET || id == PS_TARGET_WITHIN) stateDeps = stateDeps | ST_TARGET;
+  if (id == PS_MODAL) stateDeps = stateDeps | ST_MODAL;
+  if (id == PS_FULLSCREEN) stateDeps = stateDeps | ST_FULLSCREEN;
+  if (id == PS_POPOVER_OPEN) stateDeps = stateDeps | ST_POPOVER_OPEN;
+  if (id == PS_DEFINED) stateDeps = stateDeps | ST_DEFINED;
+  if (id == PS_PLAYING) stateDeps = stateDeps | ST_PLAYING;
+  if (id == PS_PAUSED) stateDeps = stateDeps | ST_PAUSED;
+  if (id == PS_SEEKING) stateDeps = stateDeps | ST_SEEKING;
+  if (id == PS_BUFFERING) stateDeps = stateDeps | ST_BUFFERING;
+  if (id == PS_STALLED) stateDeps = stateDeps | ST_STALLED;
+  if (id == PS_MUTED) stateDeps = stateDeps | ST_MUTED;
+  if (id == PS_VOLUME_LOCKED) stateDeps = stateDeps | ST_VOLUME_LOCKED;
+  if (id == PS_AUTOFILL) stateDeps = stateDeps | ST_AUTOFILL;
+  if (id == PS_PICTURE_IN_PICTURE) stateDeps = stateDeps | ST_PICTURE_IN_PICTURE;
+  if (id == PS_STATE) deps = deps | DEP_CUSTOM_STATE;
   if (id == PS_OPEN || id == PS_CLOSED) {
     depName(HA_OPEN);
     depName(HA_TYPE);
-    deps = deps | (ST_PICKER_OPEN << DEP_STATE_SHIFT);
+    stateDeps = stateDeps | ST_PICKER_OPEN;
   }
   if (id == PS_LANG) {
     depName(HA_LANG);
@@ -423,7 +461,7 @@ function depPseudo(id: i32): void {
     depName(HA_FORM);
     depName(HA_SLOT);
     deps = deps | DEP_TREE | DEP_TEXT;
-    deps = deps | ((ST_CHECKED_SET | ST_CHECKED | ST_INDETERMINATE | ST_USER_INTERACTED) << DEP_STATE_SHIFT);
+    stateDeps = stateDeps | ST_CHECKED_SET | ST_CHECKED | ST_INDETERMINATE | ST_USER_INTERACTED;
   }
 }
 
@@ -478,6 +516,11 @@ function depList(list: i32): void {
 // The DEP_* flags of every selector added since riReset.
 export function riDeps(): i32 {
   return deps;
+}
+
+// The ST_* bits every selector added since riReset reads.
+export function riStateDeps(): i32 {
+  return stateDeps;
 }
 
 // Whether any indexed selector reads the attribute named by the n bytes at p (compared ASCII case-insensitively).

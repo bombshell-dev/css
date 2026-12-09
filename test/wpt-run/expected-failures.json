@@ -530,9 +530,6 @@
 	"css/css-conditional/container-queries/animation-nested-transition.html": [
 		"Animated container size triggers transition"
 	],
-	"css/css-conditional/container-queries/backdrop-invalidation.html": [
-		"Pseudo-element ::backdrop responds to container size changes"
-	],
 	"css/css-conditional/container-queries/column-spanner-in-container.html": [
 		"#spanner matching container with column-width 300px, getting column-span:all",
 		"Back to matching 300px and column-span:all",
@@ -556,12 +553,6 @@
 	],
 	"css/css-conditional/container-queries/container-longhand-animation-type.html": [
 		"Reference variable is applied"
-	],
-	"css/css-conditional/container-queries/container-name-computed.html": [
-		"Property container-name value '\\!escaped'"
-	],
-	"css/css-conditional/container-queries/container-name-parsing.html": [
-		"e.style['container-name'] = \"\\\\!escaped\" should set the property value"
 	],
 	"css/css-conditional/container-queries/container-name-tree-scoped.html": [
 		"WPT harness completion"
@@ -592,9 +583,6 @@
 	],
 	"css/css-conditional/container-queries/container-units-auto.html": [
 		"Resolving cqh against a auto height size container should be 0"
-	],
-	"css/css-conditional/container-queries/container-units-in-at-container-fallback.html": [
-		"Use small viewport size as fallback"
 	],
 	"css/css-conditional/container-queries/container-units-in-at-container.html": [
 		"cqb unit resolves against appropriate container (vertical writing-mode on container)",
@@ -753,8 +741,7 @@
 		"Originating element container for ::first-line",
 		"Originating element container for ::marker",
 		"Originating element container for outer ::first-letter",
-		"Originating element container for outer ::first-line",
-		"WPT harness completion"
+		"Originating element container for outer ::first-line"
 	],
 	"css/css-conditional/container-queries/pseudo-elements-004.html": [
 		"Color for ::after depending on container",
@@ -776,8 +763,7 @@
 		"Originating element container for ::first-line",
 		"Originating element container for ::marker",
 		"Originating element container for outer ::first-letter",
-		"Originating element container for outer ::first-line",
-		"WPT harness completion"
+		"Originating element container for outer ::first-line"
 	],
 	"css/css-conditional/container-queries/pseudo-elements-007.html": [
 		"font-size for ::after depending on container",
@@ -796,8 +782,7 @@
 		"Originating element container for ::first-line",
 		"Originating element container for ::marker",
 		"Originating element container for outer ::first-letter",
-		"Originating element container for outer ::first-line",
-		"WPT harness completion"
+		"Originating element container for outer ::first-line"
 	],
 	"css/css-conditional/container-queries/pseudo-elements-013.html": [
 		"Initial text-decoration-thickness for highlight pseudo",
@@ -806,11 +791,6 @@
 	],
 	"css/css-conditional/container-queries/query-container-name.html": [
 		"WPT harness completion"
-	],
-	"css/css-conditional/container-queries/query-evaluation-style.html": [
-		"style(0 < 3px)",
-		"style(0 = 0px)",
-		"style(0 >= 0px)"
 	],
 	"css/css-conditional/container-queries/query-style-color-powerless.html": [
 		"hsl() hues are powerless when the saturation is zero",
@@ -826,15 +806,9 @@
 		"Registered color with dark color-scheme and light-dark()",
 		"Registered color with light color-scheme and light-dark()"
 	],
-	"css/css-conditional/container-queries/scroll-state/container-type-scroll-state-computed.html": [
-		"Property container-type value 'scroll-state size'"
-	],
 	"css/css-conditional/container-queries/scroll-state/container-type-scroll-state-containment.html": [
 		"container-type:scroll-state does not apply size containment",
 		"container-type:scroll-state does not establish a formatting context"
-	],
-	"css/css-conditional/container-queries/scroll-state/container-type-scroll-state-parsing.html": [
-		"e.style['container-type'] = \"scroll-state inline-size\" should set the property value"
 	],
 	"css/css-conditional/container-queries/scroll-state/multiple-scroll-state-containers-comma-separated-queries.html": [
 		"Match the #combined outer container which is also a size container",
@@ -1084,12 +1058,6 @@
 	"css/css-conditional/container-queries/top-layer-dialog-container.html": [
 		"#dialog sized by viewport"
 	],
-	"css/css-conditional/container-queries/top-layer-dialog.html": [
-		"Modal dialog still has parent as query container while in top layer"
-	],
-	"css/css-conditional/container-queries/top-layer-nested-dialog.html": [
-		"Dialogs still not matching after showModal"
-	],
 	"css/css-conditional/container-queries/transition-scrollbars.html": [
 		"Scrollbars do not cause a transition of background-color"
 	],
@@ -1098,9 +1066,6 @@
 	],
 	"css/css-conditional/container-queries/var-evaluation.html": [
 		"inline-size with var-substitution"
-	],
-	"css/css-conditional/container-queries/viewport-units-dynamic.html": [
-		"CSS Container Queries Test: @container-dependent elements respond to viewport unit changes"
 	],
 	"css/css-conditional/idlharness.html": [
 		"WPT harness completion"
@@ -1113,21 +1078,6 @@
 		"selector() function accepts ::details-content followed by ::before",
 		"selector() function accepts ::details-content followed by ::first-line",
 		"selector() function accepts ::details-content followed by :lang()"
-	],
-	"css/css-conditional/js/supports-at-rule.html": [
-		"@supports at-rule",
-		"@supports at-rule 1",
-		"@supports at-rule 11",
-		"@supports at-rule 12",
-		"@supports at-rule 17",
-		"@supports at-rule 19",
-		"@supports at-rule 2",
-		"@supports at-rule 21",
-		"@supports at-rule 3",
-		"@supports at-rule 4",
-		"@supports at-rule 6",
-		"@supports at-rule 7",
-		"@supports at-rule 8"
 	],
 	"css/css-conditional/js/supports-conditionText.html": [
 		"conditionText getter for @supports (color : red) or ( color:blue )"
@@ -2684,9 +2634,6 @@
 	"css/css-shadow/has-slotted-functional-changing-004.tentative.html": [
 		"WPT harness completion"
 	],
-	"css/css-shadow/has-slotted-manual-assignment.html": [
-		"WPT harness completion"
-	],
 	"css/css-shadow/has-slotted-query-selector.html": [
 		"WPT harness completion"
 	],
@@ -2726,9 +2673,6 @@
 	"css/css-shadow/part/all-hosts.html": [
 		"WPT harness completion"
 	],
-	"css/css-shadow/part/both-part-and-exportparts.html": [
-		"::part() rules match elements having both @part and @exportparts"
-	],
 	"css/css-shadow/part/chaining-invalid-selector.html": [
 		"WPT harness completion"
 	],
@@ -2744,26 +2688,8 @@
 	"css/css-shadow/part/double-forward.html": [
 		"WPT harness completion"
 	],
-	"css/css-shadow/part/exportparts-multiple.html": [
-		"Forwarding part under multiple names should work"
-	],
-	"css/css-shadow/part/grouping-with-checked.html": [
-		"WPT harness completion"
-	],
-	"css/css-shadow/part/grouping-with-disabled.html": [
-		"WPT harness completion"
-	],
-	"css/css-shadow/part/host-part-001.html": [
-		":host::part works"
-	],
-	"css/css-shadow/part/host-part-002.html": [
-		":host::part has correct cascading behavior"
-	],
 	"css/css-shadow/part/host-part-003.html": [
 		"WPT harness completion"
-	],
-	"css/css-shadow/part/host-part-nesting.html": [
-		":host::part works in nesting"
 	],
 	"css/css-shadow/part/host-stylesheet.html": [
 		"WPT harness completion"
@@ -2801,9 +2727,6 @@
 	],
 	"css/css-shadow/part/multiple-parts.html": [
 		"WPT harness completion"
-	],
-	"css/css-shadow/part/multiple-scopes.html": [
-		"exported part selector matches from outer scope"
 	],
 	"css/css-shadow/part/part-mutation-pseudo.html": [
 		"WPT harness completion"
@@ -2844,17 +2767,6 @@
 	],
 	"css/css-shadow/part/simple.html": [
 		"WPT harness completion"
-	],
-	"css/css-shadow/shadow-host-style-sharing.html": [
-		":host with attribute selector should not share across different attributes",
-		":host with class selector should not share across different classes",
-		"Different CascadeData must block sharing despite being same element type",
-		"Same :host rules but different CascadeData should prevent sharing",
-		"Same :host rules but different inherited styles",
-		"Same CascadeData but different inline styles should not share"
-	],
-	"css/css-shadow/slotted-invalidation.html": [
-		"CSS Test: Style invalidation for ::slotted()"
 	],
 	"css/css-shadow/slotted-user-agent-part-invalidation.html": [
 		"CSS Test: Style invalidation for ::slotted() combined with user-agent pseudo-elements"
@@ -7601,12 +7513,6 @@
 		"Hovering inside a popover should not propagate :hover beyond the popover.",
 		"With nested top layer elements, :hover should stop at the innermost top layer boundary."
 	],
-	"css/selectors/invalidation/defined-in-has.html": [
-		"Test :has() invalidation with :defined pseudo-class"
-	],
-	"css/selectors/invalidation/defined.html": [
-		":defined selector is effective"
-	],
 	"css/selectors/invalidation/empty-pseudo-in-has-display-none.html": [
 		"Visible after inserting non-empty element into #child",
 		"Visible after inserting text into #child",
@@ -7633,9 +7539,6 @@
 	"css/selectors/invalidation/heading-pseudo-class-in-has-with-slot-reassignment.html": [
 		"WPT harness completion"
 	],
-	"css/selectors/invalidation/heading-pseudo-class-in-has.html": [
-		"WPT harness completion"
-	],
 	"css/selectors/invalidation/host-has-shadow-tree-element-at-nonsubject-position.html": [
 		"WPT harness completion"
 	],
@@ -7646,55 +7549,19 @@
 		"Descendant :hover and :hover:active when an ancestor class changes",
 		"WPT harness completion"
 	],
-	"css/selectors/invalidation/link-pseudo-class-in-has.html": [
-		":any-link & :link pseudo-class invalidation with an SVG link"
-	],
 	"css/selectors/invalidation/location-pseudo-classes-in-has.html": [
 		"CSS Selectors Invalidation: location pseudo classes in :has() argument"
-	],
-	"css/selectors/invalidation/media-pseudo-classes-in-has.html": [
-		"Test :muted pseudo-class",
-		"Test :playing pseudo-class",
-		"Test :seeking pseudo-class",
-		"WPT harness completion"
 	],
 	"css/selectors/invalidation/modal-pseudo-class-in-has.html": [
 		":modal pseudo-class invalidation with requestFullscreen + exitFullscreen",
 		":modal pseudo-class invalidation with requestFullscreen + remove",
-		":modal pseudo-class invalidation with showModal + close",
-		":modal pseudo-class invalidation with showModal + remove",
-		":modal pseudo-class is not active with dialog.show()",
 		"WPT harness completion"
 	],
 	"css/selectors/invalidation/open-pseudo-class-in-has.html": [
-		":open pseudo-class invalidation with details.open = true/false",
-		":open pseudo-class invalidation with dialog.open = true/false",
-		":open pseudo-class invalidation with dialog.show() + dialog.close()",
-		":open pseudo-class invalidation with dialog.show() + dialog.open = false",
-		":open pseudo-class invalidation with dialog.show() + dialog.requestClose()",
-		":open pseudo-class invalidation with dialog.showModal() + dialog.close()",
-		":open pseudo-class invalidation with dialog.showModal() + dialog.open = false",
-		":open pseudo-class invalidation with dialog.showModal() + dialog.requestClose()",
-		":open pseudo-class invalidation with select.showPicker()",
-		"WPT harness completion"
-	],
-	"css/selectors/invalidation/option-disabled-when-ancestor-changes.html": [
-		"optgroup :disabled and :has(optgroup:disabled) invalidate when ancestor fieldset disabled toggles",
-		"optgroup :disabled and :has(optgroup:disabled) invalidate when ancestor select disabled toggles",
-		"option :disabled and :has(option:disabled) invalidate when ancestor fieldset disabled toggles",
-		"option :disabled and :has(option:disabled) invalidate when ancestor select disabled toggles"
-	],
-	"css/selectors/invalidation/part-dir.html": [
-		"WPT harness completion"
-	],
-	"css/selectors/invalidation/part-lang.html": [
-		"WPT harness completion"
+		":open pseudo-class invalidation with select.showPicker()"
 	],
 	"css/selectors/invalidation/quirks-mode-stylesheet-dynamic-add-001.html": [
 		"Style should've changed to a green background"
-	],
-	"css/selectors/invalidation/state-in-has.html": [
-		"Test :has() invalidation with :state() pseudo-classes"
 	],
 	"css/selectors/invalidation/target-pseudo-in-has.html": [
 		"CSS Selectors Invalidation: :target pseudo-class in :has() argument"
@@ -7706,24 +7573,6 @@
 		":user-valid and :user-invalid should invalidate after user input.",
 		"WPT harness completion"
 	],
-	"css/selectors/media/media-playback-state-timing.html": [
-		"Test :playing and :paused timing with a media resource",
-		"Test :playing and :paused timing without media resource",
-		"Test :seeking timing when setting currentTime",
-		"WPT harness completion"
-	],
-	"css/selectors/media/media-playback-state.html": [
-		"Test :paused pseudo-class",
-		"Test :playing pseudo-class",
-		"Test :seeking pseudo-class",
-		"WPT harness completion"
-	],
-	"css/selectors/media/media-playing-paused-style-invalidation.html": [
-		"CSS invalidation fires for :paused when no :playing rule is present",
-		"CSS invalidation fires for :playing when no :paused rule is present",
-		"CSS invalidation fires for both :playing and :paused rules",
-		"WPT harness completion"
-	],
 	"css/selectors/media/sound-state.html": [
 		"WPT harness completion"
 	],
@@ -7732,8 +7581,6 @@
 		"Test that :modal matches the fullscreen element"
 	],
 	"css/selectors/open-pseudo.html": [
-		"The details element should support :open.",
-		"The dialog element should support :open.",
 		"The select element should support :open."
 	],
 	"css/selectors/quirks-mode-import.html": [

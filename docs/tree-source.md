@@ -85,9 +85,13 @@ attribute records), the next write compacts it, keeping every id and fixing ever
 
 A word per node holds the state bits the host owns: the user-action ones (hover 1, active 2, focus 4, focus-visible 8,
 focus-within 16), then target 32, modal 64, popover-open 128, fullscreen 256, picker-open 512, checked-set 1024,
-checked 2048, indeterminate 4096, defined 8192 and user-interacted 16384 (`State` in `src/tree-source.ts`;
+checked 2048, indeterminate 4096, defined 8192, user-interacted 16384, the media states (playing 32768, paused
+65536, seeking 131072, buffering 262144, stalled 524288, muted 1048576, volume-locked 2097152), autofill 4194304 and
+picture-in-picture 8388608 (`State` in `src/tree-source.ts`;
 `docs/contracts.md` says which pseudo-classes read them). The host sets each bit as it means it; the store derives
-nothing. A form control's current value is the host's too (`setValue`). Quirks mode is per document.
+nothing. A form control's current value is the host's too (`setValue`), and so are a custom element's states
+(`setCustomStates`, for `:state()`) and a shadow root's manual slot assignment (`setSlotAssignment`, `assignSlot`).
+Quirks mode is per document.
 
 ## Writes: TreeSink and the DOM
 

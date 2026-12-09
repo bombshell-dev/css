@@ -303,6 +303,10 @@ function matchPseudo(id: number, el: RefElement, ctx: RefContext): boolean {
 			return (el.state & 16) !== 0;
 		case 13:
 		case 14:
+			// HTML's a and area with an href; SVG 2's a with an href or xlink:href.
+			if (el.ns === 'svg' && el.name === 'a') {
+				return el.attrs.some((x) => x.name === 'href' && (x.ns === 'none' || x.ns === 'xlink'));
+			}
 			return (html('a') || html('area')) && findAttr(el, 'href') !== undefined;
 		case 43: {
 			if (html('option')) return findAttr(el, 'selected') !== undefined;
