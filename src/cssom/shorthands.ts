@@ -10,7 +10,7 @@ import { serializeIdent } from './serialize.ts';
 import { differentMapping } from './logical.ts';
 import { sameLonghand, serializeShorthand } from './shorthand-serialize.ts';
 import type { Parts } from './shorthand-serialize.ts';
-import { decodeValue, serializeValue } from './values.ts';
+import { decodeValue } from './values.ts';
 
 const WIDE = new Set(['initial', 'inherit', 'unset', 'revert', 'revert-layer']);
 const SYSTEM_SET = new Set([
