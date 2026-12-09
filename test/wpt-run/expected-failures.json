@@ -1131,7 +1131,6 @@
 	],
 	"css/css-cascade/duplicate-stylesheets.html": [
 		"A nested implicitly scoped rule keeps each sheet's own scope root",
-		"Duplicates in named layers cascade by layer order, not sheet order",
 		"Identical implicitly scoped sheets keep their own scope roots"
 	],
 	"css/css-cascade/idlharness.html": [
@@ -1175,21 +1174,8 @@
 	"css/css-cascade/inherit-initial.html": [
 		"overflow:inherit on root element should compute to 'visible'."
 	],
-	"css/css-cascade/layer-basic.html": [
-		"E2 Statement syntax",
-		"E3 Statement syntax",
-		"E4 Statement syntax"
-	],
 	"css/css-cascade/layer-cssom-insert-after-style.html": [
-		"Deleting a layer statement reorders existing layers",
-		"Inserting a dotted layer statement reorders existing sublayers",
-		"Inserting a layer block in a shadow tree reorders existing layers",
-		"Inserting a layer statement reorders existing layers",
-		"Inserting a multi-name layer statement in the same sheet reorders existing layers"
-	],
-	"css/css-cascade/layer-cssom-order-reverse-at-property.html": [
-		"Delete layer invalidates @property",
-		"Insert layer invalidates @property"
+		"Inserting a layer block in a shadow tree reorders existing layers"
 	],
 	"css/css-cascade/layer-cssom-order-reverse.html": [
 		"Delete layer invalidates @font-face",
@@ -1228,9 +1214,6 @@
 		"E1 Named imports establish layer even with network errors",
 		"WPT harness completion"
 	],
-	"css/css-cascade/layer-important.html": [
-		"D4 Same specificity, all !important"
-	],
 	"css/css-cascade/layer-keyframes-override.html": [
 		"@keyframes override between layers",
 		"@keyframes override update with appended sheet 1",
@@ -1247,12 +1230,6 @@
 		"C3 Reordering",
 		"C4 Reordering",
 		"WPT harness completion"
-	],
-	"css/css-cascade/layer-property-override.html": [
-		"@property override between layers",
-		"@property override update with appended sheet 1",
-		"@property override update with appended sheet 2",
-		"@property unlayered overrides layered"
 	],
 	"css/css-cascade/layer-rules-cssom.html": [
 		"Import into anonymous layer",
@@ -2262,9 +2239,7 @@
 	"css/css-conditional/container-queries/container-inner-at-rules.html": [
 		"@font-face is defined regardless of evaluation",
 		"@keyframes is defined regardless of evaluation",
-		"@layer order respected regardless of evaluation",
 		"@media works inside @container",
-		"@property is defined regardless of evaluation",
 		"@supports works inside @container"
 	],
 	"css/css-conditional/container-queries/container-inside-multicol-with-table.html": [
@@ -2374,14 +2349,6 @@
 	"css/css-conditional/container-queries/container-units-basic.html": [
 		"Container relative units",
 		"Container relative units in math functions"
-	],
-	"css/css-conditional/container-queries/container-units-computational-independence.html": [
-		"Container relative unit cqb is not computationally independent",
-		"Container relative unit cqh is not computationally independent",
-		"Container relative unit cqi is not computationally independent",
-		"Container relative unit cqmax is not computationally independent",
-		"Container relative unit cqmin is not computationally independent",
-		"Container relative unit cqw is not computationally independent"
 	],
 	"css/css-conditional/container-queries/container-units-content-box.html": [
 		"Container units are relative to the content box of the container",
@@ -3554,6 +3521,36 @@
 		"e.style['display'] = \"grid-lanes block\" should set the property value",
 		"e.style['display'] = \"grid-lanes inline\" should set the property value",
 		"e.style['display'] = \"inline grid-lanes\" should set the property value"
+	],
+	"css/css-env/env-fallback-substitution.html": [
+		"--comment substitutes the fallback without the preceding whitespace",
+		"A bare comma substitutes an empty fallback"
+	],
+	"css/css-env/env-parsing.html": [
+		"e.style['width'] = \"env(safe-area-inset-top () )\" should not set the property value",
+		"e.style['width'] = \"env(safe-area-inset-top ())\" should not set the property value",
+		"e.style['width'] = \"env(safe-area-inset-top (),)\" should not set the property value",
+		"e.style['width'] = \"env(safe-area-inset-top() )\" should not set the property value",
+		"e.style['width'] = \"env(safe-area-inset-top(),)\" should not set the property value"
+	],
+	"css/css-env/env-revert-rule.html": [
+		"The revert-rule works in an env() fallback"
+	],
+	"css/css-env/indexed-env.tentative.html": [
+		"CSS Environment variable value \"env(test -1, green)\" must not successfully parse",
+		"CSS Environment variable value \"env(test 0.1, green)\" must not successfully parse",
+		"CSS Environment variable value \"env(test1 10 20 test2, green)\" must not successfully parse",
+		"CSS Environment variable value \"env(test1 test2, green)\" must not successfully parse"
+	],
+	"css/css-env/seralization-round-tripping.tentative.html": [
+		"Test style seralization round tripping with CSS env vars"
+	],
+	"css/css-env/supports-script.tentative.html": [
+		"Test that CSS env vars work with CSS.supports"
+	],
+	"css/css-env/syntax.tentative.html": [
+		"background-color: env(10px) rgb(0, 128, 0)",
+		"background-color: env(env(test)) rgb(0, 128, 0)"
 	],
 	"css/css-flexbox/parsing/flex-basis-computed.html": [
 		"Property flex-basis value 'calc(10% + 0px)'"
@@ -8707,9 +8704,6 @@
 		"Bare declartaion in nested grouping rule can match pseudo-element",
 		"Nested declarations rule has top-level specificity behavior"
 	],
-	"css/css-nesting/nesting-layer.html": [
-		"@layer can be nested"
-	],
 	"css/css-nesting/nesting-revert-rule.html": [
 		"The revert-rule keyword can revert from a CSSNestedDeclarationsRule",
 		"The revert-rule keyword can revert to a CSSNestedDeclarationsRule",
@@ -8973,6 +8967,645 @@
 		"e.style['inset-block'] = \"auto auto\" should set the property value",
 		"e.style['inset-inline'] = \"100px 100px\" should set the property value",
 		"e.style['inset-inline'] = \"auto auto\" should set the property value"
+	],
+	"css/css-properties-values-api/animate-invalid.html": [
+		"Do not crash when animating to unresolved var()"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-angle-comma-list.html": [
+		"Animating a custom property of type <angle>#",
+		"Animating a custom property of type <angle># with a single keyframe",
+		"Animating a custom property of type <angle># with a single keyframe and additivity",
+		"Animating a custom property of type <angle># with additivity",
+		"Animating a custom property of type <angle># with different lengths is discrete",
+		"Animating a custom property of type <angle># with iterationComposite"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-angle-space-list.html": [
+		"Animating a custom property of type <angle>+",
+		"Animating a custom property of type <angle>+ with a single keyframe",
+		"Animating a custom property of type <angle>+ with a single keyframe and additivity",
+		"Animating a custom property of type <angle>+ with additivity",
+		"Animating a custom property of type <angle>+ with different lengths is discrete",
+		"Animating a custom property of type <angle>+ with iterationComposite"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-angle.html": [
+		"Animating a custom property of type <angle>",
+		"Animating a custom property of type <angle> with a single keyframe",
+		"Animating a custom property of type <angle> with a single keyframe and additivity",
+		"Animating a custom property of type <angle> with additivity",
+		"Animating a custom property of type <angle> with iterationComposite"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-color-comma-list.html": [
+		"Animating a custom property of type <color>#",
+		"Animating a custom property of type <color># with a single keyframe",
+		"Animating a custom property of type <color># with a single keyframe and additivity",
+		"Animating a custom property of type <color># with additivity",
+		"Animating a custom property of type <color># with different lengths is discrete",
+		"Animating a custom property of type <color># with iterationComposite"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-color-space-list.html": [
+		"Animating a custom property of type <color>+",
+		"Animating a custom property of type <color>+ with a single keyframe",
+		"Animating a custom property of type <color>+ with a single keyframe and additivity",
+		"Animating a custom property of type <color>+ with additivity",
+		"Animating a custom property of type <color>+ with different lengths is discrete",
+		"Animating a custom property of type <color>+ with iterationComposite"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-color.html": [
+		"Animating a custom property of type <color>",
+		"Animating a custom property of type <color> with a single keyframe",
+		"Animating a custom property of type <color> with a single keyframe and additivity",
+		"Animating a custom property of type <color> with additivity",
+		"Animating a custom property of type <color> with iterationComposite",
+		"Animating a custom property of type <color> with single keyframe and initialValue contrast-color()"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-custom-ident.html": [
+		"Animating a custom property of type <custom-ident> is discrete",
+		"Animating a custom property of type <custom-ident># is discrete",
+		"Animating a custom property of type <custom-ident>+ is discrete"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-image.html": [
+		"Animating a custom property of type <image> is discrete",
+		"Animating a custom property of type <image># is discrete",
+		"Animating a custom property of type <image>+ is discrete"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-inherited-used-by-standard-property.html": [
+		"Animating an inherited CSS variable on a parent is reflected on a standard property using that variable as a value on a child"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-integer-comma-list.html": [
+		"Animating a custom property of type <integer>#",
+		"Animating a custom property of type <integer># with a single keyframe",
+		"Animating a custom property of type <integer># with a single keyframe and additivity",
+		"Animating a custom property of type <integer># with additivity",
+		"Animating a custom property of type <integer># with different lengths is discrete",
+		"Animating a custom property of type <integer># with iterationComposite"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-integer-space-list.html": [
+		"Animating a custom property of type <integer>+",
+		"Animating a custom property of type <integer>+ with a single keyframe",
+		"Animating a custom property of type <integer>+ with a single keyframe and additivity",
+		"Animating a custom property of type <integer>+ with additivity",
+		"Animating a custom property of type <integer>+ with different lengths is discrete",
+		"Animating a custom property of type <integer>+ with iterationComposite"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-integer.html": [
+		"Animating a custom property of type <integer>",
+		"Animating a custom property of type <integer> with a single keyframe",
+		"Animating a custom property of type <integer> with a single keyframe and additivity",
+		"Animating a custom property of type <integer> with additivity",
+		"Animating a custom property of type <integer> with iterationComposite"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-length-comma-list.html": [
+		"Animating a custom property of type <length>#",
+		"Animating a custom property of type <length># with a single keyframe",
+		"Animating a custom property of type <length># with a single keyframe and additivity",
+		"Animating a custom property of type <length># with additivity",
+		"Animating a custom property of type <length># with different lengths is discrete",
+		"Animating a custom property of type <length># with iterationComposite"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-length-percentage-comma-list.html": [
+		"Animating a custom property of type <length-percentage>#",
+		"Animating a custom property of type <length-percentage># with a single keyframe",
+		"Animating a custom property of type <length-percentage># with a single keyframe and additivity",
+		"Animating a custom property of type <length-percentage># with additivity",
+		"Animating a custom property of type <length-percentage># with different lengths is discrete",
+		"Animating a custom property of type <length-percentage># with iterationComposite"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-length-percentage-space-list.html": [
+		"Animating a custom property of type <length-percentage>+",
+		"Animating a custom property of type <length-percentage>+ with a single keyframe",
+		"Animating a custom property of type <length-percentage>+ with a single keyframe and additivity",
+		"Animating a custom property of type <length-percentage>+ with additivity",
+		"Animating a custom property of type <length-percentage>+ with different lengths is discrete",
+		"Animating a custom property of type <length-percentage>+ with iterationComposite"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-length-percentage.html": [
+		"Animating a custom property of type <length-percentage>",
+		"Animating a custom property of type <length-percentage> with a single keyframe",
+		"Animating a custom property of type <length-percentage> with a single keyframe and additivity",
+		"Animating a custom property of type <length-percentage> with additivity",
+		"Animating a custom property of type <length-percentage> with iterationComposite"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-length-space-list.html": [
+		"Animating a custom property of type <length>+",
+		"Animating a custom property of type <length>+ with a single keyframe",
+		"Animating a custom property of type <length>+ with a single keyframe and additivity",
+		"Animating a custom property of type <length>+ with additivity",
+		"Animating a custom property of type <length>+ with different lengths is discrete",
+		"Animating a custom property of type <length>+ with iterationComposite"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-length.html": [
+		"Animating a custom property of type <length>",
+		"Animating a custom property of type <length> with a single keyframe",
+		"Animating a custom property of type <length> with a single keyframe and additivity",
+		"Animating a custom property of type <length> with additivity",
+		"Animating a custom property of type <length> with iterationComposite"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-list-type-mismatch.html": [
+		"Additive <transform-function># animation with dynamic underlying list length and value update",
+		"Additive animation of <number>+ when underlying value is <transform-list>",
+		"Additive animation of <transform-function> when underlying value is a multi-item <transform-list>",
+		"Additive animation of <transform-function># when underlying value is <length>#",
+		"Additive animation of <transform-function># when underlying value is none",
+		"Additive animation of <transform-list> when underlying value is <number>+",
+		"Animating a custom property allowing multiple list types with two mismatching types"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-non-inherited-used-by-standard-property.html": [
+		"Animating a non-inherited CSS variable is reflected on a standard property using that variable as a value"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-number-comma-list.html": [
+		"Animating a custom property of type <number>#",
+		"Animating a custom property of type <number># with a single keyframe",
+		"Animating a custom property of type <number># with a single keyframe and additivity",
+		"Animating a custom property of type <number># with additivity",
+		"Animating a custom property of type <number># with different lengths is discrete",
+		"Animating a custom property of type <number># with iterationComposite"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-number-space-list.html": [
+		"Animating a custom property of type <number>+",
+		"Animating a custom property of type <number>+ with a single keyframe",
+		"Animating a custom property of type <number>+ with a single keyframe and additivity",
+		"Animating a custom property of type <number>+ with additivity",
+		"Animating a custom property of type <number>+ with different lengths is discrete",
+		"Animating a custom property of type <number>+ with iterationComposite"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-number.html": [
+		"Animating a custom property of type <number>",
+		"Animating a custom property of type <number> with a single keyframe",
+		"Animating a custom property of type <number> with a single keyframe and additivity",
+		"Animating a custom property of type <number> with additivity",
+		"Animating a custom property of type <number> with iterationComposite"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-percentage-comma-list.html": [
+		"Animating a custom property of type <percentage>#",
+		"Animating a custom property of type <percentage># with a single keyframe",
+		"Animating a custom property of type <percentage># with a single keyframe and additivity",
+		"Animating a custom property of type <percentage># with additivity",
+		"Animating a custom property of type <percentage># with different lengths is discrete",
+		"Animating a custom property of type <percentage># with iterationComposite"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-percentage-space-list.html": [
+		"Animating a custom property of type <percentage>+",
+		"Animating a custom property of type <percentage>+ with a single keyframe",
+		"Animating a custom property of type <percentage>+ with a single keyframe and additivity",
+		"Animating a custom property of type <percentage>+ with additivity",
+		"Animating a custom property of type <percentage>+ with different lengths is discrete",
+		"Animating a custom property of type <percentage>+ with iterationComposite"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-percentage.html": [
+		"Animating a custom property of type <percentage>",
+		"Animating a custom property of type <percentage> with a single keyframe",
+		"Animating a custom property of type <percentage> with a single keyframe and additivity",
+		"Animating a custom property of type <percentage> with additivity",
+		"Animating a custom property of type <percentage> with iterationComposite"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-resolution-comma-list.html": [
+		"Animating a custom property of type <resolution>#",
+		"Animating a custom property of type <resolution># with a single keyframe",
+		"Animating a custom property of type <resolution># with a single keyframe and additivity",
+		"Animating a custom property of type <resolution># with additivity",
+		"Animating a custom property of type <resolution># with different lengths is discrete",
+		"Animating a custom property of type <resolution># with iterationComposite"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-resolution-space-list.html": [
+		"Animating a custom property of type <resolution>+",
+		"Animating a custom property of type <resolution>+ with a single keyframe",
+		"Animating a custom property of type <resolution>+ with a single keyframe and additivity",
+		"Animating a custom property of type <resolution>+ with additivity",
+		"Animating a custom property of type <resolution>+ with different lengths is discrete",
+		"Animating a custom property of type <resolution>+ with iterationComposite"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-resolution.html": [
+		"Animating a custom property of type <resolution>",
+		"Animating a custom property of type <resolution> with a single keyframe",
+		"Animating a custom property of type <resolution> with a single keyframe and additivity",
+		"Animating a custom property of type <resolution> with additivity",
+		"Animating a custom property of type <resolution> with iterationComposite"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-time-comma-list.html": [
+		"Animating a custom property of type <time>#",
+		"Animating a custom property of type <time># with a single keyframe",
+		"Animating a custom property of type <time># with a single keyframe and additivity",
+		"Animating a custom property of type <time># with additivity",
+		"Animating a custom property of type <time># with different lengths is discrete",
+		"Animating a custom property of type <time># with iterationComposite"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-time-space-list.html": [
+		"Animating a custom property of type <time>+",
+		"Animating a custom property of type <time>+ with a single keyframe",
+		"Animating a custom property of type <time>+ with a single keyframe and additivity",
+		"Animating a custom property of type <time>+ with additivity",
+		"Animating a custom property of type <time>+ with different lengths is discrete",
+		"Animating a custom property of type <time>+ with iterationComposite"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-time.html": [
+		"Animating a custom property of type <time>",
+		"Animating a custom property of type <time> with a single keyframe",
+		"Animating a custom property of type <time> with a single keyframe and additivity",
+		"Animating a custom property of type <time> with additivity",
+		"Animating a custom property of type <time> with iterationComposite"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-transform-function.html": [
+		"Animating a custom property of type <transform-function>",
+		"Animating a custom property of type <transform-function> with a single keyframe",
+		"Animating a custom property of type <transform-function> with a single keyframe and additivity",
+		"Animating a custom property of type <transform-function> with additivity",
+		"Animating a custom property of type <transform-function> with iterationComposite"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-transform-list-multiple-values.html": [
+		"Additive <transform-list> animation stacked on top of a discrete none animation",
+		"Additive <transform-list> animation stacked on top of a discrete var(--invalid, invalid) animation",
+		"Additive <transform-list> | none animation with dynamic underlying value update from none",
+		"Animating a custom property of type <transform-list> containing multiple values",
+		"Animating a custom property of type <transform-list> containing multiple values and with mismatching list lengths",
+		"Animating a custom property of type <transform-list> containing multiple values with a single keyframe",
+		"Animating a custom property of type <transform-list> containing multiple values with a single keyframe and additivity",
+		"Animating a custom property of type <transform-list> containing multiple values with additivity",
+		"Animating a custom property of type <transform-list> containing multiple values with iterationComposite",
+		"Animating a custom property of type <transform-list> | none with accumulation when underlying value is none",
+		"Animating a custom property of type <transform-list> | none with additivity when underlying value is none"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-transform-list-single-values.html": [
+		"Animating a custom property of type <transform-list> containing a single value",
+		"Animating a custom property of type <transform-list> containing a single value with a single keyframe",
+		"Animating a custom property of type <transform-list> containing a single value with a single keyframe and additivity",
+		"Animating a custom property of type <transform-list> containing a single value with additivity",
+		"Animating a custom property of type <transform-list> containing a single value with iterationComposite"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-transform-none.tentative.html": [
+		"Animating a custom property of type \"<transform-function>|none\" from \"none\" to <transform-function> value",
+		"Animating a custom property of type \"<transform-list>|none\" from \"none\" to <transform-list> value"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-url.html": [
+		"Animating a custom property of type <url> is discrete",
+		"Animating a custom property of type <url># is discrete",
+		"Animating a custom property of type <url>+ is discrete"
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-used-in-shorthand.html": [
+		"Animated custom property is applied in a shorthand property."
+	],
+	"css/css-properties-values-api/animation/custom-property-animation-with-zoom.html": [
+		"Animating a custom property of type <length> on a zoomed element",
+		"Animating a custom property of type <transform-function> on a zoomed element",
+		"Animating a custom property of type <transform-list> on a zoomed element"
+	],
+	"css/css-properties-values-api/animation/custom-property-transition-angle.html": [
+		"A custom property of type <angle> can yield a CSS Transition"
+	],
+	"css/css-properties-values-api/animation/custom-property-transition-color.html": [
+		"A custom property of type <color> can yield a CSS Transition"
+	],
+	"css/css-properties-values-api/animation/custom-property-transition-custom-ident.html": [
+		"A custom property of type <custom-ident> can yield a discrete CSS Transition"
+	],
+	"css/css-properties-values-api/animation/custom-property-transition-image.html": [
+		"A custom property of type <image> can yield a CSS Transition"
+	],
+	"css/css-properties-values-api/animation/custom-property-transition-inherited-used-by-standard-property.html": [
+		"Running a transition an inherited CSS variable is reflected on a standard property using that variable as a value"
+	],
+	"css/css-properties-values-api/animation/custom-property-transition-integer.html": [
+		"A custom property of type <integer> can yield a CSS Transition"
+	],
+	"css/css-properties-values-api/animation/custom-property-transition-length-percentage.html": [
+		"A custom property of type <length-percentage> can yield a CSS Transition"
+	],
+	"css/css-properties-values-api/animation/custom-property-transition-length.html": [
+		"A custom property of type <length> can yield a CSS Transition",
+		"The to value of a custom property to a random floating-point number can yield a CSS Transition"
+	],
+	"css/css-properties-values-api/animation/custom-property-transition-mismatched-inherited-property-numbers.html": [
+		"Using a single \"transition-property\" value set to a custom property and two \"transition-duration\" values correctly yields a CSS Transition when the transition properties are set on a parent and the child inherits."
+	],
+	"css/css-properties-values-api/animation/custom-property-transition-mismatched-list.html": [
+		"A custom property of type <angle># yields a discrete CSS Transition if the lists do not contain the same number of values",
+		"A custom property of type <angle>+ yields a discrete CSS Transition if the lists do not contain the same number of values",
+		"A custom property of type <color># yields a discrete CSS Transition if the lists do not contain the same number of values",
+		"A custom property of type <color>+ yields a discrete CSS Transition if the lists do not contain the same number of values",
+		"A custom property of type <custom-ident># yields a discrete CSS Transition if the lists do not contain the same number of values",
+		"A custom property of type <custom-ident>+ yields a discrete CSS Transition if the lists do not contain the same number of values",
+		"A custom property of type <image># yields a discrete CSS Transition if the lists do not contain the same number of values",
+		"A custom property of type <image>+ yields a discrete CSS Transition if the lists do not contain the same number of values",
+		"A custom property of type <integer># yields a discrete CSS Transition if the lists do not contain the same number of values",
+		"A custom property of type <integer>+ yields a discrete CSS Transition if the lists do not contain the same number of values",
+		"A custom property of type <length-percentage># yields a discrete CSS Transition if the lists do not contain the same number of values",
+		"A custom property of type <length-percentage>+ yields a discrete CSS Transition if the lists do not contain the same number of values",
+		"A custom property of type <length># yields a discrete CSS Transition if the lists do not contain the same number of values",
+		"A custom property of type <length>+ yields a discrete CSS Transition if the lists do not contain the same number of values",
+		"A custom property of type <number># yields a discrete CSS Transition if the lists do not contain the same number of values",
+		"A custom property of type <number>+ yields a discrete CSS Transition if the lists do not contain the same number of values",
+		"A custom property of type <percentage># yields a discrete CSS Transition if the lists do not contain the same number of values",
+		"A custom property of type <percentage>+ yields a discrete CSS Transition if the lists do not contain the same number of values",
+		"A custom property of type <resolution># yields a discrete CSS Transition if the lists do not contain the same number of values",
+		"A custom property of type <resolution>+ yields a discrete CSS Transition if the lists do not contain the same number of values",
+		"A custom property of type <time># yields a discrete CSS Transition if the lists do not contain the same number of values",
+		"A custom property of type <time>+ yields a discrete CSS Transition if the lists do not contain the same number of values",
+		"A custom property of type <url># yields a discrete CSS Transition if the lists do not contain the same number of values",
+		"A custom property of type <url>+ yields a discrete CSS Transition if the lists do not contain the same number of values"
+	],
+	"css/css-properties-values-api/animation/custom-property-transition-mismatched-property-numbers.html": [
+		"Using a single \"transition-property\" value set to a custom property and two \"transition-duration\" values correctly yields a CSS Transition."
+	],
+	"css/css-properties-values-api/animation/custom-property-transition-non-inherited-used-by-standard-property.html": [
+		"Running a transition a non-inherited CSS variable is reflected on a standard property using that variable as a value"
+	],
+	"css/css-properties-values-api/animation/custom-property-transition-number-percentage.html": [
+		"A custom property with <number>|<percentage> syntax should not transition between values of the different types"
+	],
+	"css/css-properties-values-api/animation/custom-property-transition-number.html": [
+		"A custom property of type <number> can yield a CSS Transition",
+		"The to value of a custom property to a random floating-point number can yield a CSS Transition"
+	],
+	"css/css-properties-values-api/animation/custom-property-transition-percentage.html": [
+		"A custom property of type <percentage> can yield a CSS Transition"
+	],
+	"css/css-properties-values-api/animation/custom-property-transition-property-all.html": [
+		"A custom property can yield a CSS Transition with transition-property: all"
+	],
+	"css/css-properties-values-api/animation/custom-property-transition-resolution.html": [
+		"A custom property of type <resolution> can yield a CSS Transition"
+	],
+	"css/css-properties-values-api/animation/custom-property-transition-time.html": [
+		"A custom property of type <time> can yield a CSS Transition"
+	],
+	"css/css-properties-values-api/animation/custom-property-transition-transform-function-box-size.tentative.html": [
+		"A custom property of type <transform-function> yields a CSS Transition using the mix function for a box size dependent matrix interpolation"
+	],
+	"css/css-properties-values-api/animation/custom-property-transition-transform-function-matrix.html": [
+		"A custom property of type <transform-function> can yield a CSS Transition between different function types"
+	],
+	"css/css-properties-values-api/animation/custom-property-transition-transform-function-none.tentative.html": [
+		"A custom property keyword none is not a <transform-function> value and is not interpolable with <transform-function> values"
+	],
+	"css/css-properties-values-api/animation/custom-property-transition-transform-function-to-list.html": [
+		"A custom property cannot yield a CSS Transition from <transform-function> to <transform-list>"
+	],
+	"css/css-properties-values-api/animation/custom-property-transition-transform-function.html": [
+		"A custom property of type <transform-function> can yield a CSS Transition"
+	],
+	"css/css-properties-values-api/animation/custom-property-transition-transform-list-box-size.tentative.html": [
+		"A custom property of type <transform-list> yields a CSS Transition using the mix function for a box size dependent matrix interpolation"
+	],
+	"css/css-properties-values-api/animation/custom-property-transition-transform-list-matrix.html": [
+		"A custom property of type <transform-list> can yield a CSS Transition between different function types"
+	],
+	"css/css-properties-values-api/animation/custom-property-transition-transform-list-none.tentative.html": [
+		"A custom property keyword none is not a <transform-list> value and is not interpolable with <transform-list> values"
+	],
+	"css/css-properties-values-api/animation/custom-property-transition-transform-list.html": [
+		"A custom property of type <transform-list> can yield a CSS Transition"
+	],
+	"css/css-properties-values-api/animation/custom-property-transition-url.html": [
+		"A custom property of type <url> can yield a discrete CSS Transition"
+	],
+	"css/css-properties-values-api/animation/registered-neutral-keyframe.html": [
+		"CSS Animations neutral keyframes on registered custom properties should produce the underlying value"
+	],
+	"css/css-properties-values-api/animation/registered-var-to-registered-animating.html": [
+		"Animated registered custom properties can var() reference other animated registered custom properties across separate Animations."
+	],
+	"css/css-properties-values-api/at-property-animation.html": [
+		"@keyframes picks up the latest @property in the document",
+		"@keyframes works with @property",
+		"CSS animation setting \"currentColor\" for a custom property on a keyframe is responsive to changing \"color\" on the parent.",
+		"CSS animation setting \"inherit\" for a custom property on a keyframe is responsive to changing that custom property on the parent.",
+		"JS-originated animation setting \"currentColor\" for a custom property on a keyframe is responsive to changing \"color\" on the parent.",
+		"JS-originated animation setting \"inherit\" for a custom property on a keyframe is responsive to changing that custom property on the parent.",
+		"No transition when removing @property rule",
+		"Ongoing animation matches new keyframes against the current registration",
+		"Ongoing animation picks up redeclared custom property",
+		"Ongoing animation picks up redeclared inherits flag",
+		"Ongoing animation picks up redeclared intial value",
+		"Ongoing animation picks up redeclared meaning of 'unset'",
+		"Ongoing transition reverts to its initial state",
+		"Registered properties referencing animated properties update correctly.",
+		"Transition triggered by initial value change",
+		"Transitioning from initial value",
+		"Transitioning from specified value",
+		"Unregistered properties referencing animated properties update correctly."
+	],
+	"css/css-properties-values-api/at-property-cssom.html": [
+		"CSSRule.type returns 0",
+		"Rule for --escape-syntax has expected cssText",
+		"Rule for --no-initial-universal-value has expected cssText",
+		"Rule for --no-initial-universal-value returns expected value for CSSPropertyRule.inherits",
+		"Rule for --no-initial-universal-value returns expected value for CSSPropertyRule.initialValue",
+		"Rule for --no-initial-universal-value returns expected value for CSSPropertyRule.name",
+		"Rule for --no-initial-universal-value returns expected value for CSSPropertyRule.syntax",
+		"Rule for --tab\ttab has expected cssText",
+		"Rule for --vALId has expected cssText",
+		"Rule for --vALId returns expected value for CSSPropertyRule.inherits",
+		"Rule for --vALId returns expected value for CSSPropertyRule.initialValue",
+		"Rule for --vALId returns expected value for CSSPropertyRule.name",
+		"Rule for --vALId returns expected value for CSSPropertyRule.syntax",
+		"Rule for --valid has expected cssText",
+		"Rule for --valid returns expected value for CSSPropertyRule.inherits",
+		"Rule for --valid returns expected value for CSSPropertyRule.initialValue",
+		"Rule for --valid returns expected value for CSSPropertyRule.name",
+		"Rule for --valid returns expected value for CSSPropertyRule.syntax",
+		"Rule for --valid-reverse has expected cssText",
+		"Rule for --valid-reverse returns expected value for CSSPropertyRule.inherits",
+		"Rule for --valid-reverse returns expected value for CSSPropertyRule.initialValue",
+		"Rule for --valid-reverse returns expected value for CSSPropertyRule.name",
+		"Rule for --valid-reverse returns expected value for CSSPropertyRule.syntax",
+		"Rule for --valid-universal has expected cssText",
+		"Rule for --valid-universal returns expected value for CSSPropertyRule.inherits",
+		"Rule for --valid-universal returns expected value for CSSPropertyRule.initialValue",
+		"Rule for --valid-universal returns expected value for CSSPropertyRule.name",
+		"Rule for --valid-universal returns expected value for CSSPropertyRule.syntax",
+		"Rule for --valid-whitespace has expected cssText",
+		"Rule for --valid-whitespace returns expected value for CSSPropertyRule.inherits",
+		"Rule for --valid-whitespace returns expected value for CSSPropertyRule.initialValue",
+		"Rule for --valid-whitespace returns expected value for CSSPropertyRule.name",
+		"Rule for --valid-whitespace returns expected value for CSSPropertyRule.syntax"
+	],
+	"css/css-properties-values-api/at-property-shadow.html": [
+		"WPT harness completion"
+	],
+	"css/css-properties-values-api/at-property-typedom.html": [
+		"Properties declared with @property reify correctly",
+		"Re-declaring a property with a different type affects reification"
+	],
+	"css/css-properties-values-api/at-property-viewport-units-dynamic.html": [
+		"@property: viewport units in initial value (dynamic)"
+	],
+	"css/css-properties-values-api/at-property-viewport-units.html": [
+		"10dvb is 20px",
+		"10dvh is 20px",
+		"10dvi is 40px",
+		"10dvmax is 40px",
+		"10dvmin is 20px",
+		"10dvw is 40px",
+		"10lvb is 20px",
+		"10lvh is 20px",
+		"10lvi is 40px",
+		"10lvmax is 40px",
+		"10lvmin is 20px",
+		"10lvw is 40px",
+		"10svb is 20px",
+		"10svh is 20px",
+		"10svi is 40px",
+		"10svmax is 40px",
+		"10svmin is 20px",
+		"10svw is 40px",
+		"10vb is 20px",
+		"10vh is 20px",
+		"10vi is 40px",
+		"10vmax is 40px",
+		"10vmin is 20px",
+		"10vw is 40px"
+	],
+	"css/css-properties-values-api/at-property.html": [
+		"Attribute 'inherits' returns expected value for [false]",
+		"Attribute 'inherits' returns expected value for [true]",
+		"Attribute 'initial-value' returns expected value for [10px]",
+		"Attribute 'initial-value' returns expected value for [foo(){}]",
+		"Attribute 'initial-value' returns expected value for [foo]",
+		"Attribute 'initial-value' returns expected value for [red]",
+		"Attribute 'initial-value' returns expected value for [rgb(1, 2, 3)]",
+		"Attribute 'syntax' returns expected value for [\"\t*\t\"]",
+		"Attribute 'syntax' returns expected value for [\" * \"]",
+		"Attribute 'syntax' returns expected value for [\"* \"]",
+		"Attribute 'syntax' returns expected value for [\"*\"]",
+		"Attribute 'syntax' returns expected value for [\"<color> | none\"]",
+		"Attribute 'syntax' returns expected value for [\"<color>\"]",
+		"Attribute 'syntax' returns expected value for [\"<color># | <image> | none\"]",
+		"Attribute 'syntax' returns expected value for [\"foo | <length>#\"]",
+		"Attribute 'syntax' returns expected value for [\"foo | bar | baz\"]",
+		"Attribute 'syntax' returns expected value for [\"notasyntax\"]",
+		"Attribute 'syntax' returns expected value for [\"red\"]",
+		"Non-universal registration are invalid without an initial value",
+		"Rule applied [*, foo(){}, false]",
+		"Rule not applied [<color>, green, undefined]",
+		"Rule not applied [<gandalf>, grey, false]"
+	],
+	"css/css-properties-values-api/determine-registration.html": [
+		"Invalid @property rule (missing inherits descriptor) does not overwrite previous valid rule",
+		"Invalid @property rule (missing initial-value) does not overwrite previous valid rule",
+		"Invalid @property rule (missing syntax) does not overwrite previous valid rule"
+	],
+	"css/css-properties-values-api/font-property-unit-cycles.tentative.html": [
+		"font-feature-settings calc() with cap uses parent cap",
+		"font-feature-settings calc() with ch uses parent ch",
+		"font-feature-settings calc() with em uses parent em",
+		"font-feature-settings calc() with ex uses parent ex",
+		"font-feature-settings calc() with ic uses parent ic",
+		"font-feature-settings calc() with registered custom property and cap uses parent cap",
+		"font-feature-settings calc() with registered custom property and ch uses parent ch",
+		"font-feature-settings calc() with registered custom property and em uses parent em",
+		"font-feature-settings calc() with registered custom property and ex uses parent ex",
+		"font-feature-settings calc() with registered custom property and ic uses parent ic",
+		"font-size calc() with registered custom property and cap uses parent cap",
+		"font-size calc() with registered custom property and ch uses parent ch",
+		"font-size calc() with registered custom property and em uses parent em",
+		"font-size calc() with registered custom property and ex uses parent ex",
+		"font-size calc() with registered custom property and ic uses parent ic",
+		"font-size-adjust calc() with cap uses parent cap",
+		"font-size-adjust calc() with ch uses parent ch",
+		"font-size-adjust calc() with em uses parent em",
+		"font-size-adjust calc() with ex uses parent ex",
+		"font-size-adjust calc() with ic uses parent ic",
+		"font-size-adjust calc() with registered custom property and cap uses parent cap",
+		"font-size-adjust calc() with registered custom property and ch uses parent ch",
+		"font-size-adjust calc() with registered custom property and em uses parent em",
+		"font-size-adjust calc() with registered custom property and ex uses parent ex",
+		"font-size-adjust calc() with registered custom property and ic uses parent ic",
+		"font-stretch calc() with cap uses parent cap",
+		"font-stretch calc() with ch uses parent ch",
+		"font-stretch calc() with em uses parent em",
+		"font-stretch calc() with ex uses parent ex",
+		"font-stretch calc() with ic uses parent ic",
+		"font-stretch calc() with registered custom property and cap uses parent cap",
+		"font-stretch calc() with registered custom property and ch uses parent ch",
+		"font-stretch calc() with registered custom property and em uses parent em",
+		"font-stretch calc() with registered custom property and ex uses parent ex",
+		"font-stretch calc() with registered custom property and ic uses parent ic",
+		"font-style calc() with cap uses parent cap",
+		"font-style calc() with ch uses parent ch",
+		"font-style calc() with em uses parent em",
+		"font-style calc() with ex uses parent ex",
+		"font-style calc() with ic uses parent ic",
+		"font-style calc() with registered custom property and cap uses parent cap",
+		"font-style calc() with registered custom property and ch uses parent ch",
+		"font-style calc() with registered custom property and em uses parent em",
+		"font-style calc() with registered custom property and ex uses parent ex",
+		"font-style calc() with registered custom property and ic uses parent ic",
+		"font-variation-settings calc() with cap uses parent cap",
+		"font-variation-settings calc() with ch uses parent ch",
+		"font-variation-settings calc() with em uses parent em",
+		"font-variation-settings calc() with ex uses parent ex",
+		"font-variation-settings calc() with ic uses parent ic",
+		"font-variation-settings calc() with registered custom property and cap uses parent cap",
+		"font-variation-settings calc() with registered custom property and ch uses parent ch",
+		"font-variation-settings calc() with registered custom property and em uses parent em",
+		"font-variation-settings calc() with registered custom property and ex uses parent ex",
+		"font-variation-settings calc() with registered custom property and ic uses parent ic",
+		"font-weight calc() with registered custom property and cap uses parent cap",
+		"font-weight calc() with registered custom property and ch uses parent ch",
+		"font-weight calc() with registered custom property and em uses parent em",
+		"font-weight calc() with registered custom property and ex uses parent ex",
+		"font-weight calc() with registered custom property and ic uses parent ic"
+	],
+	"css/css-properties-values-api/font-size-animation.html": [
+		"Animating font-size handled identically for standard and custom properties"
+	],
+	"css/css-properties-values-api/idlharness.html": [
+		"WPT harness completion"
+	],
+	"css/css-properties-values-api/initial-value-unit-arithmetic.html": [
+		"syntax:'<length>', initialValue:'calc(5px * 3px / 6px)' is valid"
+	],
+	"css/css-properties-values-api/registered-property-computation.html": [
+		"<color> values are computed correctly [color(from currentcolor srgb b g r)]",
+		"<color> values are computed correctly [color(from lime srgb g g g)]",
+		"<color> values are computed correctly [color(srgb 1 1 1 / calc(NaN))]",
+		"<color> values are computed correctly [color-mix(in srgb, black, white)]",
+		"<color> values are computed correctly [color-mix(in srgb, currentcolor 20%, #ffffff 20%)]",
+		"<color> values are computed correctly [color-mix(in srgb, currentcolor, #ffffff 70%)]",
+		"<color> values are computed correctly [color-mix(in srgb, currentcolor, red)]",
+		"<color> values are computed correctly [currentcolor]",
+		"<color> values are computed correctly [light-dark(currentcolor, red)]",
+		"<color> values are computed correctly [light-dark(lime, red)]"
+	],
+	"css/css-properties-values-api/registered-property-ident-function.html": [
+		"The ident() function is resolved in a registered custom property"
+	],
+	"css/css-properties-values-api/registered-property-initial.html": [
+		"Initial value for <url> correctly computed [url(a)]",
+		"Initial value for <url>+ correctly computed [url(a) url(a)]"
+	],
+	"css/css-properties-values-api/registered-property-revert.html": [
+		"Inherited registered custom property can be reverted in animation",
+		"Non-inherited registered custom property can be reverted in animation"
+	],
+	"css/css-properties-values-api/resolved-color-value.html": [
+		"Resolved <color> value with sibling-index()"
+	],
+	"css/css-properties-values-api/typedom.html": [
+		"Computed * is reified as CSSUnparsedValue",
+		"WPT harness completion"
+	],
+	"css/css-properties-values-api/url-resolution.html": [
+		"Multiple (registered) var reference resolve against respective sheets (URL function)",
+		"Multiple (registered) var reference resolve against respective sheets (URL token)",
+		"Registered UTF16BE-encoded var reference resolve against sheet (URL function)",
+		"Registered UTF16BE-encoded var reference resolve against sheet (URL token)",
+		"Registered inherited <url> resolves against sheet (Child node, URL function)",
+		"Registered inherited <url> resolves against sheet (Child node, URL token)",
+		"Registered inherited <url> resolves against sheet (URL function)",
+		"Registered inherited <url> resolves against sheet (URL token)",
+		"Registered non-inherited <url> resolves against sheet (URL function)",
+		"Registered non-inherited <url> resolves against sheet (URL token)",
+		"Registered property with registered var reference resolves against sheet of referenced property (URL function)",
+		"Registered property with registered var reference resolves against sheet of referenced property (URL token)",
+		"Registered property with unregistered var reference resolves against sheet (URL token)",
+		"Registered property with unregistered var reference resolves against sheet. (URL function)",
+		"Unregistered property resolves against document (URL function)",
+		"Unregistered property resolves against document (URL token)",
+		"Unregistered property with registered var reference resolves against sheet of referenced property (URL function)",
+		"Unregistered property with registered var reference resolves against sheet of referenced property (URL token)"
+	],
+	"css/css-properties-values-api/var-reference-registered-properties.html": [
+		"Invalid values for registered properties are serialized as the empty string"
 	],
 	"css/css-pseudo/parsing/highlight-pseudos-search-text.tentative.html": [
 		"\".a::search-text\" should be a valid selector",
@@ -10363,133 +10996,25 @@
 		"lh unit length should change with transitioning line-height"
 	],
 	"css/css-values/attr-all-types.html": [
-		"CSS Values and Units Test: attr 10",
-		"CSS Values and Units Test: attr 100",
-		"CSS Values and Units Test: attr 101",
-		"CSS Values and Units Test: attr 102",
-		"CSS Values and Units Test: attr 103",
-		"CSS Values and Units Test: attr 104",
-		"CSS Values and Units Test: attr 105",
-		"CSS Values and Units Test: attr 106",
-		"CSS Values and Units Test: attr 107",
-		"CSS Values and Units Test: attr 108",
-		"CSS Values and Units Test: attr 109",
-		"CSS Values and Units Test: attr 118",
-		"CSS Values and Units Test: attr 119",
-		"CSS Values and Units Test: attr 12",
-		"CSS Values and Units Test: attr 120",
-		"CSS Values and Units Test: attr 121",
-		"CSS Values and Units Test: attr 128",
-		"CSS Values and Units Test: attr 146",
-		"CSS Values and Units Test: attr 150",
-		"CSS Values and Units Test: attr 17",
-		"CSS Values and Units Test: attr 175",
-		"CSS Values and Units Test: attr 176",
-		"CSS Values and Units Test: attr 2",
-		"CSS Values and Units Test: attr 24",
-		"CSS Values and Units Test: attr 25",
-		"CSS Values and Units Test: attr 28",
-		"CSS Values and Units Test: attr 29",
-		"CSS Values and Units Test: attr 3",
-		"CSS Values and Units Test: attr 30",
-		"CSS Values and Units Test: attr 31",
-		"CSS Values and Units Test: attr 33",
-		"CSS Values and Units Test: attr 35",
-		"CSS Values and Units Test: attr 41",
-		"CSS Values and Units Test: attr 43",
-		"CSS Values and Units Test: attr 45",
-		"CSS Values and Units Test: attr 46",
-		"CSS Values and Units Test: attr 47",
-		"CSS Values and Units Test: attr 52",
-		"CSS Values and Units Test: attr 53",
 		"CSS Values and Units Test: attr 58",
 		"CSS Values and Units Test: attr 59",
 		"CSS Values and Units Test: attr 60",
-		"CSS Values and Units Test: attr 61",
-		"CSS Values and Units Test: attr 63",
-		"CSS Values and Units Test: attr 64",
-		"CSS Values and Units Test: attr 65",
-		"CSS Values and Units Test: attr 66",
-		"CSS Values and Units Test: attr 69",
-		"CSS Values and Units Test: attr 7",
-		"CSS Values and Units Test: attr 70",
-		"CSS Values and Units Test: attr 71",
-		"CSS Values and Units Test: attr 72",
-		"CSS Values and Units Test: attr 73",
-		"CSS Values and Units Test: attr 74",
-		"CSS Values and Units Test: attr 75",
-		"CSS Values and Units Test: attr 76",
-		"CSS Values and Units Test: attr 77",
-		"CSS Values and Units Test: attr 78",
-		"CSS Values and Units Test: attr 79",
-		"CSS Values and Units Test: attr 8",
-		"CSS Values and Units Test: attr 82",
-		"CSS Values and Units Test: attr 83",
-		"CSS Values and Units Test: attr 84",
-		"CSS Values and Units Test: attr 85",
-		"CSS Values and Units Test: attr 86",
-		"CSS Values and Units Test: attr 87",
-		"CSS Values and Units Test: attr 88",
-		"CSS Values and Units Test: attr 89",
-		"CSS Values and Units Test: attr 9",
-		"CSS Values and Units Test: attr 90",
-		"CSS Values and Units Test: attr 91",
-		"CSS Values and Units Test: attr 92",
-		"CSS Values and Units Test: attr 93",
-		"CSS Values and Units Test: attr 94",
-		"CSS Values and Units Test: attr 95",
-		"CSS Values and Units Test: attr 96",
-		"CSS Values and Units Test: attr 97",
-		"CSS Values and Units Test: attr 98",
-		"CSS Values and Units Test: attr 99"
-	],
-	"css/css-values/attr-argument-grammar.html": [
-		"CSS Values and Units Test: attr() argument grammar",
-		"CSS Values and Units Test: attr() argument grammar 1",
-		"CSS Values and Units Test: attr() argument grammar 11",
-		"CSS Values and Units Test: attr() argument grammar 12",
-		"CSS Values and Units Test: attr() argument grammar 14"
+		"CSS Values and Units Test: attr 61"
 	],
 	"css/css-values/attr-container-style-query.html": [
 		"style query should implement to true"
 	],
 	"css/css-values/attr-css-wide-keywords.html": [
-		"--x: attr(data-foo type(*)) with data-foo=\"attr(invalid, inherit)\"",
-		"--x: attr(data-foo type(*)) with data-foo=\"inherit\"",
-		"--y: attr(data-foo type(*)) with data-foo=\"attr(invalid, initial)\"",
-		"--y: attr(data-foo type(*)) with data-foo=\"attr(invalid, unset)\"",
-		"--y: attr(data-foo type(*)) with data-foo=\"initial\"",
-		"--y: attr(data-foo type(*)) with data-foo=\"unset\"",
-		"--y: attr(invalid, initial) with data-foo=\"\"",
-		"color: attr(data-foo type(*)) with data-foo=\"initial\"",
 		"font-style: attr(data-foo type(*)) with data-foo=\"revert\"",
 		"font-style: attr(invalid, revert) with data-foo=\"\""
 	],
 	"css/css-values/attr-cycle.html": [
-		"CSS Values and Units Test: attr 10",
-		"CSS Values and Units Test: attr 15",
-		"CSS Values and Units Test: attr 20",
-		"CSS Values and Units Test: attr 21",
-		"CSS Values and Units Test: attr 22",
-		"CSS Values and Units Test: attr 23",
-		"CSS Values and Units Test: attr 26",
-		"CSS Values and Units Test: attr 27",
-		"CSS Values and Units Test: attr 31",
-		"CSS Values and Units Test: attr 9",
-		"WPT harness completion"
-	],
-	"css/css-values/attr-invalidation-after-stylesheet-change.html": [
-		"attr() invalidates on attribute change after a style sheet is added"
+		"CSS Values and Units Test: attr 27"
 	],
 	"css/css-values/attr-invalidation-after-view-transition.html": [
 		"attr() invalidates on attribute change across repeated view transitions"
 	],
-	"css/css-values/attr-invalidation.html": [
-		"WPT harness completion"
-	],
 	"css/css-values/attr-length-specified.html": [
-		"Unit (em) number",
-		"type(<length>) lowercase",
 		"type(<length>) uppercase"
 	],
 	"css/css-values/attr-pseudo-elem-invalidation-2.html": [
@@ -10503,14 +11028,6 @@
 		"CSS Values and Units Test: attr() invalidation of pseudo elements 7",
 		"WPT harness completion"
 	],
-	"css/css-values/attr-pseudo-elem-invalidation.html": [
-		"CSS Values and Units Test: attr() invalidation of pseudo elements",
-		"CSS Values and Units Test: attr() invalidation of pseudo elements 1",
-		"CSS Values and Units Test: attr() invalidation of pseudo elements 2",
-		"CSS Values and Units Test: attr() invalidation of pseudo elements 3",
-		"CSS Values and Units Test: attr() invalidation of pseudo elements 4",
-		"CSS Values and Units Test: attr() invalidation of pseudo elements 5"
-	],
 	"css/css-values/attr-pseudo-element-originating.html": [
 		"WPT harness completion"
 	],
@@ -10518,46 +11035,20 @@
 		"The revert-rule works in an attr() fallback"
 	],
 	"css/css-values/attr-security-animation.html": [
-		"Additive animation composition on registered <number> preserves attr taint",
 		"Keyframe value with attr() on registered <number> preserves attr taint",
-		"Neutral keyframe on registered <length> preserves attr taint",
-		"Neutral start keyframe on registered <number> preserves attr taint",
 		"Non-interpolable string animation preserves attr taint"
 	],
 	"css/css-values/attr-security-if.html": [
-		"'--x: image-set(if(style(--condition-val >= attr(data-foo type(*))): url(https://does-not-exist.test/404.png);))' with data-foo=\"3\"",
-		"'--x: image-set(if(style(--condition-val: if(style(--true): attr(data-foo type(*));)): url(https://does-not-exist.test/404.png);))' with data-foo=\"3\"",
-		"'--x: image-set(if(style(--true): attr(data-foo);))' with data-foo=\"https://does-not-exist.test/404.png\"",
 		"'background-image: image-set(\n                if(style(--true): url(https://does-not-exist-2.test/404.png);\n                   else: attr(data-foo);))' with data-foo=\"https://does-not-exist-2.test/404.png\"",
 		"'background-image: image-set(if(style(--true): url(https://does-not-exist.test/404.png);\n                            style(--condition-val): url(https://does-not-exist.test/404.png);\n                            else: url(https://does-not-exist.test/404.png);))' with data-foo=\"attr(data-foo type(*))\""
 	],
 	"css/css-values/attr-security-transition-2.html": [
 		"CSS Values and Units Test: attr() tainted value from a transition"
 	],
-	"css/css-values/attr-security-transition-interpolated.html": [
-		"Transitioning <length> from attr() should remain attr-tainted in if(style())",
-		"Transitioning <number> from attr() should remain attr-tainted in if(style())"
-	],
-	"css/css-values/attr-security-transition.html": [
-		"background-image value should be attr-tainted"
-	],
 	"css/css-values/attr-security.html": [
 		"'background-image: image(\"https://does-not-exist.test/404.png\")' with data-foo=\"https://does-not-exist.test/404.png\"",
-		"'background-image: image(attr(data-foo))' with data-foo=\"https://does-not-exist.test/404.png\"",
 		"'background-image: image-set(\"https://does-not-exist.test/404.png\")' with data-foo=\"https://does-not-exist.test/404.png\"",
-		"'background-image: image-set(attr(data-foo))' with data-foo=\"https://does-not-exist.test/404.png\"",
-		"'background-image: image-set(var(--some-string))' with data-foo=\"https://does-not-exist.test/404.png\"",
-		"'background-image: image-set(var(--y, attr(data-foo)))' with data-foo=\"https://does-not-exist.test/404.png\"",
-		"'background-image: src(\"https://does-not-exist.test/404.png\")' with data-foo=\"https://does-not-exist.test/404.png\"",
-		"'background-image: src(attr(data-foo))' with data-foo=\"https://does-not-exist.test/404.png\"",
-		"'background-image: url(https://does-not-exist.test/404.png), attr(data-foo type(<image>))' with data-foo=\"linear-gradient(#000000, #ffffff)\"",
-		"WPT harness completion"
-	],
-	"css/css-values/attr-serialization.html": [
-		"'attr(data-foo type(<length>))' as a computed value should serialize as '10px'."
-	],
-	"css/css-values/attr-universal-selector.html": [
-		"CSS Values and Units Test: attr() security limitations in universal selector "
+		"'background-image: src(\"https://does-not-exist.test/404.png\")' with data-foo=\"https://does-not-exist.test/404.png\""
 	],
 	"css/css-values/calc-angle-values.html": [
 		"addition of 2 angle units: deg plus deg",
@@ -14422,240 +14913,20 @@
 		"var() in the ident() argument"
 	],
 	"css/css-values/if-conditionals.html": [
-		"CSS Values and Units Test: CSS inline if() function",
 		"CSS Values and Units Test: CSS inline if() function 1",
-		"CSS Values and Units Test: CSS inline if() function 10",
-		"CSS Values and Units Test: CSS inline if() function 100",
-		"CSS Values and Units Test: CSS inline if() function 101",
-		"CSS Values and Units Test: CSS inline if() function 102",
-		"CSS Values and Units Test: CSS inline if() function 103",
-		"CSS Values and Units Test: CSS inline if() function 104",
-		"CSS Values and Units Test: CSS inline if() function 105",
-		"CSS Values and Units Test: CSS inline if() function 106",
-		"CSS Values and Units Test: CSS inline if() function 107",
-		"CSS Values and Units Test: CSS inline if() function 108",
-		"CSS Values and Units Test: CSS inline if() function 109",
-		"CSS Values and Units Test: CSS inline if() function 11",
-		"CSS Values and Units Test: CSS inline if() function 110",
-		"CSS Values and Units Test: CSS inline if() function 111",
-		"CSS Values and Units Test: CSS inline if() function 112",
-		"CSS Values and Units Test: CSS inline if() function 113",
 		"CSS Values and Units Test: CSS inline if() function 114",
-		"CSS Values and Units Test: CSS inline if() function 115",
 		"CSS Values and Units Test: CSS inline if() function 116",
-		"CSS Values and Units Test: CSS inline if() function 117",
-		"CSS Values and Units Test: CSS inline if() function 118",
-		"CSS Values and Units Test: CSS inline if() function 119",
-		"CSS Values and Units Test: CSS inline if() function 12",
-		"CSS Values and Units Test: CSS inline if() function 120",
-		"CSS Values and Units Test: CSS inline if() function 121",
-		"CSS Values and Units Test: CSS inline if() function 122",
-		"CSS Values and Units Test: CSS inline if() function 123",
-		"CSS Values and Units Test: CSS inline if() function 124",
-		"CSS Values and Units Test: CSS inline if() function 125",
-		"CSS Values and Units Test: CSS inline if() function 126",
-		"CSS Values and Units Test: CSS inline if() function 127",
-		"CSS Values and Units Test: CSS inline if() function 128",
-		"CSS Values and Units Test: CSS inline if() function 129",
-		"CSS Values and Units Test: CSS inline if() function 13",
-		"CSS Values and Units Test: CSS inline if() function 130",
-		"CSS Values and Units Test: CSS inline if() function 131",
-		"CSS Values and Units Test: CSS inline if() function 132",
-		"CSS Values and Units Test: CSS inline if() function 133",
-		"CSS Values and Units Test: CSS inline if() function 134",
-		"CSS Values and Units Test: CSS inline if() function 135",
-		"CSS Values and Units Test: CSS inline if() function 136",
-		"CSS Values and Units Test: CSS inline if() function 137",
-		"CSS Values and Units Test: CSS inline if() function 138",
-		"CSS Values and Units Test: CSS inline if() function 139",
-		"CSS Values and Units Test: CSS inline if() function 14",
-		"CSS Values and Units Test: CSS inline if() function 140",
-		"CSS Values and Units Test: CSS inline if() function 141",
-		"CSS Values and Units Test: CSS inline if() function 142",
-		"CSS Values and Units Test: CSS inline if() function 143",
-		"CSS Values and Units Test: CSS inline if() function 144",
-		"CSS Values and Units Test: CSS inline if() function 145",
-		"CSS Values and Units Test: CSS inline if() function 146",
-		"CSS Values and Units Test: CSS inline if() function 147",
-		"CSS Values and Units Test: CSS inline if() function 148",
-		"CSS Values and Units Test: CSS inline if() function 149",
-		"CSS Values and Units Test: CSS inline if() function 15",
-		"CSS Values and Units Test: CSS inline if() function 150",
-		"CSS Values and Units Test: CSS inline if() function 151",
-		"CSS Values and Units Test: CSS inline if() function 152",
-		"CSS Values and Units Test: CSS inline if() function 153",
-		"CSS Values and Units Test: CSS inline if() function 154",
-		"CSS Values and Units Test: CSS inline if() function 155",
-		"CSS Values and Units Test: CSS inline if() function 156",
-		"CSS Values and Units Test: CSS inline if() function 157",
-		"CSS Values and Units Test: CSS inline if() function 158",
-		"CSS Values and Units Test: CSS inline if() function 159",
-		"CSS Values and Units Test: CSS inline if() function 16",
-		"CSS Values and Units Test: CSS inline if() function 160",
-		"CSS Values and Units Test: CSS inline if() function 161",
-		"CSS Values and Units Test: CSS inline if() function 162",
-		"CSS Values and Units Test: CSS inline if() function 163",
-		"CSS Values and Units Test: CSS inline if() function 164",
-		"CSS Values and Units Test: CSS inline if() function 165",
-		"CSS Values and Units Test: CSS inline if() function 166",
-		"CSS Values and Units Test: CSS inline if() function 167",
 		"CSS Values and Units Test: CSS inline if() function 168",
 		"CSS Values and Units Test: CSS inline if() function 169",
-		"CSS Values and Units Test: CSS inline if() function 17",
 		"CSS Values and Units Test: CSS inline if() function 170",
-		"CSS Values and Units Test: CSS inline if() function 171",
-		"CSS Values and Units Test: CSS inline if() function 172",
-		"CSS Values and Units Test: CSS inline if() function 173",
-		"CSS Values and Units Test: CSS inline if() function 174",
-		"CSS Values and Units Test: CSS inline if() function 175",
-		"CSS Values and Units Test: CSS inline if() function 176",
-		"CSS Values and Units Test: CSS inline if() function 177",
-		"CSS Values and Units Test: CSS inline if() function 178",
-		"CSS Values and Units Test: CSS inline if() function 179",
-		"CSS Values and Units Test: CSS inline if() function 18",
-		"CSS Values and Units Test: CSS inline if() function 180",
-		"CSS Values and Units Test: CSS inline if() function 181",
-		"CSS Values and Units Test: CSS inline if() function 182",
-		"CSS Values and Units Test: CSS inline if() function 183",
-		"CSS Values and Units Test: CSS inline if() function 184",
-		"CSS Values and Units Test: CSS inline if() function 19",
-		"CSS Values and Units Test: CSS inline if() function 191",
-		"CSS Values and Units Test: CSS inline if() function 192",
-		"CSS Values and Units Test: CSS inline if() function 193",
-		"CSS Values and Units Test: CSS inline if() function 2",
-		"CSS Values and Units Test: CSS inline if() function 20",
-		"CSS Values and Units Test: CSS inline if() function 200",
-		"CSS Values and Units Test: CSS inline if() function 201",
-		"CSS Values and Units Test: CSS inline if() function 202",
-		"CSS Values and Units Test: CSS inline if() function 21",
-		"CSS Values and Units Test: CSS inline if() function 22",
-		"CSS Values and Units Test: CSS inline if() function 23",
-		"CSS Values and Units Test: CSS inline if() function 24",
-		"CSS Values and Units Test: CSS inline if() function 25",
-		"CSS Values and Units Test: CSS inline if() function 26",
-		"CSS Values and Units Test: CSS inline if() function 27",
-		"CSS Values and Units Test: CSS inline if() function 3",
-		"CSS Values and Units Test: CSS inline if() function 30",
-		"CSS Values and Units Test: CSS inline if() function 31",
-		"CSS Values and Units Test: CSS inline if() function 32",
-		"CSS Values and Units Test: CSS inline if() function 33",
-		"CSS Values and Units Test: CSS inline if() function 34",
-		"CSS Values and Units Test: CSS inline if() function 35",
-		"CSS Values and Units Test: CSS inline if() function 36",
-		"CSS Values and Units Test: CSS inline if() function 37",
-		"CSS Values and Units Test: CSS inline if() function 38",
-		"CSS Values and Units Test: CSS inline if() function 39",
-		"CSS Values and Units Test: CSS inline if() function 4",
-		"CSS Values and Units Test: CSS inline if() function 40",
-		"CSS Values and Units Test: CSS inline if() function 41",
-		"CSS Values and Units Test: CSS inline if() function 42",
-		"CSS Values and Units Test: CSS inline if() function 43",
-		"CSS Values and Units Test: CSS inline if() function 44",
-		"CSS Values and Units Test: CSS inline if() function 45",
-		"CSS Values and Units Test: CSS inline if() function 46",
-		"CSS Values and Units Test: CSS inline if() function 47",
-		"CSS Values and Units Test: CSS inline if() function 48",
-		"CSS Values and Units Test: CSS inline if() function 49",
-		"CSS Values and Units Test: CSS inline if() function 5",
-		"CSS Values and Units Test: CSS inline if() function 50",
-		"CSS Values and Units Test: CSS inline if() function 51",
-		"CSS Values and Units Test: CSS inline if() function 52",
-		"CSS Values and Units Test: CSS inline if() function 53",
-		"CSS Values and Units Test: CSS inline if() function 54",
-		"CSS Values and Units Test: CSS inline if() function 55",
-		"CSS Values and Units Test: CSS inline if() function 56",
-		"CSS Values and Units Test: CSS inline if() function 57",
-		"CSS Values and Units Test: CSS inline if() function 58",
-		"CSS Values and Units Test: CSS inline if() function 59",
-		"CSS Values and Units Test: CSS inline if() function 60",
-		"CSS Values and Units Test: CSS inline if() function 61",
-		"CSS Values and Units Test: CSS inline if() function 62",
-		"CSS Values and Units Test: CSS inline if() function 63",
-		"CSS Values and Units Test: CSS inline if() function 64",
-		"CSS Values and Units Test: CSS inline if() function 65",
-		"CSS Values and Units Test: CSS inline if() function 66",
-		"CSS Values and Units Test: CSS inline if() function 67",
-		"CSS Values and Units Test: CSS inline if() function 68",
-		"CSS Values and Units Test: CSS inline if() function 69",
-		"CSS Values and Units Test: CSS inline if() function 70",
-		"CSS Values and Units Test: CSS inline if() function 71",
-		"CSS Values and Units Test: CSS inline if() function 72",
-		"CSS Values and Units Test: CSS inline if() function 73",
-		"CSS Values and Units Test: CSS inline if() function 74",
-		"CSS Values and Units Test: CSS inline if() function 75",
-		"CSS Values and Units Test: CSS inline if() function 76",
-		"CSS Values and Units Test: CSS inline if() function 77",
-		"CSS Values and Units Test: CSS inline if() function 78",
-		"CSS Values and Units Test: CSS inline if() function 79",
-		"CSS Values and Units Test: CSS inline if() function 8",
-		"CSS Values and Units Test: CSS inline if() function 80",
-		"CSS Values and Units Test: CSS inline if() function 81",
-		"CSS Values and Units Test: CSS inline if() function 82",
-		"CSS Values and Units Test: CSS inline if() function 83",
-		"CSS Values and Units Test: CSS inline if() function 84",
-		"CSS Values and Units Test: CSS inline if() function 85",
-		"CSS Values and Units Test: CSS inline if() function 86",
-		"CSS Values and Units Test: CSS inline if() function 87",
-		"CSS Values and Units Test: CSS inline if() function 88",
-		"CSS Values and Units Test: CSS inline if() function 89",
-		"CSS Values and Units Test: CSS inline if() function 9",
-		"CSS Values and Units Test: CSS inline if() function 90",
-		"CSS Values and Units Test: CSS inline if() function 91",
-		"CSS Values and Units Test: CSS inline if() function 92",
-		"CSS Values and Units Test: CSS inline if() function 93",
-		"CSS Values and Units Test: CSS inline if() function 94",
-		"CSS Values and Units Test: CSS inline if() function 95",
-		"CSS Values and Units Test: CSS inline if() function 96",
-		"CSS Values and Units Test: CSS inline if() function 97",
-		"CSS Values and Units Test: CSS inline if() function 98",
-		"CSS Values and Units Test: CSS inline if() function 99"
-	],
-	"css/css-values/if-cycle.html": [
-		"CSS Values and Units Test: CSS if() function cycles 17",
-		"CSS Values and Units Test: CSS if() function cycles 18",
-		"CSS Values and Units Test: CSS if() function cycles 19",
-		"CSS Values and Units Test: CSS if() function cycles 20",
-		"CSS Values and Units Test: CSS if() function cycles 21",
-		"CSS Values and Units Test: CSS if() function cycles 22",
-		"CSS Values and Units Test: CSS if() function cycles 23",
-		"CSS Values and Units Test: CSS if() function cycles 24",
-		"CSS Values and Units Test: CSS if() function cycles 25",
-		"CSS Values and Units Test: CSS if() function cycles 26",
-		"CSS Values and Units Test: CSS if() function cycles 27",
-		"CSS Values and Units Test: CSS if() function cycles 28",
-		"CSS Values and Units Test: CSS if() function cycles 29",
-		"CSS Values and Units Test: CSS if() function cycles 30",
-		"CSS Values and Units Test: CSS if() function cycles 31",
-		"CSS Values and Units Test: CSS if() function cycles 32",
-		"CSS Values and Units Test: CSS if() function cycles 33",
-		"CSS Values and Units Test: CSS if() function cycles 34",
-		"CSS Values and Units Test: CSS if() function cycles 35",
-		"CSS Values and Units Test: CSS if() function cycles 36",
-		"CSS Values and Units Test: CSS if() function cycles 37",
-		"CSS Values and Units Test: CSS if() function cycles 38",
-		"CSS Values and Units Test: CSS if() function cycles 39",
-		"CSS Values and Units Test: CSS if() function cycles 40",
-		"CSS Values and Units Test: CSS if() function cycles 41",
-		"CSS Values and Units Test: CSS if() function cycles 42",
-		"CSS Values and Units Test: CSS if() function cycles 43",
-		"CSS Values and Units Test: CSS if() function cycles 44",
-		"CSS Values and Units Test: CSS if() function cycles 45"
+		"CSS Values and Units Test: CSS inline if() function 183"
 	],
 	"css/css-values/if-function-revert-rule.html": [
 		"The revert-rule works as a branch in if()",
 		"The revert-rule works as a branch in if(), earlier return"
 	],
-	"css/css-values/if-initial-unregistered.html": [
-		"if-testing the initial keyword without any property registrations"
-	],
-	"css/css-values/if-invalidation.html": [
-		"WPT harness completion"
-	],
 	"css/css-values/if-media-invalidation.html": [
 		"CSS Values and Units Test: if() media() condition invalidation"
-	],
-	"css/css-values/if-style-invalidation.html": [
-		"WPT harness completion"
 	],
 	"css/css-values/if-supports-quirks.html": [
 		"WPT harness completion"
@@ -15376,13 +15647,13 @@
 		"random() in a custom property should be element-scoped by default",
 		"random() in different custom properties on the same element should not be shared",
 		"random() in different registered <length> custom properties on the same element should not be shared",
+		"random() keyed on a custom property should not collide with an author <dashed-ident> naming it",
 		"random() shared by custom property in var()",
 		"random() shared by shorthand property in var(), test random() value index",
 		"random() with percentages inside multiple nested functions should have 'fixed'",
 		"random(--identifier element-scoped, ...) should be different between elements"
 	],
 	"css/css-values/random-in-animations.tentative.html": [
-		"CSS Animations: property <--number> from [100] to [random(300, 100)] at (-0.5) should be [0]",
 		"CSS Animations: property <--number> from [100] to [random(300, 100)] at (0) should be [100]",
 		"CSS Animations: property <--number> from [100] to [random(300, 100)] at (0.5) should be [200]",
 		"CSS Animations: property <--number> from [100] to [random(300, 100)] at (1) should be [300]",
@@ -15397,7 +15668,6 @@
 		"CSS Transitions with transition: all: property <font-weight> from [100] to [random(300, 100)] at (0.5) should be [200]",
 		"CSS Transitions with transition: all: property <font-weight> from [100] to [random(300, 100)] at (1) should be [300]",
 		"CSS Transitions with transition: all: property <font-weight> from [100] to [random(300, 100)] at (1.5) should be [400]",
-		"CSS Transitions: property <--number> from [100] to [random(300, 100)] at (-0.5) should be [0]",
 		"CSS Transitions: property <--number> from [100] to [random(300, 100)] at (0) should be [100]",
 		"CSS Transitions: property <--number> from [100] to [random(300, 100)] at (0.5) should be [200]",
 		"CSS Transitions: property <--number> from [100] to [random(300, 100)] at (1) should be [300]",
@@ -15495,8 +15765,8 @@
 		"Sharing element-scoped random() in if() style() condition across different elements",
 		"Sharing property-index-scoped random() in if() style() condition across different properties",
 		"Sharing property-index-scoped random() with multiple random() inside calc()",
+		"Sharing property-scoped random() in same if() condition",
 		"Sharing random() in if() style() condition within same property",
-		"Sharing random() in same if() condition",
 		"random() in var() should be allowed in if() style() condition",
 		"random() should be allowed in if() style() condition",
 		"random() with different property names should not be shared in if() declaration value",
@@ -16111,9 +16381,6 @@
 		"max(1em + 2%, 110px / 10px * 1px) should be used-value-equivalent to 12px",
 		"subtraction of angle unit: deg minus turn"
 	],
-	"css/css-values/typed_arithmetic_cycle.html": [
-		"CSS Values: typed arithmetic with custom property and cycle tests"
-	],
 	"css/css-values/urls/empty.html": [
 		"empty URL: external-quoted",
 		"empty URL: external-unquoted"
@@ -16534,16 +16801,6 @@
 	"css/css-variables/variable-created-document.html": [
 		"WPT harness completion"
 	],
-	"css/css-variables/variable-css-wide-keywords.html": [
-		"`initial` as a `var()` fallback for a non-inheriting registered custom property",
-		"`initial` as a `var()` fallback for an inheriting registered custom property",
-		"`initial` as a value for a non-inheriting registered custom property",
-		"`initial` as a value for an inheriting registered custom property",
-		"`revert` as a `var()` fallback for a non-inheriting registered custom property",
-		"`revert` as a value for a non-inheriting registered custom property",
-		"`unset` as a `var()` fallback for a non-inheriting registered custom property",
-		"`unset` as a value for a non-inheriting registered custom property"
-	],
 	"css/css-variables/variable-cssText.html": [
 		"target9"
 	],
@@ -16599,16 +16856,9 @@
 		"div2"
 	],
 	"css/css-variables/variable-reference-name-substitution-attr-taint.html": [
-		"attr()-tainted name argument does not invalidate values that are not URLs",
-		"attr()-tainted name argument substitutes normally into a custom property",
-		"attr()-tainted name argument taints a registered <url> property",
-		"attr()-tainted name argument taints the fallback",
 		"untainted substituted name argument does not taint the value"
 	],
 	"css/css-variables/variable-reference-name-substitution.html": [
-		"substituted name resolves a registered property",
-		"var() name comes from attr()",
-		"var() name comes from if()",
 		"var() name comes from random-item()"
 	],
 	"css/css-variables/variable-reference-perspective-origin.html": [
@@ -16666,13 +16916,11 @@
 		"CSS Transitions: property <--my-angle> from [100deg] to [calc(sign(20rem - 20px) * 180deg)] at (0) should be [100deg]",
 		"CSS Transitions: property <--my-angle> from [100deg] to [calc(sign(20rem - 20px) * 180deg)] at (0.125) should be [110deg]",
 		"CSS Transitions: property <--my-angle> from [100deg] to [calc(sign(20rem - 20px) * 180deg)] at (0.875) should be [170deg]",
-		"CSS Transitions: property <--my-angle> from [100deg] to [calc(sign(20rem - 20px) * 180deg)] at (1) should be [180deg]",
 		"CSS Transitions: property <--my-angle> from [100deg] to [calc(sign(20rem - 20px) * 180deg)] at (2) should be [260deg]",
 		"CSS Transitions: property <--my-angle> from [calc(sign(20rem - 20px) * 100deg)] to [calc(sign(20rem - 20px) * 180deg)] at (-1) should be [20deg]",
 		"CSS Transitions: property <--my-angle> from [calc(sign(20rem - 20px) * 100deg)] to [calc(sign(20rem - 20px) * 180deg)] at (0) should be [100deg]",
 		"CSS Transitions: property <--my-angle> from [calc(sign(20rem - 20px) * 100deg)] to [calc(sign(20rem - 20px) * 180deg)] at (0.125) should be [110deg]",
 		"CSS Transitions: property <--my-angle> from [calc(sign(20rem - 20px) * 100deg)] to [calc(sign(20rem - 20px) * 180deg)] at (0.875) should be [170deg]",
-		"CSS Transitions: property <--my-angle> from [calc(sign(20rem - 20px) * 100deg)] to [calc(sign(20rem - 20px) * 180deg)] at (1) should be [180deg]",
 		"CSS Transitions: property <--my-angle> from [calc(sign(20rem - 20px) * 100deg)] to [calc(sign(20rem - 20px) * 180deg)] at (2) should be [260deg]",
 		"Web Animations: property <--my-angle> from [100deg] to [calc(sign(20rem - 20px) * 180deg)] at (-1) should be [20deg]",
 		"Web Animations: property <--my-angle> from [100deg] to [calc(sign(20rem - 20px) * 180deg)] at (0) should be [100deg]",
@@ -17348,10 +17596,6 @@
 	"css/cssom/cssstyledeclaration-mutationrecord-005.html": [
 		"WPT harness completion"
 	],
-	"css/cssom/cssstyledeclaration-registered-custom-properties.html": [
-		"Only relevant custom properties are included",
-		"Registered custom properties are included in CSSComputedStyleDeclaration"
-	],
 	"css/cssom/cssstyledeclaration-removeProperty-all.html": [
 		"CSSStyleDeclaration.removeProperty(\"all\")"
 	],
@@ -17366,8 +17610,7 @@
 		"Number of arguments"
 	],
 	"css/cssom/getComputedStyle-calc.html": [
-		"getComputedStyle() returns computed value for calc(100% - 40px)",
-		"getComputedStyle() returns computed value for calc(608px - env(safe-area-inset-top))"
+		"getComputedStyle() returns computed value for calc(100% - 40px)"
 	],
 	"css/cssom/getComputedStyle-detached-subtree.html": [
 		"WPT harness completion",

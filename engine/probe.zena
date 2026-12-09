@@ -41,6 +41,8 @@ import {
   setCurrent, clearCurrent, setContext, resolveColor, outPart, convertOut,
 } from './values-color-compute.zena';
 import { sheetAdd, sheetReplace, sheetRemove, sheetsClear } from './cascade-sheets.zena';
+import { propertyRegisterInput } from './cascade-property.zena';
+import { customsEnvSetInput } from './cascade-var.zena';
 import {
   cascadeResolve, cascadeUpdate, cascadeFull, cascadeCompute, cascadeReset, cascadeViewport, recOf, cascadeInitial,
 } from './cascade.zena';
@@ -815,6 +817,33 @@ export function cascadeSheetRemove(s: i32): i32 {
 export function cascadeSheetsClear(): i32 {
   sheetsClear();
   return 0;
+}
+
+// CSS.registerProperty: the input holds the name's nameLen bytes, then the syntax's synLen and the initial value's
+// iniLen (-1: absent); inherits 1 or 0. Returns 0, 1 for a SyntaxError, 2 for an InvalidModificationError.
+export function cascadeRegisterProperty(nameLen: i32, synLen: i32, inherits: i32, iniLen: i32): i32 {
+  var n = nameLen;
+  if (synLen > 0) n = n + synLen;
+  if (iniLen > 0) n = n + iniLen;
+  if (!inputFits(n)) return -ST_INPUT;
+  return try {
+    propertyRegisterInput(nameLen, synLen, inherits, iniLen)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// Sets env() variable name (the input's first nameLen bytes) to the next valueLen bytes, or removes it (-1).
+export function cascadeEnvSet(nameLen: i32, valueLen: i32): i32 {
+  var n = nameLen;
+  if (valueLen > 0) n = n + valueLen;
+  if (!inputFits(n)) return -ST_INPUT;
+  return try {
+    customsEnvSetInput(nameLen, valueLen);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
 }
 
 export function cascadeResolveProp(prop: i32, on: i32): i32 {

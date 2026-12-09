@@ -18,8 +18,17 @@
 // Group rules: @media and @container add a condition (a reference to their R_COND record, evaluated later); a flat
 // rule carries every enclosing one, as a chain from the innermost out, which is a conjunction. @supports doesn't
 // depend on the environment, so it is evaluated here: a false or invalid block is dropped and a true one adds
-// nothing. An invalid @container prelude drops its block. @layer blocks record the layer each rule is in. Any other
-// at-rule, and any at-rule without a block, is skipped with its contents: flattenAt is where a later wave adds one.
+// nothing. An invalid @container prelude drops its block. @layer blocks record the layer each rule is in.
+//
+// Layer order is the cascade's, from marks: every @layer block and every name in an @layer statement (`@layer a,
+// b.c;`) writes a mark, in document order, with the condition around it. CSS Cascade 5 6.4.3: a layer defined inside
+// a conditional group rule contributes to layer order only while the condition is true, so the cascade orders layers
+// by their first mark whose condition applies (an @container condition counts as true: it can evaluate differently
+// per element).
+//
+// @property (CSS Properties and Values API 1) writes a registration record: its name and descriptors as written,
+// checked and compiled by the cascade (engine/cascade-property.zena). Any other at-rule, and any other at-rule
+// without a block, is skipped with its contents: flattenAt is where a later wave adds one.
 //
 // Declarations compile with propertyId and compileValue; an unknown property or an invalid value is dropped, and
 // !important and source order are kept.
@@ -35,6 +44,8 @@
 //            FH_COUNT        the number of rules
 //            FH_LAYERS       the first layer, -1 when none
 //            FH_LAYER_COUNT  the number of layers
+//            FH_PROPS        the first @property record, -1 when none
+//            FH_MARKS        the first layer mark, -1 when none
 //   rule     FR_SIZE words, then FR_COUNT declarations of FD_SIZE words each, in source order
 //            FR_NEXT         the next rule in document order, -1 at the end
 //            FR_SEL          its selector list (an R_SEL word index), already resolved
@@ -57,6 +68,21 @@
 //            LY_PARENT       the enclosing layer, -1 for a top-level one
 //            LY_NAME         this segment's name as an atom (exact), -1 for an anonymous layer
 //            LY_ORDER        the creation index, from 0
+//   mark     LM_SIZE words, one per @layer block and per name in an @layer statement, in document order
+//            LM_NEXT         the next mark, -1 at the end
+//            LM_LAYER        the layer
+//            LM_COND         the innermost enclosing condition, -1 when unconditional
+//   property PR_SIZE words, one per @property rule outside a style rule, in document order
+//            PR_NEXT         the next one, -1 at the end
+//            PR_NAME         the custom property name's atom (exact)
+//            PR_SYNTAX       the syntax descriptor's string as an atom (exact), -1 when absent or not one string
+//            PR_INHERITS     the inherits descriptor: 1 true, 0 false, -1 absent or invalid
+//            PR_INITIAL      the initial-value descriptor's text, trimmed, as an atom (exact); -1 when absent or not
+//                            a <declaration-value>
+//            PR_COND         the innermost enclosing condition, -1 when unconditional
+//            PR_LAYER        the innermost enclosing layer, -1 when unlayered
+//
+// A descriptor that is invalid, or marked !important, is dropped, so an earlier valid one of the same name stays.
 //
 // `@layer a.b {}` makes layer b inside layer a. A named layer is found by its parent and name, so a second
 // `@layer a {}` reuses the first; every anonymous @layer block is a new layer. Ordering layers, and the @layer
@@ -67,9 +93,12 @@ import {
   IN_BASE, R_RULE, R_SEL, R_FLAT, NODE_SIZE, NODE_KIND, NODE_PARENT, NODE_CHILD, NODE_NEXT, NODE_NAME, NODE_FIRST,
   NODE_END, NODE_BLOCK, NK_QUALIFIED, NK_AT, NK_DECL, NK_NESTED_DECLS, NF_IMPORTANT, K3_TRUE,
 } from './layout.zena';
-import { K_IDENT, K_DELIM } from './tokenizer.zena';
+import {
+  K_IDENT, K_DELIM, K_WHITESPACE, K_COMMA, K_STRING, K_SEMICOLON, K_BAD_STRING, K_BAD_URL, K_FUNCTION, K_LPAREN,
+  K_LBRACKET, K_LBRACE, K_RPAREN, K_RBRACKET, K_RBRACE,
+} from './tokenizer.zena';
 import { tokKind, tokStart, tokValAddr, tokValLen } from './tokens.zena';
-import { atomTok, atomTokLower } from './atoms.zena';
+import { atom, atomTok, atomTokLower } from './atoms.zena';
 import {
   compileSelectorList, compileNestedSelectorList, resolveNesting, SL_SIZE, SL_FIRST, SL_COUNT, SL_SPEC, SL_MODE,
   SC_SIZE, SC_NEXT, SC_SUBJECT, SC_COUNT, SC_FLAGS, SP_SIZE, SP_LEFT, SP_COMB, SP_COUNT, SP_FLAGS, SS_A, SS_B, SS_C,
@@ -77,13 +106,15 @@ import {
 } from './selectors.zena';
 import { compileMediaQueryList, compileContainer, evalSupports } from './conditions.zena';
 import { propertyId, compileValue, P_CUSTOM } from './values.zena';
-import { valMark, valReset } from './values-core.zena';
+import { valMark, valReset, srcAddr, srcLen } from './values-core.zena';
 
 export let FH_FIRST: i32 = 0;
 export let FH_COUNT: i32 = 1;
 export let FH_LAYERS: i32 = 2;
 export let FH_LAYER_COUNT: i32 = 3;
-export let FH_SIZE: i32 = 4;
+export let FH_PROPS: i32 = 4;
+export let FH_MARKS: i32 = 5;
+export let FH_SIZE: i32 = 6;
 
 export let FR_NEXT: i32 = 0;
 export let FR_SEL: i32 = 1;
@@ -113,6 +144,20 @@ export let LY_PARENT: i32 = 1;
 export let LY_NAME: i32 = 2;
 export let LY_ORDER: i32 = 3;
 export let LY_SIZE: i32 = 4;
+
+export let LM_NEXT: i32 = 0;
+export let LM_LAYER: i32 = 1;
+export let LM_COND: i32 = 2;
+export let LM_SIZE: i32 = 4;
+
+export let PR_NEXT: i32 = 0;
+export let PR_NAME: i32 = 1;
+export let PR_SYNTAX: i32 = 2;
+export let PR_INHERITS: i32 = 3;
+export let PR_INITIAL: i32 = 4;
+export let PR_COND: i32 = 5;
+export let PR_LAYER: i32 = 6;
+export let PR_SIZE: i32 = 8;
 
 // ---- Words ----
 
@@ -166,8 +211,10 @@ let DROPPED: i32 = -2;
 
 var cx: FixedArray<i32> = new FixedArray<i32>(256, 0);
 
-// The last rule written, to link the next one.
+// The last rule, mark and @property record written, to link the next one.
 var lastRule: i32 = -1;
+var lastMark: i32 = -1;
+var lastProp: i32 = -1;
 
 // The word index of the header being written or read: 0 after flatten, the new sheet's header after flattenAppend.
 var base: i32 = 0;
@@ -191,7 +238,12 @@ export function flattenAppend(): i32 {
 
 function run(): i32 {
   emit4(-1, 0, -1, 0);
+  let tail = alloc(2);
+  wr(tail, -1);
+  wr(tail + 1, -1);
   lastRule = -1;
+  lastMark = -1;
+  lastProp = -1;
   let count = divU(regLen(R_RULE), NODE_SIZE);
   let need = count * CX;
   if (need > cx.length) cx = new FixedArray<i32>(need, 0);
@@ -284,7 +336,8 @@ function flattenAt(n: i32, owner: i32): void {
   let name = node(n, NODE_NAME);
   var keep = node(n, NODE_BLOCK) >= 0;
   if (!keep) {
-    // A statement (`@import ...;`, `@layer a, b;`): nothing for this slice.
+    // A statement: `@layer a, b;` declares layers; `@import ...;` and the rest are skipped.
+    if (nameIs(name, 'layer') && owner < 0) layerStatement(first, end, cx[o + CX_LAYER], cx[o + CX_COND]);
   } else if (nameIs(name, 'media')) {
     cx[o + CX_COND] = emit4(FCK_MEDIA, compileMediaQueryList(first, end), cx[o + CX_COND], 0);
   } else if (nameIs(name, 'container')) {
@@ -302,9 +355,12 @@ function flattenAt(n: i32, owner: i32): void {
       keep = false;
     } else {
       cx[o + CX_LAYER] = l;
+      mark(l, cx[o + CX_COND]);
     }
   } else {
-    // @font-face, @keyframes, @page, @property, @scope, @starting-style, unknown: skipped with their contents.
+    // @property is read here and keeps nothing; @font-face, @keyframes, @page, @scope, @starting-style and unknown
+    // at-rules are skipped with their contents.
+    if (nameIs(name, 'property') && owner < 0) property(n, first, end, cx[o + CX_COND], cx[o + CX_LAYER]);
     keep = false;
   }
   if (!keep) {
@@ -481,6 +537,132 @@ function layer(parent: i32, name: i32): i32 {
   return made;
 }
 
+// ---- Layer marks and @property ----
+
+// Writes a mark for layer l under condition cond.
+function mark(l: i32, cond: i32): void {
+  let m = emit4(-1, l, cond, 0);
+  if (lastMark < 0) {
+    wr(base + FH_MARKS, m);
+  } else {
+    wr(lastMark + LM_NEXT, m);
+  }
+  lastMark = m;
+}
+
+function skipSpace(i: i32, end: i32): i32 {
+  var j = i;
+  while (j < end && tokKind(j) == K_WHITESPACE) j = j + 1;
+  return j;
+}
+
+// The end of the <layer-name> starting at token i (`a` or `a.b.c`, no whitespace), or -1 when there is none.
+function layerNameEnd(i: i32, end: i32): i32 {
+  if (i >= end || tokKind(i) != K_IDENT || cssWide(i)) return -1;
+  var j = i + 1;
+  while (j < end && isDot(j)) {
+    if (j + 1 >= end || tokKind(j + 1) != K_IDENT || cssWide(j + 1)) return -1;
+    j = j + 2;
+  }
+  return j;
+}
+
+// `@layer a, b.c;` inside layer parent under condition cond: each name is created when missing and marked. A prelude
+// that isn't a comma-separated list of <layer-name>s makes the statement invalid, and it declares nothing.
+function layerStatement(first: i32, end: i32, parent: i32, cond: i32): void {
+  if (first == end) return;
+  var i = first;
+  while (true) {
+    let e = layerNameEnd(skipSpace(i, end), end);
+    if (e < 0) return;
+    i = skipSpace(e, end);
+    if (i == end) break;
+    if (tokKind(i) != K_COMMA) return;
+    i = i + 1;
+  }
+  i = first;
+  while (i < end) {
+    i = skipSpace(i, end);
+    var l = layer(parent, atomTok(i));
+    i = i + 1;
+    while (i < end && isDot(i)) {
+      l = layer(l, atomTok(i + 1));
+      i = i + 2;
+    }
+    mark(l, cond);
+    i = skipSpace(i, end);
+    if (i < end) i = i + 1;
+  }
+}
+
+// Whether token i is an ident of `--` and at least one more code point: a <custom-property-name>.
+function customName(i: i32): boolean {
+  if (tokKind(i) != K_IDENT) return false;
+  let n = tokValLen(i);
+  let p = tokValAddr(i);
+  return n >= 3 && getU8(p) == 45 && getU8(p + 1) == 45;
+}
+
+// @property rule n with prelude [first, end): writes its registration record when the prelude is one custom property
+// name. Its descriptors are read from the declarations in its block.
+function property(n: i32, first: i32, end: i32, cond: i32, inLayer: i32): void {
+  if (end != first + 1 || !customName(first)) return;
+  var syntax = -1;
+  var inherits = -1;
+  var initial = -1;
+  var c = node(n, NODE_CHILD);
+  while (c >= 0) {
+    if (kindOf(c) == NK_DECL && ((node(c, NODE_KIND) >> 8) & NF_IMPORTANT) == 0) {
+      let nameTok = node(c, NODE_NAME);
+      let vf = node(c, NODE_FIRST);
+      let ve = node(c, NODE_END);
+      if (nameIs(nameTok, 'syntax')) {
+        if (ve == vf + 1 && tokKind(vf) == K_STRING) syntax = atom(tokValAddr(vf), tokValLen(vf));
+      } else if (nameIs(nameTok, 'inherits')) {
+        if (ve == vf + 1 && tokKind(vf) == K_IDENT && nameIs(vf, 'true')) inherits = 1;
+        if (ve == vf + 1 && tokKind(vf) == K_IDENT && nameIs(vf, 'false')) inherits = 0;
+      } else if (nameIs(nameTok, 'initial-value')) {
+        if (declarationValue(vf, ve)) initial = atom(srcAddr(vf), srcLen(vf, ve));
+      }
+    }
+    c = node(c, NODE_NEXT);
+  }
+  let r = alloc(PR_SIZE);
+  wr(r + PR_NEXT, -1);
+  wr(r + PR_NAME, atomTok(first));
+  wr(r + PR_SYNTAX, syntax);
+  wr(r + PR_INHERITS, inherits);
+  wr(r + PR_INITIAL, initial);
+  wr(r + PR_COND, cond);
+  wr(r + PR_LAYER, inLayer);
+  wr(r + PR_SIZE - 1, 0);
+  if (lastProp < 0) {
+    wr(base + FH_PROPS, r);
+  } else {
+    wr(lastProp + PR_NEXT, r);
+  }
+  lastProp = r;
+}
+
+// Whether tokens [first, end) are a <declaration-value>? (CSS Syntax 3): no bad strings or urls, no unmatched closing
+// bracket, no top-level `;` or `!`.
+function declarationValue(first: i32, end: i32): boolean {
+  var depth = 0;
+  var i = first;
+  while (i < end) {
+    let k = tokKind(i);
+    if (k == K_BAD_STRING || k == K_BAD_URL) return false;
+    if (depth == 0 && (k == K_SEMICOLON || (k == K_DELIM && getU8(IN_BASE + tokStart(i)) == 33))) return false;
+    if (k == K_FUNCTION || k == K_LPAREN || k == K_LBRACKET || k == K_LBRACE) depth = depth + 1;
+    if (k == K_RPAREN || k == K_RBRACKET || k == K_RBRACE) {
+      if (depth == 0) return false;
+      depth = depth - 1;
+    }
+    i = i + 1;
+  }
+  return true;
+}
+
 // ---- Accessors, for the cascade and the CSSOM adapter ----
 
 export function flatCount(): i32 {
@@ -589,4 +771,35 @@ export function layerName(l: i32): i32 {
 
 export function layerOrder(l: i32): i32 {
   return rd(l + LY_ORDER);
+}
+
+// The header at word h's first layer mark, and the mark after mark m; -1 past the end.
+export function flatSheetMarks(h: i32): i32 {
+  return rd(h + FH_MARKS);
+}
+
+export function markNext(m: i32): i32 {
+  return rd(m + LM_NEXT);
+}
+
+export function markLayer(m: i32): i32 {
+  return rd(m + LM_LAYER);
+}
+
+export function markCondition(m: i32): i32 {
+  return rd(m + LM_COND);
+}
+
+// The header at word h's first @property record, and the record after record p; -1 past the end.
+export function flatSheetProperties(h: i32): i32 {
+  return rd(h + FH_PROPS);
+}
+
+export function propertyNext(p: i32): i32 {
+  return rd(p + PR_NEXT);
+}
+
+// Record p's field (PR_NAME, PR_SYNTAX, PR_INHERITS, PR_INITIAL, PR_COND, PR_LAYER).
+export function propertyField(p: i32, f: i32): i32 {
+  return rd(p + f);
 }
