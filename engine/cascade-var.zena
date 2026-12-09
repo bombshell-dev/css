@@ -1044,7 +1044,9 @@ function needsSep(a: i32, b: i32, n: i32): boolean {
   if (isWS(a) || isWS(b)) return false;
   if (a == 41 || a == 93 || a == 125) return false;
   if ((a == 34 || a == 39) && !escapedAt(R_CSCR, n - 1)) return false;
-  return a != 40 && a != 44 && b != 41 && b != 44;
+  // No block token, opening or closing, pastes with a neighbour.
+  if (a == 40 || a == 91 || a == 123 || b == 41 || b == 93 || b == 125) return false;
+  return a != 44 && b != 44;
 }
 
 // Whether the byte at i of reg is escaped: preceded by an odd run of backslashes.

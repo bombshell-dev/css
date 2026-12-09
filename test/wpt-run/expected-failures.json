@@ -958,9 +958,6 @@
 		"e.style['display'] = \"grid-lanes inline\" should set the property value",
 		"e.style['display'] = \"inline grid-lanes\" should set the property value"
 	],
-	"css/css-env/env-fallback-substitution.html": [
-		"A bare comma substitutes an empty fallback"
-	],
 	"css/css-flexbox/parsing/flex-basis-computed.html": [
 		"Property flex-basis value 'calc(10% + 0px)'"
 	],

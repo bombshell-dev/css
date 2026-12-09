@@ -148,4 +148,12 @@ describe('substitution serialization', () => {
 		expect(result('var(--t1)b', 'a\\"')).toBe('a\\"/**/b');
 		expect(result('var(--t1)b', 'a')).toBe('a/**/b');
 	});
+
+	it('puts no comment next to an opening or closing block token', () => {
+		expect(result('[env(unknown-name,)]', '')).toBe('[]');
+		expect(result('{env(unknown-name,)}', '')).toBe('{}');
+		expect(result('(env(unknown-name,))', '')).toBe('()');
+		expect(result('[env(unknown-name,)a]', '')).toBe('[a]');
+		expect(result('[a env(unknown-name,)]', '')).toBe('[a ]');
+	});
 });
