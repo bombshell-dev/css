@@ -197,6 +197,25 @@ grid-template;syntax;none | <'grid-template-rows'> / <'grid-template-columns'> |
 # as `0`. With <length> first it matched as a length and serialized as `0px`.
 border-image-outset;syntax;[ <number [0,inf]> | <length [0,inf]> ]{1,4}
 border-image-width;syntax;[ <number [0,inf]> | <length-percentage [0,inf]> | auto ]{1,4}
+# Fonts 4: a family name that is a sequence of identifiers can't start with a generic family (it would be
+# the generic family), and webref's grammar admits `cursive serif`. The generic keywords are the ones of
+# <generic-font-family>. WPT's font-family-invalid.html rejects `cursive serif`.
+<font-family-name>;syntax;<string> | <custom-ident !serif !sans-serif !system-ui !cursive !fantasy !math !monospace !ui-serif !ui-sans-serif !ui-monospace !ui-rounded> <custom-ident>*
+
+# Text Decoration 4 gives text-emphasis-position an auto keyword (the user agent picks the side), which webref's
+# extract lacks.
+text-emphasis-position;syntax;auto | [ over | under ] && [ right | left ]?
+
+# Text 3: `distribute` is a legacy value of text-justify that computes to inter-character.
+text-justify;syntax;[ auto | none | inter-word | inter-character | ruby | distribute ] || no-compress
+
+# Ruby 1 keeps none as the legacy spelling of spaces: it serializes as spaces (WPT ruby-overhang-valid.html).
+ruby-overhang;syntax;auto | spaces | none
+
+# Text 4's text-spacing takes normal for either part: WPT's text-spacing-valid.html has `normal normal` and
+# `trim-start normal`, though the extract's <autospace> has no normal.
+text-spacing;syntax;none | auto | <spacing-trim> || [ normal | <autospace> ]
+
 # Masking 1 §7.1 defines clip's rect() with commas, `rect(<top>, <right>, <bottom>, <left>)`, and keeps the space-separated
 # form for compatibility; webref names both that and Shapes 1's rect() `<rect()>`, so clip got the shape's grammar,
 # which has no commas and takes percentages.

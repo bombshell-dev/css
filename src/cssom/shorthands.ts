@@ -3,18 +3,24 @@
 // longhands. Setting a shorthand expands it as the cascade does (engine/cascade-expand.zena, through probeExpand),
 // and reading one serializes it from its longhands (shorthand-serialize.ts), or gives the empty string when they
 // can't be expressed as it.
-import { parser, propertyName } from './compile.ts';
+import { parser, propertyName, specifiedText } from './compile.ts';
 import type { Decl } from './compile.ts';
 import { R_MOUT } from './engine.ts';
 import { serializeIdent } from './serialize.ts';
 import { differentMapping } from './logical.ts';
 import { sameLonghand, serializeShorthand } from './shorthand-serialize.ts';
 import type { Parts } from './shorthand-serialize.ts';
-import { canonical } from './canonical.ts';
-import { canonicalValue } from './transforms.ts';
 import { decodeValue, serializeValue } from './values.ts';
 
 const WIDE = new Set(['initial', 'inherit', 'unset', 'revert', 'revert-layer']);
+const SYSTEM_SET = new Set([
+	'font-style',
+	'font-weight',
+	'font-width',
+	'font-size',
+	'line-height',
+	'font-family',
+]);
 const SYSTEM_FONTS = new Set([
 	'caption',
 	'icon',
@@ -90,7 +96,7 @@ export function initialText(name: string): string {
 	if (s === undefined) {
 		const e = parser();
 		const r = e.check('initialValue', e.x.probeInitial(e.propId(name)));
-		s = r < 0 ? '' : serializeValue(canonical(name, canonicalValue(name, decodeValue(e, r))));
+		s = r < 0 ? '' : specifiedText(name, decodeValue(e, r));
 		t.initial.set(name, s);
 	}
 	return s;
@@ -125,7 +131,7 @@ export function expandShorthand(name: string, value: string, important: boolean)
 		}
 		const v = decodeValue(e, off);
 		if (v.kind === 'unparsed') return pending(lhs, name, v.text.trim(), important);
-		out.push({ name: l, value: serializeValue(canonical(l, canonicalValue(l, v))), important });
+		out.push({ name: l, value: specifiedText(l, v), important });
 	}
 	if (name === 'font') {
 		const t = value.trim().toLowerCase();
@@ -160,7 +166,17 @@ export function shorthandValue(name: string, find: (l: string) => Decl | undefin
 }
 
 /** The shorthand's value from its longhands' declarations, in the order of lhs. */
-function serializeList(name: string, lhs: readonly string[], list: Decl[]): string {
+function serializeList(name: string, lhs: readonly string[], decls: Decl[]): string {
+	// Fonts 4: a system font only sets the properties of SYSTEM_SET; for any other shorthand its other
+	// longhands are their initial values.
+	const list =
+		name === 'font'
+			? decls
+			: decls.map((d) =>
+					d.pending === 'font' && SYSTEM_FONTS.has(d.value) && !SYSTEM_SET.has(d.name)
+						? { name: d.name, value: initialText(d.name), important: d.important }
+						: d,
+				);
 	const first = list[0]!;
 	if (list.some((d) => d.important !== first.important)) return '';
 	if (list.some((d) => d.pending)) {

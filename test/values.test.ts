@@ -388,7 +388,7 @@ const CASES: [string, string, string | null][] = [
 	['background-image', 'linear-gradient(red, blue)', 'linear-gradient(red, blue)'],
 	['background-image', 'foo(red)', null],
 	['border', '1px solid red', '1px solid red'],
-	['border', 'red 1px', 'red 1px'],
+	['border', 'red 1px', '1px red'],
 	['border', 'solid solid', null],
 	['border-radius', '1px 2px / 3px', '1px 2px / 3px'],
 	[

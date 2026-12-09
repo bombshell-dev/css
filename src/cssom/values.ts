@@ -6,6 +6,7 @@ import { decodeColorRecord, serializeColorRecord } from './color.ts';
 import type { Engine } from './engine.ts';
 import { R_CREC, R_VAL } from './engine.ts';
 import { serializeIdent, serializeNumber, serializeString, serializeUrl } from './serialize.ts';
+import { paletteMixText } from './text-values.ts';
 import type { PreludePart } from './image.ts';
 import { GRADIENT, gradientText } from './image.ts';
 
@@ -351,6 +352,7 @@ export function serializeValue(v: Value): string {
 			return v.items.map(serializeValue).join(v.sep === ',' ? ', ' : ' ');
 		case 'func': {
 			if (GRADIENT.test(v.name)) return gradientFuncText(v, serializeValue);
+			if (v.name === 'palette-mix') return paletteMixText(v.args, serializeValue);
 			const [open, close] = ['()', '[]', '()', '{}'][v.form]!;
 			return `${v.name}${open}${v.args.map(serializeValue).join(', ')}${close}`;
 		}
