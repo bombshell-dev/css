@@ -986,8 +986,6 @@
 		"font-style(valid): Simple range with former default angle for both bounds: oblique 20deg 20deg"
 	],
 	"css/css-forms/parsing/picker-select-pseudo-element.html": [
-		"\"::picker(SELECT)\" should be a valid selector",
-		"\"::picker(foo)\" should be an invalid selector",
 		"\"::picker(select)::after\" should be a valid selector",
 		"\"::picker(select)::before\" should be a valid selector",
 		"\"::picker(select)::marker\" should be a valid selector",
