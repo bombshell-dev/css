@@ -71,9 +71,41 @@ var intCtx: boolean = false;
 var declName: i32 = -1;
 var declFirst: i32 = 0;
 
+// The random functions before declFirst that the declaration holds, for a value parsed in pieces (if()'s style()
+// range operands).
+var randomBase: i32 = 0;
+
 export function setMathDeclaration(nameAtom: i32, first: i32): void {
   declName = nameAtom;
   declFirst = first;
+  randomBase = 0;
+}
+
+export function setMathRandomBase(n: i32): void {
+  randomBase = n;
+}
+
+// Whether tokens [a, e) hold a math function whose value depends on the element (random(), sibling-index(),
+// sibling-count()), which keeps a value from being computationally independent.
+export function elementDependent(a: i32, e: i32): boolean {
+  if (randomsIn(a, e) > 0) return true;
+  var i = a;
+  while (i < e) {
+    if (tokKind(i) == K_FUNCTION && (tokIs(i, 'sibling-index') || tokIs(i, 'sibling-count'))) return true;
+    i = i + 1;
+  }
+  return false;
+}
+
+// The random functions among tokens [a, e).
+export function randomsIn(a: i32, e: i32): i32 {
+  var n = 0;
+  var i = a;
+  while (i < e) {
+    if (tokKind(i) == K_FUNCTION && (tokIs(i, 'random') || tokIs(i, 'random-item'))) n = n + 1;
+    i = i + 1;
+  }
+  return n;
 }
 
 // Whether the next math function parses in an <integer> context.
@@ -474,14 +506,9 @@ function isCalcIdent(i: i32): boolean {
 
 // The 1-based index of the random() at token at among the declaration's random functions.
 function randomIndex(at: i32): i32 {
-  var n = 0;
   var i = declFirst;
   if (i > at) i = at;
-  while (i <= at) {
-    if (tokKind(i) == K_FUNCTION && (tokIs(i, 'random') || tokIs(i, 'random-item'))) n = n + 1;
-    i = i + 1;
-  }
-  return n;
+  return randomBase + randomsIn(i, at + 1);
 }
 
 function putKey(flags: i32, dashed: i32, ua: i32, index: i32, fixed: i32): i32 {

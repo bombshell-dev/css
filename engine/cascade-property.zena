@@ -44,7 +44,7 @@ import {
   T_ANGLE, T_TIME, T_RES, NUMF_INT, valMark, valReset, valKind, valSub, valFlags, valWord, valF64, putNum, putWord,
   putText, compEnd, skipWS, closeOf, wordIndex,
 } from './values-core.zena';
-import { numToken, parseMath, mathOp, typeOf, setMathDeclaration } from './values-math.zena';
+import { numToken, parseMath, mathOp, typeOf, setMathDeclaration, setMathRandomBase, randomsIn, elementDependent } from './values-math.zena';
 import { parseColor } from './values-color.zena';
 import { generic } from './values-grammar.zena';
 import { RESERVED, SUBSTITUTIONS } from './values-data.zena';
@@ -815,6 +815,7 @@ function initialValid(first: i32, count: i32, p: i32, n: i32): boolean {
   let e = tokenize(R_ASTR, off, n);
   if (wideTokens(0, e) || hasSubstitution(0, e)) return false;
   if (count == 0) return declarationValue(0, e);
+  if (elementDependent(0, e)) return false;
   let mark = valMark();
   var ok = parseTokens(first, count, 0, e);
   if (ok) {
@@ -959,6 +960,14 @@ export function syntaxMatch(synReg: i32, synOff: i32, synLen: i32, valReg: i32, 
 export var numType: i32 = 0;
 export var numValue: f64 = 0.0;
 
+// The random functions numericValue has met since conditionBegin().
+var conditionRandoms: i32 = 0;
+
+// Starts a style() range condition, whose operands numericValue parses one at a time.
+export function conditionBegin(): void {
+  conditionRandoms = 0;
+}
+
 export function numericValue(reg: i32, off: i32, n: i32): boolean {
   let e = tokenize(reg, off, n);
   let f = skipWS(0, e);
@@ -971,8 +980,11 @@ export function numericValue(reg: i32, off: i32, n: i32): boolean {
   if (k == K_NUMBER || k == K_PERCENTAGE || k == K_DIMENSION) {
     r = numToken(f);
   } else if (mathOp(f) >= 0) {
-    // A style query's operand belongs to no property: random() keys on no name (CSS Values 5 §9.4.1).
+    // A style query's operand belongs to no property: random() keys on no name, and on its position among the
+    // condition's random functions (CSS Values 5 §9.4.1).
     setMathDeclaration(-1, f);
+    setMathRandomBase(conditionRandoms);
+    conditionRandoms = conditionRandoms + randomsIn(f, ce);
     r = parseMath(f, ce, -1);
   }
   var ok = false;

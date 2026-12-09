@@ -68,8 +68,12 @@ viewport, math simplified, font-size, line-height, font-weight and border widths
 - Font metrics: `ex`, `ch`, `ic` and `cap` use CSS Values 4's fallbacks (0.5em, 0.5em, 1em, 1em); writing modes are
   horizontal; container query units are small viewport units.
 - Computed rules that aren't written yet: display blockification (root, floats, absolute positioning), `overflow`
-  pairs, `background-position` keywords as percentages, `vertical-align`, and the property ranges that the grammar
+  pairs, `background-position` keywords as percentages (`object-position` and the other `<position>` properties are
+  done), `vertical-align`, and the property ranges that the grammar
   probe can't see (`span calc(-1)`).
+- Math that needs layout or animation: `calc-size()` and `interpolate-size` resolve only at used-value time; the `ch`
+  unit's line breaking (`line-break-ch-unit`) needs text layout; `random()` inside a color channel folds only when
+  its arguments are numbers (percentages there stay unresolved).
 - Resolved values that need layout: percentages, `auto` and intrinsic sizes of width, height, margins, paddings and
   insets; `transform` as a matrix; grid track lists.
 - Measured by WPT's `*-computed.html` tests and `getComputedStyle` serialization.
