@@ -348,7 +348,7 @@ const CASES: [string, string, string | null][] = [
 	['color', 'color-mix(in srgb red, blue)', null],
 	['color', 'light-dark(red)', null],
 	['color', 'light-dark(red, light-dark(blue, green))', 'light-dark(red, light-dark(blue, green))'],
-	['color', 'rgb(calc(1em / 1px) 0 0)', 'rgb(calc(1em / 1px) 0 0)'],
+	['color', 'rgb(calc(1em / 1px) 0 0)', 'rgb(calc((1em * (1 / 1px))) 0 0)'],
 	// Keywords, CSS-wide keywords, substitution.
 	['display', 'Flex', 'flex'],
 	['display', 'inline flex', 'inline flex'],
@@ -500,10 +500,9 @@ describe('compileValue', () => {
 			],
 		});
 		expect(compile(x, `transform: scale(2) foo(1)`)).toBeNull();
-		expect(compile(x, `color: rgb(calc(1em / 1px) 0 0)`)).toEqual({
-			kind: 'unparsed',
-			text: 'rgb(calc(1em / 1px) 0 0)',
-		});
+		expect(css(compile(x, `color: rgb(calc(1em / 1px) 0 0)`))).toBe(
+			'rgb(calc((1em * (1 / 1px))) 0 0)',
+		);
 		expect(compile(x, `--x:  a /* c */ b `)).toEqual({ kind: 'unparsed', text: 'a /* c */ b' });
 	});
 
@@ -649,10 +648,15 @@ describe('property table', () => {
 // Set WPT_DIR to a wpt checkout's css directory to regenerate it.
 const SNAPSHOT = new URL('./values-wpt.json', import.meta.url);
 const WPT_DIRS = ['css-color/parsing', 'css-values'];
-// Features the engine doesn't parse yet: relative colors, alpha(), contrast-color(), color layers, sibling-index(),
-// progress(), random(), *-mix() other than color-mix(), and typed arithmetic beyond Values 3 products.
-const UNSUPPORTED =
-	/\bfrom\b|alpha\(|contrast-color|sibling-|color-layers|progress\(|random|(?<!color)-mix\(/;
+// Features the engine doesn't parse yet: color layers (CSS Color 6), sibling-index(), progress(), random(), *-mix()
+// other than color-mix(), and typed arithmetic beyond Values 3 products.
+const UNSUPPORTED = /sibling-|color-layers|progress\(|random|(?<!color)-mix\(/;
+// Serializations this file's css() doesn't follow: relative colors, alpha() and contrast-color() (CSSOM's color.ts
+// serializes those, and the WPT runner checks them).
+const SERIALIZED_ELSEWHERE = /\bfrom\b|alpha\(|contrast-color/;
+// Cases where this WPT snapshot predates CSS Color 5: equal color-mix() percentages above 100% / N are dropped
+// (§9.1, "they are all equal to each other and greater than 100% / N").
+const SPEC_NEWER = new Set(['color-mix(in srgb, red 75%,       blue 75%)']);
 // Values whose grammar here is approximate (generic functions), so they accept what WPT rejects.
 const APPROXIMATE = /gradient\(|hue-rotate\(|rotate\(/;
 
@@ -720,7 +724,13 @@ describe.runIf(existsSync(SNAPSHOT))('WPT parsing cases', () => {
 
 	it('resolves colors to the values WPT expects', () => {
 		const colors = cases.filter(
-			(c) => c.valid && c.property === 'color' && c.expected && !c.expected.includes('calc('),
+			(c) =>
+				c.valid &&
+				c.property === 'color' &&
+				c.expected &&
+				!c.expected.includes('calc(') &&
+				!SERIALIZED_ELSEWHERE.test(c.value) &&
+				!SPEC_NEWER.has(c.value),
 		);
 		const wrong = colors
 			.map((c) => [c, css(compile(x, `${c.property}: ${c.value}`) as Value)] as const)

@@ -60,7 +60,7 @@ one.
 | `R_MOUT` | scratch | G | `querySelectorAll` ids and rule index lookups; the store's compaction space |
 | `R_NREC`, `R_NBYTES`, `R_NHASH` | persistent | G (`source-names.zena`) | the store's interned names: records, bytes, seeded hash index |
 | `R_CRULE`, `R_CENT`, `R_CDECL` | persistent | H (`cascade-sheets.zena`) | every sheet's rule records, index entry to rule, expanded declarations |
-| `R_CNODE`, `R_CREC`, `R_CHASH` | persistent | H (`cascade.zena`, `cascade-record.zena`) | per node: record and flags; computed style records; their hash table |
+| `R_CNODE`, `R_CREC`, `R_CHASH` | persistent | H (`cascade.zena`, `cascade-record.zena`) | per node: record, flags, font size, line height, root font size and line height, font weight; computed style records; their hash table |
 | `R_CSCR`, `R_CMEMO`, `R_CBUILD` | scratch | H | var() substitution output, an element's computed custom values, the record being built |
 | `R_CPACK` | scratch | H (`pack.zena`) | a record packed as tty property groups |
 
@@ -197,7 +197,8 @@ with the properties the corpus and `@clack/ui` use. Canonical values in scope:
 - numbers, correctly rounded
 - percentages
 - lengths with absolute and font-relative units
-- colors: hex, named, `rgb`/`hsl`/`hwb`, `lab`/`lch`/`oklab`/`oklch`, `color-mix`, `light-dark`, `currentcolor`
+- colors: hex, named, system, `rgb`/`hsl`/`hwb`, `lab`/`lch`/`oklab`/`oklch`, `color()`, relative colors, `alpha()`,
+  `color-mix`, `light-dark`, `contrast-color`, `currentcolor`; `engine/values-color-compute.zena` resolves them
 - keywords as atoms
 - strings and urls
 - comma- and space-separated lists
@@ -328,8 +329,11 @@ Gaps: `@layer` statements (wave 3); an `@layer` block inside an `@media` that do
 layer order; logical and physical properties are separate; `background` sets only `background-color`; `font` system
 fonts are dropped; shorthands whose table expansion is `-` (`animation`, `grid`, `grid-template`, `mask`, ...) expand
 only CSS-wide keywords and substitutions, and drop any other value; typed
-`attr()`, `inherit()` and `if()` are invalid. Values are specified values: units, percentages, colors and math are not
-resolved.
+`attr()`, `inherit()` and `if()` are invalid. Values are computed values (`engine/cascade-compute.zena`): lengths in px
+against the element's font size, line height and the root's (each node keeps them in `R_CNODE`) and the viewport
+(`ENV`), math simplified by CSS Values 4 §10.10 with percentages kept, integers rounded and values clamped to the
+property's range, font-size, line-height, font-weight, border widths and spacing keywords computed. A record that
+reads a viewport unit makes the next viewport change restyle everything. Colors are as written.
 
 **Records** (`engine/cascade-record.zena` documents the layout): one per element, shared by every element whose record
 has the same bytes. The body is self-contained: a header (size, property count, longhands present, custom count), a
@@ -350,9 +354,9 @@ rule's conditions read the viewport. Call `cascadeReset()` after `storeReset`.
 **Packing** (`engine/pack.zena`): `packRecord(rec)` writes the bytes after an `OP_OPEN_ELEMENT` id in
 `@bomb.sh/tty`'s encoding (mask, then color, layout, bg and border groups) to `R_CPACK`, mapped as `@bomb.sh/ui`'s
 `ttyContainerOptions` does; `cursor` maps to tty's pointer shapes. Corner radius, clip, floating and transition have no
-CSS mapping and are never written from records; `packSet*` and `packGroups` write any group. lab(), lch(), oklab(),
-oklch(), color(), color-mix() and light-dark() colors and system colors other than `canvas`, `canvastext` and
-`-ansi-*` are left out.
+CSS mapping and are never written from records; `packSet*` and `packGroups` write any group. Absolute colors in any
+space are converted to sRGB; relative colors, color-mix(), light-dark(), contrast-color() and system colors other than
+`canvas`, `canvastext` and `-ansi-*` are left out.
 
 **Test oracle:** `test/reference-cascade.ts`, written from the specs without reading the engine, compared in a
 differential fuzz (`test/cascade-differential.test.ts`); an invalidation fuzz (`test/cascade-invalidation.test.ts`);
@@ -403,14 +407,15 @@ and hands the cascade its source text, or its serialization once a script change
 id across calls: it compiles a piece, serializes it at once, and keeps the string, because `cascadeSheetsClear`
 clears the compiled regions.
 
-Computed values: H's records give specified values, and `src/cssom/computed.ts` computes colors (`rgb()`), absolute
-lengths, `em` and `rem` (to px) and `currentcolor`. It leaves inheritance to the host (it never calls
-`cascadeResolveProp`): an absent inherited property takes the parent's computed value.
+Computed values: H's records give computed values, and `src/cssom/computed.ts` serializes them as resolved values:
+colors to `rgb()`, `currentcolor` to the color, a line-height number to px, a letter-spacing of 0 to `normal`. It
+leaves inheritance to the host (it never calls `cascadeResolveProp`): an absent inherited property takes the parent's
+computed value. Initial values come from `cascadeInitialProbe`, already computed.
 
 **The engine interface** is `src/cssom/engine.ts`, backed by `build/probe.wasm`. It uses `memory`, `inbuf`, `region`,
 `regionLen`, `env`, `tokenize`, `atomAddr`/`atomLen`; A's `probeParse`; B's `probeSelector`, `probeNested`; C's
 `probeMediaList`, `probeEvalMedia`, `probeContainer`, `probeSupports`; D's `probeValue`, `probeDeclSupported`,
-`probePropCount`, `probePropName`, `probePropInherited`, `probeInitial`; G's store through `Tree`, `probeMatches`,
+`probePropCount`, `probePropName`, `probePropInherited`, `probeInitial`; H's `cascadeInitialProbe`; G's store through `Tree`, `probeMatches`,
 `probeClosest`, `probeQueryAll`; and H's `cascadeSheetAdd`, `cascadeSheetsClear`, `cascadeComputeProbe`,
 `cascadeResetProbe`, `cascadeRecordOf`, `cascadeRecordBody`, `cascadeRecordValue` and
 `cascadeCustomCount`/`Name`/`Value`. It adds no engine exports.

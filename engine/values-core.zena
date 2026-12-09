@@ -22,9 +22,12 @@ export let V_MATH: i32 = 10;
 export let V_MIX: i32 = 11;
 export let V_LIGHT_DARK: i32 = 12;
 export let V_DELIM: i32 = 13;
+// values-color.zena documents these: a color function kept with its channels, and contrast-color().
+export let V_CFN: i32 = 14;
+export let V_CONTRAST: i32 = 15;
 // A shorthand value's longhand pieces, written right after the value (values-grammar.zena's slotsOf). No value
 // refers to one.
-export let V_SLOTS: i32 = 14;
+export let V_SLOTS: i32 = 16;
 
 // V_LIST flags: a V_SLOTS record follows the list.
 export let LISTF_SLOTS: i32 = 1;

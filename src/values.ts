@@ -1,5 +1,6 @@
 // Value records (engine/values.zena, engine/values-core.zena) as JavaScript values, and back to CSS text. A record is
 // read in place from a DataView; offsets are relative to the view's start (R_VAL, or a computed style record's body).
+import { legacySrgb } from './color-legacy.ts';
 import { RecordError } from './errors.ts';
 
 /** A color space, as a `color()` function or color syntax names it. */
@@ -17,11 +18,13 @@ export type ColorSpace =
 	| 'prophoto-rgb'
 	| 'rec2020'
 	| 'xyz-d50'
-	| 'xyz-d65';
+	| 'xyz-d65'
+	| 'display-p3-linear';
 
 /**
- * A CSS value as the engine stores it. Values are specified values: units, percentages, colors and math are kept as
- * written, not resolved.
+ * A CSS value as the engine stores it. Computed styles hold computed values (CSS Values 4): lengths in px, angles in
+ * deg, times in s, math simplified with what can't resolve kept (percentages), keywords computed. Colors are as
+ * written.
  */
 export type CssValue =
 	/** A number, percentage (`unit` `%`) or dimension. `unit` is `''` for a plain number. */
@@ -32,7 +35,10 @@ export type CssValue =
 	| { type: 'url'; value: string }
 	/** Token text kept as written: custom property values and values that hold `var()`. */
 	| { type: 'unparsed'; value: string }
-	/** A color. A `null` channel or alpha is `none`. `legacy` marks the comma syntax; `name` a named color. */
+	/**
+	 * An absolute color. A `null` channel or alpha is `none`. `legacy` marks a legacy sRGB form (hex, named, and rgb(),
+	 * hsl() or hwb() without `none`), which serializes as rgb(); `name` a named color.
+	 */
 	| {
 			type: 'color';
 			space: ColorSpace;
@@ -46,13 +52,27 @@ export type CssValue =
 	| { type: 'function'; name: string; open: '(' | '[' | '{'; args: CssValue[] }
 	/** A math function's tree (`calc`, `min`, `round`, ...). A `null` argument is `none`. */
 	| { type: 'math'; op: string; args: (CssValue | null)[]; rounding?: string }
+	/**
+	 * A color function kept with its channels: a relative color (`origin`), `alpha()`, or one whose channels hold math
+	 * functions. A `null` channel or alpha is omitted.
+	 */
+	| {
+			type: 'color-function';
+			space: ColorSpace;
+			form: 'function' | 'color' | 'alpha';
+			origin: CssValue | null;
+			channels: [CssValue | null, CssValue | null, CssValue | null];
+			alpha: CssValue | null;
+	  }
+	/** `color-mix()`. A percentage written as a math function is `calc`, with `percentage` null. */
 	| {
 			type: 'color-mix';
 			space: ColorSpace;
 			hue: string;
-			items: { color: CssValue; percentage: number | null }[];
+			items: { color: CssValue; percentage: number | null; calc?: CssValue }[];
 	  }
 	| { type: 'light-dark'; light: CssValue; dark: CssValue }
+	| { type: 'contrast-color'; color: CssValue }
 	| { type: 'delim'; value: string };
 
 // values-core.zena's UNITS, from index 2.
@@ -75,6 +95,7 @@ const SPACES: readonly ColorSpace[] = [
 	'rec2020',
 	'xyz-d50',
 	'xyz-d65',
+	'display-p3-linear',
 ];
 const OPS =
 	'calc sum negate product invert min max clamp round mod rem abs sign sin cos tan asin acos atan atan2 pow sqrt hypot log exp'.split(
@@ -101,6 +122,7 @@ export function decodeValue(from: ValueSource, offset: number): CssValue {
 	const f = (o: number, b: number) => view.getFloat64(o + b, true);
 	const text = (o: number) =>
 		decoder.decode(new Uint8Array(view.buffer, view.byteOffset + o + 8, w(o, 1)));
+	const kid = (o: number, i: number) => (w(o, 2 + i) < 0 ? null : go(w(o, 2 + i)));
 	const go = (o: number): CssValue => {
 		const h = w(o, 0);
 		const kind = h & 0xff;
@@ -171,14 +193,30 @@ export function decodeValue(from: ValueSource, offset: number): CssValue {
 				return {
 					type: 'color-mix',
 					space: SPACES[sub]!,
-					hue: HUES[flags]!,
-					items: Array.from({ length: w(o, 1) }, (_, i) => {
-						const pct = f(o, 8 + i * 16 + 8);
-						return { color: go(w(o, 2 + i * 4)), percentage: Number.isNaN(pct) ? null : pct };
+					hue: HUES[flags & 3]!,
+					items: Array.from({ length: w(o, 1) >> 1 }, (_, i) => {
+						const p = kid(o, i * 2 + 1);
+						const item: { color: CssValue; percentage: number | null; calc?: CssValue } = {
+							color: go(w(o, 2 + i * 2)),
+							percentage: p?.type === 'number' ? p.value : null,
+						};
+						if (p?.type === 'math') item.calc = p;
+						return item;
 					}),
 				};
 			case 12:
-				return { type: 'light-dark', light: go(w(o, 1)), dark: go(w(o, 2)) };
+				return { type: 'light-dark', light: go(w(o, 2)), dark: go(w(o, 3)) };
+			case 14:
+				return {
+					type: 'color-function',
+					space: SPACES[sub]!,
+					form: flags & 2 ? 'alpha' : flags & 1 ? 'color' : 'function',
+					origin: kid(o, 0),
+					channels: [kid(o, 1), kid(o, 2), kid(o, 3)],
+					alpha: kid(o, 4),
+				};
+			case 15:
+				return { type: 'contrast-color', color: go(w(o, 2)) };
 			case 13:
 				return { type: 'delim', value: String.fromCharCode(w(o, 1)) };
 		}
@@ -205,7 +243,8 @@ function color(v: Extract<CssValue, { type: 'color' }>): string {
 	if (v.name) return v.name;
 	const [a, b, c] = v.channels;
 	if (v.legacy) {
-		const rgb = `${byte(a ?? 0)}, ${byte(b ?? 0)}, ${byte(c ?? 0)}`;
+		const [r, g, bl] = legacySrgb(v.space, [a ?? 0, b ?? 0, c ?? 0]);
+		const rgb = `${byte(r)}, ${byte(g)}, ${byte(bl)}`;
 		return v.alpha === 1 ? `rgb(${rgb})` : `rgba(${rgb}, ${num(v.alpha ?? 0)})`;
 	}
 	let alpha = ` / ${v.alpha === null ? 'none' : num(v.alpha)}`;
@@ -220,37 +259,93 @@ function color(v: Extract<CssValue, { type: 'color' }>): string {
 }
 
 function mix(v: Extract<CssValue, { type: 'color-mix' }>): string {
-	// Color 5's serialization: omitted percentages share what the given ones leave of 100%, and percentages that are
-	// all equal and sum to 100% are dropped. The default method, in oklab, is dropped.
-	const given = v.items.filter((i) => i.percentage !== null);
-	const rest = Math.max(0, 100 - given.reduce((s, i) => s + i.percentage!, 0));
-	const share = rest / (v.items.length - given.length);
-	let pcts = v.items.map((i) => i.percentage ?? (given.length === 0 ? null : share));
-	const total = pcts.reduce((s: number, p) => s + (p ?? 0), 0);
-	if (
-		pcts.every((p) => p === null) ||
-		(pcts.every((p) => p === pcts[0]) && Math.abs(total - 100) < 1e-9)
-	) {
-		pcts = pcts.map(() => null);
-	}
-	let method = `in ${v.space}${v.hue === 'shorter' ? '' : ` ${v.hue} hue`}, `;
-	if (v.space === 'oklab' && v.hue === 'shorter') method = '';
-	const items = v.items.map(
-		(i, k) => `${serializeValue(i.color)}${pcts[k] === null ? '' : ` ${num(pcts[k]!)}%`}`,
+	// Color 5's serialization (§9.1): omitted percentages share what the given ones leave of 100%, and none are
+	// written when all are 100% / N, or all equal and above it. Math functions are unknown. The default method, in
+	// oklab, is dropped.
+	const n = v.items.length;
+	const anyMath = v.items.some((i) => i.calc);
+	const given = v.items.filter((i) => i.percentage !== null).map((i) => i.percentage!);
+	const omitted = v.items.filter((i) => i.percentage === null && !i.calc).length;
+	const share =
+		(100 -
+			Math.min(
+				100,
+				given.reduce((s, p) => s + p, 0),
+			)) /
+		omitted;
+	const effective = v.items.map((i) =>
+		i.calc ? null : (i.percentage ?? (anyMath ? null : share)),
 	);
+	const drop =
+		effective.every((p) => p !== null) &&
+		(effective.every((p) => Math.abs(p! - 100 / n) <= 0.0000005) ||
+			effective.every((p) => p === effective[0] && p! > 100 / n));
+	const method =
+		v.space === 'oklab' ? '' : `in ${v.space}${v.hue === 'shorter' ? '' : ` ${v.hue} hue`}, `;
+	const items = v.items.map((i) => {
+		const color = serializeValue(i.color);
+		if (drop) return color;
+		if (i.calc) return `${color} ${serializeValue(i.calc)}`;
+		if (i.percentage !== null) return `${color} ${num(i.percentage)}%`;
+		return anyMath ? color : `${color} ${num(share)}%`;
+	});
 	return `color-mix(${method}${items.join(', ')})`;
 }
 
-const MATH_SYMBOL: Record<string, string> = { sum: ' + ', product: ' * ' };
+const FUNCTIONS: Record<string, string> = {
+	srgb: 'rgb',
+	hsl: 'hsl',
+	hwb: 'hwb',
+	lab: 'lab',
+	lch: 'lch',
+};
 
-function math(v: Extract<CssValue, { type: 'math' }>): string {
-	const args = v.args.map((a) => (a === null ? 'none' : serializeValue(a)));
-	if (v.op === 'calc') return `calc(${args[0]})`;
-	if (v.op === 'negate') return `(-1 * ${args[0]})`;
-	if (v.op === 'invert') return `(1 / ${args[0]})`;
-	if (MATH_SYMBOL[v.op]) return `(${args.join(MATH_SYMBOL[v.op])})`;
+function colorFunction(v: Extract<CssValue, { type: 'color-function' }>): string {
+	const from = v.origin ? `from ${serializeValue(v.origin)} ` : '';
+	const alpha = v.alpha ? ` / ${serializeValue(v.alpha)}` : '';
+	if (v.form === 'alpha') return `alpha(${from.trimEnd()}${alpha})`;
+	const chans = v.channels.map((c) => (c ? serializeValue(c) : 'none')).join(' ');
+	if (v.form === 'color') return `color(${from}${v.space} ${chans}${alpha})`;
+	return `${FUNCTIONS[v.space] ?? v.space}(${from}${chans}${alpha})`;
+}
+
+type MathValue = Extract<CssValue, { type: 'math' }>;
+
+/** CSS Values 4 §10.13's serialization of a math function; `top` is false for a nested calculation. */
+function math(v: MathValue, top = true): string {
+	const arg = (a: CssValue | null) =>
+		a === null ? 'none' : a.type === 'math' ? math(a, false) : serializeValue(a);
+	switch (v.op) {
+		case 'calc': {
+			const a = v.args[0]!;
+			const inner = a.type === 'math' ? math(a).replace(/^calc\((.*)\)$/s, '$1') : arg(a);
+			return top ? `calc(${inner})` : `(${inner})`;
+		}
+		case 'negate':
+			return `-1 * ${arg(v.args[0]!)}`;
+		case 'invert':
+			return `1 / ${arg(v.args[0]!)}`;
+		case 'sum': {
+			let out = arg(v.args[0]!);
+			for (const a of v.args.slice(1)) {
+				if (a?.type === 'math' && a.op === 'negate') out += ` - ${arg(a.args[0]!)}`;
+				else if (a?.type === 'number' && a.value < 0)
+					out += ` - ${serializeValue({ ...a, value: -a.value })}`;
+				else out += ` + ${arg(a)}`;
+			}
+			return top ? `calc(${out})` : `(${out})`;
+		}
+		case 'product': {
+			let out = arg(v.args[0]!);
+			for (const a of v.args.slice(1)) {
+				if (a?.type === 'math' && a.op === 'invert') out += ` / ${arg(a.args[0]!)}`;
+				else out += ` * ${arg(a)}`;
+			}
+			return top ? `calc(${out})` : out;
+		}
+	}
 	const rounding = v.rounding && v.rounding !== 'nearest' ? `${v.rounding}, ` : '';
-	return `${v.op}(${rounding}${args.join(', ')})`;
+	return `${v.op}(${rounding}${v.args.map(arg).join(', ')})`;
 }
 
 /** A value as CSS text, close to CSSOM's serialization. */
@@ -280,6 +375,10 @@ export function serializeValue(v: CssValue): string {
 			return mix(v);
 		case 'light-dark':
 			return `light-dark(${serializeValue(v.light)}, ${serializeValue(v.dark)})`;
+		case 'color-function':
+			return colorFunction(v);
+		case 'contrast-color':
+			return `contrast-color(${serializeValue(v.color)})`;
 		case 'delim':
 			return v.value;
 	}

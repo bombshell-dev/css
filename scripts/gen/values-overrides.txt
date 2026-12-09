@@ -176,3 +176,8 @@ display;syntax;<display-outside> || <display-inside> | <display-listitem> | <dis
 # Fonts 4 limits the string to an OpenType language system tag in prose: one to four ASCII characters.
 # <opentype-language-tag> is the engine's name for that string.
 font-language-override;syntax;normal | <opentype-language-tag>
+
+# Color 5 extends <image> with light-dark() of two images. <light-dark-image> is the engine's: it records the pair as
+# a V_LIGHT_DARK, as light-dark() colors are, so computed values pick by color-scheme. Browsers and WPT also take
+# WebKit's legacy -webkit-cross-fade(), which no spec defines.
+<image>;syntax;<url> | <image()> | <image-set()> | <cross-fade()> | <element()> | <gradient> | <light-dark-image> | -webkit-cross-fade( <image> , <image> , <percentage [0,100]> )

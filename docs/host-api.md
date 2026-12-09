@@ -139,8 +139,8 @@ Computed styles come in two forms:
   and `getPropertyValue(property)` returns CSS text, as CSSOM's does. `ComputedStyle` is a snapshot: it copies the
   records it reads, so it stays valid after the document changes. A longhand the record leaves out takes its default
   in the snapshot (an inherited property its parent's value, any other its initial value), so every longhand has a
-  value. Custom properties are read by their `--name`. Shorthands have none. Values are specified values: units,
-  percentages, colors and math are as written (`1em` stays `1em`). `serializeValue(value)` turns a `CssValue` into
+  value. Custom properties are read by their `--name`. Shorthands have none. Values are computed values: lengths in px,
+  math simplified, percentages kept, colors as written (`1em` is `16px`). `serializeValue(value)` turns a `CssValue` into
   CSS text.
 - **As packed tty bytes**: `packedStyle(element)` returns the bytes that follow the element id in tty's
   `OP_OPEN_ELEMENT` op (the property mask, then the color, layout, background and border groups). This is the style
@@ -252,8 +252,8 @@ count and write node ids to `results()`, so "none" never collides with a negativ
 - **Sheet waste.** A replaced or removed sheet leaves its compiled records behind until every sheet is cleared. A
   host that swaps sheets often (hot reload) grows. The fix is a compaction step that reloads the live sheets, which
   `StyleDocument` can do itself because it can keep each sheet's text.
-- **Resolved values.** Records hold specified values. `getComputedStyle` in browsers resolves `em`, percentages and
-  colors. That needs layout input (font size, containing block) and is the cascade's next step, not the host API's.
+- **Resolved values.** Records hold computed values. `getComputedStyle` in browsers also resolves percentages,
+  `auto` sizes and transforms against layout (the containing block), which the host doesn't have.
 - **One module with html.** If html and css share the store in one module, `StyleDocument` would take html's parse
   path as a method (`doc.parse(html)`), and the WIT question comes back for the merged module.
 - **Releasing nodes.** `tree.release` is explicit. A DOM wrapper with a `FinalizationRegistry` could call it.

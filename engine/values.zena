@@ -12,7 +12,7 @@
 //   V_WIDE        8 bytes  sub: W_* (initial, inherit, unset, revert, revert-layer); word 1: its atom.
 //   V_STRING, V_URL, V_UNPARSED   word 1: byte length n; the bytes from byte 8. V_UNPARSED is the source text of a
 //                          value holding var(), env() or attr(), and of every custom property's value.
-//   V_COLOR      40 bytes  values-color.zena documents it, and V_MIX and V_LIGHT_DARK.
+//   V_COLOR      40 bytes  values-color.zena documents it, and V_CFN, V_MIX, V_LIGHT_DARK and V_CONTRAST.
 //   V_LIST                 sub: 0 space-separated, 1 comma-separated; word 1: count; then the items' offsets.
 //   V_FUNC       12 bytes  sub: 0 function, 1 `[]`, 2 `()`, 3 `{}` block; word 1: the name's atom (-1 for a block);
 //                          word 2: the arguments, a comma V_LIST of groups.

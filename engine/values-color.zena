@@ -1,111 +1,189 @@
-// Colors (CSS Color 4 and 5): hex, named and system colors, currentcolor, rgb()/rgba(), hsl()/hsla(), hwb(), lab(),
-// lch(), oklab(), oklch(), color(), color-mix() and light-dark(). Channels are resolved when parsed, so a V_COLOR
-// holds numbers: calc() in a channel is evaluated, out-of-range values are clamped where Color 4 says so, and hsl()
-// and hwb() become sRGB unless a channel is `none` (they serialize as written then).
+// Colors (CSS Color 4 and 5): hex, named and system colors, transparent, currentcolor, rgb()/rgba(), hsl()/hsla(),
+// hwb(), lab(), lch(), oklab(), oklch(), color() with every predefined space, relative colors (`from`) in each of
+// those, alpha(), color-mix(), light-dark() and contrast-color(). These records are specified values;
+// values-color-compute.zena resolves them to computed colors.
 //
-// A V_COLOR record, 40 bytes: header (V_COLOR, space CS_*, flags), the named color's atom or -1, then four f64s from
-// byte 8: the three channels and alpha. sRGB channels are 0 to 1; the other spaces keep their own ranges (lab's L is
-// 0 to 100, oklab's 0 to 1, hues are degrees in [0, 360)). Flags: bit n (0-3) when channel n is `none` (its value
-// is 0), COLORF_LEGACY when it was written in a legacy sRGB form (hex, named, rgb(), hsl(), hwb() without `none`),
-// COLORF_NAMED when it was a named color.
+// V_COLOR, 40 bytes: an absolute color. Header (V_COLOR, space CS_*, flags), the named color's atom or -1, then four
+// f64s from byte 8: the three components and alpha, in the space's reference range (sRGB 0 to 1, hsl and hwb 0 to
+// 100 after a hue in degrees, Lab's L 0 to 100, Oklab's 0 to 1). Flags: bit n (0 to 3) when component n (3 is
+// alpha) is `none`, whose value is then 0; COLORF_LEGACY for a legacy sRGB form (hex, named, transparent, and rgb(),
+// hsl() and hwb() without `none`), which serializes as rgb(); COLORF_NAMED for a named color or transparent. hsl()
+// and hwb() keep their space, so a relative color from one reads the hue as written. Every channel of a V_COLOR
+// was resolved when parsed: literals, and math functions in rgb(), hsl() and hwb(), which resolve early and clamp.
 //
-// V_MIX: header (V_MIX, interpolation space CS_*, hue method HUE_*), the color count, then per color 16 bytes: its
-// record's offset, a pad word, and its percentage as an f64 (NaN when omitted).
-// V_LIGHT_DARK: header, the light color's offset, the dark color's offset.
+// V_CFN: a color function that can't be resolved yet: a relative color, alpha(), a math function channel in
+// lab(), lch(), oklab(), oklch() or color() (kept, as Color 4 serializes it), or one that needs computed values
+// (`calc(1em - 10px)`). Header (V_CFN, space CS_*, flags), the count 5, then five offsets: the origin color (-1 when
+// not relative), the three channels, and alpha (-1 when omitted). CFN_COLOR marks the color() form, CFN_ALPHA the
+// alpha() function (only origin and alpha). A channel is a V_NUM (a relative color's as written, with angles in
+// degrees; otherwise the number in the function's own range, rgb()'s 0 to 255), a V_MATH tree, a V_KEYWORD with sub
+// 2 for a channel keyword (values-math.zena), or a V_KEYWORD with sub 3 for `none`.
+//
+// V_MIX: header (V_MIX, interpolation space CS_*, hue method HUE_*), the count 2n, then n pairs of offsets: a color
+// and its percentage (a V_NUM percentage or a V_MATH tree, -1 when omitted).
+// V_LIGHT_DARK: header, the count 2, the light color's offset, the dark color's offset.
+// V_CONTRAST: header, the count 1, the color's offset.
 // currentcolor and the system colors are V_KEYWORD records.
-import { getU8 } from './mem.zena';
-import { tokKind, tokValAddr, tokValLen, tokStart } from './tokens.zena';
+import { getU8, setI32, setF64 } from './mem.zena';
+import { tokKind, tokValAddr, tokValLen, tokStart, tokNumAddr, tokNumLen } from './tokens.zena';
 import {
-  K_FUNCTION, K_IDENT, K_HASH, K_NUMBER, K_PERCENTAGE, K_DIMENSION, K_COMMA, K_DELIM, K_WHITESPACE,
+  K_FUNCTION, K_IDENT, K_HASH, K_NUMBER, K_PERCENTAGE, K_DIMENSION, K_COMMA, K_DELIM,
 } from './tokenizer.zena';
-import { IN_BASE } from './layout.zena';
+import { IN_BASE, R_VAL } from './layout.zena';
 import { atomTokLower } from './atoms.zena';
-import { SPACES, HUES, SYSTEM, NAMED, NAMED_RGB } from './values-data.zena';
+import { NAMED, NAMED_RGB } from './values-data.zena';
 import { parseNumber } from './values-number.zena';
-import { tokNumAddr, tokNumLen } from './tokens.zena';
 import {
-  V_COLOR, V_KEYWORD, V_MIX, V_LIGHT_DARK, T_NUMBER, T_PERCENT, T_ANGLE, U_DEG, U_GRAD, U_RAD, U_TURN, valNew,
-  valAddr, header, valMark, valReset, putWord, putText, valSetWord, closeOf, compEnd, skipWS, tokIs, wordIndex, unitOf,
-  lower, srcAddr, srcLen, V_UNPARSED,
+  V_COLOR, V_KEYWORD, V_MIX, V_LIGHT_DARK, V_CFN, V_CONTRAST, V_MATH, V_NUM, T_NUMBER, T_PERCENT, T_ANGLE, U_NONE,
+  U_PERCENT, U_DEG, U_GRAD, U_RAD, U_TURN, valNew, valAddr, header, valMark, valReset, putWord, putNum, closeOf,
+  compEnd, skipWS, tokIs, wordIndex, unitOf, lower, valKind, valSub, valF64,
 } from './values-core.zena';
-import { parseMath, typeOf, evalNum, evalBad } from './values-math.zena';
-import { setI32, setF64 } from './mem.zena';
-
-@intrinsic('f64.floor')
-declare function floor(x: f64): f64;
+import {
+  parseMath, typeOf, numToken, setChannelIdents, channelIdents, channelIndex, putChannel, CH_SET_RGB, CH_SET_HSL,
+  CH_SET_HWB, CH_SET_LAB, CH_SET_LCH, CH_SET_XYZ, CH_SET_ALPHA, M_CALC,
+} from './values-math.zena';
+import {
+  CS_HSL, CS_HWB, CS_LAB, CS_LCH, CS_OKLAB, CS_OKLCH, CS_XYZ_D50, CS_XYZ_D65, CS_P3_LINEAR, CS_SRGB_LINEAR,
+  normHue,
+} from './values-color-space.zena';
+import { evalRecord, evalFailed, strIndex } from './values-color-compute.zena';
 
 export let CS_SRGB: i32 = 0;
-export let CS_HSL: i32 = 1;
-export let CS_HWB: i32 = 2;
-export let CS_LAB: i32 = 3;
-export let CS_LCH: i32 = 4;
-export let CS_OKLAB: i32 = 5;
-export let CS_OKLCH: i32 = 6;
-export let CS_XYZ_D65: i32 = 13;
-// SPACES (scripts/gen/values.mjs) lists every space by CS_* index; the last word, xyz, is an alias of xyz-d65.
 
 export let COLORF_LEGACY: i32 = 16;
 export let COLORF_NAMED: i32 = 32;
+export let CFN_COLOR: i32 = 1;
+export let CFN_ALPHA: i32 = 2;
+
+// color()'s and color-mix()'s spaces by CS_* index; the last word, xyz, is an alias of xyz-d65.
+export let SPACE_NAMES: String =
+  'srgb hsl hwb lab lch oklab oklch srgb-linear display-p3 a98-rgb prophoto-rgb rec2020 xyz-d50 xyz-d65 ' +
+  'display-p3-linear xyz ';
+// Hue interpolation methods, HUE_* order: shorter longer increasing decreasing.
+let HUE_NAMES: String = 'shorter longer increasing decreasing ';
+// The system colors (CSS Color 4 §6.2), then the deprecated ones (Appendix A), in values-color-compute.zena's order.
+export let SYSTEM_NAMES: String =
+  'canvas canvastext linktext visitedtext activetext buttonface buttontext buttonborder field fieldtext ' +
+  'highlight highlighttext selecteditem selecteditemtext mark marktext graytext accentcolor accentcolortext ' +
+  'activeborder activecaption appworkspace background buttonhighlight buttonshadow captiontext inactiveborder ' +
+  'inactivecaption inactivecaptiontext infobackground infotext menu menutext scrollbar threeddarkshadow ' +
+  'threedface threedhighlight threedlightshadow threedshadow window windowframe windowtext ';
+// tty's terminal palette, an extension that stays a keyword (values-data.zena's SYSTEM holds the same names).
+let ANSI_NAMES: String =
+  '-ansi-black -ansi-red -ansi-green -ansi-yellow -ansi-blue -ansi-magenta -ansi-cyan -ansi-white ' +
+  '-ansi-bright-black -ansi-bright-red -ansi-bright-green -ansi-bright-yellow -ansi-bright-blue ' +
+  '-ansi-bright-magenta -ansi-bright-cyan -ansi-bright-white ';
+
+function spaceOf(i: i32): i32 {
+  if (tokKind(i) != K_IDENT) return -1;
+  let s = strIndex(SPACE_NAMES, tokValAddr(i), tokValLen(i));
+  if (s == 15) return CS_XYZ_D65;
+  return s;
+}
+
+export function putColor(space: i32, flags: i32, name: i32, c0: f64, c1: f64, c2: f64, a: f64): i32 {
+  let off = valNew(40);
+  let p = valAddr(off);
+  setI32(p, header(V_COLOR, space, flags));
+  setI32(p + 4, name);
+  setF64(p + 8, c0);
+  setF64(p + 16, c1);
+  setF64(p + 24, c2);
+  setF64(p + 32, a);
+  return off;
+}
+
+// A record with n children: header, the count, then the offsets.
+function putKids(kind: i32, sub: i32, flags: i32, n: i32): i32 {
+  let off = valNew(8 + n * 4);
+  let p = valAddr(off);
+  setI32(p, header(kind, sub, flags));
+  setI32(p + 4, n);
+  return off;
+}
+
+function setKid(off: i32, i: i32, v: i32): void {
+  setI32(valAddr(off) + 8 + i * 4, v);
+}
 
 // ---- Channels ----
 
+// A channel's class: what it is and, for math, its type.
 let CH_BAD: i32 = -1;
 let CH_NONE: i32 = 0;
 let CH_NUM: i32 = 1;
 let CH_PCT: i32 = 2;
 let CH_ANGLE: i32 = 3;
+let CH_KEY: i32 = 4;
+var chCls: i32 = 0;
+// Whether the channel is a math function, and whether its value is known now (chVal, angles in degrees).
+var chMath: boolean = false;
+var chKnown: boolean = false;
 var chVal: f64 = 0.0;
-// Set when a channel needs computed values; depth counts nested parseColor calls, so the outermost one acts on it.
-var deferred: boolean = false;
-var depth: i32 = 0;
 
-
-// Reads the channel at token i: a number, percentage, angle (in degrees, to chVal), `none`, or a math function of
-// one of those types, evaluated now. pct is the math functions' percentage basis: -1 for channels that take
-// percentages, -2 for hues, which don't.
-function chan(i: i32, end: i32, pct: i32): i32 {
+// Reads the channel at token i as a record: a number, percentage, angle, `none`, a channel keyword (relative colors)
+// or a math function, which is kept as a tree. hue says the channel is a hue, which takes no percentages.
+function channel(i: i32, end: i32, hue: boolean): i32 {
   let k = tokKind(i);
+  chMath = false;
+  chKnown = true;
   if (k == K_NUMBER || k == K_PERCENTAGE || k == K_DIMENSION) {
     chVal = parseNumber(tokNumAddr(i), tokNumLen(i));
-    if (k == K_NUMBER) return CH_NUM;
-    if (k == K_PERCENTAGE) return CH_PCT;
+    if (k == K_NUMBER) {
+      chCls = CH_NUM;
+      return numToken(i);
+    }
+    if (k == K_PERCENTAGE) {
+      chCls = CH_PCT;
+      return numToken(i);
+    }
     let u = unitOf(i);
-    if (u == U_DEG) return CH_ANGLE;
     if (u == U_GRAD) {
       chVal = chVal * 0.9;
-      return CH_ANGLE;
-    }
-    if (u == U_RAD) {
+    } else if (u == U_RAD) {
       chVal = chVal * 57.29577951308232;
-      return CH_ANGLE;
-    }
-    if (u == U_TURN) {
+    } else if (u == U_TURN) {
       chVal = chVal * 360.0;
-      return CH_ANGLE;
+    } else if (u != U_DEG) {
+      chCls = CH_BAD;
+      return -1;
     }
-    return CH_BAD;
+    chCls = CH_ANGLE;
+    return putNum(U_DEG, 0, chVal, 0);
   }
-  if (k == K_IDENT && tokIs(i, 'none')) {
-    chVal = 0.0;
-    return CH_NONE;
+  if (k == K_IDENT) {
+    if (tokIs(i, 'none')) {
+      chCls = CH_NONE;
+      chVal = 0.0;
+      return putWord(V_KEYWORD, 3, atomTokLower(i));
+    }
+    let ch = channelIndex(channelIdents(), i);
+    if (ch >= 0) {
+      chCls = CH_KEY;
+      chKnown = false;
+      return putChannel(i, ch);
+    }
+    chCls = CH_BAD;
+    return -1;
   }
   if (k == K_FUNCTION) {
-    let mark = valMark();
+    var pct = -1;
+    if (hue) pct = -2;
     let m = parseMath(i, end, pct);
-    if (m < 0) return CH_BAD;
+    chCls = CH_BAD;
+    if (m < 0) return -1;
     let t = typeOf(m);
-    chVal = evalNum(m);
-    // A channel that needs computed values (`calc(1em - 10px)`) can't be resolved yet: the color is kept as text.
-    if (evalBad) {
-      deferred = true;
-      chVal = 0.0;
-    }
-    valReset(mark);
-    if (t == T_NUMBER) return CH_NUM;
-    if (t == T_PERCENT) return CH_PCT;
-    if (t == T_ANGLE) return CH_ANGLE;
+    if (t == T_NUMBER) chCls = CH_NUM;
+    if (t == T_PERCENT) chCls = CH_PCT;
+    if (t == T_ANGLE) chCls = CH_ANGLE;
+    if (chCls == CH_BAD) return -1;
+    chMath = true;
+    chVal = evalRecord(R_VAL, 0, m);
+    chKnown = !evalFailed();
+    return m;
   }
-  return CH_BAD;
+  chCls = CH_BAD;
+  return -1;
 }
 
 // v clamped to [lo, hi], NaN to lo.
@@ -115,18 +193,13 @@ function clamp(v: f64, lo: f64, hi: f64): f64 {
   return lo;
 }
 
-function hue(v: f64): f64 {
-  if (v - v != 0.0) return 0.0;
-  return v - floor(v / 360.0) * 360.0;
-}
-
 // ---- Arguments ----
 
 // A color function's arguments: each component's first token, and the separator before it (0 whitespace, 1 comma,
 // 2 slash).
-let MAX_ARGS: i32 = 6;
-let argTok: FixedArray<i32> = new FixedArray<i32>(6, 0);
-let argSep: FixedArray<i32> = new FixedArray<i32>(6, 0);
+let MAX_ARGS: i32 = 8;
+let argTok: FixedArray<i32> = new FixedArray<i32>(8, 0);
+let argSep: FixedArray<i32> = new FixedArray<i32>(8, 0);
 var nargs: i32 = 0;
 var argEnd: i32 = 0;
 
@@ -159,10 +232,6 @@ function gather(first: i32, close: i32): boolean {
   return sep == 0;
 }
 
-function hasComma(): boolean {
-  return nargs > 1 && argSep[1] == 1;
-}
-
 // The legacy form: three or four arguments, all after the first preceded by commas.
 function legacyForm(): boolean {
   if (nargs < 3 || nargs > 4) return false;
@@ -181,247 +250,353 @@ function modernForm(s: i32): boolean {
   return nargs == s + 3 || argSep[s + 3] == 2;
 }
 
-var noneFlags: i32 = 0;
+// ---- Color functions ----
 
-// The alpha at argument a (1 when absent), clamped to [0, 1], or NaN when invalid.
-function alpha(a: i32): f64 {
-  if (a >= nargs) return 1.0;
-  let k = chan(argTok[a], argEnd, -1);
-  if (k == CH_NUM) return clamp(chVal, 0.0, 1.0);
-  if (k == CH_PCT) return clamp(chVal / 100.0, 0.0, 1.0);
-  if (k == CH_NONE) {
-    noneFlags = noneFlags | 8;
-    return 0.0;
-  }
-  return 0.0 / 0.0;
+// The channels being parsed: records, classes, values, and whether each is known now.
+let chRec: FixedArray<i32> = new FixedArray<i32>(4, -1);
+let chC: FixedArray<i32> = new FixedArray<i32>(4, 0);
+let chV: FixedArray<f64> = new FixedArray<f64>(4, 0.0);
+let chM: FixedArray<boolean> = new FixedArray<boolean>(4, false);
+let chK: FixedArray<boolean> = new FixedArray<boolean>(4, false);
+// Channel values as written, before scaling, for calc() percentages kept in an absolute V_CFN.
+let chRaw: FixedArray<f64> = new FixedArray<f64>(4, 0.0);
+
+// Reads argument a as channel n; false when it isn't one.
+function readChannel(n: i32, a: i32, hue: boolean): boolean {
+  let r = channel(argTok[a], argEnd, hue);
+  if (r < 0 || chCls == CH_BAD) return false;
+  if (compEnd(argTok[a], argEnd) != nextArg(a)) return false;
+  chRec[n] = r;
+  chC[n] = chCls;
+  chV[n] = chVal;
+  chM[n] = chMath;
+  chK[n] = chKnown;
+  return true;
 }
 
-export function putColor(space: i32, flags: i32, name: i32, c0: f64, c1: f64, c2: f64, a: f64): i32 {
-  let off = valNew(40);
-  let p = valAddr(off);
-  setI32(p, header(V_COLOR, space, flags));
-  setI32(p + 4, name);
-  setF64(p + 8, c0);
-  setF64(p + 16, c1);
-  setF64(p + 24, c2);
-  setF64(p + 32, a);
+// The token after argument a's component (the next separator or argument, or the end).
+function nextArg(a: i32): i32 {
+  return compEnd(argTok[a], argEnd);
+}
+
+// Channel n's class allows only cls (or `none`, or a channel keyword, which is a number).
+function chIs(n: i32, cls: i32): boolean {
+  return chC[n] == cls || chC[n] == CH_NONE || (chC[n] == CH_KEY && cls == CH_NUM);
+}
+
+// Reads the alpha at argument a into channel 3; absent is 1.
+function readAlpha(a: i32): boolean {
+  if (a >= nargs) {
+    chRec[3] = -1;
+    chC[3] = CH_NUM;
+    chV[3] = 1.0;
+    chM[3] = false;
+    chK[3] = true;
+    return true;
+  }
+  if (!readChannel(3, a, false)) return false;
+  return chC[3] != CH_ANGLE;
+}
+
+function anyUnknown(): boolean {
+  return !chK[0] || !chK[1] || !chK[2] || !chK[3];
+}
+
+function anyMath(): boolean {
+  return chM[0] || chM[1] || chM[2] || chM[3];
+}
+
+function noneFlags(): i32 {
+  var f = 0;
+  var i = 0;
+  while (i < 4) {
+    if (chC[i] == CH_NONE) f = f | (1 << i);
+    i = i + 1;
+  }
+  return f;
+}
+
+// A V_CFN of the channels read. In an absolute color, a channel known now becomes a number in the function's range
+// (scaled and clamped by scale()), or, with wrap, calc() of that when it was a math function (a percentage stays
+// one); others stay as they are.
+function putCfn(space: i32, flags: i32, origin: i32, abs: boolean, wrap: boolean): i32 {
+  let off = putKids(V_CFN, space, flags, 5);
+  setKid(off, 0, origin);
+  var i = 0;
+  while (i < 4) {
+    var r = chRec[i];
+    if (abs && r >= 0 && chK[i] && chC[i] != CH_NONE) {
+      let w = wrap && chM[i];
+      var u = U_NONE;
+      if (w && chC[i] == CH_PCT) u = U_PERCENT;
+      if (w && chC[i] == CH_ANGLE) u = U_DEG;
+      var v = chV[i];
+      if (u == U_PERCENT) v = chRaw[i];
+      r = putNum(u, 0, v, 0);
+      if (w) {
+        let m = putKids(V_MATH, M_CALC, typeOf(r), 1);
+        setKid(m, 0, r);
+        r = m;
+      }
+    }
+    setKid(off, 1 + i, r);
+    i = i + 1;
+  }
   return off;
 }
 
-// ---- Color functions ----
-
-var c0: f64 = 0.0;
-var c1: f64 = 0.0;
-var c2: f64 = 0.0;
-
-// sRGB from hue h (degrees), saturation s and lightness l (0 to 1), into c0..c2.
-function hslToRgb(h: f64, s: f64, l: f64): void {
-  let a = s * clamp(l, 0.0, 1.0 - l);
-  c0 = hslF(0.0, h, l, a);
-  c1 = hslF(8.0, h, l, a);
-  c2 = hslF(4.0, h, l, a);
+// Scales channel n's value: percentages by ref / 100, then clamps a literal (and a math function in the legacy
+// functions, or with clampMath) to [lo, hi].
+function scale(n: i32, ref: f64, lo: f64, hi: f64, clampMath: boolean): void {
+  chRaw[n] = chV[n];
+  if (chC[n] == CH_PCT) chV[n] = chV[n] * ref / 100.0;
+  if (!chM[n] || clampMath) {
+    // NaN doesn't escape a top-level calculation (CSS Values 4 §10.9); a kept calc() keeps it until computed.
+    if (chV[n] != chV[n]) chV[n] = 0.0;
+    chV[n] = clamp(chV[n], lo, hi);
+  }
 }
 
-function hslF(n: f64, h: f64, l: f64, a: f64): f64 {
-  var k = n + h / 30.0;
-  k = k - floor(k / 12.0) * 12.0;
-  var m = k - 3.0;
-  if (9.0 - k < m) m = 9.0 - k;
-  return l - a * clamp(m, -1.0, 1.0);
+var origin: i32 = -1;
+
+// `from <color>` at the start of the arguments, for a relative color: sets origin and returns the index of the
+// first channel argument, 0 when there is no `from`, -1 when invalid.
+function readFrom(): i32 {
+  origin = -1;
+  if (nargs == 0 || tokKind(argTok[0]) != K_IDENT || !tokIs(argTok[0], 'from')) return 0;
+  if (nargs < 2 || argSep[1] != 0) return -1;
+  let c = argTok[1];
+  // The origin's own arguments overwrite these.
+  var toks = new FixedArray<i32>(MAX_ARGS, 0);
+  var seps = new FixedArray<i32>(MAX_ARGS, 0);
+  var i = 0;
+  while (i < nargs) {
+    toks[i] = argTok[i];
+    seps[i] = argSep[i];
+    i = i + 1;
+  }
+  let n = nargs;
+  let end = argEnd;
+  let o = parseColor(c, end);
+  nargs = n;
+  argEnd = end;
+  i = 0;
+  while (i < n) {
+    argTok[i] = toks[i];
+    argSep[i] = seps[i];
+    i = i + 1;
+  }
+  origin = o;
+  if (origin < 0 || compEnd(c, argEnd) != nextArg(1)) return -1;
+  return 2;
+}
+
+function idents(space: i32): i32 {
+  if (space == CS_SRGB) return CH_SET_RGB;
+  if (space == CS_HSL) return CH_SET_HSL;
+  if (space == CS_HWB) return CH_SET_HWB;
+  if (space == CS_LAB || space == CS_OKLAB) return CH_SET_LAB;
+  if (space == CS_LCH || space == CS_OKLCH) return CH_SET_LCH;
+  if (space == CS_XYZ_D50 || space == CS_XYZ_D65) return CH_SET_XYZ;
+  return CH_SET_RGB;
+}
+
+// Reads the three channels from argument s and the alpha after them, with the space's channel keywords when the
+// color is relative.
+function readChannels(space: i32, s: i32, hue: i32): boolean {
+  let save = channelIdents();
+  var set = 0;
+  if (origin >= 0) set = idents(space);
+  setChannelIdents(set);
+  var ok = true;
+  var i = 0;
+  while (ok && i < 3) {
+    ok = readChannel(i, s + i, i == hue);
+    i = i + 1;
+  }
+  if (ok) ok = readAlpha(s + 3);
+  setChannelIdents(save);
+  return ok;
 }
 
 function rgbFn(): i32 {
-  noneFlags = 0;
-  var kind = -2;
-  let legacy = hasComma();
+  let s = readFrom();
+  if (s < 0) return -1;
+  let legacy = s == 0 && nargs > 1 && argSep[1] == 1;
   if (legacy) {
     if (!legacyForm()) return -1;
-  } else if (!modernForm(0)) {
+  } else if (!modernForm(s)) {
     return -1;
   }
+  if (!readChannels(CS_SRGB, s, -1)) return -1;
   var i = 0;
   while (i < 3) {
-    let k = chan(argTok[i], argEnd, -1);
-    var v = 0.0;
-    if (k == CH_NUM) {
-      v = chVal / 255.0;
-    } else if (k == CH_PCT) {
-      v = chVal / 100.0;
-    } else if (k == CH_NONE && !legacy) {
-      noneFlags = noneFlags | (1 << i);
-    } else {
-      return -1;
-    }
-    // The legacy form takes all numbers or all percentages.
-    if (legacy && kind != -2 && k != kind) return -1;
-    kind = k;
-    v = clamp(v, 0.0, 1.0);
-    if (i == 0) c0 = v;
-    if (i == 1) c1 = v;
-    if (i == 2) c2 = v;
+    if (!chIs(i, CH_NUM) && !chIs(i, CH_PCT)) return -1;
+    // The legacy form takes all numbers or all percentages, and no `none`.
+    if (legacy && (chC[i] != chC[0] || chC[i] == CH_NONE)) return -1;
     i = i + 1;
   }
-  let a = alpha(3);
-  if (a != a || (legacy && noneFlags != 0)) return -1;
-  var flags = noneFlags;
-  if (noneFlags == 0) flags = COLORF_LEGACY;
-  return putColor(CS_SRGB, flags, -1, c0, c1, c2, a);
+  if (legacy && chC[3] == CH_NONE) return -1;
+  if (origin >= 0) return putCfn(CS_SRGB, 0, origin, false, false);
+  i = 0;
+  while (i < 3) {
+    scale(i, 255.0, 0.0, 255.0, true);
+    i = i + 1;
+  }
+  scale(3, 1.0, 0.0, 1.0, true);
+  if (anyUnknown()) return putCfn(CS_SRGB, 0, -1, true, false);
+  let none = noneFlags();
+  var flags = none;
+  if (none == 0) flags = COLORF_LEGACY;
+  return putColor(CS_SRGB, flags, -1, chV[0] / 255.0, chV[1] / 255.0, chV[2] / 255.0, chV[3]);
 }
 
 // hsl() and hwb(), which share a hue channel and percentage channels; hwb has no legacy form.
 function hslFn(hwb: boolean): i32 {
-  noneFlags = 0;
-  let legacy = hasComma();
+  var space = CS_HSL;
+  if (hwb) space = CS_HWB;
+  let s = readFrom();
+  if (s < 0) return -1;
+  let legacy = s == 0 && nargs > 1 && argSep[1] == 1;
   if (legacy) {
     if (hwb || !legacyForm()) return -1;
-  } else if (!modernForm(0)) {
+  } else if (!modernForm(s)) {
     return -1;
   }
-  let hk = chan(argTok[0], argEnd, -2);
-  var h = 0.0;
-  if (hk == CH_NUM || hk == CH_ANGLE) {
-    h = hue(chVal);
-  } else if (hk == CH_NONE && !legacy) {
-    noneFlags = 1;
-  } else {
-    return -1;
-  }
-  var x = 0.0;
-  var y = 0.0;
+  if (!readChannels(space, s, 0)) return -1;
+  if (!chIs(0, CH_NUM) && !chIs(0, CH_ANGLE)) return -1;
   var i = 1;
   while (i < 3) {
-    let k = chan(argTok[i], argEnd, -1);
-    var v = chVal;
-    if (k == CH_PCT || (k == CH_NUM && !legacy)) {
-      v = clamp(v, 0.0, 100.0);
-    } else if (k == CH_NONE && !legacy) {
-      noneFlags = noneFlags | (1 << i);
-    } else {
+    if (legacy) {
+      if (chC[i] != CH_PCT) return -1;
+    } else if (!chIs(i, CH_PCT) && !chIs(i, CH_NUM)) {
       return -1;
     }
-    if (i == 1) x = v;
-    if (i == 2) y = v;
     i = i + 1;
   }
-  let a = alpha(3);
-  if (a != a || (legacy && noneFlags != 0)) return -1;
-  if (noneFlags != 0) {
-    var space = CS_HSL;
-    if (hwb) space = CS_HWB;
-    return putColor(space, noneFlags, -1, h, x, y, a);
-  }
-  if (hwb) {
-    let w = x / 100.0;
-    let b = y / 100.0;
-    if (w + b >= 1.0) {
-      let g = w / (w + b);
-      c0 = g;
-      c1 = g;
-      c2 = g;
-    } else {
-      hslToRgb(h, 1.0, 0.5);
-      c0 = c0 * (1.0 - w - b) + w;
-      c1 = c1 * (1.0 - w - b) + w;
-      c2 = c2 * (1.0 - w - b) + w;
-    }
-  } else {
-    hslToRgb(h, x / 100.0, y / 100.0);
-  }
-  return putColor(CS_SRGB, COLORF_LEGACY, -1, clamp(c0, 0.0, 1.0), clamp(c1, 0.0, 1.0), clamp(c2, 0.0, 1.0), a);
+  if (legacy && (chC[0] == CH_NONE || chC[3] == CH_NONE)) return -1;
+  if (origin >= 0) return putCfn(space, 0, origin, false, false);
+  if (chK[0] && chC[0] != CH_NONE) chV[0] = normHue(chV[0]);
+  // hsl()'s saturation clamps at 0 (CSS Color 4 §7); its lightness and hwb()'s whiteness and blackness don't clamp.
+  var slo = -1.0 / 0.0;
+  if (!hwb) slo = 0.0;
+  scale(1, 100.0, slo, 1.0 / 0.0, true);
+  scale(2, 100.0, -1.0 / 0.0, 1.0 / 0.0, true);
+  scale(3, 1.0, 0.0, 1.0, true);
+  if (anyUnknown()) return putCfn(space, 0, -1, true, false);
+  let none = noneFlags();
+  var flags = none;
+  if (none == 0) flags = COLORF_LEGACY;
+  return putColor(space, flags, -1, chV[0], chV[1], chV[2], chV[3]);
 }
 
 // lab(), lch(), oklab() and oklch(). lmax is L's top (and what 100% means), cpct what 100% means for the other two.
 function labFn(space: i32, lmax: f64, cpct: f64): i32 {
-  noneFlags = 0;
-  if (!modernForm(0)) return -1;
+  let s = readFrom();
+  if (s < 0 || !modernForm(s)) return -1;
   let polar = space == CS_LCH || space == CS_OKLCH;
+  var hue = -1;
+  if (polar) hue = 2;
+  if (!readChannels(space, s, hue)) return -1;
   var i = 0;
   while (i < 3) {
-    var pct = -1;
-    if (i == 2 && polar) pct = -2;
-    let k = chan(argTok[i], argEnd, pct);
-    var v = chVal;
-    if (k == CH_NONE) {
-      noneFlags = noneFlags | (1 << i);
-    } else if (i == 2 && polar) {
-      if (k != CH_NUM && k != CH_ANGLE) return -1;
-      v = hue(v);
-    } else if (k == CH_NUM || k == CH_PCT) {
-      if (i == 0) {
-        if (k == CH_PCT) v = v * lmax / 100.0;
-        v = clamp(v, 0.0, lmax);
-      } else {
-        if (k == CH_PCT) v = v * cpct / 100.0;
-        if (polar) v = clamp(v, 0.0, 1.0 / 0.0);
-      }
-    } else {
+    if (i == hue) {
+      if (!chIs(i, CH_NUM) && !chIs(i, CH_ANGLE)) return -1;
+    } else if (!chIs(i, CH_NUM) && !chIs(i, CH_PCT)) {
       return -1;
     }
-    if (i == 0) c0 = v;
-    if (i == 1) c1 = v;
-    if (i == 2) c2 = v;
     i = i + 1;
   }
-  let a = alpha(3);
-  if (a != a) return -1;
-  return putColor(space, noneFlags, -1, c0, c1, c2, a);
+  if (origin >= 0) return putCfn(space, 0, origin, false, false);
+  scale(0, lmax, 0.0, lmax, false);
+  if (polar) {
+    scale(1, cpct, 0.0, 1.0 / 0.0, false);
+    if (chK[2] && !chM[2] && chC[2] != CH_NONE) chV[2] = normHue(chV[2]);
+  } else {
+    scale(1, cpct, -1.0 / 0.0, 1.0 / 0.0, false);
+    scale(2, cpct, -1.0 / 0.0, 1.0 / 0.0, false);
+  }
+  scale(3, 1.0, 0.0, 1.0, false);
+  // A math function stays one in the declared value (CSS Color 4 §4.6), as does a value known only later.
+  if (anyMath()) return putCfn(space, 0, -1, true, true);
+  return putColor(space, noneFlags(), -1, chV[0], chV[1], chV[2], chV[3]);
 }
 
-// color(<space> c c c [/ a]), for the rectangular spaces color() takes.
+// color([from <color>]? <space> c c c [/ a]).
 function colorFn(): i32 {
-  noneFlags = 0;
-  if (!modernForm(1) || argSep[1] != 0) return -1;
-  let s = argTok[0];
-  if (tokKind(s) != K_IDENT) return -1;
-  var space = wordIndex(SPACES, tokValAddr(s), tokValLen(s));
-  if (space == 14) space = CS_XYZ_D65;
-  if (space < 0 || (space > CS_SRGB && space <= CS_OKLCH)) return -1;
+  let s0 = readFrom();
+  if (s0 < 0 || nargs <= s0) return -1;
+  if (s0 > 0 && argSep[s0] != 0) return -1;
+  let space = spaceOf(argTok[s0]);
+  if (space < 0 || (space > CS_SRGB && space < CS_SRGB_LINEAR)) return -1;
+  let s = s0 + 1;
+  if (!modernForm(s) || argSep[s] != 0) return -1;
+  if (!readChannels(space, s, -1)) return -1;
   var i = 0;
   while (i < 3) {
-    let k = chan(argTok[i + 1], argEnd, -1);
-    var v = chVal;
-    if (k == CH_PCT) {
-      v = v / 100.0;
-    } else if (k == CH_NONE) {
-      noneFlags = noneFlags | (1 << i);
-    } else if (k != CH_NUM) {
-      return -1;
-    }
-    if (i == 0) c0 = v;
-    if (i == 1) c1 = v;
-    if (i == 2) c2 = v;
+    if (!chIs(i, CH_NUM) && !chIs(i, CH_PCT)) return -1;
     i = i + 1;
   }
-  let a = alpha(4);
-  if (a != a) return -1;
-  return putColor(space, noneFlags, -1, c0, c1, c2, a);
+  if (origin >= 0) return putCfn(space, CFN_COLOR, origin, false, false);
+  i = 0;
+  while (i < 3) {
+    scale(i, 1.0, -1.0 / 0.0, 1.0 / 0.0, false);
+    i = i + 1;
+  }
+  scale(3, 1.0, 0.0, 1.0, false);
+  if (anyMath()) return putCfn(space, CFN_COLOR, -1, true, true);
+  return putColor(space, noneFlags(), -1, chV[0], chV[1], chV[2], chV[3]);
 }
 
-// The percentage at token i, a percentage token or a math function of type percentage, in [0, 100], or NaN.
-function percent(i: i32, end: i32): f64 {
+// alpha(from <color> / <alpha>).
+function alphaFn(): i32 {
+  let s = readFrom();
+  if (s != 2 || nargs != 3 || argSep[2] != 2) return -1;
+  let save = channelIdents();
+  setChannelIdents(CH_SET_ALPHA);
+  let ok = readAlpha(2);
+  setChannelIdents(save);
+  if (!ok) return -1;
+  chRec[0] = -1;
+  chRec[1] = -1;
+  chRec[2] = -1;
+  return putCfn(CS_SRGB, CFN_ALPHA, origin, false, false);
+}
+
+// The percentage at token i, a percentage token or a math function of type percentage, as a record, or -1. A
+// literal must be in [0, 100].
+function percent(i: i32, end: i32): i32 {
   let k = tokKind(i);
-  if (k != K_PERCENTAGE && k != K_FUNCTION) return 0.0 / 0.0;
-  let c = chan(i, end, -1);
-  if (c != CH_PCT || chVal < 0.0 || chVal > 100.0) return 0.0 / 0.0;
-  return chVal;
-
+  if (k == K_PERCENTAGE) {
+    let v = parseNumber(tokNumAddr(i), tokNumLen(i));
+    if (v < 0.0 || v > 100.0) return -1;
+    return numToken(i);
+  }
+  if (k != K_FUNCTION) return -1;
+  let mark = valMark();
+  let m = parseMath(i, end, -1);
+  if (m < 0) return -1;
+  if (typeOf(m) != T_PERCENT) {
+    valReset(mark);
+    return -1;
+  }
+  return m;
 }
 
-// color-mix([in <space> [<hue-method> hue]?,]? [<color> && <percentage>?]#).
+// color-mix([<color-interpolation-method> ,]? [<color> && <percentage [0,100]>?]#).
 function mixFn(first: i32, close: i32): i32 {
   var space = CS_OKLAB;
   var method = 0;
   var j = skipWS(first, close);
   if (j < close && tokKind(j) == K_IDENT && tokIs(j, 'in')) {
     j = skipWS(j + 1, close);
-    if (j >= close || tokKind(j) != K_IDENT) return -1;
-    space = wordIndex(SPACES, tokValAddr(j), tokValLen(j));
-    if (space == 14) space = CS_XYZ_D65;
+    if (j >= close) return -1;
+    space = spaceOf(j);
     if (space < 0) return -1;
     j = skipWS(j + 1, close);
     if (j < close && tokKind(j) == K_IDENT) {
       if (space != CS_HSL && space != CS_HWB && space != CS_LCH && space != CS_OKLCH) return -1;
-      method = wordIndex(HUES, tokValAddr(j), tokValLen(j));
+      method = strIndex(HUE_NAMES, tokValAddr(j), tokValLen(j));
       j = skipWS(j + 1, close);
       if (method < 0 || j >= close || tokKind(j) != K_IDENT || !tokIs(j, 'hue')) return -1;
       j = skipWS(j + 1, close);
@@ -429,17 +604,21 @@ function mixFn(first: i32, close: i32): i32 {
     if (j >= close || tokKind(j) != K_COMMA) return -1;
     j = skipWS(j + 1, close);
   }
-  let items = valNew(8 + 8 * 16);
+  // Items are collected first, then copied into the record, since parsing them writes records.
+  var colors = new FixedArray<i32>(8, -1);
+  var pcts = new FixedArray<i32>(8, -1);
   var count = 0;
   while (true) {
     var color = -1;
-    var pct = 0.0 / 0.0;
+    var pct = -1;
     var n = 0;
     while (j < close && tokKind(j) != K_COMMA) {
       if (n == 2) return -1;
       let next = compEnd(j, close);
-      let p = percent(j, close);
-      if (p == p && pct != pct) {
+      var p = -1;
+      if (pct < 0) p = percent(j, close);
+      if (p >= 0) {
+        if (compEnd(j, close) != next) return -1;
         pct = p;
       } else if (color < 0) {
         color = parseColor(j, close);
@@ -450,19 +629,34 @@ function mixFn(first: i32, close: i32): i32 {
       n = n + 1;
       j = skipWS(next, close);
     }
-    if (color < 0 || count == 8) return -1;
-    let p = valAddr(items) + 8 + count * 16;
-    setI32(p, color);
-    setI32(p + 4, 0);
-    setF64(p + 8, pct);
+    if (color < 0) return -1;
+    if (count == colors.length) {
+      var bc = new FixedArray<i32>(count * 2, -1);
+      var bp = new FixedArray<i32>(count * 2, -1);
+      var k = 0;
+      while (k < count) {
+        bc[k] = colors[k];
+        bp[k] = pcts[k];
+        k = k + 1;
+      }
+      colors = bc;
+      pcts = bp;
+    }
+    colors[count] = color;
+    pcts[count] = pct;
     count = count + 1;
     if (j >= close) break;
     j = skipWS(j + 1, close);
+    if (j >= close) return -1;
   }
-  let p = valAddr(items);
-  setI32(p, header(V_MIX, space, method));
-  setI32(p + 4, count);
-  return items;
+  let off = putKids(V_MIX, space, method, count * 2);
+  var i = 0;
+  while (i < count) {
+    setKid(off, i * 2, colors[i]);
+    setKid(off, i * 2 + 1, pcts[i]);
+    i = i + 1;
+  }
+  return off;
 }
 
 function hexDigit(c: i32): i32 {
@@ -502,19 +696,12 @@ function namedByte(k: i32): f64 {
   return (getU8(NAMED_RGB + k) as f64) / 255.0;
 }
 
-// The color at token i, a single component value in a range ending at end, or -1 when it isn't one. A color whose
-// channels can't be resolved until computed-value time is a V_UNPARSED record of its text, with sub 1.
+// The color at token i, a single component value in a range ending at end, or -1 when it isn't one, with nothing
+// left written.
 export function parseColor(i: i32, end: i32): i32 {
-  if (depth == 0) deferred = false;
-  depth = depth + 1;
   let mark = valMark();
-  var r = color(i, end);
-  depth = depth - 1;
-  if (depth == 0 && deferred && r >= 0) {
-    valReset(mark);
-    r = putText(V_UNPARSED, srcAddr(i), srcLen(i, compEnd(i, end)));
-    valSetWord(r, 0, header(V_UNPARSED, 1, 0));
-  }
+  let r = color(i, end);
+  if (r < 0) valReset(mark);
   return r;
 }
 
@@ -533,17 +720,23 @@ function color(i: i32, end: i32): i32 {
     if (tokIs(i, 'transparent')) {
       return putColor(CS_SRGB, COLORF_LEGACY | COLORF_NAMED, atomTokLower(i), 0.0, 0.0, 0.0, 0.0);
     }
-    if (tokIs(i, 'currentcolor') || wordIndex(SYSTEM, p, n) >= 0) return putWord(V_KEYWORD, 0, atomTokLower(i));
+    if (tokIs(i, 'currentcolor') || strIndex(SYSTEM_NAMES, p, n) >= 0 || strIndex(ANSI_NAMES, p, n) >= 0) {
+      return putWord(V_KEYWORD, 0, atomTokLower(i));
+    }
     return -1;
   }
   if (k != K_FUNCTION) return -1;
   let close = closeOf(i, end);
-  let mark = valMark();
+  // Channel keywords belong to the function they're written in, not to colors nested in it.
+  let save = channelIdents();
+  setChannelIdents(0);
   var r = -1;
   if (tokIs(i, 'color-mix')) {
     r = mixFn(i + 1, close);
   } else if (tokIs(i, 'light-dark')) {
     r = lightDark(i + 1, close);
+  } else if (tokIs(i, 'contrast-color')) {
+    r = contrastColor(i + 1, close);
   } else if (gather(i + 1, close)) {
     if (tokIs(i, 'rgb') || tokIs(i, 'rgba')) {
       r = rgbFn();
@@ -561,9 +754,11 @@ function color(i: i32, end: i32): i32 {
       r = labFn(CS_OKLCH, 1.0, 0.4);
     } else if (tokIs(i, 'color')) {
       r = colorFn();
+    } else if (tokIs(i, 'alpha')) {
+      r = alphaFn();
     }
   }
-  if (r < 0) valReset(mark);
+  setChannelIdents(save);
   return r;
 }
 
@@ -578,10 +773,25 @@ function lightDark(first: i32, close: i32): i32 {
   if (light < 0) return -1;
   let dark = parseColor(b, close);
   if (dark < 0) return -1;
-  let off = valNew(12);
-  let p = valAddr(off);
-  setI32(p, header(V_LIGHT_DARK, 0, 0));
-  setI32(p + 4, light);
-  setI32(p + 8, dark);
+  let off = putKids(V_LIGHT_DARK, 0, 0, 2);
+  setKid(off, 0, light);
+  setKid(off, 1, dark);
+  return off;
+}
+
+export function putLightDark(light: i32, dark: i32): i32 {
+  let off = putKids(V_LIGHT_DARK, 0, 0, 2);
+  setKid(off, 0, light);
+  setKid(off, 1, dark);
+  return off;
+}
+
+function contrastColor(first: i32, close: i32): i32 {
+  let a = skipWS(first, close);
+  if (a >= close || skipWS(compEnd(a, close), close) != close) return -1;
+  let c = parseColor(a, close);
+  if (c < 0) return -1;
+  let off = putKids(V_CONTRAST, 0, 0, 1);
+  setKid(off, 0, c);
   return off;
 }

@@ -21,7 +21,20 @@ const COLORS = [
 	'var(--c, green)',
 	'oklch(0.5 0.1 20)',
 ];
-const LENGTHS = ['0', '1px', '2px', '10%', '1em', 'calc(1px + 2px)', 'var(--a)', 'var(--a, 3px)'];
+const LENGTHS = [
+	'0',
+	'1px',
+	'2px',
+	'10%',
+	'1em',
+	'0.5rem',
+	'1lh',
+	'2vw',
+	'calc(1px + 2px)',
+	'calc(1em + 10%)',
+	'var(--a)',
+	'var(--a, 3px)',
+];
 
 /** Longhands and shorthands with values for them; WIDE and var()-only values are mixed in by decl(). */
 export const PROPERTIES: Record<string, readonly string[]> = {
@@ -37,12 +50,12 @@ export const PROPERTIES: Record<string, readonly string[]> = {
 	'border-top-color': COLORS,
 	'border-left-style': ['solid', 'none', 'dotted'],
 	'border-width': ['0', '1px', '1px 0'],
-	'font-size': ['12px', 'larger', '1em', '150%'],
+	'font-size': ['12px', 'larger', 'smaller', 'small', '1em', '2rem', '150%', 'calc(1em + 2px)'],
 	visibility: ['hidden', 'visible', 'collapse'],
 	cursor: ['pointer', 'text', 'default', 'grab', 'auto'],
 	'flex-direction': ['column', 'row', 'row-reverse'],
 	gap: ['1px', '1px 2px', 'normal', 'var(--a)'],
-	'line-height': ['1', '1.5', 'normal', '2px'],
+	'line-height': ['1', '1.5', 'normal', '2px', '150%', '1.5em'],
 	all: ['initial', 'inherit', 'unset', 'revert', 'revert-layer'],
 };
 const PROPERTY_NAMES = Object.keys(PROPERTIES);

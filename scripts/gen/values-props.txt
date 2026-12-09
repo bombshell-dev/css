@@ -844,7 +844,7 @@ zoom;-;1;;<number [0,inf]> | <percentage [0,inf]>
 <saturate()>;;;;saturate( [ <number [0,inf]> | <percentage [0,inf]> ]? )
 <bg-layer>;;;;<bg-image> || <bg-position> [ / <bg-size> ]? || <repeat-style> || <attachment> || <visual-box> || <bg-clip>
 <bg-image>;;;;<image> | none
-<image>;;;;<url> | <image()> | <image-set()> | <cross-fade()> | <element()> | <gradient>
+<image>;;;;<url> | <image()> | <image-set()> | <cross-fade()> | <element()> | <gradient> | <light-dark-image> | -webkit-cross-fade( <image> , <image> , <percentage [0,100]> )
 <image()>;;;;image( <image-tags>? [ <image-src>? , <color>? ]! )
 <image-tags>;;;;ltr | rtl
 <image-src>;;;;<url> | <string>

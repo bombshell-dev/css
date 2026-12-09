@@ -61,12 +61,17 @@ parsing tests (`css/*/parsing/*-valid.html` and `*-invalid.html`) through slice 
 
 ## 3. Computed values
 
-Records hold specified values today.
+Records hold computed values (`engine/cascade-compute*.zena`): lengths in px against the font size, line height and
+viewport, math simplified, font-size, line-height, font-weight and border widths computed. What's left:
 
-- Units resolved against font size and the environment (`em`, `rem`, `ex`, `ch`, viewport units).
-- `calc()` simplified to its computed form.
 - Colors resolved as CSS Color 4 and 5 define, including `light-dark()` and `currentcolor`.
-- Keywords and percentages computed as each property's "Computed value" line says.
+- Font metrics: `ex`, `ch`, `ic` and `cap` use CSS Values 4's fallbacks (0.5em, 0.5em, 1em, 1em); writing modes are
+  horizontal; container query units are small viewport units.
+- Computed rules that aren't written yet: display blockification (root, floats, absolute positioning), `overflow`
+  pairs, `background-position` keywords as percentages, `vertical-align`, and the property ranges that the grammar
+  probe can't see (`span calc(-1)`).
+- Resolved values that need layout: percentages, `auto` and intrinsic sizes of width, height, margins, paddings and
+  insets; `transform` as a matrix; grid track lists.
 - Measured by WPT's `*-computed.html` tests and `getComputedStyle` serialization.
 
 ## 4. Shorthands

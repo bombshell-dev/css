@@ -12,7 +12,7 @@ import { atomTokLower } from './atoms.zena';
 import { FNS, CONSTS, ROUNDING } from './values-data.zena';
 import { parseNumber } from './values-number.zena';
 import {
-  V_NUM, V_MATH, U_NONE, U_PERCENT, U_OTHER, U_DEG, U_GRAD, U_RAD, U_TURN, T_NUMBER, T_ANGLE, T_PERCENT, T_PCT,
+  V_NUM, V_MATH, V_KEYWORD, U_NONE, U_PERCENT, U_OTHER, U_DEG, U_GRAD, U_RAD, U_TURN, T_NUMBER, T_ANGLE, T_PERCENT, T_PCT,
   T_OTHER, NUMF_INT, NUMF_CONST, putNum, valNew, valAddr, header, valKind, valSub, valFlags, valWord, valF64,
   valMark, valReset, push, stackTop, stackCut, stackAt, closeOf, unitOf, unitType, wordIndex, tokIs,
 } from './values-core.zena';
@@ -52,6 +52,49 @@ export let M_EXP: i32 = 24;
 
 var pos: i32 = 0;
 var lim: i32 = 0;
+// Relative colors (CSS Color 5 §4): the channel keywords a math function may use as <number> leaves, as a
+// CH_SET_* (0 for none). A channel keyword is a V_KEYWORD record with sub 2, the channel's index (0 to 2, 3 for alpha)
+// in its flags and its atom in word 1.
+var idents: i32 = 0;
+export let CH_SET_RGB: i32 = 1;
+export let CH_SET_HSL: i32 = 2;
+export let CH_SET_HWB: i32 = 3;
+export let CH_SET_LAB: i32 = 4;
+export let CH_SET_LCH: i32 = 5;
+export let CH_SET_XYZ: i32 = 6;
+export let CH_SET_ALPHA: i32 = 7;
+let CH_NAMES: String = 'r g b h s l h w b l a b l c h x y z ';
+
+export function setChannelIdents(set: i32): void {
+  idents = set;
+}
+
+export function channelIdents(): i32 {
+  return idents;
+}
+
+// The channel token i names in keyword set `set` (0 to 2, 3 for alpha), or -1.
+export function channelIndex(set: i32, i: i32): i32 {
+  if (set == 0 || tokKind(i) != K_IDENT) return -1;
+  if (tokIs(i, 'alpha')) return 3;
+  if (set == CH_SET_ALPHA || tokValLen(i) != 1) return -1;
+  let c = getU8(tokValAddr(i)) | 32;
+  var k = 0;
+  while (k < 3) {
+    if (CH_NAMES.getByteAt(((set - 1) * 3 + k) * 2) == c) return k;
+    k = k + 1;
+  }
+  return -1;
+}
+
+// A channel keyword's record.
+export function putChannel(i: i32, idx: i32): i32 {
+  let off = valNew(8);
+  let a = valAddr(off);
+  setI32(a, header(V_KEYWORD, 2, idx));
+  setI32(a + 4, atomTokLower(i));
+  return off;
+}
 // The type percentages resolve against where the function is used (T_LENGTH for <length-percentage>), -1 when they
 // are allowed but can't mix with other types, -2 when they aren't allowed.
 var basis: i32 = -1;
@@ -69,6 +112,7 @@ export function typeOf(off: i32): i32 {
   let k = valKind(off);
   if (k == V_NUM) return unitType(valSub(off));
   if (k == V_MATH) return valFlags(off) & 0xff;
+  if (k == V_KEYWORD && valSub(off) == 2) return T_NUMBER;
   return -1;
 }
 
@@ -304,6 +348,11 @@ function value(): i32 {
     return numToken(i);
   }
   if (k == K_IDENT) {
+    let ch = channelIndex(idents, i);
+    if (ch >= 0) {
+      pos = pos + 1;
+      return putChannel(i, ch);
+    }
     let c = wordIndex(CONSTS, tokValAddr(i), tokValLen(i));
     if (c < 0) return -1;
     pos = pos + 1;
@@ -374,6 +423,10 @@ function ev(off: i32): f64 {
     if (u == U_GRAD) return v * 0.9;
     if (u == U_RAD) return v * 57.29577951308232;
     if (u == U_TURN) return v * 360.0;
+    evalBad = true;
+    return 0.0;
+  }
+  if (valKind(off) != V_MATH) {
     evalBad = true;
     return 0.0;
   }

@@ -53,6 +53,8 @@ export interface EngineExports extends StoreExports {
 	probeAliasCount(): number;
 	probeAliasName(i: number): number;
 	probeAliasTarget(i: number): number;
+	// H: computed initial values.
+	cascadeInitialProbe(p: number): number;
 
 	// H: sheets, on-demand compute, and the records it leaves.
 	cascadeSheetAdd(len: number, origin: number): number;

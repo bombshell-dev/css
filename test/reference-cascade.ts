@@ -18,6 +18,8 @@ import { referenceParse } from './reference-parser.ts';
 import type { RefNode as ParseNode } from './reference-parser.ts';
 import type { List } from './selectors.ts';
 import { compile, css } from './values.ts';
+import { referenceCompute } from './reference-compute.ts';
+import type { Metrics } from './reference-compute.ts';
 
 export type Origin = 'user-agent' | 'user' | 'author';
 export interface CascadeSheet {
@@ -34,7 +36,11 @@ export interface ReferenceInput {
 	/** For inherited longhands only: true = inherit by value; false = keep an 'inherit' marker. */
 	resolved: (property: string) => boolean;
 }
-export type RefValue = { kind: 'initial' } | { kind: 'inherit' } | { kind: 'value'; text: string };
+/** `inherited` marks an initial value taken from the parent by `inherit`. */
+export type RefValue =
+	| { kind: 'initial'; inherited?: boolean }
+	| { kind: 'inherit' }
+	| { kind: 'value'; text: string };
 export interface RefComputed {
 	props: Map<string, RefValue>;
 	custom: Map<string, string>;
@@ -1095,7 +1101,9 @@ class ElementStyle {
 
 	#inherit(property: string): RefValue {
 		if (PROPS.get(property)!.inherited && !this.#resolved(property)) return { kind: 'inherit' };
-		return this.#parent ? this.#parent.props.get(property)! : { kind: 'initial' };
+		if (!this.#parent) return { kind: 'initial' };
+		const v = this.#parent.props.get(property)!;
+		return v.kind === 'initial' ? { kind: 'initial', inherited: true } : v;
 	}
 
 	#property(property: string): RefValue {
@@ -1189,7 +1197,10 @@ export function referenceCascade(input: ReferenceInput): Map<RefElement, RefComp
 	};
 
 	const out = new Map<RefElement, RefComputed>();
-	const visit = (parent: RefParent | RefElement, above: RefComputed | null): void => {
+	const visit = (
+		parent: RefParent | RefElement,
+		above: { computed: RefComputed; metrics: Metrics } | null,
+	): void => {
 		for (const child of parent.children) {
 			if (child.kind !== 'element') continue;
 			const entries: Entry[] = [];
@@ -1210,8 +1221,15 @@ export function referenceCascade(input: ReferenceInput): Map<RefElement, RefComp
 					else byProp.set(l, [e]);
 				}
 			}
-			const computed = new ElementStyle(child, byProp, above, input.resolved, layerTable).compute();
-			out.set(child, computed);
+			const specified = new ElementStyle(
+				child,
+				byProp,
+				above?.computed ?? null,
+				input.resolved,
+				layerTable,
+			).compute();
+			const computed = referenceCompute(mx, input.env, specified, above);
+			out.set(child, computed.computed);
 			visit(child, computed);
 		}
 	};
