@@ -88,12 +88,26 @@ export interface ContrastValue {
 	src?: RecordSource;
 }
 
+/** color-layers() (V_LAYERS): the blend mode and the layers, the topmost first. */
+export interface LayersValue {
+	kind: 'layers';
+	blend: string;
+	layers: Value[];
+	src?: RecordSource;
+}
+
+const BLEND_MODES =
+	'normal multiply screen overlay darken lighten color-dodge color-burn hard-light soft-light difference exclusion hue saturation color luminosity'.split(
+		' ',
+	);
+
 export type ColorRecordValue =
 	| ColorValue
 	| ColorFunctionValue
 	| MixValue
 	| LightDarkValue
-	| ContrastValue;
+	| ContrastValue
+	| LayersValue;
 
 /**
  * Decodes color record kinds 7 (V_COLOR), 11 (V_MIX), 12 (V_LIGHT_DARK), 14 (V_CFN) and 15 (V_CONTRAST), or returns
@@ -147,6 +161,12 @@ export function decodeColorRecord(
 			};
 		case 15:
 			return { kind: 'contrast', color: kid(0)! };
+		case 17:
+			return {
+				kind: 'layers',
+				blend: BLEND_MODES[sub]!,
+				layers: Array.from({ length: w(o, 1) }, (_, i) => kid(i)!),
+			};
 	}
 	return null;
 }
@@ -231,6 +251,8 @@ export function serializeColorRecord(v: ColorRecordValue, serialize: Serialize):
 			return `light-dark(${serialize(v.light)}, ${serialize(v.dark)})`;
 		case 'contrast':
 			return `contrast-color(${serialize(v.color)})`;
+		case 'layers':
+			return `color-layers(${[...(v.blend === 'normal' ? [] : [v.blend]), ...v.layers.map(serialize)].join(', ')})`;
 	}
 }
 

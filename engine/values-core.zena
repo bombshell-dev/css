@@ -29,6 +29,8 @@ export let V_CONTRAST: i32 = 15;
 // A shorthand value's longhand pieces, written right after the value (values-grammar.zena's slotsOf). No value
 // refers to one.
 export let V_SLOTS: i32 = 16;
+// color-layers() (values-color.zena).
+export let V_LAYERS: i32 = 17;
 
 // V_LIST flags: a V_SLOTS record follows the list.
 export let LISTF_SLOTS: i32 = 1;

@@ -10,7 +10,7 @@ import { atomAddr, atomLen } from './atoms.zena';
 import { compileValue, initialValue, propCount, ensureInput } from './values.zena';
 import { propAddr, propLen, propByName } from './values-grammar.zena';
 import {
-  V_NUM, V_KEYWORD, V_LIST, V_FUNC, V_MATH, V_DELIM, V_COLOR, V_MIX, V_LIGHT_DARK, V_CFN, V_CONTRAST, V_STRING,
+  V_NUM, V_KEYWORD, V_LIST, V_FUNC, V_MATH, V_DELIM, V_COLOR, V_MIX, V_LIGHT_DARK, V_CFN, V_CONTRAST, V_LAYERS, V_STRING,
   V_URL, U_NONE, U_PERCENT, U_S, T_NUMBER, T_LENGTH, T_TIME, T_PERCENT, T_PCT, valKind, valSub, valFlags, valWord,
   valMark, valReset, valNew, valAddr, header, push, stackTop, putList,
 } from './values-core.zena';
@@ -418,7 +418,7 @@ function valF64Zero(v: i32): boolean {
 export function isColorRecord(v: i32): boolean {
   if (v < 0) return false;
   let k = valKind(v);
-  return k == V_COLOR || k == V_MIX || k == V_LIGHT_DARK || k == V_CFN || k == V_CONTRAST;
+  return k == V_COLOR || k == V_MIX || k == V_LIGHT_DARK || k == V_CFN || k == V_CONTRAST || k == V_LAYERS;
 }
 
 // An image-like record: a url, a function (gradients, image(), image-set(), ...), or a string.

@@ -31,6 +31,8 @@ import {
 	serializeValue,
 } from './values.ts';
 import { computedShorthand } from './shorthands.ts';
+import type { Box } from './transforms.ts';
+import { computedValue, originValue, resolveLength, transformMatrix } from './transforms.ts';
 
 /** What getComputedStyle needs from the document that owns the element. */
 export interface ComputeHost {
@@ -105,7 +107,7 @@ interface Context {
 }
 
 // Image functions whose arguments hold colors and images to resolve.
-const IMAGE_FUNCTIONS = /gradient$|^image$|^image-set$|cross-fade$/;
+const IMAGE_FUNCTIONS = /gradient$|^image$|^image-set$|cross-fade$|^drop-shadow$/;
 
 /** v with its colors resolved (CSS Color 4 "resolving color values"), including those inside image functions. */
 function resolveColors(v: Value, c: Context): Value {
@@ -209,7 +211,10 @@ function fromFarEdge(o: Value): Value {
  * A <position>'s computed value (CSS Values 4 §4.4.4): a pair of offsets from the left and top edges, a keyword as
  * its percentage and an offset from the right or bottom as `100% - offset`.
  */
-function positionOffsets(v: Extract<Value, { kind: 'list' }>, physical: Physical): Value {
+function positionOffsets(
+	v: Extract<Value, { kind: 'list' }>,
+	{ physical, box = null }: { physical: Physical; box?: Box | null },
+): Value {
 	// Axis entries in order: a keyword, an offset, or (in the three- and four-value forms) an edge and its offset.
 	const entries: { edge: string; offset: Value | null }[] = [];
 	for (const item of v.items) {
@@ -224,9 +229,19 @@ function positionOffsets(v: Extract<Value, { kind: 'list' }>, physical: Physical
 		return { ...e, edge: physical[e.edge] ?? e.edge };
 	});
 	if (edges[0]!.edge === 'top' || edges[0]!.edge === 'bottom') edges.reverse();
-	const items = edges.map(({ edge, offset }): Value => {
+	const basis = box ? [box.width, box.height] : null;
+	const items = edges.map(({ edge, offset }, i): Value => {
+		const far = edge === 'right' || edge === 'bottom';
+		// With a box, an offset is a length in px, from the far edge for right and bottom.
+		const px = basis
+			? resolveLength(offset ?? pct(far ? 0 : edge === 'center' ? 50 : 0), basis[i]!)
+			: null;
+		if (px !== null && basis) {
+			const at = edge === 'center' ? basis[i]! / 2 : far ? basis[i]! - px : px;
+			return { kind: 'num', value: Math.round(at * 1e6) / 1e6, unit: 'px', int: false };
+		}
 		if (edge === 'center') return pct(50);
-		if (edge === 'right' || edge === 'bottom') return offset ? fromFarEdge(offset) : pct(100);
+		if (far) return offset ? fromFarEdge(offset) : pct(100);
 		return offset ?? pct(0);
 	});
 	return { kind: 'list', sep: ' ', items, flags: LIST_POSITION };
@@ -266,7 +281,7 @@ function computedImages(v: Value, physical: Physical = PHYSICAL): Value {
 		case 'list': {
 			const items = v.items.map((i) => computedImages(i, physical));
 			if (v.flags !== undefined && v.flags & LIST_POSITION)
-				return positionOffsets({ ...v, items }, physical);
+				return positionOffsets({ ...v, items }, { physical });
 			return { ...v, items };
 		}
 		case 'func': {
@@ -498,7 +513,52 @@ class Computed {
 			return k?.kind === 'keyword' ? k.name : '';
 		};
 		const physical = physicalKeywords(keyword('writing-mode'), keyword('direction'));
-		return computedText(resolveColors(v, { scheme: ctx.scheme, colorText }), physical);
+		const canonical = computedValue(name, v);
+		if (name === 'transform-origin') return computedText(originValue(canonical, this.#box(values)));
+		if (name === 'perspective-origin' && canonical.kind === 'list') {
+			return computedText(positionOffsets(canonical, { physical, box: this.#box(values) }));
+		}
+		if (name === 'transform') {
+			const matrix = transformMatrix(canonical, this.#box(values));
+			if (matrix !== null) return matrix;
+		}
+		return computedText(resolveColors(canonical, { scheme: ctx.scheme, colorText }), physical);
+	}
+
+	/**
+	 * The element's border box in px when its width and height are, and nothing around them is a percentage: the
+	 * reference box of transform-origin and perspective-origin (CSS Transforms 1, transform-box's initial view-box is
+	 * the border box for a CSS box). The engine has no layout, so a size that isn't specified in px is unknown.
+	 */
+	#box(values: (Value | null)[]): Box | null {
+		const px = (name: string): number | null => {
+			const v = values[this.#engine.propId(name)];
+			return v?.kind === 'num' && v.unit === 'px' ? v.value : null;
+		};
+		const width = px('width');
+		const height = px('height');
+		if (width === null || height === null) return null;
+		const sizing = values[this.#engine.propId('box-sizing')];
+		if (sizing?.kind === 'keyword' && sizing.name === 'border-box') return { width, height };
+		const sum = (sides: string[]): number | null => {
+			let total = 0;
+			for (const side of sides) {
+				const n = px(side);
+				if (n === null) return null;
+				total += n;
+			}
+			return total;
+		};
+		const across = sum([
+			'padding-left',
+			'padding-right',
+			'border-left-width',
+			'border-right-width',
+		]);
+		const down = sum(['padding-top', 'padding-bottom', 'border-top-width', 'border-bottom-width']);
+		return across === null || down === null
+			? null
+			: { width: width + across, height: height + down };
 	}
 
 	decls(node: number): Decl[] {
