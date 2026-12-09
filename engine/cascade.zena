@@ -75,7 +75,7 @@ import {
 import { sheetsRebuild, sheetsEnvRefresh, sheetsViewport, O_UA } from './cascade-sheets.zena';
 import {
   expandInit, isShorthand, expandPick, cdProp, cdValue, cdSrc, cdCount, cdTruncate, CDV_INITIAL, P_ALL, P_COLOR,
-  P_DIRECTION, P_UNICODE_BIDI,
+  P_DIRECTION, P_UNICODE_BIDI, pidOf,
 } from './cascade-expand.zena';
 import { orderMatch, orderFinish, listCount, listEntry, listKey, listOrigin } from './cascade-order.zena';
 import {
@@ -94,7 +94,7 @@ import {
 import {
   computeInit, computeBegin, computedValue, computedInitial, fontSizeOf, lineHeightOf, lineHeightPx,
   lineHeightRecord, fontWeightOf, isWidthProp, styleHidesAt, mediumWidth, lhKind, lhValue, widthPairs, nWidthPairs,
-  P_FONT_SIZE, P_LINE_HEIGHT, P_FONT_WEIGHT, defaultInitial,
+  P_FONT_SIZE, P_LINE_HEIGHT, P_FONT_WEIGHT, defaultInitial, isMatchParent, sideKeywordAt, alignKeyword,
 } from './cascade-compute.zena';
 import { mkNum, viewportUsed, containerUsed } from './values-math-simplify.zena';
 import { setElementContext } from './cascade-compute-calc.zena';
@@ -126,12 +126,20 @@ var resolve: FixedArray<i32> = new FixedArray<i32>(0, 0);
 var resolveList: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var nResolve: i32 = 0;
 var allPending: boolean = true;
+var pAlignAll: i32 = -1;
+var pAlignLast: i32 = -1;
+// The element whose record is being built inherits from this one (-1: the root).
+var curParent: i32 = -1;
 
 function init(): void {
   expandInit();
   computeInit();
   logicalInit();
   if (resolve.length == 0) resolve = new FixedArray<i32>(propCount(), 0);
+  if (pAlignAll < 0) {
+    pAlignAll = pidOf('text-align-all');
+    pAlignLast = pidOf('text-align-last');
+  }
 }
 
 // Asks the engine to resolve inherited property prop's inheritance into records (on 1) or leave it to the host (0).
@@ -478,6 +486,7 @@ function computeFor(el: i32, parent: i32): i32 {
     dDecl = new FixedArray<i32>(count, 0);
   }
   curParentRec = recOf(parent);
+  curParent = parent;
   curFlags = 0;
   setElementContext(el);
   let vmark = valMark();
@@ -745,6 +754,9 @@ function finish(p: i32, state: i32, v: i32): void {
   if (s == S_VALUE) {
     if (p == P_COLOR && isCurrentColor(v)) {
       s = S_INHERIT;
+    } else if ((p == pAlignAll || p == pAlignLast) && isMatchParent(v)) {
+      matchParent(p);
+      return;
     } else {
       put(p, R_VAL, 0, valueRec(p, v));
       return;
@@ -759,6 +771,54 @@ function finish(p: i32, state: i32, v: i32): void {
     return;
   }
   inherit(p);
+}
+
+// ---- match-parent (CSS Text 4 §7.1) ----
+
+
+// text-align-all or text-align-last (p) is match-parent: the parent's computed value, except that start and end are
+// read against the parent's direction and compute to left or right. On the root it computes to start. The value
+// depends on the parent's, which an element that doesn't set it inherits from the host's records: so the first time
+// one is used the cascade copies both longhands into every record (as cascadeResolve does), and the next pass restyles
+// everything.
+function matchParent(p: i32): void {
+  curFlags = curFlags | F_READS_PARENT;
+  if (resolve[pAlignAll] == 0) {
+    cascadeResolve(pAlignAll, 1);
+    cascadeResolve(pAlignLast, 1);
+  }
+  if (curParent < 0) {
+    put(p, R_VAL, 0, alignKeyword(0));
+    return;
+  }
+  // The nearest ancestor that holds a value for p is the one the parent inherits it from.
+  var q = curParent;
+  while (q >= 0) {
+    let rec = recOf(q);
+    if (rec >= 0) {
+      let pv = recValue(rec, p);
+      if (pv >= 0) {
+        let side = sideKeywordAt(regBase(R_CREC) + recBody(rec) + pv);
+        if (side == 0) {
+          put(p, R_CREC, recBody(rec), pv);
+        } else {
+          var to = 1;
+          if ((wmRtl(wmOf(curParent)) != 0) == (side == 1)) to = 2;
+          put(p, R_VAL, 0, alignKeyword(to));
+        }
+        return;
+      }
+    }
+    q = styleParent(q);
+  }
+  // No ancestor sets it: the parent has p's initial value, start for text-align-all and auto for text-align-last.
+  if (p == pAlignLast) {
+    put(p, R_VAL, 0, computedInitial(p));
+  } else if (wmRtl(wmOf(curParent)) != 0) {
+    put(p, R_VAL, 0, alignKeyword(2));
+  } else {
+    put(p, R_VAL, 0, alignKeyword(1));
+  }
 }
 
 // Longhand p inherits.
