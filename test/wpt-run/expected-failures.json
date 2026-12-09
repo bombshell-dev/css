@@ -640,7 +640,6 @@
 	"css/css-cascade/scope-implicit-constructed-document.html": [
 		":scope in implicit @scope in a constructed stylesheet adopted by a document does not match any element",
 		"Child combinator in implicit @scope in a constructed stylesheet adopted by a document matches only the root element",
-		"Implicit @scope in a constructed stylesheet adopted by a document does not match in shadow trees",
 		"Implicit @scope in a constructed stylesheet adopted by a document matches the root element",
 		"Implicit @scope in a constructed stylesheet adopted by both a document and a shadow root",
 		"Scoped declarations in implicit @scope in a constructed stylesheet adopted by a document do not match any element"
@@ -1340,12 +1339,6 @@
 	"css/css-conditional/container-queries/backdrop-invalidation.html": [
 		"Pseudo-element ::backdrop responds to container size changes"
 	],
-	"css/css-conditional/container-queries/canvas-as-container-005.html": [
-		"Focusable after container size change"
-	],
-	"css/css-conditional/container-queries/canvas-as-container-006.html": [
-		"Focusable after container size change"
-	],
 	"css/css-conditional/container-queries/column-spanner-in-container.html": [
 		"#spanner matching container with column-width 300px, getting column-span:all",
 		"Back to matching 300px and column-span:all",
@@ -1482,11 +1475,7 @@
 		"Test that all container widths match"
 	],
 	"css/css-conditional/container-queries/display-none.html": [
-		"getComputedStyle on ::before when ancestor element is display:none",
-		"getComputedStyle on ::before when container is display:none",
-		"getComputedStyle when ::before is display:none",
-		"getComputedStyle when in display:none with layout dirty outer element",
-		"getComputedStyle when originating element is display:none"
+		"getComputedStyle when in display:none with layout dirty outer element"
 	],
 	"css/css-conditional/container-queries/font-relative-units-dynamic.html": [
 		"WPT harness completion"
@@ -1574,7 +1563,6 @@
 		"#container width 400px after padding is applied. #second is removed from the rendering"
 	],
 	"css/css-conditional/container-queries/pseudo-elements-001.html": [
-		"Pseudo-element ::marker responds to container size changes",
 		"Pseudo-elements ::before and ::after respond to container size changes"
 	],
 	"css/css-conditional/container-queries/pseudo-elements-003.html": [
@@ -1598,7 +1586,6 @@
 	],
 	"css/css-conditional/container-queries/pseudo-elements-005.html": [
 		"::before pseudo element matching style() query after class change",
-		"::before pseudo element not matching style()",
 		"::before pseudo element querying style() of originating element"
 	],
 	"css/css-conditional/container-queries/pseudo-elements-006.html": [
