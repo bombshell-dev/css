@@ -11,7 +11,7 @@ import {
 import { parseStylesheet } from './parser.zena';
 import { compileSelectorList, selFirst, specificity } from './selectors.zena';
 import { compileMediaQueryList, evalMedia } from './conditions.zena';
-import { propertyId, compileValue } from './values.zena';
+import { propertyId, compileValue, parseNumber } from './values.zena';
 
 // ---- Shared ----
 
@@ -119,4 +119,10 @@ export function probeValue(len: i32): i32 {
   } catch (e) {
     -statusOf(e)
   };
+}
+
+// Converts all of the input as CSS number text (no tokenizing), correctly rounded.
+export function probeNumber(len: i32): f64 {
+  if (!inputFits(len)) return 0.0;
+  return parseNumber(IN_BASE, len);
 }

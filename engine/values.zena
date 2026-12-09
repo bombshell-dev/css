@@ -5,6 +5,8 @@
 // this module's to define. Records are self-contained: a value holding var(), env() or attr() can't be checked until
 // computed-value time, so it is stored unparsed, as its own copy of the text.
 
+import { parseNumber as numberImpl } from './values-number.zena';
+
 // A custom property (`--*`): any value is valid, and it is case-sensitive.
 export let P_CUSTOM: i32 = 0;
 
@@ -25,5 +27,5 @@ export function declSupported(nameTok: i32, first: i32, end: i32): boolean {
 
 // The n-byte number text at p (a numeric token's text, tokens.zena's tokNumAddr), correctly rounded to f64.
 export function parseNumber(p: i32, n: i32): f64 {
-  return 0.0;
+  return numberImpl(p, n);
 }
