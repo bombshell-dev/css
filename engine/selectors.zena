@@ -33,11 +33,13 @@
 // The compounds of one complex selector are contiguous, left to right, right after its header; records for
 // nested lists and arguments follow them. Simple selectors by kind:
 //
-//   SK_TYPE        A = name (atomLower)                      flags NS_ANY (`*|x`) or NS_NONE (`|x`)
+//   SK_TYPE        A = name (atomLower), B = name as written (atom), for elements outside the HTML namespace,
+//                  whose names match case-sensitively            flags NS_ANY (`*|x`) or NS_NONE (`|x`)
 //   SK_UNIVERSAL   -                                         flags NS_ANY or NS_NONE
 //   SK_CLASS       A = name (atom)
 //   SK_ID          A = name (atom)
-//   SK_ATTR        A = name (atomLower), B = value (atom, exactly as written; -1 for AO_EXISTS)
+//   SK_ATTR        A = name (atomLower), B = value (atom, exactly as written; -1 for AO_EXISTS), C = name as
+//                  written (atom), for elements outside the HTML namespace
 //                  aux AO_*; flags NS_ANY or NS_NONE, AF_I or AF_S for the `i`/`s` modifiers
 //   SK_PSEUDO      a pseudo-class without its own kind: A = name (atomLower), aux = PS_* id,
 //                  B = argument (-1 bare): a list for :host() and :host-context(), args for :lang() (atoms),
@@ -657,7 +659,7 @@ function combAt(i: i32): i32 {
 // After `*|` or `|`: the type or universal selector that must follow, with namespace flag ns.
 function nsTail(ns: i32): void {
   if (kindAt(pos) == K_IDENT) {
-    simple(SK_TYPE, ns, 0, atomTokLower(pos), 0, 0);
+    simple(SK_TYPE, ns, 0, atomTokLower(pos), atomTok(pos), 0);
   } else if (isDelim(pos, 42)) {
     simple(SK_UNIVERSAL, ns, 0, 0, 0, 0);
   } else {
@@ -671,7 +673,7 @@ function typeSelector(): void {
   if (kindAt(pos) == K_IDENT) {
     // A prefix needs @namespace, which no stylesheet here declares.
     if (isDelim(pos + 1, 124)) bad();
-    simple(SK_TYPE, 0, 0, atomTokLower(pos), 0, 0);
+    simple(SK_TYPE, 0, 0, atomTokLower(pos), atomTok(pos), 0);
     pos = pos + 1;
   } else if (isDelim(pos, 42)) {
     if (isDelim(pos + 1, 124)) {
@@ -718,6 +720,7 @@ function attribute(): void {
   }
   if (i >= end || tokKind(i) != K_IDENT) bad();
   let name = atomTokLower(i);
+  let exact = atomTok(i);
   i = i + 1;
   // `ns|name`, with an undeclared prefix.
   if (i < end && tokKind(i) == K_DELIM && getU8(IN_BASE + tokStart(i)) == 124 && matcherAt(i, end) < 0) bad();
@@ -751,7 +754,7 @@ function attribute(): void {
       if (i < end) bad();
     }
   }
-  simple(SK_ATTR, flags, op, name, value, 0);
+  simple(SK_ATTR, flags, op, name, value, exact);
   if (close >= lim) {
     pos = lim;
   } else {

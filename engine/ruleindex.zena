@@ -1,0 +1,297 @@
+// Slice G: the rule index. Each complex selector of an added (selector list, payload) pair goes into one bucket,
+// chosen by its rightmost (subject) compound: the compound's first ID if it has one, else its first class, else its
+// type, else the universal bucket. For a node, the index lists the entries whose bucket the node could be in, in
+// insertion order, and the matcher confirms each (engine/match.zena's matchesComplex). It reads only slice B's
+// records, so it works on any compiled list, flattened or not.
+//
+// Keys are ASCII-lowercased (IDs and classes too), so one lookup serves quirks mode, where they match
+// case-insensitively; a case mismatch outside quirks mode is a candidate the matcher rejects. A node's ID, classes and
+// name are looked up with atomFind, which interns nothing: attribute bytes can't grow the atom table.
+//
+//   R_RENT   entries, ENT_SIZE bytes each, indexed in insertion order: the complex selector (an R_SEL word index),
+//            the payload, and the next entry in the same bucket (-1 at the end)
+//   R_RHASH  open-addressed buckets, BKT_SIZE bytes each: key (kind | atom << 2, -1 empty), first entry, last entry
+import { getU8, getI32, setI32 } from './mem.zena';
+import { regBase, regLen, regClear, regPush } from './region.zena';
+import { R_SEL, R_RENT, R_RHASH, R_MOUT } from './layout.zena';
+import { atomAddr, atomLen, atomLower, atomFind } from './atoms.zena';
+import {
+  SL_FIRST, SC_NEXT, SC_SUBJECT, SP_SIZE, SP_COUNT, SS_SIZE, SS_A, SK_TYPE, SK_CLASS, SK_ID, SK_PSEUDO_ELEMENT, NS_NONE,
+} from './selectors.zena';
+import {
+  NK_ELEMENT, kindOf, qOf, nameAddr, nameLen, attrValueAddr, attrValueLen, htmlAtomLower, htmlAtomAddr, htmlAtomLen,
+} from './source.zena';
+import { matchesComplex, classAttr, idAttr } from './match.zena';
+
+let ENT_SIZE: i32 = 12;
+let E_COMPLEX: i32 = 0;
+let E_PAYLOAD: i32 = 4;
+let E_NEXT: i32 = 8;
+
+let BKT_SIZE: i32 = 12;
+let B_KEY: i32 = 0;
+let B_FIRST: i32 = 4;
+let B_LAST: i32 = 8;
+
+let KEY_UNIVERSAL: i32 = 0;
+let KEY_ID: i32 = 1;
+let KEY_CLASS: i32 = 2;
+let KEY_TAG: i32 = 3;
+
+var entries: i32 = 0;
+var buckets: i32 = 0;
+// Buckets the current lookup merges: each slot holds an entry index, the next one to take from that bucket.
+var cursors: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var ncursors: i32 = 0;
+
+function w(i: i32): i32 {
+  return getI32(regBase(R_SEL) + (i << 2));
+}
+
+function ent(e: i32): i32 {
+  return regBase(R_RENT) + e * ENT_SIZE;
+}
+
+function bkt(s: i32): i32 {
+  return regBase(R_RHASH) + s * BKT_SIZE;
+}
+
+// The bucket table's slot count, a power of two (0 before the first add).
+var capacity: i32 = 0;
+
+function mix(key: i32): i32 {
+  return (key * 0x9e3779b1) ^ ((key * 0x9e3779b1) >>> 15);
+}
+
+// The slot holding key, or the empty slot where it would go.
+function slotOf(key: i32): i32 {
+  let mask = capacity - 1;
+  var s = mix(key) & mask;
+  while (true) {
+    let k = getI32(bkt(s) + B_KEY);
+    if (k == key || k == -1) return s;
+    s = (s + 1) & mask;
+  }
+  return -1;
+}
+
+// Doubles the bucket table (64 slots at first), so it stays at most half full.
+function rehash(): void {
+  let old = capacity;
+  let saved = new FixedArray<i32>(old * 3 + 1, 0);
+  var i = 0;
+  while (i < old * 3) {
+    saved[i] = getI32(regBase(R_RHASH) + i * 4);
+    i = i + 1;
+  }
+  var size = old * 2;
+  if (size < 64) size = 64;
+  regClear(R_RHASH);
+  let base = regPush(R_RHASH, size * BKT_SIZE);
+  var s = 0;
+  while (s < size) {
+    setI32(base + s * BKT_SIZE + B_KEY, -1);
+    s = s + 1;
+  }
+  capacity = size;
+  var o = 0;
+  while (o < old) {
+    let key = saved[o * 3];
+    if (key != -1) {
+      let to = bkt(slotOf(key));
+      setI32(to + B_KEY, key);
+      setI32(to + B_FIRST, saved[o * 3 + 1]);
+      setI32(to + B_LAST, saved[o * 3 + 2]);
+    }
+    o = o + 1;
+  }
+}
+
+// Empties the index.
+export function riReset(): void {
+  regClear(R_RENT);
+  regClear(R_RHASH);
+  entries = 0;
+  buckets = 0;
+  capacity = 0;
+}
+
+// The key of complex selector c: its subject compound's first ID, else first class, else type, else universal.
+// Simple selectors after a pseudo-element apply to the pseudo-element, so they don't count.
+function keyOf(c: i32): i32 {
+  let p = w(c + SC_SUBJECT);
+  var s = p + SP_SIZE;
+  let e = s + w(p + SP_COUNT) * SS_SIZE;
+  var cls = -1;
+  var tag = -1;
+  while (s < e) {
+    let head = w(s);
+    let kind = head & 255;
+    if (kind == SK_PSEUDO_ELEMENT) break;
+    if (kind == SK_ID) return KEY_ID | (lowered(w(s + SS_A)) << 2);
+    if (kind == SK_CLASS && cls < 0) cls = w(s + SS_A);
+    if (kind == SK_TYPE && tag < 0 && ((head >> 8) & NS_NONE) == 0) tag = w(s + SS_A);
+    s = s + SS_SIZE;
+  }
+  if (cls >= 0) return KEY_CLASS | (lowered(cls) << 2);
+  if (tag >= 0) return KEY_TAG | (tag << 2);
+  return KEY_UNIVERSAL;
+}
+
+// The lowercase atom for atom a. Interning grows R_ASTR in place, so a's text stays put.
+function lowered(a: i32): i32 {
+  return atomLower(atomAddr(a), atomLen(a));
+}
+
+function addEntry(c: i32, payload: i32): void {
+  let key = keyOf(c);
+  if ((buckets + 1) * 2 > capacity) rehash();
+  let e = entries;
+  let r = regPush(R_RENT, ENT_SIZE);
+  entries = entries + 1;
+  setI32(r + E_COMPLEX, c);
+  setI32(r + E_PAYLOAD, payload);
+  setI32(r + E_NEXT, -1);
+  let b = bkt(slotOf(key));
+  if (getI32(b + B_KEY) == -1) {
+    setI32(b + B_KEY, key);
+    setI32(b + B_FIRST, e);
+    buckets = buckets + 1;
+  } else {
+    setI32(ent(getI32(b + B_LAST)) + E_NEXT, e);
+  }
+  setI32(b + B_LAST, e);
+}
+
+// Adds every complex selector of list (an R_SEL record) with payload. Returns the first one's entry index; entries
+// are numbered in insertion order.
+export function riAdd(list: i32, payload: i32): i32 {
+  let first = entries;
+  if (list < 0) return first;
+  var c = w(list + SL_FIRST);
+  while (c >= 0) {
+    addEntry(c, payload);
+    c = w(c + SC_NEXT);
+  }
+  return first;
+}
+
+export function riCount(): i32 {
+  return entries;
+}
+
+export function riComplex(e: i32): i32 {
+  return getI32(ent(e) + E_COMPLEX);
+}
+
+export function riPayload(e: i32): i32 {
+  return getI32(ent(e) + E_PAYLOAD);
+}
+
+// ---- Lookup ----
+
+function addCursor(key: i32): void {
+  if (capacity == 0) return;
+  let b = bkt(slotOf(key));
+  if (getI32(b + B_KEY) == -1) return;
+  if (ncursors == cursors.length) {
+    let bigger = new FixedArray<i32>(cursors.length * 2, 0);
+    var i = 0;
+    while (i < ncursors) {
+      bigger[i] = cursors[i];
+      i = i + 1;
+    }
+    cursors = bigger;
+  }
+  cursors[ncursors] = getI32(b + B_FIRST);
+  ncursors = ncursors + 1;
+}
+
+// Adds the bucket for the n bytes at p as kind, if their lowercase spelling is an atom.
+function addCursorFor(kind: i32, p: i32, n: i32): void {
+  let a = atomFind(p, n, true);
+  if (a >= 0) addCursor(kind | (a << 2));
+}
+
+function isSpace(c: i32): boolean {
+  return c == 32 || c == 9 || c == 10 || c == 12 || c == 13;
+}
+
+// Opens a cursor on every bucket element el could be in.
+function gather(el: i32): void {
+  ncursors = 0;
+  addCursor(KEY_UNIVERSAL);
+  let a = qOf(el) & 0xffff;
+  if (a != 0) {
+    let low = htmlAtomLower(a);
+    addCursorFor(KEY_TAG, htmlAtomAddr(low), htmlAtomLen(low));
+  } else {
+    addCursorFor(KEY_TAG, nameAddr(el), nameLen(el));
+  }
+  let id = idAttr(el);
+  if (id >= 0) addCursorFor(KEY_ID, attrValueAddr(el, id), attrValueLen(el, id));
+  let cl = classAttr(el);
+  if (cl >= 0) {
+    let n = attrValueLen(el, cl);
+    var i = 0;
+    while (i < n) {
+      let p = attrValueAddr(el, cl);
+      while (i < n && isSpace(getU8(p + i))) i = i + 1;
+      let start = i;
+      while (i < n && !isSpace(getU8(p + i))) i = i + 1;
+      if (i > start) addCursorFor(KEY_CLASS, p + start, i - start);
+    }
+  }
+}
+
+// Takes the lowest entry among the cursors and advances past it (and its duplicates, from a class listed twice).
+// -1 when every cursor is done.
+function take(): i32 {
+  var best = -1;
+  var k = 0;
+  while (k < ncursors) {
+    let e = cursors[k];
+    if (e >= 0 && (best < 0 || e < best)) best = e;
+    k = k + 1;
+  }
+  if (best < 0) return -1;
+  k = 0;
+  while (k < ncursors) {
+    if (cursors[k] == best) cursors[k] = getI32(ent(best) + E_NEXT);
+    k = k + 1;
+  }
+  return best;
+}
+
+// Writes into R_MOUT, as i32s, the entries whose bucket node could be in, in insertion order, unconfirmed. Returns
+// how many.
+export function riCandidates(node: i32): i32 {
+  regClear(R_MOUT);
+  if (kindOf(node) != NK_ELEMENT) return 0;
+  gather(node);
+  var count = 0;
+  var e = take();
+  while (e >= 0) {
+    setI32(regPush(R_MOUT, 4), e);
+    count = count + 1;
+    e = take();
+  }
+  return count;
+}
+
+// Like riCandidates, keeping only the entries whose complex selector matches node (with :scope standing for scope).
+export function riMatches(node: i32, scope: i32): i32 {
+  regClear(R_MOUT);
+  if (kindOf(node) != NK_ELEMENT) return 0;
+  gather(node);
+  var count = 0;
+  var e = take();
+  while (e >= 0) {
+    if (matchesComplex(getI32(ent(e) + E_COMPLEX), node, scope)) {
+      setI32(regPush(R_MOUT, 4), e);
+      count = count + 1;
+    }
+    e = take();
+  }
+  return count;
+}

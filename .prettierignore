@@ -1,2 +1,5 @@
 # Benchmark input, kept byte-identical to the spike it is compared against (corpus/README.md).
 corpus/
+
+# Vendored Web Platform Tests, kept byte-identical to upstream (test/wpt/README.md).
+test/wpt/
