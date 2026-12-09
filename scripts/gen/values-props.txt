@@ -594,7 +594,7 @@ row-rule-visibility-items;-;normal;;all | around | between | normal
 row-rule-width;-;medium;;<line-width-list> | <auto-line-width-list>
 ruby-align;i;space-around;;start | center | space-between | space-around
 ruby-merge;i;separate;;separate | merge | auto
-ruby-overhang;i;auto;;auto | spaces
+ruby-overhang;i;auto;;auto | spaces | none
 ruby-position;i;alternate;;alternate || [ over | under ] | inter-character
 rule;-;;- column-rule-width column-rule-style column-rule-color row-rule-width row-rule-style row-rule-color;<'column-rule'>
 rule-break;-;;= column-rule-break row-rule-break;<'column-rule-break'>
@@ -710,19 +710,19 @@ text-decoration-style;-;solid;;solid | double | dotted | dashed | wavy
 text-decoration-thickness;-;auto;;auto | from-font | <length-percentage> | <line-width>
 text-emphasis;-;;c text-emphasis-style text-emphasis-color;<'text-emphasis-style'> || <'text-emphasis-color'>
 text-emphasis-color;i;currentcolor;;<color>
-text-emphasis-position;i;over right;;[ over | under ] && [ right | left ]?
+text-emphasis-position;i;over right;;auto | [ over | under ] && [ right | left ]?
 text-emphasis-skip;i;spaces punctuation;;spaces || punctuation || symbols || narrow
 text-emphasis-style;i;none;;none | [ filled | open ] || [ dot | circle | double-circle | triangle | sesame ] | <string>
 text-fit;i;none;;[ none | grow | shrink ] [ consistent | per-line | per-line-all ]? <percentage>?
 text-group-align;-;none;;none | start | end | left | right | center
 text-indent;i;0;;<length-percentage> && hanging? && each-line?
-text-justify;i;auto;;[ auto | none | inter-word | inter-character | ruby ] || no-compress
+text-justify;i;auto;;[ auto | none | inter-word | inter-character | ruby | distribute ] || no-compress
 text-orientation;i;mixed;;mixed | upright | sideways | sideways-right
 text-overflow;-;clip;;[ clip | ellipsis | <string> | fade | <fade()> ]{1,2}
 text-rendering;i;auto;;auto | optimizespeed | optimizelegibility | geometricprecision
 text-shadow;i;none;;none | <shadow>#
 text-size-adjust;i;auto;;auto | none | <percentage [0,inf]>
-text-spacing;i;;- text-spacing-trim text-autospace;none | auto | <spacing-trim> || <autospace>
+text-spacing;i;;- text-spacing-trim text-autospace;none | auto | <spacing-trim> || [ normal | <autospace> ]
 text-spacing-trim;i;normal;;<spacing-trim> | auto
 text-transform;i;none;;none | [ capitalize | uppercase | lowercase ] || full-width || full-size-kana | math-auto
 text-underline-offset;i;auto;;auto | <length-percentage>
@@ -990,7 +990,7 @@ zoom;-;1;;<number [0,inf]> | <percentage [0,inf]>
 <font-variant-css2>;;;;normal | small-caps
 <font-width-css3>;;;;normal | ultra-condensed | extra-condensed | condensed | semi-condensed | semi-expanded | expanded | extra-expanded | ultra-expanded
 <system-font-family-name>;;;;caption | icon | menu | message-box | small-caption | status-bar
-<font-family-name>;;;;<string> | <custom-ident>+
+<font-family-name>;;;;<string> | <custom-ident !serif !sans-serif !system-ui !cursive !fantasy !math !monospace !ui-serif !ui-sans-serif !ui-monospace !ui-rounded> <custom-ident>*
 <generic-font-family>;;;;<generic-font-script-specific> | <generic-font-complete> | <generic-font-incomplete>
 <generic-font-script-specific>;;;;generic( fangsong ) | generic( kai ) | generic( khmer-mul ) | generic( nastaliq )
 <generic-font-complete>;;;;serif | sans-serif | system-ui | cursive | fantasy | math | monospace

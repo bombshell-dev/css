@@ -1872,6 +1872,9 @@
 	"css/css-fonts/font-face-range-order.html": [
 		"CSS Fonts Module Level 3: Order of values in @font-face range descriptors"
 	],
+	"css/css-fonts/parsing/font-computed.html": [
+		"WPT harness completion"
+	],
 	"css/css-fonts/parsing/font-face-width.html": [
 		"font-width and font-stretch address the same descriptor",
 		"font-width: 125% is valid",
@@ -1879,43 +1882,6 @@
 		"font-width: auto is valid",
 		"font-width: condensed is valid",
 		"font-width: normal is valid"
-	],
-	"css/css-fonts/parsing/font-family-computed.html": [
-		"Property font-family value '\"New Century Schoolbook\", serif'"
-	],
-	"css/css-fonts/parsing/font-family-invalid.html": [
-		"e.style['font-family'] = \"FirstName, LastName, revert-rule\" should not set the property value",
-		"e.style['font-family'] = \"cursive serif\" should not set the property value"
-	],
-	"css/css-fonts/parsing/font-family-valid.html": [
-		"e.style['font-family'] = \"Cursive\" should set the property value",
-		"e.style['font-family'] = \"Fantasy\" should set the property value",
-		"e.style['font-family'] = \"Monospace\" should set the property value",
-		"e.style['font-family'] = \"Sans-Serif\" should set the property value",
-		"e.style['font-family'] = \"Serif\" should set the property value",
-		"e.style['font-family'] = \"System-UI\" should set the property value",
-		"e.style['font-family'] = \"\\\"New Century Schoolbook\\\", serif\" should set the property value"
-	],
-	"css/css-fonts/parsing/font-feature-settings-computed.html": [
-		"Property font-feature-settings value '\"dlig\", \"smcp\", \"dlig\" 0'",
-		"Property font-feature-settings value '\"liga\" calc(10 + (sign(2cqw - 10px) * 5)), \"dlig\" calc(20 + (sign(2cqw - 10px) * 5))'",
-		"Property font-feature-settings value '\"tnum\", \"hist\"'"
-	],
-	"css/css-fonts/parsing/font-feature-settings-valid.html": [
-		"e.style['font-feature-settings'] = \"\\\"dlig\\\" 1\" should set the property value",
-		"e.style['font-feature-settings'] = \"\\\"dlig\\\" 1, \\\"smcp\\\" on, \\\"dlig\\\" 0\" should set the property value",
-		"e.style['font-feature-settings'] = \"\\\"liga\\\" off\" should set the property value",
-		"e.style['font-feature-settings'] = \"\\\"smcp\\\" on\" should set the property value"
-	],
-	"css/css-fonts/parsing/font-language-override-computed.html": [
-		"Property font-language-override value '\" en \"'",
-		"Property font-language-override value '\"ENG \"'",
-		"Property font-language-override value '\"en  \"'"
-	],
-	"css/css-fonts/parsing/font-language-override-valid.html": [
-		"e.style['font-language-override'] = \"\\\" en \\\"\" should set the property value",
-		"e.style['font-language-override'] = \"\\\"ENG \\\"\" should set the property value",
-		"e.style['font-language-override'] = \"\\\"en  \\\"\" should set the property value"
 	],
 	"css/css-fonts/parsing/font-palette-values-invalid.html": [
 		"CSS Fonts Module Level 4: parsing @font-palette-values 23",
@@ -1927,158 +1893,12 @@
 	"css/css-fonts/parsing/font-size-adjust-computed.html": [
 		"CSS Fonts Module Level 5: getComputedStyle().fontSizeAdjust"
 	],
-	"css/css-fonts/parsing/font-size-adjust-valid.html": [
-		"e.style['font-size-adjust'] = \"ex-height 0.5\" should set the property value",
-		"e.style['font-size-adjust'] = \"ex-height calc(0.5)\" should set the property value",
-		"e.style['font-size-adjust'] = \"ex-height from-font\" should set the property value"
-	],
 	"css/css-fonts/parsing/font-size-computed.html": [
 		"<font size=\"2\"> is font-size: small",
 		"<font size=\"4\"> is font-size: large",
 		"<font size=\"5\"> is font-size: x-large",
 		"<font size=\"6\"> is font-size: xx-large",
 		"<font size=\"7\"> is font-size: xxx-large"
-	],
-	"css/css-fonts/parsing/font-style-valid.html": [
-		"e.style['font-style'] = \"oblique 0deg\" should set the property value"
-	],
-	"css/css-fonts/parsing/font-variant-east-asian-valid.html": [
-		"e.style['font-variant-east-asian'] = \"ruby full-width simplified\" should set the property value"
-	],
-	"css/css-fonts/parsing/font-variant-serialization.html": [
-		"checking serialized value of font-variant"
-	],
-	"css/css-fonts/parsing/font-variant-valid.html": [
-		"e.style['font-variant'] = \"annotation(flowing) ornaments(flowing) swash(flowing) character-variant(flowing) styleset(flowing) historical-forms stylistic(flowing)\" should set the property value",
-		"e.style['font-variant'] = \"super proportional-width jis83 stacked-fractions tabular-nums oldstyle-nums historical-forms all-small-caps no-contextual no-historical-ligatures no-discretionary-ligatures no-common-ligatures\" should set the property value"
-	],
-	"css/css-fonts/parsing/font-variation-settings-computed.html": [
-		"Property font-variation-settings value '\"wght\" 100, \"wdth\" 200' values should be sorted alphabetically by tag.",
-		"Property font-variation-settings value '\"wght\" 100, \"wdth\" 200, \"wght\" 300, \"wdth\" 400' duplicate values should be removed, keeping the rightmost occurrence, and sorted alphabetically by tag.",
-		"Property font-variation-settings value '\"wght\" 700, \"wght\" 500' duplicate values should be removed, keeping the rightmost occurrence."
-	],
-	"css/css-fonts/parsing/font-width-computed.html": [
-		"Property font-stretch value 'condensed'",
-		"Property font-stretch value 'expanded'",
-		"Property font-stretch value 'extra-condensed'",
-		"Property font-stretch value 'extra-expanded'",
-		"Property font-stretch value 'normal'",
-		"Property font-stretch value 'semi-condensed'",
-		"Property font-stretch value 'semi-expanded'",
-		"Property font-stretch value 'ultra-condensed'",
-		"Property font-stretch value 'ultra-expanded'",
-		"Property font-width value 'condensed'",
-		"Property font-width value 'expanded'",
-		"Property font-width value 'extra-condensed'",
-		"Property font-width value 'extra-expanded'",
-		"Property font-width value 'normal'",
-		"Property font-width value 'semi-condensed'",
-		"Property font-width value 'semi-expanded'",
-		"Property font-width value 'ultra-condensed'",
-		"Property font-width value 'ultra-expanded'"
-	],
-	"css/css-fonts/parsing/palette-mix-computed.html": [
-		"Property font-palette value 'palette-mix(          light 30%, dark)'",
-		"Property font-palette value 'palette-mix(in a98-rgb, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in display-p3, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in display-p3-linear, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in hsl decreasing hue, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in hsl increasing hue, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in hsl longer hue, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in hsl shorter hue, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in hsl, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in hwb decreasing hue, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in hwb increasing hue, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in hwb longer hue, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in hwb shorter hue, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in hwb, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in lab, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in lch decreasing hue, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in lch increasing hue, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in lch longer hue, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in lch shorter hue, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in lch, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in oklab, --foo 30%, normal)'",
-		"Property font-palette value 'palette-mix(in oklab, 30% --foo, normal)'",
-		"Property font-palette value 'palette-mix(in oklab, 30% light, dark)'",
-		"Property font-palette value 'palette-mix(in oklab, light 30%, dark)'",
-		"Property font-palette value 'palette-mix(in oklab, light 30%, light)'",
-		"Property font-palette value 'palette-mix(in oklab, light 30%, normal)'",
-		"Property font-palette value 'palette-mix(in oklab, light calc(sign(1rem - 1px) * 10%), dark calc(sign(1rem - 1px) * 40%))'",
-		"Property font-palette value 'palette-mix(in oklch decreasing hue, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in oklch increasing hue, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in oklch longer hue, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in oklch shorter hue, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in oklch, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in prophoto-rgb, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in rec2020, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in srgb, dark 10%,       light)'",
-		"Property font-palette value 'palette-mix(in srgb, dark 50%,       light 50%)'",
-		"Property font-palette value 'palette-mix(in srgb, dark 50%,       light)'",
-		"Property font-palette value 'palette-mix(in srgb, dark calc(10%), light)'",
-		"Property font-palette value 'palette-mix(in srgb, dark calc(50%), light)'",
-		"Property font-palette value 'palette-mix(in srgb, dark,           light 50%)'",
-		"Property font-palette value 'palette-mix(in srgb, dark,           light 90%)'",
-		"Property font-palette value 'palette-mix(in srgb, dark,           light calc(50%))'",
-		"Property font-palette value 'palette-mix(in srgb, dark,           light calc(90%))'",
-		"Property font-palette value 'palette-mix(in srgb, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in srgb-linear, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in xyz, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in xyz-d50, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(in xyz-d65, light 10%, dark)'",
-		"Property font-palette value 'palette-mix(palette-mix(in srgb, light 30%, normal) 20%, dark)'",
-		"Property font-palette value 'palette-mix(palette-mix(in srgb, light 30%, normal) 30%, palette-mix(in srgb, --foo 30%, dark))'"
-	],
-	"css/css-fonts/parsing/palette-mix-valid.html": [
-		"e.style['font-palette'] = \"palette-mix(          light 30%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in a98-rgb, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in display-p3, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in display-p3-linear, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in hsl decreasing hue, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in hsl increasing hue, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in hsl longer hue, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in hsl shorter hue, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in hsl, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in hwb decreasing hue, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in hwb increasing hue, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in hwb longer hue, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in hwb shorter hue, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in hwb, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in lab, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in lch decreasing hue, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in lch increasing hue, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in lch longer hue, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in lch shorter hue, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in lch, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in oklab, --foo 30%, normal)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in oklab, 30% --foo, normal)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in oklab, 30% light, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in oklab, dark,     light,     --foo)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in oklab, light 30%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in oklab, light 30%, light)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in oklab, light 30%, normal)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in oklch decreasing hue, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in oklch increasing hue, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in oklch longer hue, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in oklch shorter hue, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in oklch, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in prophoto-rgb, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in rec2020, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in srgb,  dark 100%)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in srgb,  dark 50%, light,     --foo)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in srgb,  dark,     light 25%, --foo 25%)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in srgb, light 10%,       dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in srgb, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in srgb, light 50%,       dark 50%)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in srgb, light 50%,       dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in srgb, light,           dark 50%)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in srgb, light,           dark 90%)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in srgb-linear, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in xyz, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in xyz-d50, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(in xyz-d65, light 10%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(palette-mix(in srgb, light 30%, normal) 20%, dark)\" should set the property value",
-		"e.style['font-palette'] = \"palette-mix(palette-mix(in srgb, light 30%, normal) 30%, palette-mix(in srgb, --foo 30%, dark))\" should set the property value"
 	],
 	"css/css-fonts/test_font_feature_values_parsing.html": [
 		"basic parse tests - @font-feature-values bongo { @blah } @styleset { abc: 1 2 3; } }",
@@ -2555,56 +2375,6 @@
 	],
 	"css/css-images/parsing/image-function-invalid.html": [
 		"e.style['background-image'] = \"image(url(foo.png))\" should not set the property value"
-	],
-	"css/css-inline/parsing/line-height-computed.html": [
-		"Property line-height value 'calc(10 + (sign(2cqw - 10px) * 5))'",
-		"Property line-height value 'calc(10% + (sign(2cqw - 10px) * 5%))'",
-		"Property line-height value 'calc(10px + (sign(2cqw - 10px) * 5px))'"
-	],
-	"css/css-lists/parsing/counter-increment-computed.html": [
-		"Property counter-increment value 'myCounter 7 otherCounter'",
-		"Property counter-increment value 'myCounter calc(10 + (sign(2cqw - 10px) * 10)) otherCounter calc(15 + (sign(2cqw - 10px) * 5))'",
-		"Property counter-increment value 'myCounter calc(10 + (sign(2cqw - 10px) * 5))'",
-		"Property counter-increment value 'myCounter otherCounter -8'",
-		"Property counter-increment value 'myCounter'"
-	],
-	"css/css-lists/parsing/counter-increment-valid.html": [
-		"e.style['counter-increment'] = \"a\\\\ 8 9\" should set the property value",
-		"e.style['counter-increment'] = \"chapter\" should set the property value",
-		"e.style['counter-increment'] = \"first -1 second third 99\" should set the property value"
-	],
-	"css/css-lists/parsing/counter-reset-computed.html": [
-		"Property counter-reset value 'myCounter 7 otherCounter'",
-		"Property counter-reset value 'myCounter calc(10 + (sign(2cqw - 10px) * 5)) otherCounter calc(15 + (sign(2cqw - 10px) * 5))'",
-		"Property counter-reset value 'myCounter calc(10 + (sign(2cqw - 10px) * 5))'",
-		"Property counter-reset value 'myCounter otherCounter -8'",
-		"Property counter-reset value 'myCounter'"
-	],
-	"css/css-lists/parsing/counter-reset-valid.html": [
-		"e.style['counter-reset'] = \"a\\\\ 8 9\" should set the property value",
-		"e.style['counter-reset'] = \"chapter chapter 9\" should set the property value",
-		"e.style['counter-reset'] = \"chapter reversed(chapter)\" should set the property value",
-		"e.style['counter-reset'] = \"chapter\" should set the property value",
-		"e.style['counter-reset'] = \"first -1 second third 99\" should set the property value",
-		"e.style['counter-reset'] = \"reversed(chapter) 9 chapter\" should set the property value"
-	],
-	"css/css-lists/parsing/counter-set-computed.html": [
-		"Property counter-set value 'myCounter 7 otherCounter'",
-		"Property counter-set value 'myCounter calc(10 + (sign(2cqw - 10px) * 5)) otherCounter calc(15 + (sign(2cqw - 10px) * 5))'",
-		"Property counter-set value 'myCounter calc(10 + (sign(2cqw - 10px) * 5))'",
-		"Property counter-set value 'myCounter otherCounter 8'",
-		"Property counter-set value 'myCounter'"
-	],
-	"css/css-lists/parsing/counter-set-valid.html": [
-		"e.style['counter-set'] = \"a\\\\ 8 9\" should set the property value",
-		"e.style['counter-set'] = \"chapter\" should set the property value",
-		"e.style['counter-set'] = \"first -1 second third 99\" should set the property value"
-	],
-	"css/css-lists/parsing/list-style-type-valid.html": [
-		"e.style['list-style-type'] = \"symbols(symbolic \\\"string\\\")\" should set the property value"
-	],
-	"css/css-lists/parsing/list-style-valid.html": [
-		"e.style['list-style'] = \"symbols(symbolic \\\"a\\\")\" should set the property value"
 	],
 	"css/css-logical/animation-001.html": [
 		"Animations update when the direction is changed",
@@ -3705,9 +3475,6 @@
 	"css/css-pseudo/parsing/marker-supported-properties.html": [
 		"Property list-style value 'inside url('foo') decimal' in ::marker"
 	],
-	"css/css-ruby/parsing/ruby-overhang-valid.html": [
-		"e.style['ruby-overhang'] = \"none\" should set the property value"
-	],
 	"css/css-scroll-snap/parsing/scroll-snap-align-computed.html": [
 		"Property scroll-snap-align value 'start start'"
 	],
@@ -3962,195 +3729,11 @@
 		"Leading block, trailing var()",
 		"Trailing block, leading var()"
 	],
-	"css/css-text-decor/parsing/text-decoration-computed.html": [
-		"Property text-decoration value 'double overline underline'"
-	],
 	"css/css-text-decor/parsing/text-decoration-inset-computed.html": [
 		"WPT harness completion"
 	],
-	"css/css-text-decor/parsing/text-decoration-inset-valid.html": [
-		"e.style['text-decoration-inset'] = \"-1ch -1ch\" should set the property value",
-		"e.style['text-decoration-inset'] = \"0px 0px\" should set the property value"
-	],
-	"css/css-text-decor/parsing/text-decoration-line-valid.html": [
-		"e.style['text-decoration-line'] = \"blink line-through overline underline\" should set the property value",
-		"e.style['text-decoration-line'] = \"blink line-through overline\" should set the property value",
-		"e.style['text-decoration-line'] = \"blink line-through underline overline\" should set the property value",
-		"e.style['text-decoration-line'] = \"blink line-through underline\" should set the property value",
-		"e.style['text-decoration-line'] = \"blink line-through\" should set the property value",
-		"e.style['text-decoration-line'] = \"blink overline line-through underline\" should set the property value",
-		"e.style['text-decoration-line'] = \"blink overline line-through\" should set the property value",
-		"e.style['text-decoration-line'] = \"blink overline underline line-through\" should set the property value",
-		"e.style['text-decoration-line'] = \"blink overline underline\" should set the property value",
-		"e.style['text-decoration-line'] = \"blink overline\" should set the property value",
-		"e.style['text-decoration-line'] = \"blink underline line-through overline\" should set the property value",
-		"e.style['text-decoration-line'] = \"blink underline line-through\" should set the property value",
-		"e.style['text-decoration-line'] = \"blink underline overline line-through\" should set the property value",
-		"e.style['text-decoration-line'] = \"blink underline overline\" should set the property value",
-		"e.style['text-decoration-line'] = \"blink underline\" should set the property value",
-		"e.style['text-decoration-line'] = \"line-through blink overline underline\" should set the property value",
-		"e.style['text-decoration-line'] = \"line-through blink overline\" should set the property value",
-		"e.style['text-decoration-line'] = \"line-through blink underline overline\" should set the property value",
-		"e.style['text-decoration-line'] = \"line-through blink underline\" should set the property value",
-		"e.style['text-decoration-line'] = \"line-through overline blink underline\" should set the property value",
-		"e.style['text-decoration-line'] = \"line-through overline blink\" should set the property value",
-		"e.style['text-decoration-line'] = \"line-through overline underline blink\" should set the property value",
-		"e.style['text-decoration-line'] = \"line-through overline underline\" should set the property value",
-		"e.style['text-decoration-line'] = \"line-through overline\" should set the property value",
-		"e.style['text-decoration-line'] = \"line-through underline blink overline\" should set the property value",
-		"e.style['text-decoration-line'] = \"line-through underline blink\" should set the property value",
-		"e.style['text-decoration-line'] = \"line-through underline overline blink\" should set the property value",
-		"e.style['text-decoration-line'] = \"line-through underline overline\" should set the property value",
-		"e.style['text-decoration-line'] = \"line-through underline\" should set the property value",
-		"e.style['text-decoration-line'] = \"overline blink line-through underline\" should set the property value",
-		"e.style['text-decoration-line'] = \"overline blink line-through\" should set the property value",
-		"e.style['text-decoration-line'] = \"overline blink underline line-through\" should set the property value",
-		"e.style['text-decoration-line'] = \"overline blink underline\" should set the property value",
-		"e.style['text-decoration-line'] = \"overline line-through blink underline\" should set the property value",
-		"e.style['text-decoration-line'] = \"overline line-through underline blink\" should set the property value",
-		"e.style['text-decoration-line'] = \"overline line-through underline\" should set the property value",
-		"e.style['text-decoration-line'] = \"overline underline blink line-through\" should set the property value",
-		"e.style['text-decoration-line'] = \"overline underline blink\" should set the property value",
-		"e.style['text-decoration-line'] = \"overline underline line-through blink\" should set the property value",
-		"e.style['text-decoration-line'] = \"overline underline line-through\" should set the property value",
-		"e.style['text-decoration-line'] = \"overline underline\" should set the property value",
-		"e.style['text-decoration-line'] = \"underline blink line-through overline\" should set the property value",
-		"e.style['text-decoration-line'] = \"underline blink line-through\" should set the property value",
-		"e.style['text-decoration-line'] = \"underline blink overline line-through\" should set the property value",
-		"e.style['text-decoration-line'] = \"underline blink overline\" should set the property value",
-		"e.style['text-decoration-line'] = \"underline line-through blink overline\" should set the property value",
-		"e.style['text-decoration-line'] = \"underline line-through overline blink\" should set the property value",
-		"e.style['text-decoration-line'] = \"underline line-through overline\" should set the property value",
-		"e.style['text-decoration-line'] = \"underline overline blink line-through\" should set the property value"
-	],
-	"css/css-text-decor/parsing/text-decoration-skip-spaces-valid.html": [
-		"e.style['text-decoration-skip-spaces'] = \"end start\" should set the property value"
-	],
-	"css/css-text-decor/parsing/text-decoration-valid.html": [
-		"e.style['text-decoration'] = \"double overline underline\" should set the property value"
-	],
-	"css/css-text-decor/parsing/text-emphasis-computed.html": [
-		"Property text-emphasis value ''*''",
-		"Property text-emphasis value 'black'",
-		"Property text-emphasis value 'currentColor'",
-		"Property text-emphasis value 'dot'",
-		"Property text-emphasis value 'none'",
-		"Property text-emphasis value 'open sesame'"
-	],
-	"css/css-text-decor/parsing/text-emphasis-position-computed.html": [
-		"Property text-emphasis-position value 'auto'",
-		"Property text-emphasis-position value 'over right'",
-		"Property text-emphasis-position value 'under right'"
-	],
-	"css/css-text-decor/parsing/text-emphasis-position-valid.html": [
-		"e.style['text-emphasis-position'] = \"auto\" should set the property value",
-		"e.style['text-emphasis-position'] = \"right under\" should set the property value"
-	],
-	"css/css-text-decor/parsing/text-emphasis-style-computed-vertical-lr.html": [
-		"Property text-emphasis-style value 'filled circle'",
-		"Property text-emphasis-style value 'filled'",
-		"Property text-emphasis-style value 'open'"
-	],
-	"css/css-text-decor/parsing/text-emphasis-style-computed.html": [
-		"Property text-emphasis-style value 'filled circle'",
-		"Property text-emphasis-style value 'filled'",
-		"Property text-emphasis-style value 'open'"
-	],
-	"css/css-text-decor/parsing/text-underline-position-valid.html": [
-		"e.style['text-underline-position'] = \"right from-font\" should set the property value",
-		"e.style['text-underline-position'] = \"right under\" should set the property value"
-	],
-	"css/css-text/parsing/hyphenate-limit-chars-computed.html": [
-		"Property hyphenate-limit-chars value 'auto 2 2'",
-		"Property hyphenate-limit-chars value 'auto auto auto'",
-		"Property hyphenate-limit-chars value 'auto auto'"
-	],
-	"css/css-text/parsing/hyphenate-limit-chars-valid.html": [
-		"e.style['hyphenate-limit-chars'] = \"5 2 2\" should set the property value",
-		"e.style['hyphenate-limit-chars'] = \"auto 2 2\" should set the property value",
-		"e.style['hyphenate-limit-chars'] = \"auto auto auto\" should set the property value",
-		"e.style['hyphenate-limit-chars'] = \"auto auto\" should set the property value"
-	],
-	"css/css-text/parsing/tab-size-computed.html": [
-		"Property tab-size value 'calc(10 + (sign(2cqw - 10px) * 5))'",
-		"Property tab-size value 'calc(10px + (sign(2cqw - 10px) * 5px))'"
-	],
 	"css/css-text/parsing/text-align-computed.html": [
 		"Property text-align value 'match-parent'"
-	],
-	"css/css-text/parsing/text-autospace-computed.html": [
-		"Property text-autospace value 'insert ideograph-alpha ideograph-numeric'",
-		"Property text-autospace value 'insert ideograph-alpha'",
-		"Property text-autospace value 'insert ideograph-numeric'",
-		"Property text-autospace value 'insert punctuation ideograph-alpha ideograph-numeric'",
-		"Property text-autospace value 'insert punctuation ideograph-alpha'",
-		"Property text-autospace value 'insert punctuation'",
-		"Property text-autospace value 'punctuation ideograph-alpha ideograph-numeric'",
-		"Property text-autospace value 'punctuation ideograph-alpha insert'",
-		"Property text-autospace value 'punctuation ideograph-alpha replace'",
-		"Property text-autospace value 'punctuation ideograph-alpha'",
-		"Property text-autospace value 'replace ideograph-alpha ideograph-numeric'",
-		"Property text-autospace value 'replace ideograph-alpha'",
-		"Property text-autospace value 'replace ideograph-numeric'",
-		"Property text-autospace value 'replace punctuation ideograph-alpha ideograph-numeric'",
-		"Property text-autospace value 'replace punctuation ideograph-alpha'",
-		"Property text-autospace value 'replace punctuation'"
-	],
-	"css/css-text/parsing/text-autospace-valid.html": [
-		"e.style['text-autospace'] = \"insert ideograph-alpha ideograph-numeric\" should set the property value",
-		"e.style['text-autospace'] = \"insert ideograph-alpha\" should set the property value",
-		"e.style['text-autospace'] = \"insert ideograph-numeric\" should set the property value",
-		"e.style['text-autospace'] = \"insert punctuation ideograph-alpha ideograph-numeric\" should set the property value",
-		"e.style['text-autospace'] = \"insert punctuation ideograph-alpha\" should set the property value",
-		"e.style['text-autospace'] = \"insert punctuation\" should set the property value",
-		"e.style['text-autospace'] = \"punctuation ideograph-alpha ideograph-numeric\" should set the property value",
-		"e.style['text-autospace'] = \"punctuation ideograph-alpha insert\" should set the property value",
-		"e.style['text-autospace'] = \"punctuation ideograph-alpha replace\" should set the property value",
-		"e.style['text-autospace'] = \"punctuation ideograph-alpha\" should set the property value",
-		"e.style['text-autospace'] = \"replace ideograph-alpha ideograph-numeric\" should set the property value",
-		"e.style['text-autospace'] = \"replace ideograph-alpha\" should set the property value",
-		"e.style['text-autospace'] = \"replace ideograph-numeric\" should set the property value",
-		"e.style['text-autospace'] = \"replace punctuation ideograph-alpha ideograph-numeric\" should set the property value",
-		"e.style['text-autospace'] = \"replace punctuation ideograph-alpha\" should set the property value",
-		"e.style['text-autospace'] = \"replace punctuation\" should set the property value"
-	],
-	"css/css-text/parsing/text-fit-computed.html": [
-		"Property text-fit value 'grow consistent 300%'",
-		"Property text-fit value 'grow consistent'",
-		"Property text-fit value 'shrink consistent 20%'"
-	],
-	"css/css-text/parsing/text-indent-computed.html": [
-		"Property text-indent value 'each-line hanging calc(10px + 0.5em)'"
-	],
-	"css/css-text/parsing/text-indent-valid.html": [
-		"e.style['text-indent'] = \"calc(50% + 60px) each-line hanging\" should set the property value",
-		"e.style['text-indent'] = \"each-line 10px\" should set the property value",
-		"e.style['text-indent'] = \"each-line hanging calc(2em + 3ex)\" should set the property value",
-		"e.style['text-indent'] = \"hanging 20% each-line\" should set the property value",
-		"e.style['text-indent'] = \"hanging calc(50% + 60px)\" should set the property value"
-	],
-	"css/css-text/parsing/text-justify-computed-legacy.html": [
-		"Property text-justify value 'distribute'"
-	],
-	"css/css-text/parsing/text-spacing-computed.html": [
-		"Property text-spacing value 'normal normal'",
-		"Property text-spacing value 'normal trim-start'",
-		"Property text-spacing value 'trim-start normal '"
-	],
-	"css/css-text/parsing/text-spacing-valid.html": [
-		"e.style['text-spacing'] = \"normal normal\" should set the property value",
-		"e.style['text-spacing'] = \"normal trim-start\" should set the property value",
-		"e.style['text-spacing'] = \"trim-start normal \" should set the property value"
-	],
-	"css/css-text/parsing/text-transform-valid.html": [
-		"e.style['text-transform'] = \"full-size-kana capitalize\" should set the property value",
-		"e.style['text-transform'] = \"full-size-kana full-width capitalize\" should set the property value",
-		"e.style['text-transform'] = \"full-size-kana full-width\" should set the property value",
-		"e.style['text-transform'] = \"full-size-kana lowercase full-width\" should set the property value",
-		"e.style['text-transform'] = \"full-width full-size-kana uppercase\" should set the property value",
-		"e.style['text-transform'] = \"full-width lowercase\" should set the property value",
-		"e.style['text-transform'] = \"full-width uppercase full-size-kana\" should set the property value",
-		"e.style['text-transform'] = \"lowercase full-size-kana full-width\" should set the property value"
 	],
 	"css/css-transitions/parsing/transition-invalid.html": [
 		"e.style['transition'] = \"-1s -2s\" should not set the property value"

@@ -85,6 +85,14 @@ viewport, math simplified, font-size, line-height, font-weight and border widths
 - Path data (`path()`, `shape()`, `offset-path`) serializes as absolute commands; `shape-outside: path()` isn't
   converted.
 - Measured by WPT's `*-computed.html` tests and `getComputedStyle` serialization.
+- Text and font properties (WPT css-fonts, css-text, css-text-decor, css-lists parsing) still open:
+  - `text-align: match-parent` computes from the parent's `text-align` and `direction`; `computedValue` has no parent
+    context.
+  - `font-size` of `<font size>` (a presentational hint) and `document.fonts.load()` (`font-size-adjust-computed`).
+  - Computed values with `cqw` outside a container read the small viewport; WPT's expectations for
+    `calc(... sign(2cqw - 10px) ...)` assume a viewport under 500px wide (`line-height`, `tab-size`, `font-weight`,
+    `font-style`, `font-feature-settings`, counters, `font-width`).
+  - `@font-face` descriptors and `@font-palette-values` are the CSSOM rules' work (src/cssom/rules.ts).
 
 ## 4. Shorthands
 
@@ -97,6 +105,15 @@ Left:
 - `random()` keyed by property in a shorthand takes each longhand's name, not the shorthand's.
 - The engine keeps longhands as written (`border-image-repeat: space space`), so serialization compares some of them
   by meaning (`sameLonghand`).
+
+### Serialization of `||` and `&&`
+
+A `||` or `&&` match puts its components in the grammar's order, not the written one (`engine/values-grammar.zena`,
+`inGrammarOrder`): `text-decoration-line: overline underline` is `underline overline`. The properties and types in
+`SOURCE_ORDER` (`scripts/gen/values.mjs`) keep the written order: `<try-tactic>` (Anchor Positioning 1 applies the
+flips in order) and `hanging-punctuation`, `image-resolution` and `word-space-transform` (WPT expects them as written;
+their specs say nothing). The rewrites the grammar doesn't give (default values left out, `font-feature-settings`
+maps, counter defaults, `palette-mix()` percentages) are in `src/cssom/text-values.ts`.
 
 ## 5. Logical and physical properties
 

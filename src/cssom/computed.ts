@@ -31,6 +31,7 @@ import {
 	serializeValue,
 } from './values.ts';
 import { computedShorthand } from './shorthands.ts';
+import { canonical, computed as computedRewrite, paletteMixText } from './text-values.ts';
 import type { Box } from './transforms.ts';
 import { computedValue, originValue, resolveLength, transformMatrix } from './transforms.ts';
 
@@ -312,6 +313,15 @@ function radialSize(prelude: Value): Value {
 	};
 }
 
+/** `text-align: match-parent` (CSS Text 3): the parent's value, `start` and `end` as the parent's left or right. */
+function matchParent(parent: Value | null, direction: Value | null | undefined): Value {
+	if (parent?.kind !== 'keyword') return { kind: 'keyword', name: 'start' };
+	const rtl = direction?.kind === 'keyword' && direction.name === 'rtl';
+	if (parent.name === 'start') return { kind: 'keyword', name: rtl ? 'right' : 'left' };
+	if (parent.name === 'end') return { kind: 'keyword', name: rtl ? 'left' : 'right' };
+	return parent;
+}
+
 /** A computed value as CSSOM serializes it. */
 function computedText(v: Value, physical?: Physical): string {
 	return computedTextOf(computedImages(v, physical));
@@ -325,6 +335,7 @@ function computedTextOf(v: Value): string {
 			return v.items.map(computedTextOf).join(v.sep === ',' ? ', ' : ' ');
 		case 'func': {
 			if (GRADIENT_NAME.test(v.name)) return gradientFuncText(v, computedTextOf);
+			if (v.name === 'palette-mix') return paletteMixText(v.args, computedTextOf);
 			const [open, close] = ['()', '[]', '()', '{}'][v.form]!;
 			return `${v.name}${open}${v.args.map(computedTextOf).join(', ')}${close}`;
 		}
@@ -447,6 +458,14 @@ class Computed {
 			own[p] = true;
 			return v ?? initial[p]!;
 		});
+		// CSS Text 3's text-align: match-parent is the parent's value, with start and end as the parent's left or right.
+		// (text-align-last's computed value is as specified.)
+		const align = this.#engine.propId('text-align-all');
+		const specified = out[align];
+		if (own[align] && specified?.kind === 'keyword' && specified.name === 'match-parent') {
+			const direction = parentValues?.[this.#engine.propId('direction')];
+			out[align] = matchParent(parentValues?.[align] ?? null, direction);
+		}
 		this.#values.set(node, out);
 		// System colors and light-dark() compute to absolute colors against this element's scheme (CSS Color 4
 		// "resolving color values"), so children inherit the color, not the keyword. currentcolor stays: with no
@@ -513,16 +532,23 @@ class Computed {
 			return k?.kind === 'keyword' ? k.name : '';
 		};
 		const physical = physicalKeywords(keyword('writing-mode'), keyword('direction'));
-		const canonical = computedValue(name, v);
-		if (name === 'transform-origin') return computedText(originValue(canonical, this.#box(values)));
-		if (name === 'perspective-origin' && canonical.kind === 'list') {
-			return computedText(positionOffsets(canonical, { physical, box: this.#box(values) }));
+		const mode = keyword('writing-mode');
+		const vertical = mode !== '' && mode !== 'horizontal-tb';
+		const canonicalV = computedValue(name, v);
+		if (name === 'transform-origin')
+			return computedText(originValue(canonicalV, this.#box(values)));
+		if (name === 'perspective-origin' && canonicalV.kind === 'list') {
+			return computedText(positionOffsets(canonicalV, { physical, box: this.#box(values) }));
 		}
 		if (name === 'transform') {
-			const matrix = transformMatrix(canonical, this.#box(values));
+			const matrix = transformMatrix(canonicalV, this.#box(values));
 			if (matrix !== null) return matrix;
 		}
-		return computedText(resolveColors(canonical, { scheme: ctx.scheme, colorText }), physical);
+		const resolved = resolveColors(canonicalV, { scheme: ctx.scheme, colorText });
+		return computedText(
+			computedRewrite(name, canonical(name, resolved, serializeValue), vertical),
+			physical,
+		);
 	}
 
 	/**
