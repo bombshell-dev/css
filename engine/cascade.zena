@@ -80,7 +80,7 @@ import {
 import { orderMatch, orderFinish, listCount, listEntry, listKey, listOrigin } from './cascade-order.zena';
 import {
   containerFilter, containerRead, containerUnitsBegin, containerSetSize, containerSetScroll, containerForget,
-  containerReset,
+  containerReset, containerViewportRead, clearContainerViewportRead,
 } from './cascade-container.zena';
 import {
   customsBegin, customsWalk, customsNext, cAtom, vReg, vOff, vLen, substituteToInput, wideResult, customsGuard,
@@ -555,7 +555,9 @@ function computeFor(el: i32, parent: i32): i32 {
     setFlags(el, curFlags);
     storeMetrics(el);
   }
-  if (viewportUsed) vpUsed = true;
+  // Viewport units in the element's values, or relative lengths in its @container conditions.
+  if (viewportUsed || containerViewportRead) vpUsed = true;
+  clearContainerViewportRead();
   return id;
 }
 

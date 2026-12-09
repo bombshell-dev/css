@@ -65,7 +65,7 @@ import {
 import { tokKind, tokFlags, tokStart, tokValAddr, tokValLen, tokNumAddr, tokNumLen } from './tokens.zena';
 import {
   K_WHITESPACE, K_IDENT, K_FUNCTION, K_DELIM, K_NUMBER, K_DIMENSION, K_COLON, K_COMMA, K_LPAREN, K_RPAREN,
-  K_LBRACKET, K_RBRACKET, K_LBRACE, K_RBRACE, K_BAD_STRING, K_BAD_URL, K_SEMICOLON, F_NUMBER,
+  K_LBRACKET, K_RBRACKET, K_LBRACE, K_RBRACE, K_BAD_STRING, K_BAD_URL, K_SEMICOLON, K_AT_KEYWORD, F_NUMBER,
 } from './tokenizer.zena';
 import { atom, atomTok, atomTokLower } from './atoms.zena';
 import { declSupported, parseNumber } from './values.zena';
@@ -265,7 +265,7 @@ function scrollValues(f: i32): String {
 
 // Keywords, matched ASCII case-insensitively by kwOf; KW_* is a word's index.
 let KW =
-  'all screen print not only and or layer infinite none selector min- max- initial inherit unset default revert revert-layer important style scroll-state';
+  'all screen print not only and or layer infinite none selector min- max- initial inherit unset default revert revert-layer important style scroll-state at-rule';
 let KW_ALL: i32 = 0;
 let KW_SCREEN: i32 = 1;
 let KW_PRINT: i32 = 2;
@@ -284,6 +284,12 @@ let KW_REVERT_LAYER: i32 = 18;
 let KW_IMPORTANT: i32 = 19;
 let KW_STYLE: i32 = 20;
 let KW_SCROLL_STATE: i32 = 21;
+let KW_AT_RULE: i32 = 22;
+
+// The at-rules this implementation accepts in some context, for at-rule() (CSS Conditional 5): the sheet's and the
+// nested ones, @page's margin rules and @font-feature-values' feature blocks. @charset isn't an at-rule.
+let AT_RULES =
+  'media supports import namespace layer container scope property counter-style font-face font-feature-values font-palette-values keyframes page starting-style position-try view-transition custom-media top-left-corner top-left top-center top-right top-right-corner bottom-left-corner bottom-left bottom-center bottom-right bottom-right-corner left-top left-middle left-bottom right-top right-middle right-bottom stylistic styleset character-variant swash ornaments annotation';
 
 // Nesting deeper than this is a syntax error, which bounds the recursion of compiling and evaluating.
 let MAX_DEPTH: i32 = 256;
@@ -1578,6 +1584,29 @@ export function evalContainer(c: i32): i32 {
   return r;
 }
 
+// Whether container condition c compares a size with a relative length, which may be in viewport units: a viewport
+// change can change its result.
+export function containerViewport(c: i32): boolean {
+  let cond = getI32(rec(c) + 8);
+  return cond >= 0 && relativeLength(cond);
+}
+
+function relativeLength(n: i32): boolean {
+  let a = rec(n);
+  let kind = getI32(a);
+  if (kind == N_AND || kind == N_OR) {
+    var c = getI32(a + 4);
+    while (c >= 0) {
+      if (relativeLength(getI32(rec(c)))) return true;
+      c = getI32(rec(c) + 4);
+    }
+    return false;
+  }
+  if (kind == N_NOT) return relativeLength(getI32(a + 4));
+  if (kind == N_RANGE) return getI32(a + 48) >= 0 || getI32(a + 52) >= 0;
+  return false;
+}
+
 // Scroll state bits (the host's, cascade-container.zena): stuck and scrollable and scrolled as top 1, right 2,
 // bottom 4, left 8, at bits 0, 8 and 12; snapped x 1, y 2 at bit 4.
 let EDGE_TOP: i32 = 1;
@@ -1719,6 +1748,8 @@ function supInParens(): i32 {
     r = supContents();
   } else if (fn == KW_SELECTOR) {
     r = supSelector();
+  } else if (fn == KW_AT_RULE) {
+    r = supAtRule();
   }
   lim = saveLim;
   pos = next;
@@ -1753,6 +1784,14 @@ function supContents(): i32 {
     }
   }
   return k3(declSupported(name, pos, end));
+}
+
+// at-rule(<at-keyword-token>): true when the at-rule is one this implementation accepts in any context. Anything else
+// in the parentheses is <general-enclosed>, so false.
+function supAtRule(): i32 {
+  trim();
+  if (pos + 1 != lim || tokKind(pos) != K_AT_KEYWORD) return K3_FALSE;
+  return k3(wordIn(AT_RULES, tokValAddr(pos), tokValLen(pos)) >= 0);
 }
 
 // selector(<complex-selector>): true when the contents compile as a selector list of exactly one selector.

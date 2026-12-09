@@ -53,7 +53,9 @@ import { atom, atomFind, atomCount, atomAddr, atomLen } from './atoms.zena';
 import { fillTokens, tokKind, tokStart, tokEnd } from './tokens.zena';
 import { K_NUMBER, K_WHITESPACE, K_EOF } from './tokenizer.zena';
 import { P_CUSTOM, W_INITIAL, W_INHERIT, W_UNSET, W_REVERT, W_REVERT_LAYER } from './values.zena';
-import { V_WIDE, V_UNPARSED, valKind, valSub, valWord, valMark, valReset, wordIndex } from './values-core.zena';
+import {
+  V_WIDE, V_UNPARSED, T_NUMBER, T_LENGTH, valKind, valSub, valWord, valMark, valReset, wordIndex,
+} from './values-core.zena';
 import { UNITS } from './values-data.zena';
 import { attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen, qOf } from './source.zena';
 import { recCustomFind, recCustomValue, recCustomCount, recCustomName, recBody } from './cascade-record.zena';
@@ -125,6 +127,8 @@ var ntk: i32 = 0;
 var condTaint: boolean = false;
 var opType: i32 = 0;
 var opValue: f64 = 0.0;
+// Whether the operand is a unitless zero as written, which compares as a zero length against a length.
+var opZero: boolean = false;
 var rangeLen: i32 = 0;
 var rangeKind: i32 = 0;
 
@@ -2218,6 +2222,7 @@ function styleRange(reg: i32, a: i32, b: i32): i32 {
   if (!operand(reg, a, o1)) return KF;
   let t1 = opType;
   let v1 = opValue;
+  let z1 = opZero;
   let rest = o1 + l1;
   let o2 = rangeOp(reg, rest, b);
   let k2 = rangeKind;
@@ -2227,10 +2232,18 @@ function styleRange(reg: i32, a: i32, b: i32): i32 {
   if (!operand(reg, rest, end2)) return KF;
   let t2 = opType;
   let v2 = opValue;
-  if (t1 != t2 || !compare(v1, k1, v2)) return KF;
+  let z2 = opZero;
+  if (!sameType(t1, z1, t2, z2) || !compare(v1, k1, v2)) return KF;
   if (o2 < 0) return K3_TRUE;
-  if (!operand(reg, o2 + l2, b) || opType != t2 || !compare(v2, k2, opValue)) return KF;
+  if (!operand(reg, o2 + l2, b) || !sameType(t2, z2, opType, opZero) || !compare(v2, k2, opValue)) return KF;
   return K3_TRUE;
+}
+
+// Whether two operands have the same type: a unitless zero counts as a zero length against a length (CSS
+// Conditional 5, evaluating a <style-range>).
+function sameType(t1: i32, z1: boolean, t2: i32, z2: boolean): boolean {
+  if (t1 == t2) return true;
+  return (z1 && t2 == T_LENGTH) || (z2 && t1 == T_LENGTH);
 }
 
 // Whether [a, b) of reg is a <style-range>: two or three operands, each one component value, and two comparisons
@@ -2316,7 +2329,18 @@ function numeric(reg: i32, off: i32, n: i32): boolean {
   if (!numericValue(reg, off, n)) return false;
   opType = numType;
   opValue = numValue;
+  opZero = numType == T_NUMBER && numValue == 0.0 && !hasParen(reg, off, off + n);
   return true;
+}
+
+// Whether bytes [a, b) of reg hold a `(`: a function, not a number token.
+function hasParen(reg: i32, a: i32, b: i32): boolean {
+  var i = a;
+  while (i < b) {
+    if (byte(reg, i) == 40) return true;
+    i = i + 1;
+  }
+  return false;
 }
 
 // ---- Results ----
