@@ -1,1 +1,2 @@
-export { blocks, InputSizeError } from './engine.ts';
+export { InputSizeError, tokenize } from './engine.ts';
+export type * from './token.ts';

@@ -1,14 +1,27 @@
-// The engine's ABI. For now it only proves the build and the host's input path: the host writes UTF-8 at inbuf's
-// address and blocks scans it.
+// The engine's ABI. The host writes UTF-8 at inbuf's address, calls tokenize, and reads the token records at out().
+//
+// Memory, from IN_BASE: the input (inbuf's capacity), the arena for decoded values (3 bytes per input byte), then
+// the records, which grow as tokens are emitted.
 import { Memory } from 'zena:memory';
-import { getU8 } from './mem.zena';
+import { setI32 } from './mem.zena';
+import { begin, next, tFlags, tStart, tEnd, tVal, tValLen, tNum, K_EOF } from './tokenizer.zena';
 
 // Input starts on the second page, above the 1 KiB that --low-memory-unused (scripts/build.sh) reserves.
 let IN_BASE = 65536;
-var inCap = 0;
+// Every address stays below 2 GiB, so sizes and addresses never wrap as i32 and signed compares hold.
+let MEM_LIMIT = 0x7fff0000;
+// The most input inbuf accepts: the input and its arena fit below MEM_LIMIT with room for records.
+let MAX_INPUT = 0x10000000;
+// A record: kind | flags << 8, start, end, value offset, value length, number length. Offsets are bytes from the
+// input's start.
+let RECORD = 24;
 
-// Grows memory to hold end bytes. False when memory.grow fails.
+var inCap = 0;
+var outBase = 0;
+
+// Grows memory to hold end bytes. False when end is past MEM_LIMIT or memory.grow fails.
 function reserve(end: i32): boolean {
+  if (end < 0 || end > MEM_LIMIT) return false;
   let have = Memory.default.size() << 16;
   if (have >= end) return true;
   return Memory.default.grow(((end - have) + 65535) >> 16) >= 0;
@@ -16,20 +29,42 @@ function reserve(end: i32): boolean {
 
 // The address the host writes cap bytes of input to, or 0 when memory can't hold them.
 export function inbuf(cap: i32): i32 {
-  if (cap < 0 || cap > 0x7fff0000 - IN_BASE) return 0;
-  if (!reserve(IN_BASE + cap)) return 0;
+  if (cap < 0 || cap > MAX_INPUT) return 0;
+  if (!reserve(IN_BASE + cap * 4)) return 0;
   inCap = cap;
   return IN_BASE;
 }
 
-// The number of `{` bytes in the len bytes at inbuf's address, or -1 when len is more than inbuf reserved.
-export function blocks(len: i32): i32 {
+// Tokenizes the len bytes at inbuf's address into records at out(), the last one EOF. Returns the record count, or
+// -1 when len is more than inbuf reserved or memory can't hold the records.
+export function tokenize(len: i32): i32 {
   if (len < 0 || len > inCap) return -1;
-  var count = 0;
-  var i = 0;
-  while (i < len) {
-    if (getU8(IN_BASE + i) == 123) count = count + 1;
-    i = i + 1;
+  let arena = IN_BASE + len;
+  outBase = (arena + len * 3 + 7) & -8;
+  begin(IN_BASE, len, arena);
+  var o = outBase;
+  var cap = outBase;
+  var n = 0;
+  while (true) {
+    if (o + RECORD > cap) {
+      // Room for at least as many records again, so growth checks stay rare.
+      cap = o + (o - outBase) + 4096;
+      if (!reserve(cap)) return -1;
+    }
+    let k = next();
+    setI32(o, k | (tFlags << 8));
+    setI32(o + 4, tStart);
+    setI32(o + 8, tEnd);
+    setI32(o + 12, tVal);
+    setI32(o + 16, tValLen);
+    setI32(o + 20, tNum);
+    o = o + RECORD;
+    n = n + 1;
+    if (k == K_EOF) return n;
   }
-  return count;
+  return n;
+}
+
+export function out(): i32 {
+  return outBase;
 }

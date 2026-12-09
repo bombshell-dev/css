@@ -1,0 +1,580 @@
+// The CSS Syntax Level 3 tokenizer (https://www.w3.org/TR/css-syntax-3/#tokenization), pulled one token at a time:
+// next() consumes a token and leaves its fields in the t* vars. CSS tokenization takes no feedback from the parser,
+// so a pull loop is the whole interface.
+//
+// The input is not preprocessed. The scanners treat CR, FF and CRLF as one newline and NUL as U+FFFD where it
+// matters, so token spans stay byte offsets into the host's input. A value is a span of the input unless the token
+// holds an escape or a NUL; then decode() writes it to the arena, which starts at the input's end. Offsets are
+// relative to the input's base, so a value at or past the input's length lives in the arena.
+//
+// Non-ASCII code points are ident code points, as in the 2021 CR and every browser, rather than the editor's
+// draft's restricted ranges. In UTF-8 that is any byte >= 0x80, so ident scanning never decodes.
+import { getU8, setU8 } from './mem.zena';
+
+export let K_EOF: i32 = 0;
+export let K_WHITESPACE: i32 = 1;
+export let K_IDENT: i32 = 2;
+export let K_FUNCTION: i32 = 3;
+export let K_AT_KEYWORD: i32 = 4;
+export let K_HASH: i32 = 5;
+export let K_STRING: i32 = 6;
+export let K_BAD_STRING: i32 = 7;
+export let K_URL: i32 = 8;
+export let K_BAD_URL: i32 = 9;
+export let K_DELIM: i32 = 10;
+export let K_NUMBER: i32 = 11;
+export let K_PERCENTAGE: i32 = 12;
+export let K_DIMENSION: i32 = 13;
+export let K_CDO: i32 = 14;
+export let K_CDC: i32 = 15;
+export let K_COLON: i32 = 16;
+export let K_SEMICOLON: i32 = 17;
+export let K_COMMA: i32 = 18;
+export let K_LBRACKET: i32 = 19;
+export let K_RBRACKET: i32 = 20;
+export let K_LPAREN: i32 = 21;
+export let K_RPAREN: i32 = 22;
+export let K_LBRACE: i32 = 23;
+export let K_RBRACE: i32 = 24;
+
+// tFlags: a hash whose name would start an ident (type "id"); a number or dimension that is not an integer.
+export let F_ID: i32 = 1;
+export let F_NUMBER: i32 = 1;
+
+// The token next() consumed: kind, flags, source span [tStart, tEnd), value span (tVal, tValLen) and, for numeric
+// tokens, the number's length from tStart. Addresses are relative to the input's base.
+export var tKind: i32 = 0;
+export var tFlags: i32 = 0;
+export var tStart: i32 = 0;
+export var tEnd: i32 = 0;
+export var tVal: i32 = 0;
+export var tValLen: i32 = 0;
+export var tNum: i32 = 0;
+
+var base: i32 = 0;
+var end: i32 = 0;
+var pos: i32 = 0;
+// The arena's next free byte.
+var top: i32 = 0;
+// Whether the span being scanned needs decode(): it holds an escape or a NUL.
+var esc: boolean = false;
+
+let TAB: i32 = 9;
+let LF: i32 = 10;
+let FF: i32 = 12;
+let CR: i32 = 13;
+let SPACE: i32 = 32;
+let DQ: i32 = 34;
+let HASH: i32 = 35;
+let PERCENT: i32 = 37;
+let SQ: i32 = 39;
+let LPAREN: i32 = 40;
+let RPAREN: i32 = 41;
+let STAR: i32 = 42;
+let PLUS: i32 = 43;
+let COMMA: i32 = 44;
+let DASH: i32 = 45;
+let DOT: i32 = 46;
+let SLASH: i32 = 47;
+let COLON: i32 = 58;
+let SEMI: i32 = 59;
+let LT: i32 = 60;
+let GT: i32 = 62;
+let AT: i32 = 64;
+let LBRACKET: i32 = 91;
+let BACKSLASH: i32 = 92;
+let RBRACKET: i32 = 93;
+let LOWLINE: i32 = 95;
+let LBRACE: i32 = 123;
+let RBRACE: i32 = 125;
+let REPLACEMENT: i32 = 0xfffd;
+
+// Starts tokenizing the len bytes at inBase, with decoded values written from arena on. The arena must hold 3 * len
+// bytes: a NUL, one byte, decodes to U+FFFD, three.
+export function begin(inBase: i32, len: i32, arena: i32): void {
+  base = inBase;
+  end = inBase + len;
+  pos = inBase;
+  top = arena;
+}
+
+// The byte at p, or -1 at EOF. Every scanner reads through this, so lookahead past the end is EOF.
+function at(p: i32): i32 {
+  if (p < end) return getU8(p);
+  return -1;
+}
+
+function isNewline(c: i32): boolean {
+  return c == LF || c == CR || c == FF;
+}
+
+function isWS(c: i32): boolean {
+  return c == SPACE || c == TAB || isNewline(c);
+}
+
+function isDigit(c: i32): boolean {
+  return c >= 48 && c <= 57;
+}
+
+function isHex(c: i32): boolean {
+  let l = c | 32;
+  return isDigit(c) || (l >= 97 && l <= 102);
+}
+
+function hexVal(c: i32): i32 {
+  if (c <= 57) return c - 48;
+  return (c | 32) - 87;
+}
+
+// NUL is U+FFFD after preprocessing, so it starts an ident too.
+function isIdentStart(c: i32): boolean {
+  let l = c | 32;
+  return (l >= 97 && l <= 122) || c >= 0x80 || c == LOWLINE || c == 0;
+}
+
+function isIdent(c: i32): boolean {
+  return isIdentStart(c) || isDigit(c) || c == DASH;
+}
+
+// The bytes of the whitespace code point at p: CRLF is one newline.
+function wsWidth(p: i32): i32 {
+  if (getU8(p) == CR && at(p + 1) == LF) return 2;
+  return 1;
+}
+
+function skipWS(p: i32): i32 {
+  var q = p;
+  while (isWS(at(q))) q = q + 1;
+  return q;
+}
+
+// The bytes of the UTF-8 sequence whose lead byte is c.
+function seqLen(c: i32): i32 {
+  if (c < 0xc0) return 1;
+  if (c < 0xe0) return 2;
+  if (c < 0xf0) return 3;
+  return 4;
+}
+
+function validEscape(p: i32): boolean {
+  return at(p) == BACKSLASH && !isNewline(at(p + 1));
+}
+
+function startsIdent(p: i32): boolean {
+  let c = at(p);
+  if (c == DASH) {
+    let d = at(p + 1);
+    return isIdentStart(d) || d == DASH || validEscape(p + 1);
+  }
+  if (isIdentStart(c)) return true;
+  return validEscape(p);
+}
+
+function startsNumber(p: i32): boolean {
+  var q = p;
+  let c = at(q);
+  if (c == PLUS || c == DASH) q = q + 1;
+  let d = at(q);
+  if (isDigit(d)) return true;
+  return d == DOT && isDigit(at(q + 1));
+}
+
+// The end of the valid escape whose backslash is at p: up to six hex digits and one whitespace, or one code point.
+function escEnd(p: i32): i32 {
+  var q = p + 1;
+  let c = at(q);
+  if (c < 0) return q;
+  if (!isHex(c)) return q + seqLen(c);
+  let lim = q + 6;
+  while (q < lim && isHex(at(q))) q = q + 1;
+  if (isWS(at(q))) return q + wsWidth(q);
+  return q;
+}
+
+function identEnd(p: i32): i32 {
+  var q = p;
+  while (true) {
+    let c = at(q);
+    if (isIdent(c)) {
+      if (c == 0) esc = true;
+      q = q + 1;
+    } else if (validEscape(q)) {
+      esc = true;
+      q = escEnd(q);
+    } else {
+      return q;
+    }
+  }
+  return q;
+}
+
+function put(cp: i32): void {
+  if (cp < 0x80) {
+    setU8(top, cp);
+    top = top + 1;
+  } else if (cp < 0x800) {
+    setU8(top, 0xc0 | (cp >> 6));
+    setU8(top + 1, 0x80 | (cp & 0x3f));
+    top = top + 2;
+  } else if (cp < 0x10000) {
+    setU8(top, 0xe0 | (cp >> 12));
+    setU8(top + 1, 0x80 | ((cp >> 6) & 0x3f));
+    setU8(top + 2, 0x80 | (cp & 0x3f));
+    top = top + 3;
+  } else {
+    setU8(top, 0xf0 | (cp >> 18));
+    setU8(top + 1, 0x80 | ((cp >> 12) & 0x3f));
+    setU8(top + 2, 0x80 | ((cp >> 6) & 0x3f));
+    setU8(top + 3, 0x80 | (cp & 0x3f));
+    top = top + 4;
+  }
+}
+
+// Writes the value of the scanned span [a, b) to the arena: escapes decoded, NUL as U+FFFD, and a backslash before
+// a newline (only strings hold one) dropped with the newline. A backslash at the span's end is an escape at EOF;
+// strings leave theirs out of the span.
+function decode(a: i32, b: i32): void {
+  let start = top;
+  var q = a;
+  while (q < b) {
+    let c = getU8(q);
+    if (c == BACKSLASH) {
+      if (q + 1 >= b) {
+        put(REPLACEMENT);
+        q = q + 1;
+      } else {
+        let d = getU8(q + 1);
+        if (isNewline(d)) {
+          q = q + 1 + wsWidth(q + 1);
+        } else if (isHex(d)) {
+          var v = 0;
+          var r = q + 1;
+          let lim = r + 6;
+          while (r < lim && r < b && isHex(getU8(r))) {
+            v = v * 16 + hexVal(getU8(r));
+            r = r + 1;
+          }
+          if (v == 0 || (v >= 0xd800 && v <= 0xdfff) || v > 0x10ffff) v = REPLACEMENT;
+          put(v);
+          if (r < b && isWS(getU8(r))) r = r + wsWidth(r);
+          q = r;
+        } else if (d == 0) {
+          put(REPLACEMENT);
+          q = q + 2;
+        } else {
+          let n = seqLen(d);
+          var i = 0;
+          while (i < n) {
+            setU8(top + i, getU8(q + 1 + i));
+            i = i + 1;
+          }
+          top = top + n;
+          q = q + 1 + n;
+        }
+      }
+    } else if (c == 0) {
+      put(REPLACEMENT);
+      q = q + 1;
+    } else {
+      setU8(top, c);
+      top = top + 1;
+      q = q + 1;
+    }
+  }
+  tVal = start - base;
+  tValLen = top - start;
+}
+
+function value(a: i32, b: i32): void {
+  if (esc) {
+    decode(a, b);
+  } else {
+    tVal = a - base;
+    tValLen = b - a;
+  }
+}
+
+// Whether the value is "url", ASCII case-insensitively. Only u, U, r, R, l and L match under | 32.
+function isUrl(): boolean {
+  if (tValLen != 3) return false;
+  let p = base + tVal;
+  return (getU8(p) | 32) == 117 && (getU8(p + 1) | 32) == 114 && (getU8(p + 2) | 32) == 108;
+}
+
+function isQuote(c: i32): boolean {
+  return c == DQ || c == SQ;
+}
+
+function nonPrintable(c: i32): boolean {
+  return (c >= 1 && c <= 8) || c == 11 || (c >= 14 && c <= 31) || c == 127;
+}
+
+function identLike(p: i32): i32 {
+  esc = false;
+  let q = identEnd(p);
+  value(p, q);
+  if (at(q) == LPAREN) {
+    if (isUrl()) {
+      // Whitespace before a quote stays behind as a whitespace token, all but the last code point of it consumed.
+      var r = q + 1;
+      while (isWS(at(r)) && isWS(at(r + wsWidth(r)))) r = r + wsWidth(r);
+      let c = at(r);
+      if (isQuote(c) || (isWS(c) && isQuote(at(r + wsWidth(r))))) {
+        tEnd = r;
+        return K_FUNCTION;
+      }
+      return url(q + 1);
+    }
+    tEnd = q + 1;
+    return K_FUNCTION;
+  }
+  tEnd = q;
+  return K_IDENT;
+}
+
+function url(p: i32): i32 {
+  let a = skipWS(p);
+  var q = a;
+  esc = false;
+  while (true) {
+    let c = at(q);
+    if (c == RPAREN) {
+      value(a, q);
+      tEnd = q + 1;
+      return K_URL;
+    }
+    if (c < 0) {
+      value(a, q);
+      tEnd = q;
+      return K_URL;
+    }
+    if (isWS(c)) {
+      let r = skipWS(q);
+      let d = at(r);
+      if (d == RPAREN || d < 0) {
+        value(a, q);
+        if (d < 0) {
+          tEnd = r;
+        } else {
+          tEnd = r + 1;
+        }
+        return K_URL;
+      }
+      return badUrl(r);
+    }
+    if (isQuote(c) || c == LPAREN || nonPrintable(c)) return badUrl(q + 1);
+    if (c == BACKSLASH) {
+      if (!validEscape(q)) return badUrl(q + 1);
+      esc = true;
+      q = escEnd(q);
+    } else {
+      if (c == 0) esc = true;
+      q = q + 1;
+    }
+  }
+  return K_URL;
+}
+
+// Consumes the remnants of a bad url from p: up to and including `)`, skipping escapes so `\)` doesn't end it.
+function badUrl(p: i32): i32 {
+  var q = p;
+  while (true) {
+    let c = at(q);
+    if (c < 0) {
+      tEnd = q;
+      break;
+    }
+    if (c == RPAREN) {
+      tEnd = q + 1;
+      break;
+    }
+    if (validEscape(q)) {
+      q = escEnd(q);
+    } else {
+      q = q + 1;
+    }
+  }
+  tValLen = 0;
+  return K_BAD_URL;
+}
+
+function string(p: i32, quote: i32): i32 {
+  var q = p + 1;
+  esc = false;
+  while (true) {
+    let c = at(q);
+    if (c == quote) {
+      value(p + 1, q);
+      tEnd = q + 1;
+      return K_STRING;
+    }
+    if (c < 0) {
+      value(p + 1, q);
+      tEnd = q;
+      return K_STRING;
+    }
+    // The newline is not consumed: it starts the next token.
+    if (isNewline(c)) {
+      tEnd = q;
+      return K_BAD_STRING;
+    }
+    if (c == BACKSLASH) {
+      let d = at(q + 1);
+      // A backslash at EOF is consumed and appends nothing, so it stays out of the value.
+      if (d < 0) {
+        value(p + 1, q);
+        tEnd = q + 1;
+        return K_STRING;
+      }
+      esc = true;
+      if (isNewline(d)) {
+        q = q + 1 + wsWidth(q + 1);
+      } else {
+        q = escEnd(q);
+      }
+    } else {
+      if (c == 0) esc = true;
+      q = q + 1;
+    }
+  }
+  return K_STRING;
+}
+
+// The end of the number at p; sets F_NUMBER unless it is an integer.
+function numberEnd(p: i32): i32 {
+  var q = p;
+  let s = at(q);
+  if (s == PLUS || s == DASH) q = q + 1;
+  while (isDigit(at(q))) q = q + 1;
+  if (at(q) == DOT && isDigit(at(q + 1))) {
+    q = q + 2;
+    while (isDigit(at(q))) q = q + 1;
+    tFlags = F_NUMBER;
+  }
+  if ((at(q) | 32) == 101) {
+    let d = at(q + 1);
+    var digits = q + 1;
+    if (d == PLUS || d == DASH) digits = q + 2;
+    if (isDigit(at(digits))) {
+      q = digits + 1;
+      while (isDigit(at(q))) q = q + 1;
+      tFlags = F_NUMBER;
+    }
+  }
+  return q;
+}
+
+function numeric(p: i32): i32 {
+  let q = numberEnd(p);
+  tNum = q - p;
+  if (startsIdent(q)) {
+    esc = false;
+    let r = identEnd(q);
+    value(q, r);
+    tEnd = r;
+    return K_DIMENSION;
+  }
+  if (at(q) == PERCENT) {
+    tEnd = q + 1;
+    return K_PERCENTAGE;
+  }
+  tEnd = q;
+  return K_NUMBER;
+}
+
+// Past the comment whose `/*` ends at p, or EOF when it is unterminated.
+function commentEnd(p: i32): i32 {
+  var q = p;
+  while (q + 1 < end) {
+    if (getU8(q) == STAR && getU8(q + 1) == SLASH) return q + 2;
+    q = q + 1;
+  }
+  return end;
+}
+
+function consume(p: i32): i32 {
+  let c = at(p);
+  tEnd = p + 1;
+  if (isIdentStart(c)) return identLike(p);
+  if (isWS(c)) {
+    tEnd = skipWS(p + 1);
+    return K_WHITESPACE;
+  }
+  if (isDigit(c)) return numeric(p);
+  if (c == COLON) return K_COLON;
+  if (c == SEMI) return K_SEMICOLON;
+  if (c == LBRACE) return K_LBRACE;
+  if (c == RBRACE) return K_RBRACE;
+  if (c == LPAREN) return K_LPAREN;
+  if (c == RPAREN) return K_RPAREN;
+  if (c == COMMA) return K_COMMA;
+  if (c == DASH) {
+    if (startsNumber(p)) return numeric(p);
+    if (at(p + 1) == DASH && at(p + 2) == GT) {
+      tEnd = p + 3;
+      return K_CDC;
+    }
+    if (startsIdent(p)) return identLike(p);
+    return K_DELIM;
+  }
+  if (c == DOT || c == PLUS) {
+    if (startsNumber(p)) return numeric(p);
+    return K_DELIM;
+  }
+  if (c == HASH) {
+    if (isIdent(at(p + 1)) || validEscape(p + 1)) {
+      if (startsIdent(p + 1)) tFlags = F_ID;
+      esc = false;
+      let q = identEnd(p + 1);
+      value(p + 1, q);
+      tEnd = q;
+      return K_HASH;
+    }
+    return K_DELIM;
+  }
+  if (c == DQ || c == SQ) return string(p, c);
+  if (c == LBRACKET) return K_LBRACKET;
+  if (c == RBRACKET) return K_RBRACKET;
+  if (c == AT) {
+    if (startsIdent(p + 1)) {
+      esc = false;
+      let q = identEnd(p + 1);
+      value(p + 1, q);
+      tEnd = q;
+      return K_AT_KEYWORD;
+    }
+    return K_DELIM;
+  }
+  if (c == LT) {
+    if (at(p + 1) == 33 && at(p + 2) == DASH && at(p + 3) == DASH) {
+      tEnd = p + 4;
+      return K_CDO;
+    }
+    return K_DELIM;
+  }
+  if (c == BACKSLASH) {
+    if (validEscape(p)) return identLike(p);
+    return K_DELIM;
+  }
+  if (c < 0) {
+    tEnd = p;
+    return K_EOF;
+  }
+  return K_DELIM;
+}
+
+// Consumes the next token, after any comments, and returns its kind.
+export function next(): i32 {
+  var p = pos;
+  while (at(p) == SLASH && at(p + 1) == STAR) p = commentEnd(p + 2);
+  tFlags = 0;
+  tVal = 0;
+  tValLen = 0;
+  tNum = 0;
+  let k = consume(p);
+  tKind = k;
+  tStart = p - base;
+  pos = tEnd;
+  tEnd = tEnd - base;
+  return k;
+}
