@@ -22,6 +22,9 @@ export let V_MATH: i32 = 10;
 export let V_MIX: i32 = 11;
 export let V_LIGHT_DARK: i32 = 12;
 export let V_DELIM: i32 = 13;
+// values-color.zena documents these: a color function kept with its channels, and contrast-color().
+export let V_CFN: i32 = 14;
+export let V_CONTRAST: i32 = 15;
 
 // Units, V_NUM's sub byte. 0 is a bare number, 1 a percentage, 255 a unit the engine doesn't know (its atom follows).
 // The rest index UNITS (scripts/gen/values.mjs) from 2, grouped by type: lengths, angles, times, frequencies,

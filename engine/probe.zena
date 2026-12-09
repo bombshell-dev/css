@@ -36,6 +36,9 @@ import {
   propertyId, compileValue, parseNumber, declSupported, initialValue, propCount, propInherited, propName,
 } from './values.zena';
 import { flatten } from './flatten.zena';
+import {
+  setCurrent, clearCurrent, setContext, resolveColor, outPart, convertOut,
+} from './values-color-compute.zena';
 import { sheetAdd, sheetReplace, sheetRemove, sheetsClear } from './cascade-sheets.zena';
 import {
   cascadeResolve, cascadeUpdate, cascadeFull, cascadeCompute, cascadeReset, cascadeViewport, recOf, cascadeInitial,
@@ -958,4 +961,40 @@ export function packGroupsProbe(): i32 {
   } catch (e) {
     -statusOf(e)
   };
+}
+
+// ---- Colors (values-color-compute.zena) ----
+
+// The color currentcolor stands for, or none (space -1).
+export function colorCurrent(space: i32, c0: f64, c1: f64, c2: f64, alpha: f64, none: i32): i32 {
+  if (space < 0) {
+    clearCurrent();
+  } else {
+    setCurrent(space, c0, c1, c2, alpha, none);
+  }
+  return 0;
+}
+
+// The used color scheme (0 light, 1 dark) and the font sizes in px (NaN when unknown).
+export function colorContext(scheme: i32, em: f64, rem: f64): i32 {
+  setContext(scheme, em, rem);
+  return 0;
+}
+
+// Resolves the color record at off in region reg, offsets relative to base: 1 when resolved (read the result with
+// colorOut), 0 when not.
+export function colorResolve(reg: i32, base: i32, off: i32): i32 {
+  if (resolveColor(reg, base, off)) return 1;
+  return 0;
+}
+
+// The resolved color: 0 to 2 the components, 3 alpha, 4 the space, 5 the missing components' bits (16: legacy).
+export function colorOut(i: i32): f64 {
+  return outPart(i);
+}
+
+// Converts a color between spaces into the result (colorOut), missing components carried forward.
+export function colorConvert(space: i32, c0: f64, c1: f64, c2: f64, alpha: f64, none: i32, dst: i32): i32 {
+  convertOut(space, c0, c1, c2, alpha, none, dst);
+  return 0;
 }

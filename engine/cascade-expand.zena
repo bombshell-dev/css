@@ -688,8 +688,8 @@ function expandBackground(prop: i32, v: i32): void {
     let k = valKind(x);
     if (k == V_KEYWORD) {
       if (kwAccepts(pBgColor, valWord(x, 1))) color = x;
-    } else if (k == 7 || k == 11 || k == 12) {
-      // V_COLOR, V_MIX, V_LIGHT_DARK
+    } else if (k == 7 || k == 11 || k == 12 || k == 14 || k == 15) {
+      // V_COLOR, V_MIX, V_LIGHT_DARK, V_CFN, V_CONTRAST
       color = x;
     }
     i = i + 1;

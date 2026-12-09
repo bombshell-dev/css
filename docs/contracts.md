@@ -194,7 +194,8 @@ with the properties the corpus and `@clack/ui` use. Canonical values in scope:
 - numbers, correctly rounded
 - percentages
 - lengths with absolute and font-relative units
-- colors: hex, named, `rgb`/`hsl`/`hwb`, `lab`/`lch`/`oklab`/`oklch`, `color-mix`, `light-dark`, `currentcolor`
+- colors: hex, named, system, `rgb`/`hsl`/`hwb`, `lab`/`lch`/`oklab`/`oklch`, `color()`, relative colors, `alpha()`,
+  `color-mix`, `light-dark`, `contrast-color`, `currentcolor`; `engine/values-color-compute.zena` resolves them
 - keywords as atoms
 - strings and urls
 - comma- and space-separated lists
@@ -340,9 +341,9 @@ rule's conditions read the viewport. Call `cascadeReset()` after `storeReset`.
 **Packing** (`engine/pack.zena`): `packRecord(rec)` writes the bytes after an `OP_OPEN_ELEMENT` id in
 `@bomb.sh/tty`'s encoding (mask, then color, layout, bg and border groups) to `R_CPACK`, mapped as `@bomb.sh/ui`'s
 `ttyContainerOptions` does; `cursor` maps to tty's pointer shapes. Corner radius, clip, floating and transition have no
-CSS mapping and are never written from records; `packSet*` and `packGroups` write any group. lab(), lch(), oklab(),
-oklch(), color(), color-mix() and light-dark() colors and system colors other than `canvas`, `canvastext` and
-`-ansi-*` are left out.
+CSS mapping and are never written from records; `packSet*` and `packGroups` write any group. Absolute colors in any
+space are converted to sRGB; relative colors, color-mix(), light-dark(), contrast-color() and system colors other than
+`canvas`, `canvastext` and `-ansi-*` are left out.
 
 **Test oracle:** `test/reference-cascade.ts`, written from the specs without reading the engine, compared in a
 differential fuzz (`test/cascade-differential.test.ts`); an invalidation fuzz (`test/cascade-invalidation.test.ts`);

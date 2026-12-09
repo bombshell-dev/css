@@ -1,0 +1,655 @@
+// Color spaces (CSS Color 4 §9 to §11 and its sample code, conversions.js): a Col is a color in one space, with its
+// missing components, and convert() moves it between spaces through D65 XYZ, with direct paths inside the sRGB
+// family (srgb, hsl, hwb) and between each Lab space and its polar form. Conversion results are never clamped, and a
+// polar result turns powerless hues into missing ones (CSS Color 4 §4.4.1). carry() adds the missing components
+// that interpolation and relative colors carry forward between analogous components (§12.4).
+import { sqrt, abs, cbrt, pow, sin, cos, atan2, floor, PI } from './values-color-math.zena';
+
+export let CS_SRGB: i32 = 0;
+export let CS_HSL: i32 = 1;
+export let CS_HWB: i32 = 2;
+export let CS_LAB: i32 = 3;
+export let CS_LCH: i32 = 4;
+export let CS_OKLAB: i32 = 5;
+export let CS_OKLCH: i32 = 6;
+export let CS_SRGB_LINEAR: i32 = 7;
+export let CS_P3: i32 = 8;
+export let CS_A98: i32 = 9;
+export let CS_PROPHOTO: i32 = 10;
+export let CS_REC2020: i32 = 11;
+export let CS_XYZ_D50: i32 = 12;
+export let CS_XYZ_D65: i32 = 13;
+export let CS_P3_LINEAR: i32 = 14;
+export let CS_COUNT: i32 = 15;
+
+// A color: its space, three components and alpha, and the missing ones (bit n for component n, bit 3 for alpha; a
+// missing component's value is 0). Components are in each space's reference range: sRGB-like spaces 0 to 1, hsl and
+// hwb's saturation, lightness, whiteness and blackness 0 to 100, Lab's L 0 to 100, Oklab's 0 to 1, hues in degrees.
+export class Col {
+  var space: i32 = 0;
+  var c0: f64 = 0.0;
+  var c1: f64 = 0.0;
+  var c2: f64 = 0.0;
+  var alpha: f64 = 1.0;
+  var none: i32 = 0;
+  new() {}
+}
+
+export function col(space: i32, c0: f64, c1: f64, c2: f64, alpha: f64, none: i32): Col {
+  let c = new Col();
+  c.space = space;
+  c.c0 = c0;
+  c.c1 = c1;
+  c.c2 = c2;
+  c.alpha = alpha;
+  c.none = none;
+  return c;
+}
+
+export function copyCol(a: Col): Col {
+  return col(a.space, a.c0, a.c1, a.c2, a.alpha, a.none);
+}
+
+export function getC(a: Col, i: i32): f64 {
+  if (i == 0) return a.c0;
+  if (i == 1) return a.c1;
+  if (i == 2) return a.c2;
+  return a.alpha;
+}
+
+export function setC(a: Col, i: i32, v: f64): void {
+  if (i == 0) {
+    a.c0 = v;
+  } else if (i == 1) {
+    a.c1 = v;
+  } else if (i == 2) {
+    a.c2 = v;
+  } else {
+    a.alpha = v;
+  }
+}
+
+export function isPolar(space: i32): boolean {
+  return space == CS_HSL || space == CS_HWB || space == CS_LCH || space == CS_OKLCH;
+}
+
+// The component index of a polar space's hue, or -1.
+export function hueIndex(space: i32): i32 {
+  if (space == CS_HSL || space == CS_HWB) return 0;
+  if (space == CS_LCH || space == CS_OKLCH) return 2;
+  return -1;
+}
+
+// ---- Matrices ----
+
+var m0: f64 = 0.0;
+var m1: f64 = 0.0;
+var m2: f64 = 0.0;
+
+function mul(a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, g: f64, h: f64, i: f64, x: f64, y: f64, z: f64): void {
+  m0 = a * x + b * y + c * z;
+  m1 = d * x + e * y + f * z;
+  m2 = g * x + h * y + i * z;
+}
+
+// The working triple, in whatever space the step it's between left it.
+var x0: f64 = 0.0;
+var x1: f64 = 0.0;
+var x2: f64 = 0.0;
+
+function take(): void {
+  x0 = m0;
+  x1 = m1;
+  x2 = m2;
+}
+
+// ---- Transfer functions ----
+
+function linSrgb(v: f64): f64 {
+  let a = abs(v);
+  if (a <= 0.04045) return v / 12.92;
+  let r = pow((a + 0.055) / 1.055, 2.4);
+  if (v < 0.0) return -r;
+  return r;
+}
+
+function gamSrgb(v: f64): f64 {
+  let a = abs(v);
+  if (a > 0.0031308) {
+    let r = 1.055 * pow(a, 1.0 / 2.4) - 0.055;
+    if (v < 0.0) return -r;
+    return r;
+  }
+  return 12.92 * v;
+}
+
+function linPro(v: f64): f64 {
+  let a = abs(v);
+  if (a <= 16.0 / 512.0) return v / 16.0;
+  let r = pow(a, 1.8);
+  if (v < 0.0) return -r;
+  return r;
+}
+
+function gamPro(v: f64): f64 {
+  let a = abs(v);
+  if (a >= 1.0 / 512.0) {
+    let r = pow(a, 1.0 / 1.8);
+    if (v < 0.0) return -r;
+    return r;
+  }
+  return 16.0 * v;
+}
+
+function signedPow(v: f64, e: f64): f64 {
+  let r = pow(abs(v), e);
+  if (v < 0.0) return -r;
+  return r;
+}
+
+// ---- To and from D65 XYZ ----
+
+let D50X: f64 = 0.3457 / 0.3585;
+let D50Z: f64 = (1.0 - 0.3457 - 0.3585) / 0.3585;
+let LAB_E: f64 = 216.0 / 24389.0;
+let LAB_K: f64 = 24389.0 / 27.0;
+
+function d50ToD65(): void {
+  mul(0.955473421488075, -0.02309845494876471, 0.06325924320057072,
+    -0.0283697093338637, 1.0099953980813041, 0.021041441191917323,
+    0.012314014864481998, -0.020507649298898964, 1.330365926242124, x0, x1, x2);
+  take();
+}
+
+function d65ToD50(): void {
+  mul(1.0479297925449969, 0.022946870601609652, -0.05019226628920524,
+    0.02962780877005599, 0.9904344267538799, -0.017073799063418826,
+    -0.009243040646204504, 0.015055191490298152, 0.7518742814281371, x0, x1, x2);
+  take();
+}
+
+function linSrgbToXyz(): void {
+  mul(506752.0 / 1228815.0, 87881.0 / 245763.0, 12673.0 / 70218.0,
+    87098.0 / 409605.0, 175762.0 / 245763.0, 12673.0 / 175545.0,
+    7918.0 / 409605.0, 87881.0 / 737289.0, 1001167.0 / 1053270.0, x0, x1, x2);
+  take();
+}
+
+function xyzToLinSrgb(): void {
+  mul(12831.0 / 3959.0, -329.0 / 214.0, -1974.0 / 3959.0,
+    -851781.0 / 878810.0, 1648619.0 / 878810.0, 36519.0 / 878810.0,
+    705.0 / 12673.0, -2585.0 / 12673.0, 705.0 / 667.0, x0, x1, x2);
+  take();
+}
+
+function labToXyzD50(): void {
+  let l116 = x0 / 116.0;
+  let a500 = x1 / 500.0;
+  let b200 = x2 / 200.0;
+  let f1 = l116 + 16.0 / 116.0;
+  let f0 = f1 + a500;
+  let f2 = f1 - b200;
+  var xx = f0 * f0 * f0;
+  if (xx <= LAB_E) xx = (l116 + a500) * (116.0 / LAB_K);
+  var yy = 0.0;
+  if (x0 > LAB_K * LAB_E) {
+    let t = (x0 + 16.0) / 116.0;
+    yy = t * t * t;
+  } else {
+    yy = x0 / LAB_K;
+  }
+  var zz = f2 * f2 * f2;
+  if (zz <= LAB_E) zz = (l116 - b200) * (116.0 / LAB_K);
+  x0 = xx * D50X;
+  x1 = yy;
+  x2 = zz * D50Z;
+}
+
+function labF(v: f64): f64 {
+  if (v > LAB_E) return cbrt(v);
+  return (LAB_K * v + 16.0) / 116.0;
+}
+
+function xyzD50ToLab(): void {
+  let f0 = labF(x0 / D50X);
+  let f1 = labF(x1);
+  let f2 = labF(x2 / D50Z);
+  x0 = 116.0 * f1 - 16.0;
+  x1 = 500.0 * (f0 - f1);
+  x2 = 200.0 * (f1 - f2);
+}
+
+function oklabToXyz(): void {
+  mul(1.0, 0.3963377773761749, 0.2158037573099136,
+    1.0, -0.1055613458156586, -0.0638541728258133,
+    1.0, -0.0894841775298119, -1.2914855480194092, x0, x1, x2);
+  mul(1.2268798758459243, -0.5578149944602171, 0.2813910456659647,
+    -0.0405757452148008, 1.1122868032803170, -0.0717110580655164,
+    -0.0763729366746601, -0.4214933324022432, 1.5869240198367816, m0 * m0 * m0, m1 * m1 * m1, m2 * m2 * m2);
+  take();
+}
+
+function xyzToOklab(): void {
+  mul(0.8190224379967030, 0.3619062600528904, -0.1288737815209879,
+    0.0329836539323885, 0.9292868615863434, 0.0361446663506424,
+    0.0481771893596242, 0.2642395317527308, 0.6335478284694309, x0, x1, x2);
+  mul(0.2104542683093140, 0.7936177747023054, -0.0040720430116193,
+    1.9779985324311684, -2.4285922420485799, 0.4505937096174110,
+    0.0259040424655478, 0.7827717124575296, -0.8086757549230774, cbrt(m0), cbrt(m1), cbrt(m2));
+  take();
+}
+
+function hslToSrgb(): void {
+  let h = x0;
+  let s = x1 / 100.0;
+  let l = x2 / 100.0;
+  var m = l;
+  if (1.0 - l < m) m = 1.0 - l;
+  let a = s * m;
+  x0 = hslF(0.0, h, l, a);
+  x1 = hslF(8.0, h, l, a);
+  x2 = hslF(4.0, h, l, a);
+}
+
+function hslF(n: f64, h: f64, l: f64, a: f64): f64 {
+  var k = n + h / 30.0;
+  k = k - floor(k / 12.0) * 12.0;
+  var m = k - 3.0;
+  if (9.0 - k < m) m = 9.0 - k;
+  if (m > 1.0) m = 1.0;
+  if (m < -1.0) m = -1.0;
+  return l - a * m;
+}
+
+function hwbToSrgb(): void {
+  let w = x1 / 100.0;
+  let b = x2 / 100.0;
+  if (w + b >= 1.0) {
+    let g = w / (w + b);
+    x0 = g;
+    x1 = g;
+    x2 = g;
+    return;
+  }
+  x1 = 100.0;
+  x2 = 50.0;
+  hslToSrgb();
+  x0 = x0 * (1.0 - w - b) + w;
+  x1 = x1 * (1.0 - w - b) + w;
+  x2 = x2 * (1.0 - w - b) + w;
+}
+
+var hueMissing: boolean = false;
+
+function maxOf(a: f64, b: f64, c: f64): f64 {
+  var m = a;
+  if (b > m) m = b;
+  if (c > m) m = c;
+  return m;
+}
+
+function minOf(a: f64, b: f64, c: f64): f64 {
+  var m = a;
+  if (b < m) m = b;
+  if (c < m) m = c;
+  return m;
+}
+
+// The hue of an sRGB triple (better-rgbToHsl.js), or NaN for a gray.
+function rgbHue(r: f64, g: f64, b: f64): f64 {
+  let max = maxOf(r, g, b);
+  let min = minOf(r, g, b);
+  let d = max - min;
+  if (d == 0.0) return 0.0 / 0.0;
+  var h = 0.0;
+  if (max == r) {
+    h = (g - b) / d;
+    if (g < b) h = h + 6.0;
+  } else if (max == g) {
+    h = (b - r) / d + 2.0;
+  } else {
+    h = (r - g) / d + 4.0;
+  }
+  return h * 60.0;
+}
+
+function srgbToHsl(): void {
+  let r = x0;
+  let g = x1;
+  let b = x2;
+  let max = maxOf(r, g, b);
+  let min = minOf(r, g, b);
+  let l = (min + max) / 2.0;
+  let d = max - min;
+  var h = rgbHue(r, g, b);
+  var s = 0.0;
+  let eps = 1.0 / 100000.0;
+  if (d != 0.0) {
+    if (abs(l) <= eps || abs(1.0 - l) < eps) {
+      s = 0.0;
+    } else {
+      var m = l;
+      if (1.0 - l < m) m = 1.0 - l;
+      s = (max - l) / m;
+    }
+  }
+  if (s < 0.0) {
+    h = h + 180.0;
+    s = abs(s);
+  }
+  if (h >= 360.0) h = h - 360.0;
+  hueMissing = h != h;
+  if (s <= eps) {
+    hueMissing = true;
+    s = 0.0;
+  }
+  if (hueMissing) h = 0.0;
+  x0 = h;
+  x1 = s * 100.0;
+  x2 = l * 100.0;
+}
+
+function srgbToHwb(): void {
+  let r = x0;
+  let g = x1;
+  let b = x2;
+  var h = rgbHue(r, g, b);
+  if (h >= 360.0) h = h - 360.0;
+  let w = minOf(r, g, b);
+  let k = 1.0 - maxOf(r, g, b);
+  hueMissing = h != h || w + k >= 1.0 - 1.0 / 100000.0;
+  if (hueMissing) h = 0.0;
+  x0 = h;
+  x1 = w * 100.0;
+  x2 = k * 100.0;
+}
+
+function toPolar(eps: f64): void {
+  let c = sqrt(x1 * x1 + x2 * x2);
+  var h = atan2(x2, x1) * 180.0 / PI;
+  if (h < 0.0) h = h + 360.0;
+  if (h >= 360.0) h = h - 360.0;
+  hueMissing = c <= eps;
+  if (hueMissing) h = 0.0;
+  x1 = c;
+  x2 = h;
+}
+
+function fromPolar(): void {
+  let r = x2 * PI / 180.0;
+  let c = x1;
+  x1 = c * cos(r);
+  x2 = c * sin(r);
+}
+
+// The working triple, in space s, to D65 XYZ.
+function toXyz(s: i32): void {
+  if (s == CS_HSL) {
+    hslToSrgb();
+    toXyz(CS_SRGB);
+  } else if (s == CS_HWB) {
+    hwbToSrgb();
+    toXyz(CS_SRGB);
+  } else if (s == CS_SRGB || s == CS_SRGB_LINEAR) {
+    if (s == CS_SRGB) {
+      x0 = linSrgb(x0);
+      x1 = linSrgb(x1);
+      x2 = linSrgb(x2);
+    }
+    linSrgbToXyz();
+  } else if (s == CS_LCH) {
+    fromPolar();
+    toXyz(CS_LAB);
+  } else if (s == CS_LAB) {
+    labToXyzD50();
+    d50ToD65();
+  } else if (s == CS_OKLCH) {
+    fromPolar();
+    oklabToXyz();
+  } else if (s == CS_OKLAB) {
+    oklabToXyz();
+  } else if (s == CS_P3 || s == CS_P3_LINEAR) {
+    if (s == CS_P3) {
+      x0 = linSrgb(x0);
+      x1 = linSrgb(x1);
+      x2 = linSrgb(x2);
+    }
+    mul(608311.0 / 1250200.0, 189793.0 / 714400.0, 198249.0 / 1000160.0,
+      35783.0 / 156275.0, 247089.0 / 357200.0, 198249.0 / 2500400.0,
+      0.0, 32229.0 / 714400.0, 5220557.0 / 5000800.0, x0, x1, x2);
+    take();
+  } else if (s == CS_A98) {
+    x0 = signedPow(x0, 563.0 / 256.0);
+    x1 = signedPow(x1, 563.0 / 256.0);
+    x2 = signedPow(x2, 563.0 / 256.0);
+    mul(573536.0 / 994567.0, 263643.0 / 1420810.0, 187206.0 / 994567.0,
+      591459.0 / 1989134.0, 6239551.0 / 9945670.0, 374412.0 / 4972835.0,
+      53769.0 / 1989134.0, 351524.0 / 4972835.0, 4929758.0 / 4972835.0, x0, x1, x2);
+    take();
+  } else if (s == CS_PROPHOTO) {
+    x0 = linPro(x0);
+    x1 = linPro(x1);
+    x2 = linPro(x2);
+    mul(0.79776664490064230, 0.13518129740053308, 0.03134773412839220,
+      0.28807482881940130, 0.71183523424187300, 0.00008993693872564,
+      0.0, 0.0, 0.82510460251046020, x0, x1, x2);
+    take();
+    d50ToD65();
+  } else if (s == CS_REC2020) {
+    x0 = signedPow(x0, 2.4);
+    x1 = signedPow(x1, 2.4);
+    x2 = signedPow(x2, 2.4);
+    mul(63426534.0 / 99577255.0, 20160776.0 / 139408157.0, 47086771.0 / 278816314.0,
+      26158966.0 / 99577255.0, 472592308.0 / 697040785.0, 8267143.0 / 139408157.0,
+      0.0, 19567812.0 / 697040785.0, 295819943.0 / 278816314.0, x0, x1, x2);
+    take();
+  } else if (s == CS_XYZ_D50) {
+    d50ToD65();
+  }
+}
+
+// D65 XYZ in the working triple to space s. Polar results set hueMissing.
+function fromXyz(s: i32): void {
+  hueMissing = false;
+  if (s == CS_HSL) {
+    fromXyz(CS_SRGB);
+    srgbToHsl();
+  } else if (s == CS_HWB) {
+    fromXyz(CS_SRGB);
+    srgbToHwb();
+  } else if (s == CS_SRGB || s == CS_SRGB_LINEAR) {
+    xyzToLinSrgb();
+    if (s == CS_SRGB) {
+      x0 = gamSrgb(x0);
+      x1 = gamSrgb(x1);
+      x2 = gamSrgb(x2);
+    }
+  } else if (s == CS_LAB || s == CS_LCH) {
+    d65ToD50();
+    xyzD50ToLab();
+    if (s == CS_LCH) toPolar(0.0015);
+  } else if (s == CS_OKLAB || s == CS_OKLCH) {
+    xyzToOklab();
+    if (s == CS_OKLCH) toPolar(0.000004);
+  } else if (s == CS_P3 || s == CS_P3_LINEAR) {
+    mul(446124.0 / 178915.0, -333277.0 / 357830.0, -72051.0 / 178915.0,
+      -14852.0 / 17905.0, 63121.0 / 35810.0, 423.0 / 17905.0,
+      11844.0 / 330415.0, -50337.0 / 660830.0, 316169.0 / 330415.0, x0, x1, x2);
+    take();
+    if (s == CS_P3) {
+      x0 = gamSrgb(x0);
+      x1 = gamSrgb(x1);
+      x2 = gamSrgb(x2);
+    }
+  } else if (s == CS_A98) {
+    mul(1829569.0 / 896150.0, -506331.0 / 896150.0, -308931.0 / 896150.0,
+      -851781.0 / 878810.0, 1648619.0 / 878810.0, 36519.0 / 878810.0,
+      16779.0 / 1248040.0, -147721.0 / 1248040.0, 1266979.0 / 1248040.0, x0, x1, x2);
+    take();
+    x0 = signedPow(x0, 256.0 / 563.0);
+    x1 = signedPow(x1, 256.0 / 563.0);
+    x2 = signedPow(x2, 256.0 / 563.0);
+  } else if (s == CS_PROPHOTO) {
+    d65ToD50();
+    mul(1.34578688164715830, -0.25557208737979464, -0.05110186497554526,
+      -0.54463070512490190, 1.50824774284514680, 0.02052744743642139,
+      0.0, 0.0, 1.21196754563894520, x0, x1, x2);
+    take();
+    x0 = gamPro(x0);
+    x1 = gamPro(x1);
+    x2 = gamPro(x2);
+  } else if (s == CS_REC2020) {
+    mul(30757411.0 / 17917100.0, -6372589.0 / 17917100.0, -4539589.0 / 17917100.0,
+      -19765991.0 / 29648200.0, 47925759.0 / 29648200.0, 467509.0 / 29648200.0,
+      792561.0 / 44930125.0, -1921689.0 / 44930125.0, 42328811.0 / 44930125.0, x0, x1, x2);
+    take();
+    x0 = signedPow(x0, 1.0 / 2.4);
+    x1 = signedPow(x1, 1.0 / 2.4);
+    x2 = signedPow(x2, 1.0 / 2.4);
+  } else if (s == CS_XYZ_D50) {
+    d65ToD50();
+  }
+}
+
+function family(s: i32): i32 {
+  if (s == CS_SRGB || s == CS_HSL || s == CS_HWB) return 1;
+  if (s == CS_LAB || s == CS_LCH) return 2;
+  if (s == CS_OKLAB || s == CS_OKLCH) return 3;
+  return 0;
+}
+
+// a converted to space dst. Missing components count as 0; the result's only missing component is a powerless hue,
+// plus alpha when a's is missing. A color already in dst is copied as is.
+export function convert(a: Col, dst: i32): Col {
+  if (a.space == dst) return copyCol(a);
+  x0 = a.c0;
+  x1 = a.c1;
+  x2 = a.c2;
+  let src = a.space;
+  let fam = family(src);
+  // A powerless hue in the source makes the color achromatic first: colorfulness 0 (hwb: whiteness and blackness
+  // summing to 100), as CSS Color 4's powerlessToMissing() leaves it.
+  if (src == CS_HSL && x1 <= 0.001 && x1 >= -0.001) x1 = 0.0;
+  if (src == CS_HWB && x1 + x2 >= 100.0 - 1.0 / 1000.0 && x1 + x2 < 100.0) x2 = 100.0 - x1;
+  if (src == CS_LCH && x1 <= 0.0015) x1 = 0.0;
+  if (src == CS_OKLCH && x1 <= 0.000004) x1 = 0.0;
+  hueMissing = false;
+  if (fam != 0 && fam == family(dst)) {
+    // Direct paths, which avoid the round trip through XYZ.
+    if (fam == 1) {
+      if (src == CS_HSL) hslToSrgb();
+      if (src == CS_HWB) hwbToSrgb();
+      if (dst == CS_HSL) srgbToHsl();
+      if (dst == CS_HWB) srgbToHwb();
+    } else if (dst == CS_LCH) {
+      toPolar(0.0015);
+    } else if (dst == CS_OKLCH) {
+      toPolar(0.000004);
+    } else {
+      fromPolar();
+    }
+  } else {
+    toXyz(src);
+    fromXyz(dst);
+  }
+  let out = col(dst, x0, x1, x2, a.alpha, a.none & 8);
+  if (hueMissing) {
+    // Powerless hue: missing, with a small positive colorfulness set to zero (hwb: whiteness and blackness made to
+    // sum to 100, powerlessToMissing.js).
+    let h = hueIndex(dst);
+    out.none = out.none | (1 << h);
+    setC(out, h, 0.0);
+    if (dst == CS_HWB) {
+      let wb = out.c1 + out.c2;
+      if (wb < 100.0) out.c2 = 100.0 - out.c1;
+    } else if (dst == CS_HSL) {
+      if (out.c1 > 0.0) out.c1 = 0.0;
+    } else if (out.c1 > 0.0) {
+      out.c1 = 0.0;
+    }
+  }
+  return out;
+}
+
+// ---- Analogous components ----
+
+// Each space's components' categories: 1 red, 2 green, 3 blue, 4 lightness, 5 colorfulness, 6 hue, 7 opponent a,
+// 8 opponent b, 0 none (hwb's whiteness and blackness).
+function category(space: i32, i: i32): i32 {
+  if (space == CS_HSL) {
+    if (i == 0) return 6;
+    if (i == 1) return 5;
+    return 4;
+  }
+  if (space == CS_HWB) {
+    if (i == 0) return 6;
+    return 0;
+  }
+  if (space == CS_LAB || space == CS_OKLAB) {
+    if (i == 0) return 4;
+    return 6 + i;
+  }
+  if (space == CS_LCH || space == CS_OKLCH) {
+    if (i == 0) return 4;
+    if (i == 1) return 5;
+    return 6;
+  }
+  return i + 1;
+}
+
+// The component of space s with category k, or -1.
+function withCategory(s: i32, k: i32): i32 {
+  if (k == 0) return -1;
+  var i = 0;
+  while (i < 3) {
+    if (category(s, i) == k) return i;
+    i = i + 1;
+  }
+  return -1;
+}
+
+// The missing components of out (a converted from src's color a) after carrying forward a's missing analogous
+// components and analogous set (CSS Color 4 §12.4), applied to out: carried components become missing with value 0.
+export function carry(a: Col, out: Col): void {
+  if (a.none == 0) return;
+  let src = a.space;
+  let dst = out.space;
+  if (src == dst) {
+    out.none = out.none | a.none;
+    return;
+  }
+  var srcRest = 0;
+  var dstRest = 7;
+  var i = 0;
+  while (i < 3) {
+    let j = withCategory(dst, category(src, i));
+    if (j >= 0) {
+      dstRest = dstRest & (7 - (1 << j));
+      if ((a.none & (1 << i)) != 0) out.none = out.none | (1 << j);
+    } else {
+      srcRest = srcRest | (1 << i);
+    }
+    i = i + 1;
+  }
+  if (srcRest != 0 && dstRest != 0 && (a.none & srcRest) == srcRest) out.none = out.none | dstRest;
+  if ((a.none & 8) != 0) out.none = out.none | 8;
+  i = 0;
+  while (i < 4) {
+    if ((out.none & (1 << i)) != 0) setC(out, i, 0.0);
+    i = i + 1;
+  }
+}
+
+// a in space dst for interpolation and relative colors: converted, with missing components carried forward.
+export function convertCarry(a: Col, dst: i32): Col {
+  let out = convert(a, dst);
+  carry(a, out);
+  return out;
+}
+
+export function normHue(h: f64): f64 {
+  if (h != h || h == 1.0 / 0.0 || h == -1.0 / 0.0) return 0.0;
+  let r = h - floor(h / 360.0) * 360.0;
+  if (r >= 360.0) return 0.0;
+  return r;
+}

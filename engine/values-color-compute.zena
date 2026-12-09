@@ -1,0 +1,720 @@
+// Resolving colors (CSS Color 4 §14, CSS Color 5 §7): turns a specified color record (values-color.zena) into an
+// absolute color, a Col. Records are read in place from any frame: a region and a base offset that the record's
+// offsets are relative to (R_VAL and 0 for compiled values, R_CREC and a record's body for computed style records),
+// so this reads compiled values and the cascade's records alike and writes nothing.
+//
+// What a color depends on beyond its record is set first: the color currentcolor stands for, the element's used
+// color scheme (for light-dark() and the system colors) and its font sizes (for `em` and `rem` in math functions).
+// A color that still can't be resolved (currentcolor with no color set, tty's `-ansi-*` palette keywords, a unit
+// with no context) fails.
+//
+// The math function evaluator here also serves the parser (values-color.zena), for channels known at parse time.
+import { getU8, getI32, getF64 } from './mem.zena';
+import { regBase } from './region.zena';
+import { atomAddr, atomLen } from './atoms.zena';
+import {
+  V_NUM, V_KEYWORD, V_COLOR, V_MATH, V_MIX, V_LIGHT_DARK, V_CFN, V_CONTRAST, NUMF_CONST, U_NONE, U_PERCENT, U_DEG,
+  U_GRAD, U_RAD, U_TURN, T_NUMBER, T_ANGLE, T_PERCENT, unitType, lower,
+} from './values-core.zena';
+import {
+  M_CALC, M_SUM, M_NEGATE, M_PRODUCT, M_INVERT, M_MIN, M_MAX, M_CLAMP, M_ROUND, M_MOD, M_REM, M_ABS, M_SIGN, M_SIN,
+  M_COS, M_TAN, M_ASIN, M_ACOS, M_ATAN, M_ATAN2, M_POW, M_SQRT, M_HYPOT, M_LOG, M_EXP,
+} from './values-math.zena';
+import {
+  sqrt, abs, floor, exp, log, pow, sin, cos, tan, asin, acos, atan, atan2, PI,
+} from './values-color-math.zena';
+import {
+  Col, col, copyCol, convert, convertCarry, getC, setC, isPolar, hueIndex, normHue, CS_SRGB, CS_HSL, CS_HWB, CS_LAB,
+  CS_LCH, CS_OKLAB, CS_OKLCH, CS_XYZ_D65,
+} from './values-color-space.zena';
+
+// Col.none's bit for a legacy sRGB color, which serializes as rgb() (values-color.zena's COLORF_LEGACY).
+export let LEGACY: i32 = 16;
+
+// ---- Word lists in String literals ----
+
+// The index of the word equal to the n bytes at p, ASCII case-insensitively, in a list of words each followed by
+// one space; -1 when absent.
+export function strIndex(list: String, p: i32, n: i32): i32 {
+  var idx = 0;
+  var s = 0;
+  let len = list.length;
+  while (s < len) {
+    var e = s;
+    while (list.getByteAt(e) != 32) e = e + 1;
+    if (e - s == n) {
+      var j = 0;
+      while (j < n && lower(getU8(p + j)) == list.getByteAt(s + j)) j = j + 1;
+      if (j == n) return idx;
+    }
+    idx = idx + 1;
+    s = e + 1;
+  }
+  return -1;
+}
+
+let SYSTEM: String =
+  'canvas canvastext linktext visitedtext activetext buttonface buttontext buttonborder field fieldtext ' +
+  'highlight highlighttext selecteditem selecteditemtext mark marktext graytext accentcolor accentcolortext ' +
+  'activeborder activecaption appworkspace background buttonhighlight buttonshadow captiontext inactiveborder ' +
+  'inactivecaption inactivecaptiontext infobackground infotext menu menutext scrollbar threeddarkshadow ' +
+  'threedface threedhighlight threedlightshadow threedshadow window windowframe windowtext ';
+
+// The system color each deprecated one computes to (CSS Color 4 Appendix A), from index 19.
+let DEPRECATED: FixedArray<i32> = [7, 0, 0, 0, 5, 5, 1, 7, 0, 16, 0, 1, 0, 1, 0, 7, 5, 7, 7, 7, 0, 7, 1];
+
+// The system colors' sRGB values, 0xRRGGBB, for the light and dark schemes. They are the UA's choice; these follow
+// common browser defaults.
+let SYS_LIGHT: FixedArray<i32> = [
+  0xffffff, 0x000000, 0x0000ee, 0x551a8b, 0xff0000, 0xefefef, 0x000000, 0x767676, 0xffffff, 0x000000, 0x3390ff,
+  0xffffff, 0x3390ff, 0xffffff, 0xffff00, 0x000000, 0x6d6d6d, 0x0075ff, 0xffffff,
+];
+let SYS_DARK: FixedArray<i32> = [
+  0x121212, 0xffffff, 0x9e9eff, 0xd0adf0, 0xff9e9e, 0x6b6b6b, 0xffffff, 0x6b6b6b, 0x3b3b3b, 0xffffff, 0x1f5fbf,
+  0xffffff, 0x1f5fbf, 0xffffff, 0xffff00, 0x000000, 0x8e8e8e, 0x3b82f6, 0xffffff,
+];
+
+// ---- Reading records ----
+
+var rReg: i32 = 0;
+var rBase: i32 = 0;
+
+function rw(off: i32, i: i32): i32 {
+  return getI32(regBase(rReg) + rBase + off + i * 4);
+}
+
+function rf(off: i32, byte: i32): f64 {
+  return getF64(regBase(rReg) + rBase + off + byte);
+}
+
+function kindOf(off: i32): i32 {
+  return rw(off, 0) & 0xff;
+}
+
+function subOf(off: i32): i32 {
+  return (rw(off, 0) >> 8) & 0xff;
+}
+
+function flagsOf(off: i32): i32 {
+  return rw(off, 0) >>> 16;
+}
+
+// A numeric record's type (T_*, low three bits), -1 otherwise.
+function typeAt(off: i32): i32 {
+  let k = kindOf(off);
+  if (k == V_NUM) return unitType(subOf(off)) & 7;
+  if (k == V_MATH) return flagsOf(off) & 7;
+  if (k == V_KEYWORD && subOf(off) == 2) return T_NUMBER;
+  return -1;
+}
+
+// Whether the keyword record at off is the n-byte word s.
+function keywordIs(off: i32, s: String): boolean {
+  let a = rw(off, 1);
+  let n = atomLen(a);
+  if (n != s.length) return false;
+  let p = atomAddr(a);
+  var i = 0;
+  while (i < n) {
+    if (getU8(p + i) != s.getByteAt(i)) return false;
+    i = i + 1;
+  }
+  return true;
+}
+
+// ---- Context ----
+
+var hasCurrent: boolean = false;
+var current: Col = new Col();
+var scheme: i32 = 0;
+var emPx: f64 = 0.0 / 0.0;
+var remPx: f64 = 0.0 / 0.0;
+
+export function setCurrent(space: i32, c0: f64, c1: f64, c2: f64, alpha: f64, none: i32): void {
+  current = col(space, c0, c1, c2, alpha, none);
+  hasCurrent = true;
+}
+
+export function clearCurrent(): void {
+  hasCurrent = false;
+}
+
+// The used color scheme (0 light, 1 dark) and font sizes in px (NaN when unknown).
+export function setContext(s: i32, em: f64, rem: f64): void {
+  scheme = s;
+  emPx = em;
+  remPx = rem;
+}
+
+// ---- Math functions ----
+
+var bad: boolean = false;
+// The channel keywords' values while a relative color's channels are evaluated.
+var bound: boolean = false;
+var kv: FixedArray<f64> = new FixedArray<f64>(4, 0.0);
+var kNone: i32 = 0;
+
+export function evalFailed(): boolean {
+  return bad;
+}
+
+// The value of numeric record off in frame (reg, base): percentages as their number, angles in degrees, lengths in
+// px. evalFailed() says whether it couldn't be resolved.
+export function evalRecord(reg: i32, base: i32, off: i32): f64 {
+  let sr = rReg;
+  let sb = rBase;
+  rReg = reg;
+  rBase = base;
+  bad = false;
+  let v = ev(off);
+  rReg = sr;
+  rBase = sb;
+  return v;
+}
+
+function evalAt(off: i32): f64 {
+  bad = false;
+  return ev(off);
+}
+
+// Lengths: absolute units to px (values-core.zena's U_PX to U_PC, then em and rem).
+function lengthPx(u: i32, v: f64): f64 {
+  if (u == 2) return v;
+  if (u == 3) return v * 96.0 / 2.54;
+  if (u == 4) return v * 96.0 / 25.4;
+  if (u == 5) return v * 96.0 / 101.6;
+  if (u == 6) return v * 96.0;
+  if (u == 7) return v * 4.0 / 3.0;
+  if (u == 8) return v * 16.0;
+  if (u == 9 && emPx == emPx) return v * emPx;
+  if (u == 10 && remPx == remPx) return v * remPx;
+  bad = true;
+  return 0.0;
+}
+
+function kid(off: i32, i: i32): i32 {
+  return rw(off, 2 + i);
+}
+
+function ev(off: i32): f64 {
+  let k = kindOf(off);
+  if (k == V_NUM) {
+    let u = subOf(off);
+    let v = rf(off, 8);
+    if ((flagsOf(off) & NUMF_CONST) != 0 || u == U_NONE || u == U_PERCENT || u == U_DEG) return v;
+    if (u == U_GRAD) return v * 0.9;
+    if (u == U_RAD) return v * 180.0 / PI;
+    if (u == U_TURN) return v * 360.0;
+    if (u >= 2 && u <= 10) return lengthPx(u, v);
+    bad = true;
+    return 0.0;
+  }
+  if (k == V_KEYWORD && subOf(off) == 2) {
+    if (!bound) {
+      bad = true;
+      return 0.0;
+    }
+    let i = flagsOf(off) & 3;
+    if ((kNone & (1 << i)) != 0) return 0.0;
+    return kv[i];
+  }
+  if (k != V_MATH) {
+    bad = true;
+    return 0.0;
+  }
+  let op = subOf(off);
+  let n = rw(off, 1);
+  if (op == M_CALC) return ev(kid(off, 0));
+  if (op == M_NEGATE) return -ev(kid(off, 0));
+  if (op == M_INVERT) return 1.0 / ev(kid(off, 0));
+  if (op == M_SUM || op == M_PRODUCT || op == M_HYPOT) {
+    var acc = 0.0;
+    if (op == M_PRODUCT) acc = 1.0;
+    var i = 0;
+    while (i < n) {
+      let v = ev(kid(off, i));
+      if (op == M_SUM) {
+        acc = acc + v;
+      } else if (op == M_PRODUCT) {
+        acc = acc * v;
+      } else {
+        acc = acc + v * v;
+      }
+      i = i + 1;
+    }
+    if (op == M_HYPOT) return sqrt(acc);
+    return acc;
+  }
+  if (op == M_MIN || op == M_MAX) {
+    var acc = ev(kid(off, 0));
+    var i = 1;
+    while (i < n) {
+      let v = ev(kid(off, i));
+      if (v != v || acc != acc) {
+        acc = 0.0 / 0.0;
+      } else if ((op == M_MIN && v < acc) || (op == M_MAX && v > acc)) {
+        acc = v;
+      }
+      i = i + 1;
+    }
+    return acc;
+  }
+  if (op == M_CLAMP) {
+    var v = ev(kid(off, 1));
+    let lo = kid(off, 0);
+    let hi = kid(off, 2);
+    if (hi >= 0) {
+      let h = ev(hi);
+      if (v > h) v = h;
+    }
+    if (lo >= 0) {
+      let l = ev(lo);
+      if (v < l) v = l;
+    }
+    return v;
+  }
+  let a = ev(kid(off, 0));
+  if (op == M_ABS) return abs(a);
+  if (op == M_SIGN) {
+    if (a > 0.0) return 1.0;
+    if (a < 0.0) return -1.0;
+    return a;
+  }
+  if (op == M_SIN || op == M_COS || op == M_TAN) {
+    var r = a;
+    if (typeAt(kid(off, 0)) == T_ANGLE) r = a * PI / 180.0;
+    if (op == M_SIN) return sin(r);
+    if (op == M_COS) return cos(r);
+    return tan(r);
+  }
+  if (op == M_ASIN) return asin(a) * 180.0 / PI;
+  if (op == M_ACOS) return acos(a) * 180.0 / PI;
+  if (op == M_ATAN) return atan(a) * 180.0 / PI;
+  if (op == M_SQRT) return sqrt(a);
+  if (op == M_EXP) return exp(a);
+  if (op == M_LOG) {
+    if (n == 1) return log(a);
+    return log(a) / log(ev(kid(off, 1)));
+  }
+  var b = 1.0;
+  if (n > 1) b = ev(kid(off, 1));
+  if (op == M_ATAN2) return atan2(a, b) * 180.0 / PI;
+  if (op == M_POW) return pow(a, b);
+  if (op == M_MOD || op == M_REM) {
+    if (b == 0.0) return 0.0 / 0.0;
+    let q = a / b;
+    var t = floor(q);
+    if (op == M_REM && q < 0.0) t = -floor(-q);
+    return a - b * t;
+  }
+  if (op == M_ROUND) {
+    if (b == 0.0) return 0.0 / 0.0;
+    let q = a / b;
+    let s = (flagsOf(off) >> 8) & 3;
+    var t = floor(q);
+    if (s == 0) {
+      t = floor(q + 0.5);
+    } else if (s == 1) {
+      t = -floor(-q);
+    } else if (s == 3) {
+      if (q < 0.0) t = -floor(-q);
+    }
+    return t * b;
+  }
+  bad = true;
+  return 0.0;
+}
+
+// ---- Resolving ----
+
+var failed: boolean = false;
+
+function failCol(): Col {
+  failed = true;
+  return new Col();
+}
+
+function srgbBytes(v: i32): Col {
+  return col(CS_SRGB, ((v >> 16) as f64) / 255.0, (((v >> 8) & 0xff) as f64) / 255.0, ((v & 0xff) as f64) / 255.0,
+    1.0, LEGACY);
+}
+
+function keywordCol(off: i32): Col {
+  if (keywordIs(off, 'currentcolor')) {
+    if (!hasCurrent) return failCol();
+    return copyCol(current);
+  }
+  let a = rw(off, 1);
+  var s = strIndex(SYSTEM, atomAddr(a), atomLen(a));
+  if (s < 0) return failCol();
+  if (s >= 19) s = DEPRECATED[s - 19];
+  if (scheme == 1) return srgbBytes(SYS_DARK[s]);
+  return srgbBytes(SYS_LIGHT[s]);
+}
+
+// The color record at off, resolved in its native space: a mix in its interpolation space, a relative color in its
+// function's space.
+function resolve(off: i32): Col {
+  let k = kindOf(off);
+  if (k == V_COLOR) {
+    let fl = flagsOf(off);
+    var none = fl & 15;
+    if ((fl & LEGACY) != 0) none = none | LEGACY;
+    return col(subOf(off), rf(off, 8), rf(off, 16), rf(off, 24), rf(off, 32), none);
+  }
+  if (k == V_KEYWORD) return keywordCol(off);
+  if (k == V_LIGHT_DARK) return resolve(kid(off, scheme & 1));
+  if (k == V_CONTRAST) return contrast(resolve(kid(off, 0)));
+  if (k == V_MIX) return mix(off);
+  if (k == V_CFN) return cfn(off);
+  return failCol();
+}
+
+// contrast-color(): white or black, whichever contrasts more with c as a background (WCAG 2.1's ratio on c's
+// luminance, white on a tie).
+function contrast(c: Col): Col {
+  if (failed) return c;
+  let xyz = convert(c, CS_XYZ_D65);
+  var y = xyz.c1;
+  if (y < 0.0) y = 0.0;
+  if (y > 1.0) y = 1.0;
+  if (1.05 / (y + 0.05) >= (y + 0.05) / 0.05) return srgbBytes(0xffffff);
+  return srgbBytes(0);
+}
+
+// ---- color-mix() ----
+
+let HUE_SHORTER: i32 = 0;
+let HUE_LONGER: i32 = 1;
+let HUE_INCREASING: i32 = 2;
+let HUE_DECREASING: i32 = 3;
+
+function mix(off: i32): Col {
+  let space = subOf(off);
+  let method = flagsOf(off) & 3;
+  let n = rw(off, 1) >> 1;
+  var pcts = new FixedArray<f64>(n, 0.0);
+  var given = new FixedArray<boolean>(n, false);
+  // Normalize mix percentages (CSS Values 5 §6.1), forced.
+  var sum = 0.0;
+  var omitted = 0;
+  var i = 0;
+  while (i < n) {
+    let p = kid(off, i * 2 + 1);
+    if (p >= 0) {
+      var v = evalAt(p);
+      if (bad) return failCol();
+      if (v != v || v < 0.0) v = 0.0;
+      if (v > 100.0) v = 100.0;
+      pcts[i] = v;
+      given[i] = true;
+      sum = sum + v;
+    } else {
+      omitted = omitted + 1;
+    }
+    i = i + 1;
+  }
+  var specified = sum;
+  if (specified > 100.0) specified = 100.0;
+  var total = 0.0;
+  i = 0;
+  while (i < n) {
+    if (!given[i]) pcts[i] = (100.0 - specified) / (omitted as f64);
+    total = total + pcts[i];
+    i = i + 1;
+  }
+  if (total > 0.0) {
+    i = 0;
+    while (i < n) {
+      pcts[i] = pcts[i] * 100.0 / total;
+      i = i + 1;
+    }
+  }
+  var leftover = 0.0;
+  if (total < 100.0) leftover = 100.0 - total;
+  var acc = convertCarry(resolve(kid(off, 0)), space);
+  if (failed) return acc;
+  var accPct = pcts[0];
+  i = 1;
+  while (i < n) {
+    let b = resolve(kid(off, i * 2));
+    if (failed) return b;
+    let combined = accPct + pcts[i];
+    var t = 0.5;
+    if (combined > 0.0) t = pcts[i] / combined;
+    acc = interpolate(acc, b, t, space, method);
+    accPct = combined;
+    i = i + 1;
+  }
+  if ((acc.none & 8) == 0) acc.alpha = acc.alpha * (1.0 - leftover / 100.0);
+  acc.none = acc.none & 15;
+  return acc;
+}
+
+// A and B interpolated in space at progress t (CSS Color 4 §12): converted with missing components carried forward,
+// each missing component taken from the other color, hues fixed up by method, premultiplied, interpolated.
+export function interpolate(A: Col, B: Col, t: f64, space: i32, method: i32): Col {
+  let a = convertCarry(A, space);
+  let b = convertCarry(B, space);
+  var both = 0;
+  var i = 0;
+  while (i < 4) {
+    let bit = 1 << i;
+    let am = (a.none & bit) != 0;
+    let bm = (b.none & bit) != 0;
+    if (am && bm) {
+      both = both | bit;
+    } else if (am) {
+      setC(a, i, getC(b, i));
+    } else if (bm) {
+      setC(b, i, getC(a, i));
+    }
+    i = i + 1;
+  }
+  let h = hueIndex(space);
+  if (h >= 0 && (both & (1 << h)) == 0) {
+    var ha = normHue(getC(a, h));
+    var hb = normHue(getC(b, h));
+    let d = hb - ha;
+    if (method == HUE_SHORTER) {
+      if (d > 180.0) {
+        ha = ha + 360.0;
+      } else if (d < -180.0) {
+        hb = hb + 360.0;
+      }
+    } else if (method == HUE_LONGER) {
+      if (d > 0.0 && d < 180.0) {
+        ha = ha + 360.0;
+      } else if (d > -180.0 && d <= 0.0) {
+        hb = hb + 360.0;
+      }
+    } else if (method == HUE_INCREASING) {
+      if (hb < ha) hb = hb + 360.0;
+    } else if (ha < hb) {
+      ha = ha + 360.0;
+    }
+    setC(a, h, ha);
+    setC(b, h, hb);
+  }
+  let premul = (both & 8) == 0;
+  let aa = a.alpha;
+  let ba = b.alpha;
+  var alpha = aa + (ba - aa) * t;
+  let out = col(space, 0.0, 0.0, 0.0, alpha, both);
+  i = 0;
+  while (i < 3) {
+    if ((both & (1 << i)) == 0) {
+      var ca = getC(a, i);
+      var cb = getC(b, i);
+      if (premul && i != h) {
+        ca = ca * aa;
+        cb = cb * ba;
+      }
+      var v = ca + (cb - ca) * t;
+      if (premul && i != h && alpha != 0.0) v = v / alpha;
+      if (i == h) v = normHue(v);
+      setC(out, i, v);
+    }
+    i = i + 1;
+  }
+  if ((both & 8) != 0) out.alpha = 0.0;
+  return out;
+}
+
+// ---- Color functions ----
+
+// What 100% means for each channel of a color function, by space: rgb() 0 to 255, hsl() and hwb() 0 to 100, and so
+// on (alpha is always 1).
+function pctRef(space: i32, cfnColor: boolean, i: i32): f64 {
+  if (i == 3) return 1.0;
+  if (space == CS_SRGB && !cfnColor) return 255.0;
+  if (space == CS_HSL || space == CS_HWB) return 100.0;
+  if (space == CS_LAB) {
+    if (i == 0) return 100.0;
+    return 125.0;
+  }
+  if (space == CS_LCH) {
+    if (i == 0) return 100.0;
+    return 150.0;
+  }
+  if (space == CS_OKLAB || space == CS_OKLCH) {
+    if (i == 0) return 1.0;
+    return 0.4;
+  }
+  return 1.0;
+}
+
+var chMissing: boolean = false;
+
+// Channel record off's value in its function's range (ref is 100%'s), or chMissing for `none` or a channel keyword
+// whose origin component is missing. A math function that evaluates to NaN is 0.
+function chanValue(off: i32, ref: f64): f64 {
+  chMissing = false;
+  let k = kindOf(off);
+  if (k == V_KEYWORD) {
+    if (subOf(off) == 3) {
+      chMissing = true;
+      return 0.0;
+    }
+    let i = flagsOf(off) & 3;
+    if ((kNone & (1 << i)) != 0) {
+      chMissing = true;
+      return 0.0;
+    }
+    return kv[i];
+  }
+  var v = evalAt(off);
+  if (bad) {
+    failed = true;
+    return 0.0;
+  }
+  if (typeAt(off) == T_PERCENT) v = v * ref / 100.0;
+  if (v != v) v = 0.0;
+  return v;
+}
+
+function clampTo(v: f64, lo: f64, hi: f64): f64 {
+  if (v > hi) return hi;
+  if (v >= lo) return v;
+  return lo;
+}
+
+function cfn(off: i32): Col {
+  let space = subOf(off);
+  let fl = flagsOf(off);
+  let cfnColor = (fl & 1) != 0;
+  let origin = kid(off, 0);
+  let relative = origin >= 0;
+  var base = new Col();
+  if (relative) {
+    let o = resolve(origin);
+    if (failed) return o;
+    if ((fl & 2) != 0) {
+      // alpha(): the origin's color with a new alpha.
+      base = copyCol(o);
+      base.none = base.none & (15 - 8);
+    } else {
+      base = convertCarry(o, space);
+    }
+    base.none = base.none & 15;
+    if ((fl & 2) == 0) {
+      var r = 1.0;
+      if (space == CS_SRGB && !cfnColor) r = 255.0;
+      kv[0] = base.c0 * r;
+      kv[1] = base.c1 * r;
+      kv[2] = base.c2 * r;
+      let h = hueIndex(space);
+      if (h >= 0) kv[h] = normHue(getC(base, h));
+    }
+    kv[3] = clampTo(o.alpha, 0.0, 1.0);
+    kNone = base.none | (o.none & 8);
+    if ((fl & 2) != 0) kNone = o.none & 8;
+  }
+  let saveBound = bound;
+  bound = relative;
+  var out = col(space, 0.0, 0.0, 0.0, 1.0, 0);
+  if ((fl & 2) != 0) {
+    out = copyCol(base);
+    out.none = base.none & 7;
+  }
+  var i = 0;
+  while (i < 4) {
+    let c = kid(off, 1 + i);
+    if (c >= 0) {
+      let v = chanValue(c, pctRef(space, cfnColor, i));
+      if (failed) {
+        bound = saveBound;
+        return out;
+      }
+      if (chMissing) {
+        out.none = out.none | (1 << i);
+        setC(out, i, 0.0);
+      } else {
+        setC(out, i, v);
+      }
+    } else if (i == 3) {
+      if (relative) {
+        out.alpha = kv[3];
+        if ((kNone & 8) != 0) {
+          out.none = out.none | 8;
+          out.alpha = 0.0;
+        }
+      }
+    }
+    i = i + 1;
+  }
+  bound = saveBound;
+  let none = out.none;
+  // Clamping: alpha always; Lab's L and the polar chroma always; the rest only in absolute colors.
+  if ((none & 8) == 0) out.alpha = clampTo(out.alpha, 0.0, 1.0);
+  let h = hueIndex(space);
+  if (h >= 0 && (none & (1 << h)) == 0) setC(out, h, normHue(getC(out, h)));
+  if (space == CS_LAB || space == CS_LCH) out.c0 = clampTo(out.c0, 0.0, 100.0);
+  if (space == CS_OKLAB || space == CS_OKLCH) out.c0 = clampTo(out.c0, 0.0, 1.0);
+  if (space == CS_LCH || space == CS_OKLCH) out.c1 = clampTo(out.c1, 0.0, 1.0 / 0.0);
+  if (space == CS_SRGB && !cfnColor && (fl & 2) == 0) {
+    if (!relative) {
+      out.c0 = clampTo(out.c0, 0.0, 255.0);
+      out.c1 = clampTo(out.c1, 0.0, 255.0);
+      out.c2 = clampTo(out.c2, 0.0, 255.0);
+    }
+    out.c0 = out.c0 / 255.0;
+    out.c1 = out.c1 / 255.0;
+    out.c2 = out.c2 / 255.0;
+  }
+  if (!relative && space == CS_HSL) out.c1 = clampTo(out.c1, 0.0, 1.0 / 0.0);
+  // An absolute rgb(), hsl() or hwb() is a legacy sRGB color when nothing is missing.
+  if (!relative && !cfnColor && (fl & 2) == 0 && (space == CS_SRGB || space == CS_HSL || space == CS_HWB) &&
+    (none & 15) == 0) {
+    out.none = LEGACY;
+  }
+  return out;
+}
+
+// ---- The result ----
+
+export var outCol: Col = new Col();
+
+// Resolves the color record at off in frame (reg, base) into outCol, in the space it serializes in: hsl and hwb with
+// nothing missing become sRGB (legacy ones clamped, serialized as rgb(); the rest as color(srgb)). False when it
+// can't be resolved.
+export function resolveColor(reg: i32, base: i32, off: i32): boolean {
+  let sr = rReg;
+  let sb = rBase;
+  rReg = reg;
+  rBase = base;
+  failed = false;
+  bound = false;
+  var c = resolve(off);
+  rReg = sr;
+  rBase = sb;
+  if (failed) return false;
+  if ((c.space == CS_HSL || c.space == CS_HWB) && (c.none & 15) == 0) {
+    let legacy = c.none & LEGACY;
+    c = convert(c, CS_SRGB);
+    c.none = c.none | legacy;
+  }
+  if ((c.none & LEGACY) != 0) {
+    c.c0 = clampTo(c.c0, 0.0, 1.0);
+    c.c1 = clampTo(c.c1, 0.0, 1.0);
+    c.c2 = clampTo(c.c2, 0.0, 1.0);
+  }
+  outCol = c;
+  return true;
+}
+
+// Part i of the result: 0 to 2 the components, 3 alpha, 4 the space, 5 the missing components' bits (LEGACY for a
+// legacy sRGB color).
+export function outPart(i: i32): f64 {
+  if (i == 0) return outCol.c0;
+  if (i == 1) return outCol.c1;
+  if (i == 2) return outCol.c2;
+  if (i == 3) return outCol.alpha;
+  if (i == 4) return outCol.space as f64;
+  return outCol.none as f64;
+}
+
+// Converts a color into the result, missing components carried forward.
+export function convertOut(space: i32, c0: f64, c1: f64, c2: f64, alpha: f64, none: i32, dst: i32): void {
+  outCol = convertCarry(col(space, c0, c1, c2, alpha, none), dst);
+}

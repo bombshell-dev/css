@@ -15,7 +15,9 @@ import type { Decl } from './compile.ts';
 import type { Engine } from './engine.ts';
 import { R_CREC } from './engine.ts';
 import { serializeNumber } from './serialize.ts';
-import type { ColorValue, Value } from './values.ts';
+import type { ResolvedColor } from './color.ts';
+import { isColorValue, resolveColor, resolvedColorText } from './color.ts';
+import type { Value } from './values.ts';
 import { decodeValue, serializeColor, serializeValue } from './values.ts';
 
 /** What getComputedStyle needs from the document that owns the element. */
@@ -53,10 +55,46 @@ export function prepareEngine(engine: Engine): void {
 	props.set(engine, { names, inherited, initial });
 }
 
-/** The current color, for `currentcolor`. */
-function resolveColor(v: Value, color: ColorValue | null): Value {
-	if (v.kind === 'keyword' && v.name === 'currentcolor' && color) return color;
-	if (v.kind === 'list') return { ...v, items: v.items.map((i) => resolveColor(i, color)) };
+interface Context {
+	/** The used color scheme: 0 light, 1 dark. */
+	scheme: number;
+	/** A color value resolved and serialized (color.ts), null when it can't be resolved. */
+	colorText: (v: Value) => string | null;
+	/** Inside an image function, where named colors are keyword records. */
+	inImage?: boolean;
+}
+
+// Image functions whose arguments hold colors and images to resolve.
+const IMAGE_FUNCTIONS = /gradient$|^image$|^image-set$|cross-fade$/;
+
+/** v with its colors resolved (CSS Color 4 "resolving color values"), including those inside image functions. */
+function resolveColors(v: Value, c: Context): Value {
+	const inImage = c.inImage === true;
+	// Inside an image function a named color is a keyword record, resolved when it names a color.
+	if (isColorValue(v) || (inImage && v.kind === 'keyword')) {
+		const text = c.colorText(v);
+		if (text !== null) return { kind: 'unparsed', text };
+		// light-dark() of images (CSS Color 5 §8): the scheme's image, `none` as image(transparent).
+		if (v.kind === 'light-dark') {
+			const pick = c.scheme === 1 ? v.dark : v.light;
+			if (pick.kind === 'keyword' && pick.name === 'none') {
+				return { kind: 'unparsed', text: 'image(rgba(0, 0, 0, 0))' };
+			}
+			return resolveColors(pick, { ...c, inImage: true });
+		}
+		return v;
+	}
+	switch (v.kind) {
+		case 'func':
+			// light-dark() of images where the grammar is generic (image-set()) is a plain function record.
+			if (inImage && v.name === 'light-dark' && v.args.length === 2) {
+				return resolveColors({ kind: 'light-dark', light: v.args[0]!, dark: v.args[1]! }, c);
+			}
+			if (!IMAGE_FUNCTIONS.test(v.name)) return v;
+			return { ...v, args: v.args.map((a) => resolveColors(a, { ...c, inImage: true })) };
+		case 'list':
+			return { ...v, items: v.items.map((i) => resolveColors(i, c)) };
+	}
 	return v;
 }
 
@@ -80,7 +118,8 @@ class Computed {
 	readonly #engine: Engine;
 	readonly #host: ComputeHost;
 	readonly #props: Props;
-	readonly #color = new Map<number, ColorValue | null>();
+	readonly #color = new Map<number, ResolvedColor | null>();
+	readonly #scheme = new Map<number, number>();
 	readonly #values = new Map<number, (Value | null)[]>();
 
 	constructor(host: ComputeHost) {
@@ -101,16 +140,66 @@ class Computed {
 			: decodeValue(this.#engine, off, x.region(R_CREC) + x.cascadeRecordBody(rec));
 	}
 
-	/** node's computed color, for currentcolor. */
-	#colorOf(node: number): ColorValue | null {
+	/** node's computed font size in px, which the engine computed (16 above the root). */
+	#fontPx(node: number): number {
+		if (node < 0) return 16;
+		const v = this.#valuesOf(node)[this.#engine.propId('font-size')];
+		return v?.kind === 'num' ? v.value : 16;
+	}
+
+	#root(node: number): number {
+		let n = node;
+		for (let p = this.#host.parent(n); p >= 0; p = this.#host.parent(n)) n = p;
+		return n;
+	}
+
+	/** What resolving node's colors needs. */
+	#colorContext(node: number, current: ResolvedColor | null) {
+		return {
+			current,
+			scheme: this.#schemeOf(node),
+			em: this.#fontPx(node),
+			rem: this.#fontPx(this.#root(node)),
+		};
+	}
+
+	/** node's computed color, for currentcolor: its `color` resolved against the parent's. */
+	#colorOf(node: number): ResolvedColor | null {
 		const memo = this.#color.get(node);
 		if (memo !== undefined) return memo;
 		const p = this.#engine.propId('color');
 		const parent = this.#host.parent(node);
+		const parentColor = parent < 0 ? null : this.#colorOf(parent);
 		const v = this.#own(node, p) ?? (parent < 0 ? (this.#props.initial[p] ?? null) : null);
-		const color = v === null ? this.#colorOf(parent) : v.kind === 'color' ? v : null;
+		const color =
+			v === null
+				? parentColor
+				: resolveColor(this.#engine, v, this.#colorContext(node, parentColor), serializeValue);
 		this.#color.set(node, color);
 		return color;
+	}
+
+	/**
+	 * node's used color scheme (CSS Color Adjust 1): dark when its `color-scheme` lists dark and either not light or
+	 * the environment prefers dark.
+	 */
+	#schemeOf(node: number): number {
+		const memo = this.#scheme.get(node);
+		if (memo !== undefined) return memo;
+		const parent = this.#host.parent(node);
+		const v = this.#own(node, this.#engine.propId('color-scheme'));
+		let scheme = 0;
+		if (v === null) {
+			scheme = parent < 0 ? 0 : this.#schemeOf(parent);
+		} else {
+			const items = v.kind === 'list' ? v.items : [v];
+			const names = items.map((i) => (i.kind === 'keyword' ? i.name : ''));
+			const x = this.#engine.x;
+			const prefersDark = new DataView(x.memory.buffer).getInt32(x.env() + 24, true) === 1;
+			if (names.includes('dark') && (!names.includes('light') || prefersDark)) scheme = 1;
+		}
+		this.#scheme.set(node, scheme);
+		return scheme;
 	}
 
 	/** node's computed value of every longhand, by property id (null for properties without an initial value). */
@@ -120,13 +209,27 @@ class Computed {
 		const { names, inherited, initial } = this.#props;
 		const parent = this.#host.parent(node);
 		const parentValues = parent < 0 ? null : this.#valuesOf(parent);
+		const own: boolean[] = [];
 		const out = names.map((_, p) => {
 			if (p === 0 || !initial[p]) return null;
 			const v = this.#own(node, p);
 			if (v === null && inherited[p] && parentValues) return parentValues[p]!;
+			own[p] = true;
 			return v ?? initial[p]!;
 		});
 		this.#values.set(node, out);
+		// System colors and light-dark() compute to absolute colors against this element's scheme (CSS Color 4
+		// "resolving color values"), so children inherit the color, not the keyword. currentcolor stays: with no
+		// current color, a value that needs one doesn't resolve here.
+		const ctx = this.#colorContext(node, null);
+		const colorText = (c: Value) => {
+			const r = resolveColor(this.#engine, c, ctx, serializeValue);
+			return r ? resolvedColorText(r) : null;
+		};
+		for (let p = 1; p < out.length; p++) {
+			if (own[p] && names[p] !== 'color')
+				out[p] = resolveColors(out[p]!, { scheme: ctx.scheme, colorText });
+		}
 		return out;
 	}
 
@@ -137,14 +240,19 @@ class Computed {
 		const name = this.#props.names[p]!;
 		if (name === 'color') {
 			const c = this.#colorOf(node);
-			return c ? serializeColor(c, false) : '';
+			return c ? resolvedColorText(c) : '';
 		}
 		if (name === 'line-height' && v.kind === 'num' && v.unit === '') {
 			const fs = values[this.#engine.propId('font-size')];
 			if (fs?.kind === 'num') return `${serializeNumber(v.value * fs.value)}px`;
 		}
 		if (name === 'letter-spacing' && v.kind === 'num' && v.value === 0) return 'normal';
-		return computedText(resolveColor(v, this.#colorOf(node)));
+		const ctx = this.#colorContext(node, this.#colorOf(node));
+		const colorText = (c: Value) => {
+			const r = resolveColor(this.#engine, c, ctx, serializeValue);
+			return r ? resolvedColorText(r) : null;
+		};
+		return computedText(resolveColors(v, { scheme: ctx.scheme, colorText }));
 	}
 
 	decls(node: number): Decl[] {

@@ -1,5 +1,6 @@
 // Slice D's test helpers: the value probes, a decoder from R_VAL records to plain objects, and a serializer from
 // those to CSS text close to CSSOM's, for readable assertions.
+import { legacySrgb } from '../src/color-legacy.ts';
 import { atomText, input, probe, R_VAL } from './probe.ts';
 import type { Probe } from './probe.ts';
 
@@ -41,6 +42,7 @@ const SPACES = [
 	'rec2020',
 	'xyz-d50',
 	'xyz-d65',
+	'display-p3-linear',
 ];
 const OPS =
 	'calc sum negate product invert min max clamp round mod rem abs sign sin cos tan asin acos atan atan2 pow sqrt hypot log exp'.split(
@@ -67,8 +69,17 @@ export type Value =
 	| { kind: 'list'; sep: ' ' | ','; items: Value[] }
 	| { kind: 'func'; name: string; form: number; args: Value[] }
 	| { kind: 'math'; op: string; type: number; strategy: number; args: (Value | null)[] }
-	| { kind: 'mix'; space: string; hue: string; items: { color: Value; pct: number | null }[] }
+	| { kind: 'mix'; space: string; hue: string; items: { color: Value; pct: Value | null }[] }
 	| { kind: 'light-dark'; light: Value; dark: Value }
+	| {
+			kind: 'color-fn';
+			space: string;
+			form: number;
+			origin: Value | null;
+			channels: (Value | null)[];
+			alpha: Value | null;
+	  }
+	| { kind: 'contrast'; color: Value }
 	| { kind: 'delim'; char: string };
 
 const decoder = new TextDecoder();
@@ -83,6 +94,7 @@ export function decode(x: Probe, off: number, at?: { base: number; len: number }
 	const f = (o: number, b: number) => view.getFloat64(o + b, true);
 	const text = (o: number) =>
 		decoder.decode(new Uint8Array(x.memory.buffer, base + o + 8, w(o, 1)));
+	const kid = (o: number, i: number) => (w(o, 2 + i) < 0 ? null : go(w(o, 2 + i)));
 	const go = (o: number): Value => {
 		const h = w(o, 0);
 		const kind = h & 0xff;
@@ -149,14 +161,25 @@ export function decode(x: Probe, off: number, at?: { base: number; len: number }
 				return {
 					kind: 'mix',
 					space: SPACES[sub]!,
-					hue: HUES[flags]!,
-					items: Array.from({ length: w(o, 1) }, (_, i) => {
-						const pct = f(o, 8 + i * 16 + 8);
-						return { color: go(w(o, 2 + i * 4)), pct: Number.isNaN(pct) ? null : pct };
-					}),
+					hue: HUES[flags & 3]!,
+					items: Array.from({ length: w(o, 1) >> 1 }, (_, i) => ({
+						color: kid(o, i * 2)!,
+						pct: kid(o, i * 2 + 1),
+					})),
 				};
 			case 12:
-				return { kind: 'light-dark', light: go(w(o, 1)), dark: go(w(o, 2)) };
+				return { kind: 'light-dark', light: kid(o, 0)!, dark: kid(o, 1)! };
+			case 14:
+				return {
+					kind: 'color-fn',
+					space: SPACES[sub]!,
+					form: flags,
+					origin: kid(o, 0),
+					channels: [kid(o, 1), kid(o, 2), kid(o, 3)],
+					alpha: kid(o, 4),
+				};
+			case 15:
+				return { kind: 'contrast', color: kid(o, 0)! };
 			case 13:
 				return { kind: 'delim', char: String.fromCharCode(w(o, 1)) };
 		}
@@ -225,7 +248,8 @@ function color(v: Extract<Value, { kind: 'color' }>): string {
 	const alpha = n(3) ? ' / none' : v.alpha === 1 ? '' : ` / ${num(v.alpha)}`;
 	if (v.name) return v.name;
 	if (v.legacy) {
-		const rgb = `${byte(a)}, ${byte(b)}, ${byte(c)}`;
+		const [r, g, bl] = legacySrgb(v.space, v.channels);
+		const rgb = `${byte(r)}, ${byte(g)}, ${byte(bl)}`;
 		return v.alpha === 1 ? `rgb(${rgb})` : `rgba(${rgb}, ${num(v.alpha)})`;
 	}
 	const pct = v.space === 'hsl' || v.space === 'hwb' ? '%' : '';
@@ -278,28 +302,45 @@ export function css(v: Value | null): string {
 			return `${v.op}(${strategy}${args.join(', ')})`;
 		}
 		case 'mix': {
-			// Color 5's serialization: omitted percentages share what the given ones leave of 100%, and percentages
-			// that are all equal and sum to 100% are dropped. The default method, in oklab, is dropped.
-			const given = v.items.filter((i) => i.pct !== null);
-			const rest = Math.max(0, 100 - given.reduce((s, i) => s + i.pct!, 0));
-			const share = rest / (v.items.length - given.length);
-			let pcts = v.items.map((i) => i.pct ?? (given.length === 0 ? null : share));
-			const total = pcts.reduce((s: number, p) => s + (p ?? 0), 0);
-			if (
-				pcts.every((p) => p === null) ||
-				(pcts.every((p) => p === pcts[0]) && Math.abs(total - 100) < 1e-9)
-			) {
-				pcts = pcts.map(() => null);
-			}
 			const method =
-				v.space === 'oklab' && v.hue === 'shorter'
-					? ''
-					: `in ${v.space}${v.hue !== 'shorter' ? ` ${v.hue} hue` : ''}, `;
-			const items = v.items.map(
-				(i, k) => `${css(i.color)}${pcts[k] === null ? '' : ` ${num(pcts[k]!)}%`}`,
-			);
+				v.space === 'oklab' ? '' : `in ${v.space}${v.hue !== 'shorter' ? ` ${v.hue} hue` : ''}, `;
+			// Color 5 §9.1: omitted percentages share what the given ones leave of 100%; none are written when all
+			// are 100% / N, or all equal and above it. Math functions are unknown.
+			const n = v.items.length;
+			const lit = (p: Value | null) => (p?.kind === 'num' ? p.value : null);
+			const anyMath = v.items.some((i) => i.pct?.kind === 'math');
+			const given = v.items.map((i) => lit(i.pct)).filter((p) => p !== null);
+			const omitted = v.items.filter((i) => i.pct === null).length;
+			const share =
+				(100 -
+					Math.min(
+						100,
+						given.reduce((t, p) => t + p, 0),
+					)) /
+				omitted;
+			const eff = v.items.map((i) => (i.pct === null ? (anyMath ? null : share) : lit(i.pct)));
+			const drop =
+				eff.every((p) => p !== null) &&
+				(eff.every((p) => Math.abs(p! - 100 / n) <= 0.0000005) ||
+					eff.every((p) => p === eff[0] && p! > 100 / n));
+			const items = v.items.map((i) => {
+				if (drop) return css(i.color);
+				if (i.pct) return `${css(i.color)} ${css(i.pct)}`;
+				return anyMath ? css(i.color) : `${css(i.color)} ${num(share)}%`;
+			});
 			return `color-mix(${method}${items.join(', ')})`;
 		}
+		case 'color-fn': {
+			const from = v.origin ? `from ${css(v.origin)} ` : '';
+			const alpha = v.alpha ? ` / ${css(v.alpha)}` : '';
+			if (v.form & 2) return `alpha(${from.trimEnd()}${alpha})`;
+			const chans = v.channels.map((c) => (c ? css(c) : 'none')).join(' ');
+			if (v.form & 1) return `color(${from}${v.space} ${chans}${alpha})`;
+			const name = v.space === 'srgb' ? 'rgb' : v.space;
+			return `${name}(${from}${chans}${alpha})`;
+		}
+		case 'contrast':
+			return `contrast-color(${css(v.color)})`;
 		case 'light-dark':
 			return `light-dark(${css(v.light)}, ${css(v.dark)})`;
 		case 'delim':
