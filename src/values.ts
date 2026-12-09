@@ -1,6 +1,8 @@
 // Value records (engine/values.zena, engine/values-core.zena) as JavaScript values, and back to CSS text. A record is
 // read in place from a DataView; offsets are relative to the view's start (R_VAL, or a computed style record's body).
 import { legacySrgb } from './color-legacy.ts';
+import type { PreludePart } from './cssom/image.ts';
+import { GRADIENT, gradientText } from './cssom/image.ts';
 import { RecordError } from './errors.ts';
 
 /** A color space, as a `color()` function or color syntax names it. */
@@ -47,7 +49,11 @@ export type CssValue =
 			legacy: boolean;
 			name?: string;
 	  }
-	| { type: 'list'; separator: ' ' | ','; items: CssValue[] }
+	/**
+	 * A list. `role` marks a <position> (horizontal first, or block axis first for flow-relative keywords) and a
+	 * gradient's prelude (its components in grammar order).
+	 */
+	| { type: 'list'; separator: ' ' | ','; items: CssValue[]; role?: 'position' | 'prelude' }
 	/** A function, or a simple block when `name` is `''`. */
 	| { type: 'function'; name: string; open: '(' | '[' | '{'; args: CssValue[] }
 	/** A math function's tree (`calc`, `min`, `round`, ...). A `null` argument is `none`. */
@@ -163,12 +169,17 @@ export function decodeValue(from: ValueSource, offset: number): CssValue {
 				if (flags & 32) v.name = from.atom(w(o, 1));
 				return v;
 			}
-			case 8:
-				return {
+			case 8: {
+				const v: CssValue = {
 					type: 'list',
 					separator: sub === 1 ? ',' : ' ',
 					items: Array.from({ length: w(o, 1) }, (_, i) => go(w(o, 2 + i))),
 				};
+				// values-image.zena's LISTF_POSITION and LISTF_PRELUDE.
+				if (flags & 2) v.role = 'position';
+				else if (flags & 4) v.role = 'prelude';
+				return v;
+			}
 			case 9: {
 				const args = go(w(o, 2));
 				return {
@@ -348,6 +359,43 @@ function math(v: MathValue, top = true): string {
 	return `${v.op}(${rounding}${v.args.map(arg).join(', ')})`;
 }
 
+/** Whether a stop color is sRGB-interpolating (CSS Color 4 §12.1), which decides a gradient's default method. */
+function srgbInterpolating(v: CssValue): boolean {
+	if (v.type === 'color')
+		return v.legacy && v.channels.every((c) => c !== null) && v.alpha !== null;
+	if (v.type === 'keyword') return true;
+	if (v.type === 'light-dark') return srgbInterpolating(v.light) && srgbInterpolating(v.dark);
+	return false;
+}
+
+/** A gradient as CSS Images 4 serializes it, defaults omitted (cssom/image.ts). */
+function gradient(v: Extract<CssValue, { type: 'function' }>): string {
+	const first = v.args[0];
+	const prelude = first?.type === 'list' && first.role === 'prelude' ? first : null;
+	const stops = prelude ? v.args.slice(1) : v.args;
+	const parts = prelude?.items.map((p) => {
+		const part: PreludePart = { text: serializeValue(p) };
+		if (p.type === 'keyword') part.keyword = p.value;
+		if (
+			p.type === 'list' &&
+			p.role === 'position' &&
+			p.items.every((i) => i.type === 'keyword' && i.value === 'center')
+		)
+			part.center = true;
+		return part;
+	});
+	const srgb = stops.every((s) => {
+		const c = s.type === 'list' ? s.items[0]! : s;
+		return c.type === 'number' || c.type === 'math' || srgbInterpolating(c);
+	});
+	return gradientText({
+		name: v.name,
+		prelude: parts ?? null,
+		stops: stops.map(serializeValue),
+		srgb,
+	});
+}
+
 /** A value as CSS text, close to CSSOM's serialization. */
 export function serializeValue(v: CssValue): string {
 	switch (v.type) {
@@ -366,6 +414,7 @@ export function serializeValue(v: CssValue): string {
 		case 'list':
 			return v.items.map(serializeValue).join(v.separator === ',' ? ', ' : ' ');
 		case 'function': {
+			if (GRADIENT.test(v.name)) return gradient(v);
 			const close = { '(': ')', '[': ']', '{': '}' }[v.open];
 			return `${v.name}${v.open}${v.args.map(serializeValue).join(', ')}${close}`;
 		}

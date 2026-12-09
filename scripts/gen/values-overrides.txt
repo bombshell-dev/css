@@ -93,8 +93,6 @@ grid-row;initial;auto
 # Prose-defined: CSS UI 4's nav-* take an ID selector and a target name string.
 <id>;syntax;<hash-token>
 <target-name>;syntax;<string>
-# Prose-defined: Images 4's url-set is an image-set() of urls.
-<url-set>;syntax;<image-set()>
 
 # Keywords the specs exclude from a <custom-ident> in prose, which webref's grammars don't carry.
 # Grid 1: a grid line's name can't be span or auto.
@@ -177,7 +175,7 @@ display;syntax;<display-outside> || <display-inside> | <display-listitem> | <dis
 # <opentype-language-tag> is the engine's name for that string.
 font-language-override;syntax;normal | <opentype-language-tag>
 
-# Color 5 extends <image> with light-dark() of two images. <light-dark-image> is the engine's: it records the pair as
-# a V_LIGHT_DARK, as light-dark() colors are, so computed values pick by color-scheme. Browsers and WPT also take
-# WebKit's legacy -webkit-cross-fade(), which no spec defines.
-<image>;syntax;<url> | <image()> | <image-set()> | <cross-fade()> | <element()> | <gradient> | <light-dark-image> | -webkit-cross-fade( <image> , <image> , <percentage [0,100]> )
+# Images 3 makes scale-down alone mean contain scale-down, so the canonical form drops contain. <object-fit-value> is
+# the engine's (values-image.zena), which writes the canonical form. <image>, <url-set>, <position> and <bg-position>
+# are the engine's too (values.mjs's TYPES).
+object-fit;syntax;fill | none | <object-fit-value>
