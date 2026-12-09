@@ -24,18 +24,28 @@
 //   line keyword goes to text-decoration-line), container (`name / type`).
 // - background sets background-color from its last layer and resets every other background longhand: images,
 //   positions and the rest are not expanded.
-// - font: style, variant, weight and stretch before the size, `/ line-height`, then the family. A system font
+// - font: style, variant, weight and width before the size, `/ line-height`, then the family. A system font
 //   (`font: caption`) is dropped.
 // - transition: one layer per comma, each longhand a comma list (or one value for one layer).
-// - animation, grid, grid-template, list-style, outline and text-wrap are dropped.
+//
+// Every other shorthand expands as the property table says (values-props.txt's expansion field, from the specs'
+// longhands and grammars; scripts/gen/values.mjs's expansionKind):
+//
+// - `c` (list-style, outline, text-wrap, columns, ...): each longhand takes the components its own grammar matched
+//   in the shorthand's (values-grammar.zena's captured slots); the rest, reset-only longhands included, reset.
+// - `4` and `2`: as margin and margin-block above.
+// - `=`: every longhand takes the whole value.
+// - `-` (animation, grid, grid-template, mask, ...): only a CSS-wide keyword or a value pending substitution expands,
+//   into every longhand; any other value is dropped, and a substituted one is invalid at computed-value time.
 import { getU8, getI32, setI32, memMove } from './mem.zena';
-import { regBase, regLen, regClear, regPush, fail, ST_MEMORY } from './region.zena';
+import { regBase, regLen, regClear, regPush } from './region.zena';
 import { R_CDECL, IN_BASE } from './layout.zena';
-import { inbuf, inputFits } from './input.zena';
 import { fillTokens } from './tokens.zena';
 import { atomAddr, atomLen } from './atoms.zena';
-import { compileValue, initialValue, propCount, P_CUSTOM } from './values.zena';
-import { propAddr, propLen } from './values-grammar.zena';
+import { compileValue, initialValue, propCount, P_CUSTOM, ensureInput as ensureInputImpl } from './values.zena';
+import {
+  propAddr, propLen, propByName, propExpandKind, slotsOf, PART_NAME, PART_EXPANSION,
+} from './values-grammar.zena';
 import {
   V_NUM, V_KEYWORD, V_WIDE, V_UNPARSED, V_STRING, V_LIST, V_FUNC, V_MATH, V_DELIM, U_NONE, U_PERCENT, U_S,
   T_NUMBER, T_TIME, NUMF_INT, valKind, valSub, valFlags, valWord, valMark, valReset, putNum, push, stackTop, putList,
@@ -61,8 +71,10 @@ let SK_BG: i32 = 9;
 let SK_FONT: i32 = 10;
 let SK_TRANS: i32 = 11;
 let SK_CONTAINER: i32 = 12;
-let SK_DROP: i32 = 13;
 let SK_ALL: i32 = 14;
+let SK_SLOTS: i32 = 15;
+let SK_SAME: i32 = 16;
+let SK_WIDE: i32 = 17;
 
 let U_MS: i32 = 56;
 
@@ -100,8 +112,8 @@ function pidRange(s: String, from: i32, to: i32): i32 {
   let count = propCount();
   var id = 1;
   while (id < count) {
-    if (propLen(id, 0) == n) {
-      let p = propAddr(id, 0);
+    if (propLen(id, PART_NAME) == n) {
+      let p = propAddr(id, PART_NAME);
       var k = 0;
       while (k < n && getU8(p + k) == s.getByteAt(from + k)) k = k + 1;
       if (k == n) return id;
@@ -115,6 +127,20 @@ export function pidOf(s: String): i32 {
   return pidRange(s, 0, s.length);
 }
 
+function addLonghand(id: i32): void {
+  if (nlh == lh.length) {
+    let bigger = new FixedArray<i32>(lh.length * 2, 0);
+    var c = 0;
+    while (c < nlh) {
+      bigger[c] = lh[c];
+      c = c + 1;
+    }
+    lh = bigger;
+  }
+  lh[nlh] = id;
+  nlh = nlh + 1;
+}
+
 // Records shorthand name of kind k with the space-separated longhands.
 function def(k: i32, name: String, longhands: String): void {
   let id = pidOf(name);
@@ -126,17 +152,30 @@ function def(k: i32, name: String, longhands: String): void {
   while (i < n) {
     var j = i;
     while (j < n && longhands.getByteAt(j) != 32) j = j + 1;
-    if (nlh == lh.length) {
-      let bigger = new FixedArray<i32>(lh.length * 2, 0);
-      var c = 0;
-      while (c < nlh) {
-        bigger[c] = lh[c];
-        c = c + 1;
-      }
-      lh = bigger;
-    }
-    lh[nlh] = pidRange(longhands, i, j);
-    nlh = nlh + 1;
+    addLonghand(pidRange(longhands, i, j));
+    i = j + 1;
+  }
+  shCount[id] = nlh - shFirst[id];
+}
+
+// Records shorthand id as the property table's expansion says: a kind byte, then its longhands' names.
+function defFromTable(id: i32): void {
+  let c = propExpandKind(id);
+  var k = SK_WIDE;
+  if (c == 99) k = SK_SLOTS;
+  if (c == 52) k = SK_BOX4;
+  if (c == 50) k = SK_BOX2;
+  if (c == 61) k = SK_SAME;
+  shKind[id] = k;
+  shFirst[id] = nlh;
+  let p = propAddr(id, PART_EXPANSION);
+  let n = propLen(id, PART_EXPANSION);
+  var i = 2;
+  while (i < n) {
+    var j = i;
+    while (j < n && getU8(p + j) != 32) j = j + 1;
+    let l = propByName(p + i, j - i);
+    if (l > 0) addLonghand(l);
     i = j + 1;
   }
   shCount[id] = nlh - shFirst[id];
@@ -213,20 +252,19 @@ export function expandInit(): void {
     'background-color background-attachment background-clip background-image background-origin ' +
       'background-position background-repeat background-size',
   );
-  def(SK_FONT, 'font', 'font-style font-variant font-weight font-stretch font-size line-height font-family');
+  def(SK_FONT, 'font', 'font-style font-variant font-weight font-width font-size line-height font-family');
   def(
     SK_TRANS, 'transition',
     'transition-property transition-duration transition-timing-function transition-delay transition-behavior',
   );
   def(SK_CONTAINER, 'container', 'container-name container-type');
-  def(SK_DROP, 'animation', '');
-  def(SK_DROP, 'grid', '');
-  def(SK_DROP, 'grid-template', '');
-  def(SK_DROP, 'list-style', '');
-  def(SK_DROP, 'outline', '');
-  def(SK_DROP, 'text-wrap', '');
   P_ALL = pidOf('all');
   if (P_ALL >= 0) shKind[P_ALL] = SK_ALL;
+  var id = 1;
+  while (id < count) {
+    if (shKind[id] == 0 && propExpandKind(id) != 0) defFromTable(id);
+    id = id + 1;
+  }
   P_COLOR = pidOf('color');
   P_DIRECTION = pidOf('direction');
   P_UNICODE_BIDI = pidOf('unicode-bidi');
@@ -238,7 +276,7 @@ export function expandInit(): void {
   pBgColor = pidOf('background-color');
   pFontStyle = pidOf('font-style');
   pFontWeight = pidOf('font-weight');
-  pFontStretch = pidOf('font-stretch');
+  pFontStretch = pidOf('font-width');
   pFontSize = pidOf('font-size');
   pFontVariant = pidOf('font-variant');
   pEasing = pidOf('transition-timing-function');
@@ -263,10 +301,7 @@ export function longhandAt(prop: i32, i: i32): i32 {
 
 // Makes the input buffer hold n bytes. It moves the regions, so callers re-derive addresses after it.
 export function ensureInput(n: i32): void {
-  if (inputFits(n)) return;
-  var cap = 256;
-  while (cap < n) cap = cap * 2;
-  if (inbuf(cap) == 0) fail(ST_MEMORY);
+  ensureInputImpl(n);
 }
 
 // Whether longhand prop accepts keyword atom a on its own. Overwrites the input and the token buffer.
@@ -344,7 +379,6 @@ export function expandDecl(prop: i32, value: i32, name: i32): void {
     return;
   }
   let k = shKind[prop];
-  if (k == SK_DROP) return;
   if (k == SK_ALL) {
     var src = -1;
     if (valKind(value) == V_UNPARSED) src = prop;
@@ -370,7 +404,7 @@ export function expandDecl(prop: i32, value: i32, name: i32): void {
 export function expandPick(prop: i32, v: i32, longhand: i32): i32 {
   expandInit();
   let k = shKind[prop];
-  if (k == SK_DROP) return -2;
+  if (k == SK_WIDE) return -2;
   let mark = cdCount();
   expandValue(prop, v);
   var r = -2;
@@ -494,6 +528,14 @@ function expandValue(prop: i32, v: i32): void {
     expandFont(prop, v);
   } else if (k == SK_TRANS) {
     expandTransition(prop, v);
+  } else if (k == SK_SLOTS) {
+    expandSlots(prop, v);
+  } else if (k == SK_SAME) {
+    var i3 = 0;
+    while (i3 < shCount[prop]) {
+      emit(lh[shFirst[prop] + i3], v, -1, -1);
+      i3 = i3 + 1;
+    }
   } else if (k == SK_CONTAINER) {
     load(v);
     var slash = nit;
@@ -506,6 +548,25 @@ function expandValue(prop: i32, v: i32): void {
     var ctype = CDV_INITIAL;
     if (slash < nit) ctype = group(slash + 1, nit);
     emitRun(prop, name, ctype, -1, -1);
+  }
+}
+
+// Each longhand takes the piece its grammar matched (values-grammar.zena's slots), or resets.
+function expandSlots(prop: i32, v: i32): void {
+  let slots = slotsOf(v);
+  var count = 0;
+  if (slots >= 0) count = valWord(slots, 1);
+  var i = 0;
+  while (i < shCount[prop]) {
+    let l = lh[shFirst[prop] + i];
+    var piece = CDV_INITIAL;
+    var j = 0;
+    while (j < count) {
+      if (valWord(slots, 2 + j * 2) == l) piece = valWord(slots, 3 + j * 2);
+      j = j + 1;
+    }
+    emit(l, piece, -1, -1);
+    i = i + 1;
   }
 }
 

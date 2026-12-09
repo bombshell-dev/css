@@ -39,6 +39,27 @@ interface Props {
 const props = new WeakMap<Engine, Props>();
 
 /**
+ * Each element's last declarations, with the record bytes of it and its ancestors they were read from. Records are
+ * self-contained, so equal bytes mean equal computed values: reading one property after another (a loop over the
+ * style) reuses them instead of decoding every longhand again.
+ */
+/** The environment record's size (docs/contracts.md's memory map: ENV is [1536, 1600)). */
+const ENV_SIZE = 64;
+
+const memo = new WeakMap<Engine, Map<number, { key: Uint8Array[]; decls: Decl[] }>>();
+
+function sameBytes(a: Uint8Array[], b: Uint8Array[]): boolean {
+	if (a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i++) {
+		const p = a[i]!;
+		const q = b[i]!;
+		if (p.length !== q.length) return false;
+		for (let j = 0; j < p.length; j++) if (p[j] !== q[j]) return false;
+	}
+	return true;
+}
+
+/**
  * The engine's longhands. Inheritance stays the host's: an inherited property that inherits is absent from a record
  * and takes the parent's computed value.
  */
@@ -165,8 +186,8 @@ class Computed {
 
 	/** node's computed color, for currentcolor: its `color` resolved against the parent's. */
 	#colorOf(node: number): ResolvedColor | null {
-		const memo = this.#color.get(node);
-		if (memo !== undefined) return memo;
+		const known = this.#color.get(node);
+		if (known !== undefined) return known;
 		const p = this.#engine.propId('color');
 		const parent = this.#host.parent(node);
 		const parentColor = parent < 0 ? null : this.#colorOf(parent);
@@ -184,8 +205,8 @@ class Computed {
 	 * the environment prefers dark.
 	 */
 	#schemeOf(node: number): number {
-		const memo = this.#scheme.get(node);
-		if (memo !== undefined) return memo;
+		const known = this.#scheme.get(node);
+		if (known !== undefined) return known;
 		const parent = this.#host.parent(node);
 		const v = this.#own(node, this.#engine.propId('color-scheme'));
 		let scheme = 0;
@@ -204,8 +225,8 @@ class Computed {
 
 	/** node's computed value of every longhand, by property id (null for properties without an initial value). */
 	#valuesOf(node: number): (Value | null)[] {
-		const memo = this.#values.get(node);
-		if (memo) return memo;
+		const known = this.#values.get(node);
+		if (known) return known;
 		const { names, inherited, initial } = this.#props;
 		const parent = this.#host.parent(node);
 		const parentValues = parent < 0 ? null : this.#valuesOf(parent);
@@ -231,6 +252,28 @@ class Computed {
 				out[p] = resolveColors(out[p]!, { scheme: ctx.scheme, colorText });
 		}
 		return out;
+	}
+
+	/**
+	 * What node's resolved values depend on, as views of memory: the environment record (prefers-color-scheme), then
+	 * node's record and each ancestor's (color-scheme, color and font sizes come from them).
+	 */
+	#key(node: number): Uint8Array[] {
+		const x = this.#engine.x;
+		const key: Uint8Array[] = [new Uint8Array(x.memory.buffer, x.env(), ENV_SIZE)];
+		for (let n = node; n >= 0; n = this.#host.parent(n)) {
+			const rec = x.cascadeRecordOf(n);
+			if (rec < 0) key.push(new Uint8Array(0));
+			else
+				key.push(
+					new Uint8Array(
+						x.memory.buffer,
+						x.region(R_CREC) + x.cascadeRecordBody(rec),
+						x.cascadeRecordSize(rec),
+					),
+				);
+		}
+		return key;
 	}
 
 	/** The resolved value of longhand p as text, given node's computed values. */
@@ -259,6 +302,18 @@ class Computed {
 		const x = this.#engine.x;
 		this.#host.flush();
 		this.#engine.check('cascadeCompute', x.cascadeComputeProbe(node));
+		let byNode = memo.get(this.#engine);
+		if (!byNode) memo.set(this.#engine, (byNode = new Map()));
+		const key = this.#key(node);
+		const last = byNode.get(node);
+		if (last && sameBytes(last.key, key)) return last.decls;
+		const out = this.#decls(node);
+		byNode.set(node, { key: key.map((k) => k.slice()), decls: out });
+		return out;
+	}
+
+	#decls(node: number): Decl[] {
+		const x = this.#engine.x;
 		const { names } = this.#props;
 		const values = this.#valuesOf(node);
 		const out: Decl[] = [];

@@ -260,7 +260,8 @@ const CASES: [string, string, string | null][] = [
 	['transition-duration', '.5s, 200ms', '0.5s, 200ms'],
 	['transition-duration', '-1s', null],
 	['font-style', 'oblique 10deg', 'oblique 10deg'],
-	['font-style', 'oblique 0', 'oblique 0deg'],
+	// An angle takes a unitless zero only where its grammar says <zero> (CSS Values 4).
+	['font-style', 'oblique 0', null],
 	// calc() and friends.
 	['width', 'calc(100% - 2 * 1rem)', 'calc((100% + (-1 * (2 * 1rem))))'],
 	['width', 'calc(1px+2px)', null],
@@ -416,7 +417,7 @@ const CASES: [string, string, string | null][] = [
 	],
 	['transition-timing-function', 'steps(0)', null],
 	['transform', 'translate(10px, 20%) rotate(45deg)', 'translate(10px, 20%) rotate(45deg)'],
-	['grid-template-columns', 'repeat(2, minmax(0, 1fr)) [end]', 'repeat(2, minmax(0, 1fr)) [end]'],
+	['grid-template-columns', 'repeat(2, minmax(0, 1fr)) [end]', 'repeat(2, minmax(0px, 1fr)) [end]'],
 	['grid-area', '1 / span 2 / auto / foo', '1 / span 2 / auto / foo'],
 	['grid-row', 'span', null],
 	['width', 'fit-content(10px)', 'fit-content(10px)'],
@@ -491,13 +492,14 @@ describe('compileValue', () => {
 			args: [{ op: 'product', args: [{ kind: 'num', value: Math.E, constant: 'e' }, {}] }],
 		});
 		expect(compile(x, `width: 1foo`)).toBeNull();
-		expect(compile(x, `transform: scale(2) foo(1unknown)`)).toMatchObject({
+		expect(compile(x, `transform: scale(2) rotate(1turn)`)).toMatchObject({
 			kind: 'list',
 			items: [
-				{ kind: 'func', name: 'scale' },
-				{ kind: 'func', name: 'foo', args: [{ unit: 'unknown' }] },
+				{ kind: 'func', name: 'scale', args: [{ value: 2 }] },
+				{ kind: 'func', name: 'rotate', args: [{ unit: 'turn' }] },
 			],
 		});
+		expect(compile(x, `transform: scale(2) foo(1)`)).toBeNull();
 		expect(css(compile(x, `color: rgb(calc(1em / 1px) 0 0)`))).toBe(
 			'rgb(calc((1em * (1 / 1px))) 0 0)',
 		);
@@ -565,8 +567,9 @@ describe('declSupported', () => {
 
 describe('property table', () => {
 	it('is what scripts/gen/values.mjs writes', async () => {
-		const { generate, OUTPUT } = await import('../scripts/gen/values.mjs');
-		expect(readFileSync(OUTPUT, 'utf8')).toBe(generate());
+		const { generate } = await import('../scripts/gen/values.mjs');
+		for (const [url, text] of generate() as [URL, string][])
+			expect(readFileSync(url, 'utf8')).toBe(text);
 	});
 
 	const x = valueProbe();

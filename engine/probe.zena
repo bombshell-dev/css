@@ -33,7 +33,8 @@ import {
   riReset, riAdd, riCount, riComplex, riPayload, riCandidates, riMatches, riDeps, riDependsOnAttr,
 } from './ruleindex.zena';
 import {
-  propertyId, compileValue, parseNumber, declSupported, initialValue, propCount, propInherited, propName,
+  propertyId, compileValue, parseNumber, declSupported, initialValue, propCount, propInherited, propName, aliasCount,
+  aliasName, aliasTarget,
 } from './values.zena';
 import { flatten } from './flatten.zena';
 import {
@@ -289,6 +290,23 @@ export function probeInitial(p: i32): i32 {
   } catch (e) {
     -statusOf(e)
   };
+}
+
+// The legacy aliases: how many, alias i's name atom, and the property it names.
+export function probeAliasCount(): i32 {
+  return aliasCount();
+}
+
+export function probeAliasName(i: i32): i32 {
+  return try {
+    aliasName(i)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function probeAliasTarget(i: i32): i32 {
+  return aliasTarget(i);
 }
 
 // ---- Slice F: nesting expansion ----
