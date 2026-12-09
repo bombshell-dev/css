@@ -60,6 +60,14 @@ The rule index (G) reports which features any selector depends on.
   come later, measured with benchmarks.
 - A compiled stylesheet says whether any condition depends on the viewport, so a resize dirties nothing otherwise.
 
+### Output: the style IR
+
+Styling and layout are meant to end up in tty, the render layer. tty is C compiled to its own wasm module. H's
+computed styles are therefore an IR of packed, self-contained style records rather than JS objects. That IR is the
+seam that lets style ownership move between ui and tty: today ui's Build turns records into tty ops, later tty reads
+the records directly, and in the end tty takes CSS-shaped input itself. Records hold no pointers into this engine's
+memory, so a host can copy their bytes into tty's memory. The engine has no imports and can't share memory with tty.
+
 ## Wave 3
 
 `@keyframes`, `@layer` statements, container-query feedback from layout, and a size, speed and correctness
