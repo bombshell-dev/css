@@ -420,6 +420,46 @@ describe('attribute namespaces', () => {
 	});
 });
 
+describe('presentation attributes and rollback', () => {
+	/** An SVG `<rect fill=red>`, cascaded with the author sheet. */
+	function rect(css: string) {
+		const e = new CascadeEngine();
+		e.env({});
+		e.sheet('author', css);
+		const r = el('svg:rect', { fill: 'red' });
+		const { id } = e.load(doc(el('body', {}, r)));
+		e.full();
+		return (prop: string) => e.text(e.record(id.get(r)!), prop);
+	}
+
+	it('keeps the attribute below every author declaration', () => {
+		expect(rect('rect { fill: blue }')('fill')).toBe('blue');
+		expect(rect('')('fill')).toBe('red');
+	});
+
+	// CSS Cascade 5 §6.5: revert counts the hint as author origin, revert-layer as an origin of its own below it.
+	it('rolls revert back past the attribute, as part of the author origin', () => {
+		expect(rect('rect { fill: revert }')('fill')).toBe(null);
+		expect(rect('@layer { rect { fill: revert } }')('fill')).toBe(null);
+	});
+
+	it('rolls revert-layer back to the attribute, not past it', () => {
+		expect(rect('rect { fill: revert-layer }')('fill')).toBe('red');
+		expect(rect('@layer { rect { fill: revert-layer } }')('fill')).toBe('red');
+		expect(
+			rect('@layer a { rect { fill: blue } } @layer b { rect { fill: revert-layer } }')('fill'),
+		).toBe('blue');
+		expect(
+			rect('@layer a { rect { fill: blue } } @layer b { rect { fill: revert } }')('fill'),
+		).toBe(null);
+	});
+
+	it('rolls revert-rule back to the attribute', () => {
+		expect(rect('rect { fill: blue } rect { fill: revert-rule }')('fill')).toBe('blue');
+		expect(rect('rect { fill: revert-rule }')('fill')).toBe('red');
+	});
+});
+
 describe('inlined @import', () => {
 	it('puts an imported sheet where its @import stands, in its layer, after earlier @layer statements', () => {
 		const { p, text } = setup(`

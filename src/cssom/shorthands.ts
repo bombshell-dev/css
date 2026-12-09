@@ -12,7 +12,7 @@ import { sameLonghand, serializeShorthand } from './shorthand-serialize.ts';
 import type { Parts } from './shorthand-serialize.ts';
 import { decodeValue } from './values.ts';
 
-const WIDE = new Set(['initial', 'inherit', 'unset', 'revert', 'revert-layer']);
+const WIDE = new Set(['initial', 'inherit', 'unset', 'revert', 'revert-layer', 'revert-rule']);
 const SYSTEM_SET = new Set([
 	'font-style',
 	'font-weight',

@@ -51,7 +51,15 @@ const isIdent = (c: Token[] | undefined, ...names: string[]) =>
 const isFunction = (c: Token[] | undefined, name: string) =>
 	c !== undefined && c[0]!.kind === K.Function && c[0]!.value.toLowerCase() === name;
 
-const CSS_WIDE = ['initial', 'inherit', 'unset', 'revert', 'revert-layer', 'default'];
+const CSS_WIDE = [
+	'initial',
+	'inherit',
+	'unset',
+	'revert',
+	'revert-layer',
+	'revert-rule',
+	'default',
+];
 const GENERIC = [
 	'serif',
 	'sans-serif',

@@ -771,7 +771,7 @@ function isDot(i: i32): boolean {
 // Whether ident token i is a CSS-wide keyword, which a <layer-name> can't use.
 function cssWide(i: i32): boolean {
   return nameIs(i, 'initial') || nameIs(i, 'inherit') || nameIs(i, 'unset') || nameIs(i, 'revert') ||
-    nameIs(i, 'revert-layer');
+    nameIs(i, 'revert-layer') || nameIs(i, 'revert-rule');
 }
 
 // The layer an @layer block with prelude [first, end) opens inside layer parent: a new anonymous one for an empty

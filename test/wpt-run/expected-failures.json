@@ -124,44 +124,9 @@
 	"css/css-cascade/revert-layer-008.html": [
 		"'revert-layer' should revert font-size to 20px and trigger a smooth transition"
 	],
-	"css/css-cascade/revert-rule-basic.html": [
-		"A chain of revert-rule works",
-		"Cascade order determines the previous rule, not order of appearance",
-		"Reverting from style attribute reverts to regular rules",
-		"The revert-rule keyword rolls back to the previous rule"
-	],
-	"css/css-cascade/revert-rule-custom-property.html": [
-		"revert-rule in a custom property"
-	],
 	"css/css-cascade/revert-rule-cycle.tentative.html": [
 		"Cycle between revert-rule !important and revert-layer resolves to unset instead of lower layers",
 		"Multi-layer chain cycle with revert-rule !important resolves to unset instead of lower layers"
-	],
-	"css/css-cascade/revert-rule-important.html": [
-		"revert-rule in !important declaration reverts to later normal rule if the !important rule comes first"
-	],
-	"css/css-cascade/revert-rule-layer.html": [
-		"The revert-rule does not unconditionally cross layers",
-		"The revert-rule keyword can cross layers"
-	],
-	"css/css-cascade/revert-rule-revert-layer.html": [
-		"Combination of revert-layer and revert-rule",
-		"Combination of revert-rule and revert-layer",
-		"Combination revert-layer/revert-rule/revert-layer",
-		"Combination revert-rule/revert-layer/revert-rule",
-		"Combination revert-rule/revert-rule/revert-layer"
-	],
-	"css/css-cascade/revert-rule-shadow.html": [
-		"revert-rule chain across document rule and :host rule",
-		"revert-rule in ::part() rule falls back to earlier ::part() rule",
-		"revert-rule in document rule falls back to ::slotted rule",
-		"revert-rule in document rule falls back to :host rule",
-		"revert-rule in document rule falls back to the winning :host rule",
-		"revert-rule in higher-specificity ::part() rule falls back to lower-specificity ::part() rule",
-		"revert-rule in shadow-internal rule has no effect when ::part() rule wins",
-		"revert-rule in third ::part() rule falls back to second ::part() rule",
-		"revert-rule on host and ::part() rule on part are independent",
-		"revert-rule with no shadow fallback falls through to unset (inherited)"
 	],
 	"css/css-cascade/revert-val-003.html": [
 		"revert works with transitions"
@@ -1130,9 +1095,6 @@
 		"e.style['width'] = \"env(safe-area-inset-top() )\" should not set the property value",
 		"e.style['width'] = \"env(safe-area-inset-top(),)\" should not set the property value"
 	],
-	"css/css-env/env-revert-rule.html": [
-		"The revert-rule works in an env() fallback"
-	],
 	"css/css-env/indexed-env.tentative.html": [
 		"CSS Environment variable value \"env(test -1, green)\" must not successfully parse",
 		"CSS Environment variable value \"env(test 0.1, green)\" must not successfully parse",
@@ -1885,12 +1847,6 @@
 	"css/css-nesting/nested-declarations-matching.html": [
 		"Bare declartaion in nested grouping rule can match pseudo-element",
 		"Nested declarations rule has top-level specificity behavior"
-	],
-	"css/css-nesting/nesting-revert-rule.html": [
-		"The revert-rule keyword can revert from a CSSNestedDeclarationsRule",
-		"The revert-rule keyword can revert to a CSSNestedDeclarationsRule",
-		"The revert-rule keyword can revert to a nested rule",
-		"The revert-rule keyword can revert to scoped declarations"
 	],
 	"css/css-overflow/parsing/getComputedStyle-scroll-button.html": [
 		"Writing-mode vertical-rl LTR correctly maps logical directions to physical directions",
@@ -2880,9 +2836,6 @@
 	],
 	"css/css-values/attr-pseudo-element-originating.html": [
 		"WPT harness completion"
-	],
-	"css/css-values/attr-revert-rule.html": [
-		"The revert-rule works in an attr() fallback"
 	],
 	"css/css-values/attr-security-animation.html": [
 		"Keyframe value with attr() on registered <number> preserves attr taint",
@@ -5906,10 +5859,6 @@
 		"CSS Values and Units Test: CSS inline if() function 168",
 		"CSS Values and Units Test: CSS inline if() function 169"
 	],
-	"css/css-values/if-function-revert-rule.html": [
-		"The revert-rule works as a branch in if()",
-		"The revert-rule works as a branch in if(), earlier return"
-	],
 	"css/css-values/if-supports-quirks.html": [
 		"WPT harness completion"
 	],
@@ -6651,15 +6600,6 @@
 		"100svi computes to 100px with vertical writing-mode",
 		"100vb computes to 200px with vertical writing-mode",
 		"100vi computes to 100px with vertical writing-mode"
-	],
-	"css/css-variables/revert-rule-in-fallback.html": [
-		"var(--unknown, revert-rule) in custom property",
-		"var(--unknown, revert-rule) in longhand",
-		"var(--unknown, revert-rule) in shorthand",
-		"var(--unknown, revert-rule) in shorthand observed via longhand"
-	],
-	"css/css-variables/revert-rule-to-var.html": [
-		"Using revert-rule to revert to a value containing var()"
 	],
 	"css/css-variables/test_variable_legal_values.html": [
 		"WPT harness completion"

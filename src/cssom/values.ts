@@ -24,7 +24,7 @@ const OPS =
 	'calc sum negate product invert min max clamp round mod rem abs sign sin cos tan asin acos atan atan2 pow sqrt hypot log exp progress calc-mix random sibling-index sibling-count calc-size size random-key'.split(
 		' ',
 	);
-const WIDE = ['initial', 'inherit', 'unset', 'revert', 'revert-layer'];
+const WIDE = ['initial', 'inherit', 'unset', 'revert', 'revert-layer', 'revert-rule'];
 const CONSTS = ['', 'e', 'pi', 'infinity', '-infinity', 'NaN'];
 const ROUNDING = ['nearest', 'up', 'down', 'to-zero'];
 

@@ -236,7 +236,15 @@ export function layerName(tokens: Token[]): string | null {
 			if (x.kind !== K.Ident) return null;
 			const v = x.value.toLowerCase();
 			if (
-				['initial', 'inherit', 'unset', 'revert', 'revert-layer', 'default'].includes(v) &&
+				[
+					'initial',
+					'inherit',
+					'unset',
+					'revert',
+					'revert-layer',
+					'revert-rule',
+					'default',
+				].includes(v) &&
 				t.length === 1
 			)
 				return null;

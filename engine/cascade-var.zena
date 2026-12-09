@@ -52,14 +52,14 @@ import { memMove } from './mem.zena';
 import { atom, atomFind, atomCount, atomAddr, atomLen } from './atoms.zena';
 import { fillTokens, tokKind, tokStart, tokEnd } from './tokens.zena';
 import { K_NUMBER, K_WHITESPACE, K_EOF } from './tokenizer.zena';
-import { P_CUSTOM, W_INITIAL, W_INHERIT, W_UNSET, W_REVERT, W_REVERT_LAYER } from './values.zena';
+import { P_CUSTOM, W_INITIAL, W_INHERIT, W_UNSET, W_REVERT, W_REVERT_LAYER, W_REVERT_RULE } from './values.zena';
 import {
   V_WIDE, V_UNPARSED, T_NUMBER, T_LENGTH, valKind, valSub, valWord, valMark, valReset, wordIndex,
 } from './values-core.zena';
 import { UNITS } from './values-data.zena';
 import { attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen, qOf } from './source.zena';
 import { recCustomFind, recCustomValue, recCustomCount, recCustomName, recBody } from './cascade-record.zena';
-import { listCount, listEntry, listKey, listOrigin, KEY_INLINE } from './cascade-order.zena';
+import { listCount, listEntry, listKey, listOrigin, listRule, KEY_INLINE } from './cascade-order.zena';
 import { cdProp, cdValue, cdName, ensureInput } from './cascade-expand.zena';
 import { O_UA } from './cascade-sheets.zena';
 import {
@@ -335,12 +335,15 @@ function computeCustom(s: i32): void {
   var exLo = new FixedArray<i32>(4, 0);
   var exHi = new FixedArray<i32>(4, 0);
   var nex = 0;
+  var exRules = new FixedArray<i32>(4, 0);
+  var nExRules = 0;
   let n = listCount();
   var i = 0;
   while (i < n) {
     let e = listEntry(i);
     let key = listKey(i);
-    if (cdProp(e) == P_CUSTOM && cdName(e) == a && listOrigin(i) < revOrigin && !excluded(exLo, exHi, nex, key)) {
+    if (cdProp(e) == P_CUSTOM && cdName(e) == a && listOrigin(i) < revOrigin && !excluded(exLo, exHi, nex, key) &&
+      !excludedRule(exRules, nExRules, listRule(i))) {
       let v = cdValue(e);
       var w = -1;
       if (valKind(v) == V_WIDE) {
@@ -413,6 +416,10 @@ function computeCustom(s: i32): void {
           exHi[nex] = revertLayerHigh2(key);
           nex = nex + 1;
         }
+      } else if (w == W_REVERT_RULE) {
+        if (nExRules == exRules.length) exRules = grown(exRules, nExRules);
+        exRules[nExRules] = listRule(i);
+        nExRules = nExRules + 1;
       }
     }
     i = i + 1;
@@ -452,6 +459,15 @@ function registered(a: i32, r: i32, reg: i32, off: i32, n: i32, start: i32): voi
   }
   if (wasTainted) taint(R_CSCR, start, regLen(R_CSCR));
   keep(start);
+}
+
+function excludedRule(rules: FixedArray<i32>, n: i32, rule: i32): boolean {
+  var i = 0;
+  while (i < n) {
+    if (rules[i] == rule) return true;
+    i = i + 1;
+  }
+  return false;
 }
 
 function excluded(lo: FixedArray<i32>, hi: FixedArray<i32>, n: i32, key: i32): boolean {
@@ -2027,7 +2043,7 @@ function styleFeature(reg: i32, a: i32, b: i32): i32 {
   if (queryRec >= 0) ve = importantEnd(reg, va, y);
   let w = wordAt(reg, va, y);
   if (w > va && skipSpace(reg, w, y) == y) {
-    if (spells(reg, va, w, 'revert') || spells(reg, va, w, 'revert-layer')) return KF;
+    if (spells(reg, va, w, 'revert') || spells(reg, va, w, 'revert-layer') || spells(reg, va, w, 'revert-rule')) return KF;
     var wide = -1;
     if (spells(reg, va, w, 'initial')) wide = W_INITIAL;
     if (spells(reg, va, w, 'inherit')) wide = W_INHERIT;
@@ -2355,6 +2371,7 @@ function wideText(a: i32, b: i32): i32 {
   if (spells(R_CSCR, x, y, 'unset')) return W_UNSET;
   if (spells(R_CSCR, x, y, 'revert')) return W_REVERT;
   if (spells(R_CSCR, x, y, 'revert-layer')) return W_REVERT_LAYER;
+  if (spells(R_CSCR, x, y, 'revert-rule')) return W_REVERT_RULE;
   return -1;
 }
 

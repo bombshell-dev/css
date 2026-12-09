@@ -37,8 +37,15 @@ import {
 } from './cascade-sheets.zena';
 import { expandDecl, ensureInput, cdCount } from './cascade-expand.zena';
 
+// The pseudo rule records of the style attribute and of a presentation hint.
+export let RULE_STYLE: i32 = -2;
+export let RULE_HINT: i32 = -3;
+
 // The style attribute's flag in a key: above every layer of its origin and importance.
 export let KEY_INLINE: i32 = 1 << 17;
+
+// A presentation hint's flag in a key.
+let KEY_HINT: i32 = 1 << 16;
 
 // Candidates.
 var kHi: FixedArray<i32> = new FixedArray<i32>(64, 0);
@@ -49,12 +56,14 @@ var kOrder: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var kFirst: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var kCount: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var kOrigin: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var kRule: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var nk: i32 = 0;
 
 // The list.
 var lEnt: FixedArray<i32> = new FixedArray<i32>(256, 0);
 var lKey: FixedArray<i32> = new FixedArray<i32>(256, 0);
 var lOrig: FixedArray<i32> = new FixedArray<i32>(256, 0);
+var lRule: FixedArray<i32> = new FixedArray<i32>(256, 0);
 var nl: i32 = 0;
 
 function grown(a: FixedArray<i32>, n: i32): FixedArray<i32> {
@@ -71,7 +80,8 @@ function grown(a: FixedArray<i32>, n: i32): FixedArray<i32> {
 }
 
 // ctx ranks the candidate's tree context (higher wins); prox is its scope proximity (lower wins).
-function candidate(hi: i32, ctx: i32, spec: i32, prox: i32, order: i32, first: i32, count: i32, origin: i32): void {
+function candidate(hi: i32, ctx: i32, spec: i32, prox: i32, order: i32, first: i32, count: i32, origin: i32,
+  rule: i32): void {
   if (count == 0) return;
   kHi = grown(kHi, nk);
   kCtx = grown(kCtx, nk);
@@ -81,6 +91,7 @@ function candidate(hi: i32, ctx: i32, spec: i32, prox: i32, order: i32, first: i
   kFirst = grown(kFirst, nk);
   kCount = grown(kCount, nk);
   kOrigin = grown(kOrigin, nk);
+  kRule = grown(kRule, nk);
   kHi[nk] = hi;
   kCtx[nk] = ctx;
   kSpec[nk] = spec;
@@ -89,6 +100,7 @@ function candidate(hi: i32, ctx: i32, spec: i32, prox: i32, order: i32, first: i
   kFirst[nk] = first;
   kCount[nk] = count;
   kOrigin[nk] = origin;
+  kRule[nk] = rule;
   nk = nk + 1;
 }
 
@@ -96,8 +108,10 @@ function candidate(hi: i32, ctx: i32, spec: i32, prox: i32, order: i32, first: i
 function addRule(rule: i32, spec: i32, prox: i32, rank: i32): void {
   let o = ruleOrigin(rule);
   let ord = ruleOrder(rule);
-  candidate(ruleNormalKey(rule), 0 - rank, spec, prox, ord, ruleNormalFirst(rule), ruleNormalCount(rule), o);
-  candidate(ruleImportantKey(rule), rank, spec, prox, ord, ruleImportantFirst(rule), ruleImportantCount(rule), o);
+  candidate(ruleNormalKey(rule), 0 - rank, spec, prox, ord, ruleNormalFirst(rule), ruleNormalCount(rule), o,
+    rule);
+  candidate(ruleImportantKey(rule), rank, spec, prox, ord, ruleImportantFirst(rule), ruleImportantCount(rule), o,
+    rule);
 }
 
 // Whether candidate a goes before (wins over) candidate b. A key's bits from 18 are its origin and importance. Scope
@@ -229,9 +243,11 @@ export function orderFinish(el: i32, pe: i32): void {
       lEnt = grown(lEnt, nl);
       lKey = grown(lKey, nl);
       lOrig = grown(lOrig, nl);
+      lRule = grown(lRule, nl);
       lEnt[nl] = e2;
       lKey[nl] = kHi[k];
       lOrig[nl] = kOrigin[k];
+      lRule[nl] = kRule[k];
       nl = nl + 1;
       e2 = e2 - 1;
     }
@@ -254,6 +270,12 @@ export function listKey(i: i32): i32 {
 
 export function listOrigin(i: i32): i32 {
   return lOrig[i];
+}
+
+// List item i's rule record, or RULE_STYLE or RULE_HINT: what revert-rule removes from the cascade (CSS Cascade 5
+// §7.3.6), the rule's normal and important declarations both.
+export function listRule(i: i32): i32 {
+  return lRule[i];
 }
 
 // ---- The style attribute ----
@@ -407,11 +429,12 @@ function declsFromInput(len: i32, hint: boolean): void {
     var hi = (O_AUTHOR << 18) | KEY_INLINE;
     if (pass == 1) hi = ((5 - O_AUTHOR) << 18) | KEY_INLINE;
     if (hint) {
-      // Below every author declaration, whatever its tree context.
-      candidate(O_AUTHOR << 18, 0 - 0x40000000, 0, PROX_NONE, 0, first, cdCount() - first, O_AUTHOR);
+      // Below every author declaration, whatever its tree context. Its own revert-layer group (§6.5: an origin of
+      // its own for revert-layer, part of the author origin for revert): bit 16 is no layer's rank.
+      candidate((O_AUTHOR << 18) | KEY_HINT, 0 - 0x40000000, 0, PROX_NONE, 0, first, cdCount() - first, O_AUTHOR, RULE_HINT);
     } else {
       // The style attribute is in the element's own tree: context 0.
-      candidate(hi, 0, 0, PROX_NONE, 0x7fffffff, first, cdCount() - first, O_AUTHOR);
+      candidate(hi, 0, 0, PROX_NONE, 0x7fffffff, first, cdCount() - first, O_AUTHOR, RULE_STYLE);
     }
     pass = pass + 1;
   }

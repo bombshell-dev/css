@@ -1284,7 +1284,7 @@ function delimAt(i: i32, b: i32, c: i32): boolean {
 // Whether ident token i is excluded from <custom-ident>: a CSS-wide keyword or `default` (CSS Values 4 §4.2).
 function notCustomIdent(i: i32): boolean {
   return valueIs(i, 'initial') || valueIs(i, 'inherit') || valueIs(i, 'unset') || valueIs(i, 'revert') ||
-    valueIs(i, 'revert-layer') || valueIs(i, 'default');
+    valueIs(i, 'revert-layer') || valueIs(i, 'revert-rule') || valueIs(i, 'default');
 }
 
 // A view transition pseudo-element's argument (CSS View Transitions 2 §3.3): `*` or a <custom-ident>, then

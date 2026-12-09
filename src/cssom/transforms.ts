@@ -195,6 +195,7 @@ const RESERVED_NAMES = new Set([
 	'unset',
 	'revert',
 	'revert-layer',
+	'revert-rule',
 	'default',
 ]);
 

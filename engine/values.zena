@@ -9,7 +9,7 @@
 //                          U_OTHER, the constant for NUMF_CONST; f64 at byte 8. Flags NUMF_INT, NUMF_CONST.
 //   V_KEYWORD     8 bytes  word 1: the keyword's atom, lowercased (exact for <custom-ident>, and for a hash that
 //                          isn't a color, which has sub 1).
-//   V_WIDE        8 bytes  sub: W_* (initial, inherit, unset, revert, revert-layer); word 1: its atom.
+//   V_WIDE        8 bytes  sub: W_* (initial, inherit, unset, revert, revert-layer, revert-rule); word 1: its atom.
 //   V_STRING, V_URL, V_UNPARSED   word 1: byte length n; the bytes from byte 8. V_UNPARSED is the source text of a
 //                          value holding var(), env() or attr(), and of every custom property's value.
 //   V_COLOR      40 bytes  values-color.zena documents it, and V_CFN, V_MIX, V_LIGHT_DARK and V_CONTRAST.
@@ -55,6 +55,7 @@ export let W_INHERIT: i32 = 1;
 export let W_UNSET: i32 = 2;
 export let W_REVERT: i32 = 3;
 export let W_REVERT_LAYER: i32 = 4;
+export let W_REVERT_RULE: i32 = 5;
 
 // Atom id + 1 to property id + 1 (0 not looked up yet, -1 not a property), filled as names are looked up.
 var cache: FixedArray<i32> = new FixedArray<i32>(256, 0);

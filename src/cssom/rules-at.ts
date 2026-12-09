@@ -939,6 +939,7 @@ const RESERVED_NAMES = new Set([
 	'unset',
 	'revert',
 	'revert-layer',
+	'revert-rule',
 	'default',
 	'none',
 ]);
@@ -1068,7 +1069,16 @@ const VIEW_TRANSITION: Readonly<Record<string, Grammar>> = {
 		if (cs.length === 0 || !cs.every((c) => c.length === 1 && c[0]!.kind === K.Ident)) return null;
 		const names = cs.map((c) => c[0]!.value);
 		if (names.length === 1 && names[0]!.toLowerCase() === 'none') return 'none';
-		const reserved = ['none', 'initial', 'inherit', 'unset', 'revert', 'revert-layer', 'default'];
+		const reserved = [
+			'none',
+			'initial',
+			'inherit',
+			'unset',
+			'revert',
+			'revert-layer',
+			'revert-rule',
+			'default',
+		];
 		if (names.some((n) => reserved.includes(n.toLowerCase()) || n.toLowerCase().startsWith('-ua-')))
 			return null;
 		return names.map(serializeIdent).join(' ');
