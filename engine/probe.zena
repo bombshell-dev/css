@@ -21,7 +21,7 @@ import {
   envDefaults, containerContext, containerUnits, containerNeeds,
 } from './conditions.zena';
 import {
-  storeReset, setQuirks, createElement, setElementNs, createText, createComment, createPI, createDoctype,
+  storeReset, setQuirks, setXml, xmlMode, createElement, setElementNs, createText, createComment, createPI, createDoctype,
   createFragment, templateContents, insertAt, remove, moveChildren, release, setAttribute, addAttribute,
   setAttributeNs, removeAttribute, removeAttributeNs, setData, appendData, setState, markDirty, clearDirty,
   storeCompact, nodeCount, liveCount, isLive, quirksMode, stringWaste, attrRecordWaste, parentOf, firstChild,
@@ -393,6 +393,15 @@ export function storeResetProbe(rootKind: i32): i32 {
   };
 }
 
+export function storeXml(on: i32): i32 {
+  return try {
+    setXml(on);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
 export function storeQuirks(mode: i32): i32 {
   return try {
     setQuirks(mode);
@@ -661,6 +670,10 @@ export function nodeLive(): i32 {
 
 export function storeQuirksMode(): i32 {
   return quirksMode();
+}
+
+export function storeXmlMode(): i32 {
+  return xmlMode();
 }
 
 export function storeStringWaste(): i32 {

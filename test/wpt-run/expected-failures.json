@@ -535,9 +535,6 @@
 		"Back to matching 300px and column-span:all",
 		"Reducing #multicol width means #spanner no longer gets column-span:all"
 	],
-	"css/css-conditional/container-queries/comma-separated-invalidation.html": [
-		"Second @container rule matches after container-type change"
-	],
 	"css/css-conditional/container-queries/container-for-shadow-dom.html": [
 		"WPT harness completion"
 	],
@@ -581,13 +578,6 @@
 	"css/css-conditional/container-queries/container-units-in-at-container.html": [
 		"cqb unit resolves against appropriate container (vertical writing-mode on container)",
 		"cqi unit resolves against appropriate container (vertical writing-mode on container)"
-	],
-	"css/css-conditional/container-queries/container-units-ineligible-container.html": [
-		"display: contents",
-		"display: inline",
-		"display: none",
-		"display: table",
-		"display: table-cell"
 	],
 	"css/css-conditional/container-queries/container-units-selection.html": [
 		"Units respond to the writing-mode of the element"
@@ -654,12 +644,6 @@
 	"css/css-conditional/container-queries/idlharness.html": [
 		"WPT harness completion"
 	],
-	"css/css-conditional/container-queries/iframe-in-container-invalidation.html": [
-		"@container-dependent elements respond to size changes of an @container-dependent iframe"
-	],
-	"css/css-conditional/container-queries/iframe-invalidation.html": [
-		"@container-dependent elements respond to iframe size changes"
-	],
 	"css/css-conditional/container-queries/inline-size-and-min-width.html": [
 		"min-width of inline-size container affects container size"
 	],
@@ -671,9 +655,6 @@
 	],
 	"css/css-conditional/container-queries/layout-dependent-focus.html": [
 		"Verify that onblur is called on hidden input"
-	],
-	"css/css-conditional/container-queries/multiple-style-containers-comma-separated-queries.html": [
-		"Match the #combined container for --foo:qux which is also a size container"
 	],
 	"css/css-conditional/container-queries/nested-query-containers.html": [
 		"test1 - inline - 0b000",
@@ -730,14 +711,6 @@
 	"css/css-conditional/container-queries/pseudo-elements-003.html": [
 		"Originating element container for ::backdrop"
 	],
-	"css/css-conditional/container-queries/pseudo-elements-004.html": [
-		"Color for ::after depending on container",
-		"Color for ::backdrop depending on container",
-		"Color for ::before depending on container",
-		"Color for ::first-letter depending on container",
-		"Color for ::first-line depending on container",
-		"Color for ::marker depending on container"
-	],
 	"css/css-conditional/container-queries/pseudo-elements-006.html": [
 		"Originating element container for ::after",
 		"Originating element container for ::backdrop",
@@ -781,9 +754,6 @@
 		"lch() hues are powerless when the chroma is within the epsilon of 0.0015",
 		"oklch() hues are powerless when the chroma is exactly the epsilon of 0.000004",
 		"oklch() hues are powerless when the chroma is zero"
-	],
-	"css/css-conditional/container-queries/reattach-container-with-dirty-child.html": [
-		"Initially wider than 200px"
 	],
 	"css/css-conditional/container-queries/registered-color-style-queries.html": [
 		"Registered color with dark color-scheme and light-dark()",
@@ -907,8 +877,7 @@
 		"scroll-state(scrolled) after scrolling top"
 	],
 	"css/css-conditional/container-queries/scroll-state/scroll-state-scrolled-pu-pd-scroll.html": [
-		"PageUp key scroll",
-		"PageUp key shouldn't scroll when scroller is already on top"
+		"PageUp key scroll"
 	],
 	"css/css-conditional/container-queries/scroll-state/scroll-state-scrolled-spacebar-scroll.html": [
 		"Spacebar scroll"
@@ -1002,19 +971,12 @@
 	"css/css-conditional/container-queries/size-container-auto-height.html": [
 		"auto height size container matches zero height query"
 	],
-	"css/css-conditional/container-queries/size-container-no-principal-box.html": [
-		"(min-width: 0) can match a container with a principal box",
-		"not (max-width: 0) can match a container with a principal box"
-	],
 	"css/css-conditional/container-queries/size-query-with-var.html": [
 		"Matching --match-registered",
 		"Matching --match-registered-number-zero",
 		"Matching --match-unknown-fallback",
 		"Matching --match-unregistered",
 		"Matching --match-unregistered-number-zero"
-	],
-	"css/css-conditional/container-queries/style-change-in-container.html": [
-		"Basic test for container query evaluation stability"
 	],
 	"css/css-conditional/container-queries/style-container-for-shadow-dom.html": [
 		"WPT harness completion"
@@ -1056,11 +1018,6 @@
 	"css/css-conditional/js/CSS-supports-L5.html": [
 		"font-format() function accepts a known format",
 		"font-tech() function accepts a known technology"
-	],
-	"css/css-conditional/js/CSS-supports-details-content-pseudo-parsing.html": [
-		"selector() function accepts ::details-content followed by ::before",
-		"selector() function accepts ::details-content followed by ::first-line",
-		"selector() function accepts ::details-content followed by :lang()"
 	],
 	"css/css-conditional/js/supports-conditionText.html": [
 		"conditionText getter for @supports (color : red) or ( color:blue )"
@@ -2944,10 +2901,6 @@
 		"WPT harness completion"
 	],
 	"css/css-shadow/part/invalidation-complex-selector.html": [
-		"WPT harness completion"
-	],
-	"css/css-shadow/part/invalidation-part-pseudo.html": [
-		"Invalidation of nested part on hover",
 		"WPT harness completion"
 	],
 	"css/css-shadow/part/multiple-parts.html": [
@@ -5972,7 +5925,9 @@
 	],
 	"css/css-values/calc-size/calc-size-table.html": [
 		"shrink-to-fit parent of a table with width: calc-size(max-content, 90px) — calculation never mentions size",
+		"shrink-to-fit parent of a table with width: calc-size(max-content, size * 2)",
 		"shrink-to-fit parent of a table with width: calc-size(max-content, size + 25px)",
+		"shrink-to-fit parent of a table with width: calc-size(max-content, size)",
 		"shrink-to-fit parent of a table with width: calc-size(min-content, size + 25px)"
 	],
 	"css/css-values/calc-size/calc-size-typed-om.html": [
@@ -6664,6 +6619,9 @@
 		"Property font-variation-settings value '\"xhgt\" calc(1em / 1px)'",
 		"Property font-width value 'calc(1em / 1px * 1%)'"
 	],
+	"css/css-values/viewport-relative-lengths-scaled-viewport.html": [
+		"viewport relative units in scaled viewport"
+	],
 	"css/css-values/viewport-units-compute.html": [
 		"calc(1dvw + 10%) computes to 12px"
 	],
@@ -6755,6 +6713,9 @@
 		"calc(1dvw + 1dvw) computes to 3.6875px",
 		"max(1svw, 1svh) computes to 1.84375px",
 		"min(1lvw, 1lvh) computes to 0.84375px"
+	],
+	"css/css-values/viewport-units-scrollbars-root-properties-001.html": [
+		"vw has had the overflow-y scrollbar width removed"
 	],
 	"css/css-values/viewport-units-writing-mode.html": [
 		"100dvb computes to 200px with vertical writing-mode",
@@ -7311,323 +7272,23 @@
 		"e.style['offset-path'] = \"path(evenodd, \\\"M 0 0 H 100\\\")\" should not set the property value",
 		"e.style['offset-path'] = \"path(nonzero, \\\"M 0 0 H 100\\\")\" should not set the property value"
 	],
-	"css/selectors/active-after-relayouts.html": [
-		":active pseudo-class works properly when triggering a layout that changes the target's position"
-	],
-	"css/selectors/active-display-none-001.html": [
-		":active on ancestor with display:none does not prevent click from bubbling"
-	],
-	"css/selectors/active-inside-link.html": [
-		"WPT harness completion",
-		"element clicked inside a link matches :active"
-	],
-	"css/selectors/active-observable.html": [
-		":active applies on press and clears on release with preventDefault() on mousedown",
-		":active applies on press and clears on release with preventDefault() on pointerdown",
-		":active is cleared on release even when mouseup listener calls preventDefault()",
-		":active is cleared on release even when pointerup listener calls preventDefault()",
-		":active is set while held and cleared after the pointer is released",
-		":active persists while the held pointer moves within the target",
-		"Ancestor of clicked element matches :active within mousedown listener",
-		"Ancestor of clicked element matches :active within pointerdown listener",
-		"Clicked element matches :active within its mousedown listener",
-		"Clicked element matches :active within its pointerdown listener",
-		"Clicked element no longer matches :active within its click listener",
-		"Clicked element no longer matches :active within its mouseup listener",
-		"Clicked element no longer matches :active within its pointerup listener",
-		"Non-primary (middle) button press activates :active",
-		"Non-primary (right) button press activates :active",
-		"Text node press target activates its parent element (mousedown)",
-		"Text node press target activates its parent element (pointerdown)",
-		"WPT harness completion"
-	],
-	"css/selectors/active-toplayer-001.html": [
-		"Clicking inside a modal dialog should not propagate :active beyond the dialog.",
-		"Clicking inside a popover should not propagate :active beyond the popover.",
-		"With nested top layer elements, :active should stop at the innermost top layer boundary."
-	],
-	"css/selectors/attribute-selector-escape.html": [
-		"WPT harness completion"
-	],
-	"css/selectors/attribute-selectors/attribute-case/semantics.html": [
-		"@namespace x 'http://www.w3.org/XML/1998/namespace'; [x|lang='A'] /* sanity check (no match) */ <div {http://www.w3.org/XML/1998/namespace}lang=\"a\"> in standards mode",
-		"@namespace x 'http://www.w3.org/XML/1998/namespace'; [x|lang='A'] /* sanity check (no match) */ <div {http://www.w3.org/XML/1998/namespace}lang=\"a\"> in undefined",
-		"WPT harness completion",
-		"[*|lang='A'] /* sanity check (no match) */ <div {http://www.w3.org/XML/1998/namespace}lang=\"a\"> in standards mode",
-		"[*|lang='A'] /* sanity check (no match) */ <div {http://www.w3.org/XML/1998/namespace}lang=\"a\"> in undefined",
-		"[*|lang='A'] /* sanity check (no match) */ <div {http://www.w3.org/XML/1998/namespace}lang=\"a\"> with querySelector in standards mode",
-		"[*|lang='A'] /* sanity check (no match) */ <div {http://www.w3.org/XML/1998/namespace}lang=\"a\"> with querySelector in undefined",
-		"[*|lang='a'] /* sanity check (no match) */ <div {http://www.w3.org/XML/1998/namespace}lang=\"A\"> in standards mode",
-		"[*|lang='a'] /* sanity check (no match) */ <div {http://www.w3.org/XML/1998/namespace}lang=\"A\"> in undefined",
-		"[*|lang='a'] /* sanity check (no match) */ <div {http://www.w3.org/XML/1998/namespace}lang=\"A\"> with querySelector in standards mode",
-		"[*|lang='a'] /* sanity check (no match) */ <div {http://www.w3.org/XML/1998/namespace}lang=\"A\"> with querySelector in undefined",
-		"[foo='bar' i] <div FOO=\"bar\"> in standards mode",
-		"[foo='bar' i] <div FOO=\"bar\"> in undefined",
-		"[foo='bar' i] <div FOO=\"bar\"> with querySelector in standards mode",
-		"[foo='bar' i] <div FOO=\"bar\"> with querySelector in undefined",
-		"[foo='bar' s] <div FOO=\"bar\"> in standards mode",
-		"[foo='bar' s] <div FOO=\"bar\"> in undefined",
-		"[foo='bar' s] <div FOO=\"bar\"> with querySelector in standards mode",
-		"[foo='bar' s] <div FOO=\"bar\"> with querySelector in undefined"
-	],
-	"css/selectors/attribute-selectors/attribute-case/syntax.html": [
-		"WPT harness completion"
-	],
 	"css/selectors/attribute-selectors/attribute-case/value-case-sensitivity-svg.html": [
 		"WPT harness completion"
-	],
-	"css/selectors/class-prefix-selector-matching-quirks.tentative.html": [
-		"class=\"FOO-bar\" does not match .FOO-* in quirks mode: unlike a regular class selector, the class prefix selector itself is never case-folded, so writing it in a different case than the (quirks-mode-lowercased) class attribute never matches",
-		"class=\"FOO-bar\" matches .foo-* in quirks mode (the class attribute value itself is ASCII-lowercased by the quirks mode class-matching quirk)",
-		"sanity check: a regular class selector matches case-insensitively in quirks mode, regardless of the case used in the selector or the markup",
-		"this test runs in quirks mode"
 	],
 	"css/selectors/dir-pseudo-on-input-element.html": [
 		"input element whose type attribute is in the telephone state in a RTL block"
 	],
-	"css/selectors/focus-display-none-001.html": [
-		"Test ':focus' after 'display:none' on input",
-		"Test ':focus' after 'display:none' on input's parent"
-	],
-	"css/selectors/focus-visible-001.html": [
-		"Keyboard focus should match :focus-visible",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-002.html": [
-		"Focus element INPUT#input1 via mouse should match :focus-visible as it supports keyboard input",
-		"Focus element INPUT#input10 via mouse should match :focus-visible as it supports keyboard input",
-		"Focus element INPUT#input11 via mouse should match :focus-visible as it supports keyboard input",
-		"Focus element INPUT#input12 via mouse should match :focus-visible as it supports keyboard input",
-		"Focus element INPUT#input13 via mouse should match :focus-visible as it supports keyboard input",
-		"Focus element INPUT#input2 via mouse should match :focus-visible as it supports keyboard input",
-		"Focus element INPUT#input3 via mouse should match :focus-visible as it supports keyboard input",
-		"Focus element INPUT#input4 via mouse should match :focus-visible as it supports keyboard input",
-		"Focus element INPUT#input5 via mouse should match :focus-visible as it supports keyboard input",
-		"Focus element INPUT#input6 via mouse should match :focus-visible as it supports keyboard input",
-		"Focus element INPUT#input7 via mouse should match :focus-visible as it supports keyboard input",
-		"Focus element INPUT#input8 via mouse should match :focus-visible as it supports keyboard input",
-		"Focus element INPUT#input9 via mouse should match :focus-visible as it supports keyboard input",
-		"Focus element TEXTAREA#input14 via mouse should match :focus-visible as it supports keyboard input",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-003.html": [
-		"Focus element BUTTON#el-4 via mouse should NOT match :focus-visible as it does NOT support keyboard input",
-		"Focus element INPUT#el-10 via mouse should NOT match :focus-visible as it does NOT support keyboard input",
-		"Focus element INPUT#el-12 via mouse should NOT match :focus-visible as it does NOT support keyboard input",
-		"Focus element INPUT#el-13 via mouse should NOT match :focus-visible as it does NOT support keyboard input",
-		"Focus element INPUT#el-5 via mouse should NOT match :focus-visible as it does NOT support keyboard input",
-		"Focus element INPUT#el-6 via mouse should NOT match :focus-visible as it does NOT support keyboard input",
-		"Focus element INPUT#el-7 via mouse should NOT match :focus-visible as it does NOT support keyboard input",
-		"Focus element INPUT#el-8 via mouse should NOT match :focus-visible as it does NOT support keyboard input",
-		"Focus element INPUT#el-9 via mouse should NOT match :focus-visible as it does NOT support keyboard input",
-		"Focus element SPAN#el-1 via mouse should NOT match :focus-visible as it does NOT support keyboard input",
-		"Focus element SPAN#el-2 via mouse should NOT match :focus-visible as it does NOT support keyboard input",
-		"Focus element SPAN#el-3 via mouse should NOT match :focus-visible as it does NOT support keyboard input",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-004.html": [
-		"Focus element BUTTON#el-4 via mouse should NOT match :focus-visible as it does NOT support keyboard input - not affected by \"appearance: none\"",
-		"Focus element INPUT#el-10 via mouse should NOT match :focus-visible as it does NOT support keyboard input - not affected by \"appearance: none\"",
-		"Focus element INPUT#el-11 via mouse should NOT match :focus-visible as it does NOT support keyboard input - not affected by \"appearance: none\"",
-		"Focus element INPUT#el-5 via mouse should NOT match :focus-visible as it does NOT support keyboard input - not affected by \"appearance: none\"",
-		"Focus element INPUT#el-6 via mouse should NOT match :focus-visible as it does NOT support keyboard input - not affected by \"appearance: none\"",
-		"Focus element INPUT#el-7 via mouse should NOT match :focus-visible as it does NOT support keyboard input - not affected by \"appearance: none\"",
-		"Focus element INPUT#el-8 via mouse should NOT match :focus-visible as it does NOT support keyboard input - not affected by \"appearance: none\"",
-		"Focus element SPAN#el-1 via mouse should NOT match :focus-visible as it does NOT support keyboard input - not affected by \"appearance: none\"",
-		"Focus element SPAN#el-2 via mouse should NOT match :focus-visible as it does NOT support keyboard input - not affected by \"appearance: none\"",
-		"Focus element SPAN#el-3 via mouse should NOT match :focus-visible as it does NOT support keyboard input - not affected by \"appearance: none\"",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-005.html": [
-		"Programmatic focus after click should not match :focus-visible",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-006.html": [
-		"Focus should always match :focus-visible on content editable divs",
-		"WPT harness completion"
-	],
 	"css/selectors/focus-visible-007.html": [
-		"Using keyboard while element is focused should trigger :focus-visible; using mouse without moving focus should not cancel it; moving focus using mouse should cancel it.",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-008.html": [
-		"Programmatic focus after keypress should match :focus-visible",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-009.html": [
-		"Autofocus should match :focus-visible"
-	],
-	"css/selectors/focus-visible-011.html": [
-		":focus-visible matches even if preventDefault() is called",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-012.html": [
-		"Keyboard focus should match :focus-visible",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-013.html": [
-		":focus-visible does not match after mouse click even if previous focused element was matching :focus-visible",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-015.html": [
-		":focus-visible does not match after script focus move",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-016.html": [
-		":focus-visible always match on text inputs",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-018-2.html": [
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-018.html": [
-		"Mouse focus does not show a focus ring by default",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-019.html": [
-		"Focus via script on keyboard event handler matches ':focus-visible'",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-021.html": [
-		"Ctrl key doesn't make an element to stop matching :focus-visible",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-022.tentative.html": [
-		"focus-visible-022"
-	],
-	"css/selectors/focus-visible-024.html": [
-		":focus-visible matches after accesskey on BUTTON",
-		":focus-visible matches after accesskey on DIV"
-	],
-	"css/selectors/focus-visible-025.html": [
-		":focus-visible matches after accesskey on BUTTON after previous mouse focus",
-		":focus-visible matches after accesskey on DIV after previous mouse focus"
-	],
-	"css/selectors/focus-visible-026.html": [
-		":focus-visible does NOT match when a checkbox is focused via click on the associated label"
+		"Using keyboard while element is focused should trigger :focus-visible; using mouse without moving focus should not cancel it; moving focus using mouse should cancel it."
 	],
 	"css/selectors/focus-visible-027.html": [
 		"CSS Test (Selectors): :focus-visible after click and input type change"
 	],
-	"css/selectors/focus-visible-028.html": [
-		"Programmatic focus after click and keyboard interaction should match :focus-visible"
-	],
-	"css/selectors/focus-visible-script-focus-002.tentative.html": [
-		"Script focus after mouse click does match :focus-visible",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-script-focus-003.tentative.html": [
-		"Script focus after blur after mouse click does match :focus-visible",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-script-focus-004.html": [
-		"Script focus after keyboard event does match :focus-visible",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-script-focus-005.html": [
-		"Script focus after blur after keyboard event does match :focus-visible",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-script-focus-006.tentative.html": [
-		"Script focus after mouse click on a NOT focusable element does match :focus-visible",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-script-focus-007.tentative.html": [
-		"Script focus after blur after mouse click on a NOT focusable element does match :focus-visible",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-script-focus-008-b.html": [
-		"Script focus after mouse click on a button that does not match :focus-visible, does NOT match :focus-visible",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-script-focus-008.html": [
-		"Script focus after mouse click on a focusable element that does not match :focus-visible, does NOT match :focus-visible",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-script-focus-009.html": [
-		"Script focus after blur after mouse click on a focusable element that does not match :focus-visible, does NOT match :focus-visible",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-script-focus-010.html": [
-		"Script focus after mouse click on a focusable element that matches :focus-visible, does NOT match :focus-visible",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-script-focus-011.html": [
-		"Script focus after blur after mouse click on a focusable element that matches :focus-visible, does NOT match :focus-visible",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-script-focus-012.html": [
-		"Script focus after keyboard focus does match :focus-visible",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-script-focus-013.html": [
-		"Script focus after blur after keyboard focus does match :focus-visible",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-script-focus-014.html": [
-		"Script focus after keyboard input does match :focus-visible",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-script-focus-015.html": [
-		"Script focus after blur after keyboard input does match :focus-visible",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-script-focus-016.tentative.html": [
-		"Script focus after mouse click on a NOT focusable element after editing an input does match :focus-visible",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-script-focus-017.tentative.html": [
-		"Script focus after blur after mouse click on a NOT focusable element after editing an input does match :focus-visible",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-script-focus-018.html": [
-		"Script focus after mouse click on a focusable element after editing an input does NOT match :focus-visible",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-script-focus-019.html": [
-		"Script focus after blur after mouse click on a focusable element after editing an input does NOT match :focus-visible",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-script-focus-020.html": [
-		"Double script focus after mouse click on a focusable element that does not match :focus-visible, does NOT match :focus-visible",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-within-display-none-001.html": [
-		"Test ':focus-within' after 'display:none' on input",
-		"Test ':focus-within' after 'display:none' on input's parent"
-	],
 	"css/selectors/focus-within-focus-move.html": [
 		"Moving focus from its own focus() call doesn't leave stale :focus-within state"
 	],
-	"css/selectors/focus-within-removal.html": [
-		"Removing an element from its own focus() call doesn't leave stale :focus-within state"
-	],
-	"css/selectors/focus-within-toplayer-001.html": [
-		"Focusing inside a modal dialog should not propagate :focus-within beyond the dialog.",
-		"Focusing inside a popover should not propagate :focus-within beyond the popover.",
-		"With nested top layer elements, :focus-within should stop at the innermost top layer boundary."
-	],
 	"css/selectors/has-focus-display-change.html": [
 		":has(:focus) doesn't cause focusability to be lost"
-	],
-	"css/selectors/hover-002.html": [
-		"Hover #hovered element should make it go green",
-		"Hover #hoveredContents child should make it go green",
-		"WPT harness completion"
-	],
-	"css/selectors/hover-boundary-events.html": [
-		"Boundary events for a move from #a to #b observe the new :hover state"
-	],
-	"css/selectors/hover-toplayer-001.html": [
-		"Hovering inside a modal dialog should not propagate :hover beyond the dialog.",
-		"Hovering inside a popover should not propagate :hover beyond the popover.",
-		"With nested top layer elements, :hover should stop at the innermost top layer boundary."
-	],
-	"css/selectors/invalidation/empty-pseudo-in-has-display-none.html": [
-		"Visible after inserting non-empty element into #child",
-		"Visible after inserting text into #child",
-		"Visible after inserting text into empty #child",
-		"Visible again after inserting text into empty #child"
 	],
 	"css/selectors/invalidation/fullscreen-pseudo-class-in-has.html": [
 		":fullscreen pseudo-class invalidation with requestFullscreen + exitFullscreen",
@@ -7639,9 +7300,6 @@
 	],
 	"css/selectors/invalidation/has-sibling-insertion-removal.html": [
 		"WPT harness completion"
-	],
-	"css/selectors/invalidation/has-with-nesting-parent-containing-hover.html": [
-		"CSS Selector Invalidation: :has() with nesting parent containing :hover"
 	],
 	"css/selectors/invalidation/has-with-pseudo-class.html": [
 		"WPT harness completion"
@@ -7655,10 +7313,6 @@
 	"css/selectors/invalidation/host-has-shadow-tree-element-at-subject-position.html": [
 		"WPT harness completion"
 	],
-	"css/selectors/invalidation/hover-active-pseudo-classes-when-ancestor-changes.html": [
-		"Descendant :hover and :hover:active when an ancestor class changes",
-		"WPT harness completion"
-	],
 	"css/selectors/invalidation/location-pseudo-classes-in-has.html": [
 		"CSS Selectors Invalidation: location pseudo classes in :has() argument"
 	],
@@ -7670,9 +7324,6 @@
 	"css/selectors/invalidation/open-pseudo-class-in-has.html": [
 		":open pseudo-class invalidation with select.showPicker()"
 	],
-	"css/selectors/invalidation/quirks-mode-stylesheet-dynamic-add-001.html": [
-		"Style should've changed to a green background"
-	],
 	"css/selectors/invalidation/target-pseudo-in-has.html": [
 		"CSS Selectors Invalidation: :target pseudo-class in :has() argument"
 	],
@@ -7680,14 +7331,12 @@
 		"CSS Selectors Invalidation: user-action pseudo classes in :has() argument"
 	],
 	"css/selectors/invalidation/user-valid-user-invalid.html": [
-		":user-valid and :user-invalid should invalidate after user input.",
-		"WPT harness completion"
+		":user-valid and :user-invalid should invalidate after user input."
 	],
 	"css/selectors/media/sound-state.html": [
 		"WPT harness completion"
 	],
 	"css/selectors/modal-pseudo-class.html": [
-		"Test that :modal matches modal <dialog>",
 		"Test that :modal matches the fullscreen element"
 	],
 	"css/selectors/open-pseudo.html": [
@@ -7701,16 +7350,9 @@
 		"Elements with namespace should work the same way",
 		"`querySelector` should not use Unicode case-folding"
 	],
-	"css/selectors/toplayer-transition-001.html": [
-		":focus-within should be adjusted on ancestors when popover enters/exits top layer.",
-		":hover should be adjusted on ancestors when popover enters/exits top layer."
-	],
 	"css/selectors/user-action-pseudo-top-layer.html": [
 		"User action pseudo-classes on customizable-select (open)",
-		"User action pseudo-classes on dialog (modal)",
-		"User action pseudo-classes on dialog (non-modal)",
-		"User action pseudo-classes on popover (popover)",
-		"WPT harness completion"
+		"User action pseudo-classes on popover (popover)"
 	],
 	"css/selectors/user-invalid.html": [
 		":user-invalid selector properly interacts with submit & reset buttons",
@@ -7718,23 +7360,20 @@
 		"A required checkbox should match :user-invalid if the user unchecks it and blurs.",
 		"A required date should match :user-invalid if the user unchecks it and blurs.",
 		"A required radio should match :user-invalid if it is not checked.",
-		"WPT harness completion",
 		"required-input: A required input or textarea should match :user-invalid if a user types into it and then clears it before blurring.",
 		"required-textarea: A required input or textarea should match :user-invalid if a user types into it and then clears it before blurring."
 	],
 	"css/selectors/user-valid-user-invalid-multifield-inputs.tentative.html": [
 		"<input type=date> keyboard behavior for :user-valid/:user-invalid.",
 		"<input type=datetime-local> keyboard behavior for :user-valid/:user-invalid.",
-		"<input type=time> keyboard behavior for :user-valid/:user-invalid.",
-		"WPT harness completion"
+		"<input type=time> keyboard behavior for :user-valid/:user-invalid."
 	],
 	"css/selectors/user-valid.html": [
 		":user-valid selector properly interacts with submit & reset buttons",
 		":user-valid selector should respond to user action",
 		"Checkboxes should match :user-valid after the user clicks on it.",
 		"Date inputs should match :user-valid after the user types a value into it.",
-		"Radios should match :user-valid after the user clicks on it.",
-		"WPT harness completion"
+		"Radios should match :user-valid after the user clicks on it."
 	],
 	"css/selectors/valid-invalid-form-fieldset.html": [
 		"form and fieldset elements should match :valid/:invalid but not :user-valid/:user-invalid."
