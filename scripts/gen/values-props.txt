@@ -963,7 +963,7 @@ zoom;-;1;;<number [0,inf]> | <percentage [0,inf]>
 <corner-shape-value>;;;;round | scoop | bevel | notch | square | squircle | <superellipse()>
 <superellipse()>;;;;superellipse( <number> | infinity | -infinity )
 <reversed-counter-name>;;;;reversed( <counter-name> )
-<cursor-image>;;;;[ <url> | <url-set> ] <number>{2}?
+<cursor-image>;;;;[ <url> | <url-set> | light-dark( [ <url> | <url-set> ] , [ <url> | <url-set> ] ) ] <number>{2}?
 <cursor-predefined>;;;;auto | default | none | context-menu | help | pointer | progress | wait | cell | crosshair | text | vertical-text | alias | copy | move | no-drop | not-allowed | grab | grabbing | e-resize | n-resize | ne-resize | nw-resize | s-resize | se-resize | sw-resize | w-resize | ew-resize | ns-resize | nesw-resize | nwse-resize | col-resize | row-resize | all-scroll | zoom-in | zoom-out
 <display-outside>;;;;block | inline | run-in
 <display-inside>;;;;flow | flow-root | table | flex | grid | ruby
