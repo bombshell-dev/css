@@ -56,7 +56,7 @@ export class MediaList {
 		s.changed();
 	}
 
-	deleteMedium(...args: [medium: string]): void {
+	deleteMedium(...args: string[]): void {
 		if (args.length === 0)
 			throw new TypeError('deleteMedium: 1 argument required, but only 0 present');
 		const s = state(this);

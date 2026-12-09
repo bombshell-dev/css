@@ -6627,13 +6627,6 @@
 	"css/css-variables/test_variable_legal_values.html": [
 		"WPT harness completion"
 	],
-	"css/css-variables/var-parsing.html": [
-		"e.style['width'] = \"var(--x {--y})\" should not set the property value",
-		"e.style['width'] = \"var(--x {--y}, 10px)\" should not set the property value",
-		"e.style['width'] = \"var({--x} --y)\" should not set the property value",
-		"e.style['width'] = \"var({})\" should not set the property value",
-		"e.style['width'] = \"var({}, 10px)\" should not set the property value"
-	],
 	"css/css-variables/variable-animation-from-to.html": [
 		"Verify CSS variable value after animation",
 		"Verify CSS variable value before animation",
