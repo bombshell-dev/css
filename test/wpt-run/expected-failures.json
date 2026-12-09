@@ -3798,6 +3798,286 @@
 	"css/css-lists/parsing/list-style-valid.html": [
 		"e.style['list-style'] = \"symbols(symbolic \\\"a\\\")\" should set the property value"
 	],
+	"css/css-logical/animation-001.html": [
+		"Animations update when the direction is changed",
+		"Animations update when the writing-mode is changed",
+		"Animations update when the writing-mode is changed through a CSS variable",
+		"Animations with implicit from values update when the writing-mode is changed",
+		"Animations with overlapping physical and logical properties update when the writing-mode is changed",
+		"Filling animations update when the writing-mode is changed",
+		"Logical longhands win over physical shorthands",
+		"Logical properties are NOT stored as physical properties",
+		"Logical properties can be animated using array notation",
+		"Logical properties can be animated using object notation",
+		"Logical properties in animations respect the direction",
+		"Logical properties in animations respect the writing-mode",
+		"Logical shorthand with variable references animates correctly",
+		"Physical longhands win over logical shorthands",
+		"Physical properties and logical properties can be mixed",
+		"Physical properties win over logical properties even when some keyframes only have logical properties",
+		"Physical properties win over logical properties in array notation",
+		"Physical properties win over logical properties in object notation",
+		"Physical properties with variables win over logical properties",
+		"Physical shorthands and logical shorthands can be mixed",
+		"Physical shorthands using variables win over logical shorthands",
+		"Physical shorthands win over logical shorthands",
+		"direction is not animatable",
+		"writing-mode is not animatable"
+	],
+	"css/css-logical/animation-002.html": [
+		"Animations update when the direction is changed",
+		"Animations update when the writing-mode is changed",
+		"Animations update when the writing-mode is changed through a CSS variable",
+		"Declaration order is respected amongst logical properties within @keyframes declaration blocks",
+		"Declaration order is respected on each keyframe individually",
+		"Declaration order is respected within @keyframes declaration blocks",
+		"Filling animations update when the writing-mode is changed",
+		"Logical properties are able to override physical properties in @keyframes declaration blocks",
+		"Logical properties can be animated",
+		"Logical properties in animations respect the direction",
+		"Logical properties in animations respect the writing-mode",
+		"Logical shorthand with variable references animates correctly",
+		"Physical properties and logical properties can be mixed",
+		"The number of interpolating properties can be decreased when the writing-mode is changed",
+		"The number of interpolating properties can be increased when the writing-mode is changed"
+	],
+	"css/css-logical/animation-003.tentative.html": [
+		"Logical properties are represented as physical properties in keyframes"
+	],
+	"css/css-logical/animation-004.html": [
+		"Declaration order is respected amongst logical properties within declaration blocks",
+		"Declaration order is respected on each keyframe individually",
+		"Declaration order is respected within declaration blocks",
+		"Filling transitions update when the writing-mode is changed",
+		"Logical properties are able to override physical properties in declaration blocks",
+		"Logical properties can be transitioned",
+		"Logical properties in transitions respect the direction",
+		"Logical properties in transitions respect the writing-mode",
+		"Physical properties and logical properties can be mixed",
+		"The number of interpolating properties can be decreased when the writing-mode is changed",
+		"The number of interpolating properties can be increased when the writing-mode is changed",
+		"Transitions from logical to physical update when the direction is changed",
+		"Transitions from physical to logical update when the direction is changed",
+		"Transitions update when the direction is changed",
+		"Transitions update when the writing-mode is changed",
+		"Transitions update when the writing-mode is changed through a CSS variable",
+		"WPT harness completion"
+	],
+	"css/css-logical/animations/caption-side-no-interpolation.html": [
+		"CSS Animations: property <caption-side> from [initial] to [bottom] at (0.5) should be [bottom]",
+		"CSS Animations: property <caption-side> from [initial] to [bottom] at (0.6) should be [bottom]",
+		"CSS Animations: property <caption-side> from [initial] to [bottom] at (1) should be [bottom]",
+		"CSS Animations: property <caption-side> from [initial] to [bottom] at (1.5) should be [bottom]",
+		"CSS Transitions with transition-behavior:allow-discrete: property <caption-side> from [initial] to [bottom] at (-0.3) should be [initial]",
+		"CSS Transitions with transition-behavior:allow-discrete: property <caption-side> from [initial] to [bottom] at (0) should be [initial]",
+		"CSS Transitions with transition-behavior:allow-discrete: property <caption-side> from [initial] to [bottom] at (0.3) should be [initial]",
+		"CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <caption-side> from [initial] to [bottom] at (-0.3) should be [initial]",
+		"CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <caption-side> from [initial] to [bottom] at (0) should be [initial]",
+		"CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <caption-side> from [initial] to [bottom] at (0.3) should be [initial]",
+		"Web Animations: property <caption-side> from [initial] to [bottom] at (-0.3) should be [initial]",
+		"Web Animations: property <caption-side> from [initial] to [bottom] at (0) should be [initial]",
+		"Web Animations: property <caption-side> from [initial] to [bottom] at (0.3) should be [initial]",
+		"Web Animations: property <caption-side> from [initial] to [bottom] at (0.5) should be [bottom]",
+		"Web Animations: property <caption-side> from [initial] to [bottom] at (0.6) should be [bottom]",
+		"Web Animations: property <caption-side> from [initial] to [bottom] at (1) should be [bottom]",
+		"Web Animations: property <caption-side> from [initial] to [bottom] at (1.5) should be [bottom]"
+	],
+	"css/css-logical/animations/float-interpolation.html": [
+		"WPT harness completion"
+	],
+	"css/css-logical/animations/logical-shorthand-relative-prioritization-by-number-of-components.tentative.html": [
+		"Logical shorthands follow the usual prioritization based on number of component longhands"
+	],
+	"css/css-logical/animations/margin-block-interpolation.html": [
+		"CSS Animations: property <margin-block> from [10px] to [20px] at (-0.3) should be [7px]",
+		"CSS Animations: property <margin-block> from [10px] to [20px] at (0) should be [10px]",
+		"CSS Animations: property <margin-block> from [10px] to [20px] at (0.3) should be [13px]",
+		"CSS Animations: property <margin-block> from [10px] to [20px] at (0.6) should be [16px]",
+		"CSS Animations: property <margin-block> from [10px] to [20px] at (1) should be [20px]",
+		"CSS Animations: property <margin-block> from [10px] to [20px] at (1.5) should be [25px]",
+		"CSS Transitions with transition: all: property <margin-block> from [10px] to [20px] at (-0.3) should be [7px]",
+		"CSS Transitions with transition: all: property <margin-block> from [10px] to [20px] at (0) should be [10px]",
+		"CSS Transitions with transition: all: property <margin-block> from [10px] to [20px] at (0.3) should be [13px]",
+		"CSS Transitions with transition: all: property <margin-block> from [10px] to [20px] at (0.6) should be [16px]",
+		"CSS Transitions with transition: all: property <margin-block> from [10px] to [20px] at (1.5) should be [25px]",
+		"CSS Transitions: property <margin-block> from [10px] to [20px] at (-0.3) should be [7px]",
+		"CSS Transitions: property <margin-block> from [10px] to [20px] at (0) should be [10px]",
+		"CSS Transitions: property <margin-block> from [10px] to [20px] at (0.3) should be [13px]",
+		"CSS Transitions: property <margin-block> from [10px] to [20px] at (0.6) should be [16px]",
+		"CSS Transitions: property <margin-block> from [10px] to [20px] at (1.5) should be [25px]",
+		"Web Animations: property <margin-block> from [10px] to [20px] at (-0.3) should be [7px]",
+		"Web Animations: property <margin-block> from [10px] to [20px] at (0) should be [10px]",
+		"Web Animations: property <margin-block> from [10px] to [20px] at (0.3) should be [13px]",
+		"Web Animations: property <margin-block> from [10px] to [20px] at (0.6) should be [16px]",
+		"Web Animations: property <margin-block> from [10px] to [20px] at (1) should be [20px]",
+		"Web Animations: property <margin-block> from [10px] to [20px] at (1.5) should be [25px]"
+	],
+	"css/css-logical/animations/margin-inline-interpolation.html": [
+		"CSS Animations: property <margin-inline> from [10px] to [20px] at (-0.3) should be [7px]",
+		"CSS Animations: property <margin-inline> from [10px] to [20px] at (0) should be [10px]",
+		"CSS Animations: property <margin-inline> from [10px] to [20px] at (0.3) should be [13px]",
+		"CSS Animations: property <margin-inline> from [10px] to [20px] at (0.6) should be [16px]",
+		"CSS Animations: property <margin-inline> from [10px] to [20px] at (1) should be [20px]",
+		"CSS Animations: property <margin-inline> from [10px] to [20px] at (1.5) should be [25px]",
+		"CSS Transitions with transition: all: property <margin-inline> from [10px] to [20px] at (-0.3) should be [7px]",
+		"CSS Transitions with transition: all: property <margin-inline> from [10px] to [20px] at (0) should be [10px]",
+		"CSS Transitions with transition: all: property <margin-inline> from [10px] to [20px] at (0.3) should be [13px]",
+		"CSS Transitions with transition: all: property <margin-inline> from [10px] to [20px] at (0.6) should be [16px]",
+		"CSS Transitions with transition: all: property <margin-inline> from [10px] to [20px] at (1.5) should be [25px]",
+		"CSS Transitions: property <margin-inline> from [10px] to [20px] at (-0.3) should be [7px]",
+		"CSS Transitions: property <margin-inline> from [10px] to [20px] at (0) should be [10px]",
+		"CSS Transitions: property <margin-inline> from [10px] to [20px] at (0.3) should be [13px]",
+		"CSS Transitions: property <margin-inline> from [10px] to [20px] at (0.6) should be [16px]",
+		"CSS Transitions: property <margin-inline> from [10px] to [20px] at (1.5) should be [25px]",
+		"Web Animations: property <margin-inline> from [10px] to [20px] at (-0.3) should be [7px]",
+		"Web Animations: property <margin-inline> from [10px] to [20px] at (0) should be [10px]",
+		"Web Animations: property <margin-inline> from [10px] to [20px] at (0.3) should be [13px]",
+		"Web Animations: property <margin-inline> from [10px] to [20px] at (0.6) should be [16px]",
+		"Web Animations: property <margin-inline> from [10px] to [20px] at (1) should be [20px]",
+		"Web Animations: property <margin-inline> from [10px] to [20px] at (1.5) should be [25px]"
+	],
+	"css/css-logical/animations/padding-block-interpolation.html": [
+		"CSS Animations: property <padding-block> from [10px] to [20px] at (-0.3) should be [7px]",
+		"CSS Animations: property <padding-block> from [10px] to [20px] at (0) should be [10px]",
+		"CSS Animations: property <padding-block> from [10px] to [20px] at (0.3) should be [13px]",
+		"CSS Animations: property <padding-block> from [10px] to [20px] at (0.6) should be [16px]",
+		"CSS Animations: property <padding-block> from [10px] to [20px] at (1) should be [20px]",
+		"CSS Animations: property <padding-block> from [10px] to [20px] at (1.5) should be [25px]",
+		"CSS Transitions with transition: all: property <padding-block> from [10px] to [20px] at (-0.3) should be [7px]",
+		"CSS Transitions with transition: all: property <padding-block> from [10px] to [20px] at (0) should be [10px]",
+		"CSS Transitions with transition: all: property <padding-block> from [10px] to [20px] at (0.3) should be [13px]",
+		"CSS Transitions with transition: all: property <padding-block> from [10px] to [20px] at (0.6) should be [16px]",
+		"CSS Transitions with transition: all: property <padding-block> from [10px] to [20px] at (1.5) should be [25px]",
+		"CSS Transitions: property <padding-block> from [10px] to [20px] at (-0.3) should be [7px]",
+		"CSS Transitions: property <padding-block> from [10px] to [20px] at (0) should be [10px]",
+		"CSS Transitions: property <padding-block> from [10px] to [20px] at (0.3) should be [13px]",
+		"CSS Transitions: property <padding-block> from [10px] to [20px] at (0.6) should be [16px]",
+		"CSS Transitions: property <padding-block> from [10px] to [20px] at (1.5) should be [25px]",
+		"Web Animations: property <padding-block> from [10px] to [20px] at (-0.3) should be [7px]",
+		"Web Animations: property <padding-block> from [10px] to [20px] at (0) should be [10px]",
+		"Web Animations: property <padding-block> from [10px] to [20px] at (0.3) should be [13px]",
+		"Web Animations: property <padding-block> from [10px] to [20px] at (0.6) should be [16px]",
+		"Web Animations: property <padding-block> from [10px] to [20px] at (1) should be [20px]",
+		"Web Animations: property <padding-block> from [10px] to [20px] at (1.5) should be [25px]"
+	],
+	"css/css-logical/animations/padding-inline-interpolation.html": [
+		"CSS Animations: property <padding-inline> from [10px] to [20px] at (-0.3) should be [7px]",
+		"CSS Animations: property <padding-inline> from [10px] to [20px] at (0) should be [10px]",
+		"CSS Animations: property <padding-inline> from [10px] to [20px] at (0.3) should be [13px]",
+		"CSS Animations: property <padding-inline> from [10px] to [20px] at (0.6) should be [16px]",
+		"CSS Animations: property <padding-inline> from [10px] to [20px] at (1) should be [20px]",
+		"CSS Animations: property <padding-inline> from [10px] to [20px] at (1.5) should be [25px]",
+		"CSS Transitions with transition: all: property <padding-inline> from [10px] to [20px] at (-0.3) should be [7px]",
+		"CSS Transitions with transition: all: property <padding-inline> from [10px] to [20px] at (0) should be [10px]",
+		"CSS Transitions with transition: all: property <padding-inline> from [10px] to [20px] at (0.3) should be [13px]",
+		"CSS Transitions with transition: all: property <padding-inline> from [10px] to [20px] at (0.6) should be [16px]",
+		"CSS Transitions with transition: all: property <padding-inline> from [10px] to [20px] at (1.5) should be [25px]",
+		"CSS Transitions: property <padding-inline> from [10px] to [20px] at (-0.3) should be [7px]",
+		"CSS Transitions: property <padding-inline> from [10px] to [20px] at (0) should be [10px]",
+		"CSS Transitions: property <padding-inline> from [10px] to [20px] at (0.3) should be [13px]",
+		"CSS Transitions: property <padding-inline> from [10px] to [20px] at (0.6) should be [16px]",
+		"CSS Transitions: property <padding-inline> from [10px] to [20px] at (1.5) should be [25px]",
+		"Web Animations: property <padding-inline> from [10px] to [20px] at (-0.3) should be [7px]",
+		"Web Animations: property <padding-inline> from [10px] to [20px] at (0) should be [10px]",
+		"Web Animations: property <padding-inline> from [10px] to [20px] at (0.3) should be [13px]",
+		"Web Animations: property <padding-inline> from [10px] to [20px] at (0.6) should be [16px]",
+		"Web Animations: property <padding-inline> from [10px] to [20px] at (1) should be [20px]",
+		"Web Animations: property <padding-inline> from [10px] to [20px] at (1.5) should be [25px]"
+	],
+	"css/css-logical/inheritance.html": [
+		"Property block-size has initial value 0px",
+		"Property min-block-size has initial value 0px",
+		"Property min-inline-size has initial value 0px"
+	],
+	"css/css-logical/logical-box-border-color.html": [
+		"WPT harness completion"
+	],
+	"css/css-logical/logical-box-border-radius.html": [
+		"WPT harness completion"
+	],
+	"css/css-logical/logical-box-border-shorthands.html": [
+		"WPT harness completion"
+	],
+	"css/css-logical/logical-box-border-style.html": [
+		"WPT harness completion"
+	],
+	"css/css-logical/logical-box-border-width.html": [
+		"WPT harness completion"
+	],
+	"css/css-logical/logical-box-inset.html": [
+		"WPT harness completion"
+	],
+	"css/css-logical/logical-box-margin.html": [
+		"WPT harness completion"
+	],
+	"css/css-logical/logical-box-padding.html": [
+		"WPT harness completion"
+	],
+	"css/css-logical/logical-box-size.html": [
+		"WPT harness completion"
+	],
+	"css/css-logical/logical-values-float-clear.html": [
+		"WPT harness completion"
+	],
+	"css/css-logical/logical-values-resize.html": [
+		"WPT harness completion"
+	],
+	"css/css-logical/logicalprops-block-size-vlr.html": [
+		".block 1",
+		".block 2",
+		".block 3",
+		".override 4",
+		".override 5",
+		".tablecell 6",
+		".tablecell 7",
+		".tablecell 8"
+	],
+	"css/css-logical/logicalprops-block-size.html": [
+		".block 1",
+		".block 2",
+		".block 3",
+		".override 4",
+		".override 5",
+		".tablecell 6",
+		".tablecell 7",
+		".tablecell 8"
+	],
+	"css/css-logical/logicalprops-inline-size-vlr.html": [
+		".block 1",
+		".block 2",
+		".block 3",
+		".override 4",
+		".override 5",
+		".tablecell 6",
+		".tablecell 7",
+		".tablecell 8"
+	],
+	"css/css-logical/logicalprops-inline-size.html": [
+		".block 1",
+		".block 2",
+		".block 3",
+		".override 4",
+		".override 5",
+		".tablecell 6",
+		".tablecell 7",
+		".tablecell 8"
+	],
+	"css/css-logical/logicalprops-with-deferred-writing-mode.html": [
+		"Writing mode with 'inherit'",
+		"Writing mode with 'initial'",
+		"Writing mode with 'revert'",
+		"Writing mode with 'revert-layer'",
+		"Writing mode with nested variables",
+		"Writing mode with variable"
+	],
+	"css/css-logical/logicalprops-with-variables-revert.html": [
+		"margin-inline - margin-left",
+		"margin-inline - margin-right",
+		"padding-block - padding-bottom",
+		"padding-block - padding-top",
+		"padding-block-two - padding-bottom",
+		"padding-block-two - padding-top"
+	],
 	"css/css-logical/parsing/block-size-computed.html": [
 		"Property block-size value '20%'",
 		"Property block-size value 'auto'",
@@ -10407,6 +10687,233 @@
 		"e.style['will-change'] = \"revert-rule, revert-rule\" should not set the property value",
 		"e.style['will-change'] = \"revert-rule, transform\" should not set the property value",
 		"e.style['will-change'] = \"transform, revert-rule\" should not set the property value"
+	],
+	"css/css-writing-modes/bidi-line-break-001.html": [
+		"\n    <bdi dir=\"ltr\">00</bdi> <bdi dir=\"ltr\">00</bdi>\n  ",
+		"\n    <bdo dir=\"ltr\">00</bdo> <bdo dir=\"ltr\">00</bdo>\n  ",
+		"\n    <span class=\"embed\" dir=\"ltr\">00 </span><span class=\"embed\" dir=\"ltr\">00</span>\n  ",
+		"\n    <span class=\"embed\" dir=\"ltr\">00</span> <span class=\"embed\" dir=\"ltr\">00</span>\n  ",
+		"\n    <span class=\"embed\" dir=\"ltr\">aa-</span><span class=\"embed\" dir=\"ltr\">bb</span>\n  ",
+		"\n    <span class=\"embed\" dir=\"ltr\">aa</span>-<span class=\"embed\" dir=\"ltr\">bb</span>\n  ",
+		"\n    <span class=\"isolate\" dir=\"ltr\">00 </span><span class=\"isolate\" dir=\"ltr\">00</span>\n  ",
+		"\n    <span class=\"isolate\" dir=\"ltr\">00</span> <span class=\"isolate\" dir=\"ltr\">00</span>\n  ",
+		"\n    <span class=\"isolate\" dir=\"ltr\">aa-</span><span class=\"isolate\" dir=\"ltr\">bb</span>\n  ",
+		"\n    <span class=\"isolate\" dir=\"ltr\">aa</span>-<span class=\"isolate\" dir=\"ltr\">bb</span>\n  ",
+		"\n    <span dir=\"ltr\">00</span> <span dir=\"ltr\">00</span>\n  "
+	],
+	"css/css-writing-modes/forms/button-appearance-native-computed-style.html": [
+		"horizontal-button block size should match height and inline size should match width",
+		"horizontal-button's height is less than its multi-line counterpart, but width is identical.",
+		"horizontal-button-multiline block size should match height and inline size should match width",
+		"horizontal-input block size should match height and inline size should match width",
+		"horizontal-input's height is less than its multi-line counterpart, but width is identical.",
+		"horizontal-input-multiline block size should match height and inline size should match width",
+		"vertical-lr-button block size should match width and inline size should match height",
+		"vertical-lr-button's width is less than its multi-line counterpart, but height is identical.",
+		"vertical-lr-button-multiline block size should match width and inline size should match height",
+		"vertical-lr-input block size should match width and inline size should match height",
+		"vertical-lr-input's width is less than its multi-line counterpart, but height is identical.",
+		"vertical-lr-input-multiline block size should match width and inline size should match height",
+		"vertical-rl-button block size should match width and inline size should match height",
+		"vertical-rl-button's width is less than its multi-line counterpart, but height is identical.",
+		"vertical-rl-button-multiline block size should match width and inline size should match height",
+		"vertical-rl-input block size should match width and inline size should match height",
+		"vertical-rl-input's width is less than its multi-line counterpart, but height is identical.",
+		"vertical-rl-input-multiline block size should match width and inline size should match height"
+	],
+	"css/css-writing-modes/forms/checkbox-switch-input-computed-style.tentative.html": [
+		"horizontal-input block size should match height and inline size should match width",
+		"vertical-lr-input block size should match width and inline size should match height",
+		"vertical-rl-input block size should match width and inline size should match height"
+	],
+	"css/css-writing-modes/forms/color-input-appearance-native-computed-style.html": [
+		"input[type=\"color\"][style=\"writing-mode: horizontal-tb\"] block size should match height and inline size should match width",
+		"input[type=\"color\"][style=\"writing-mode: vertical-lr\"] block size should match width and inline size should match height",
+		"input[type=\"color\"][style=\"writing-mode: vertical-rl\"] block size should match width and inline size should match height"
+	],
+	"css/css-writing-modes/forms/date-input-appearance-native-computed-style.html": [
+		"horizontal-empty block size should match height and inline size should match width",
+		"horizontal-with-value block size should match height and inline size should match width",
+		"vertical-lr-empty block size should match width and inline size should match height",
+		"vertical-lr-with-value block size should match width and inline size should match height",
+		"vertical-rl-empty block size should match width and inline size should match height",
+		"vertical-rl-with-value block size should match width and inline size should match height"
+	],
+	"css/css-writing-modes/forms/file-input-computed-style.html": [
+		"horizontal-input block size should match height and inline size should match width",
+		"sideways-lr-input block size should match width and inline size should match height",
+		"sideways-rl-input block size should match width and inline size should match height",
+		"vertical-lr-input block size should match width and inline size should match height",
+		"vertical-rl-input block size should match width and inline size should match height"
+	],
+	"css/css-writing-modes/forms/input-range-block-size.html": [
+		"writing-mode: horizontal-tb",
+		"writing-mode: sideways-lr",
+		"writing-mode: sideways-rl",
+		"writing-mode: vertical-lr",
+		"writing-mode: vertical-rl"
+	],
+	"css/css-writing-modes/forms/input-range-inline-size.html": [
+		"writing-mode: horizontal-tb",
+		"writing-mode: sideways-lr",
+		"writing-mode: sideways-rl",
+		"writing-mode: vertical-lr",
+		"writing-mode: vertical-rl"
+	],
+	"css/css-writing-modes/forms/meter-appearance-native-computed-style.optional.html": [
+		"meter[style=\"writing-mode: horizontal-tb\"] block size should match height and inline size should match width",
+		"meter[style=\"writing-mode: vertical-lr\"] block size should match width and inline size should match height",
+		"meter[style=\"writing-mode: vertical-rl\"] block size should match width and inline size should match height"
+	],
+	"css/css-writing-modes/forms/progress-appearance-native-computed-style.optional.html": [
+		"progress[style=\"writing-mode: horizontal-tb\"] block size should match height and inline size should match width",
+		"progress[style=\"writing-mode: vertical-lr\"] block size should match width and inline size should match height",
+		"progress[style=\"writing-mode: vertical-rl\"] block size should match width and inline size should match height"
+	],
+	"css/css-writing-modes/forms/select-appearance-native-computed-style.html": [
+		"select[style=\"writing-mode: horizontal-tb\"] block size should match height and inline size should match width",
+		"select[style=\"writing-mode: vertical-lr\"] block size should match width and inline size should match height",
+		"select[style=\"writing-mode: vertical-rl\"] block size should match width and inline size should match height"
+	],
+	"css/css-writing-modes/forms/select-multiple-keyboard-selection.optional.html": [
+		"select[multiple][style=\"writing-mode: horizontal-tb\"] supports keyboard navigation",
+		"select[multiple][style=\"writing-mode: sideways-lr\"] supports keyboard navigation",
+		"select[multiple][style=\"writing-mode: sideways-rl\"] supports keyboard navigation",
+		"select[multiple][style=\"writing-mode: vertical-lr\"] supports keyboard navigation",
+		"select[multiple][style=\"writing-mode: vertical-rl\"] supports keyboard navigation"
+	],
+	"css/css-writing-modes/forms/select-multiple-scrolling.optional.html": [
+		"select[multiple][style=\"writing-mode: horizontal-tb\"] scrolls correctly",
+		"select[multiple][style=\"writing-mode: sideways-lr\"] scrolls correctly",
+		"select[multiple][style=\"writing-mode: sideways-rl\"] scrolls correctly",
+		"select[multiple][style=\"writing-mode: vertical-lr\"] scrolls correctly",
+		"select[multiple][style=\"writing-mode: vertical-rl\"] scrolls correctly"
+	],
+	"css/css-writing-modes/forms/select-size-scrolling-and-sizing.optional.html": [
+		"select[size][style=\"writing-mode: horizontal-tb\"] scrolls correctly",
+		"select[size][style=\"writing-mode: horizontal-tb\"] sizing works correctly",
+		"select[size][style=\"writing-mode: sideways-lr\"] scrolls correctly",
+		"select[size][style=\"writing-mode: sideways-lr\"] sizing works correctly",
+		"select[size][style=\"writing-mode: sideways-rl\"] scrolls correctly",
+		"select[size][style=\"writing-mode: sideways-rl\"] sizing works correctly",
+		"select[size][style=\"writing-mode: vertical-lr\"] scrolls correctly",
+		"select[size][style=\"writing-mode: vertical-lr\"] sizing works correctly",
+		"select[size][style=\"writing-mode: vertical-rl\"] scrolls correctly",
+		"select[size][style=\"writing-mode: vertical-rl\"] sizing works correctly"
+	],
+	"css/css-writing-modes/forms/text-input-block-size.optional.html": [
+		"Test input[type=email] block-size in writing-mode: sideways-lr",
+		"Test input[type=email] block-size in writing-mode: sideways-rl",
+		"Test input[type=email] block-size in writing-mode: vertical-lr",
+		"Test input[type=email] block-size in writing-mode: vertical-rl",
+		"Test input[type=number] block-size in writing-mode: sideways-lr",
+		"Test input[type=number] block-size in writing-mode: sideways-rl",
+		"Test input[type=number] block-size in writing-mode: vertical-lr",
+		"Test input[type=number] block-size in writing-mode: vertical-rl",
+		"Test input[type=password] block-size in writing-mode: sideways-lr",
+		"Test input[type=password] block-size in writing-mode: sideways-rl",
+		"Test input[type=password] block-size in writing-mode: vertical-lr",
+		"Test input[type=password] block-size in writing-mode: vertical-rl",
+		"Test input[type=search] block-size in writing-mode: sideways-lr",
+		"Test input[type=search] block-size in writing-mode: sideways-rl",
+		"Test input[type=search] block-size in writing-mode: vertical-lr",
+		"Test input[type=search] block-size in writing-mode: vertical-rl",
+		"Test input[type=tel] block-size in writing-mode: sideways-lr",
+		"Test input[type=tel] block-size in writing-mode: sideways-rl",
+		"Test input[type=tel] block-size in writing-mode: vertical-lr",
+		"Test input[type=tel] block-size in writing-mode: vertical-rl",
+		"Test input[type=text] block-size in writing-mode: sideways-lr",
+		"Test input[type=text] block-size in writing-mode: sideways-rl",
+		"Test input[type=text] block-size in writing-mode: vertical-lr",
+		"Test input[type=text] block-size in writing-mode: vertical-rl",
+		"Test input[type=url] block-size in writing-mode: sideways-lr",
+		"Test input[type=url] block-size in writing-mode: sideways-rl",
+		"Test input[type=url] block-size in writing-mode: vertical-lr",
+		"Test input[type=url] block-size in writing-mode: vertical-rl"
+	],
+	"css/css-writing-modes/forms/text-input-vertical-overflow-no-scroll.html": [
+		"input[type=number] in sideways-lr: typing characters in input should not cause the page to scroll",
+		"input[type=number] in sideways-rl: typing characters in input should not cause the page to scroll",
+		"input[type=number] in vertical-lr: typing characters in input should not cause the page to scroll",
+		"input[type=number] in vertical-rl: typing characters in input should not cause the page to scroll",
+		"input[type=password] in sideways-lr: typing characters in input should not cause the page to scroll",
+		"input[type=password] in sideways-rl: typing characters in input should not cause the page to scroll",
+		"input[type=password] in vertical-lr: typing characters in input should not cause the page to scroll",
+		"input[type=password] in vertical-rl: typing characters in input should not cause the page to scroll",
+		"input[type=search] in sideways-lr: typing characters in input should not cause the page to scroll",
+		"input[type=search] in sideways-rl: typing characters in input should not cause the page to scroll",
+		"input[type=search] in vertical-lr: typing characters in input should not cause the page to scroll",
+		"input[type=search] in vertical-rl: typing characters in input should not cause the page to scroll",
+		"input[type=text] in sideways-lr: typing characters in input should not cause the page to scroll",
+		"input[type=text] in sideways-rl: typing characters in input should not cause the page to scroll",
+		"input[type=text] in vertical-lr: typing characters in input should not cause the page to scroll",
+		"input[type=text] in vertical-rl: typing characters in input should not cause the page to scroll"
+	],
+	"css/css-writing-modes/forms/textarea-rows-cols-sizing.html": [
+		"textarea[style=\"writing-mode: horizontal-tb\"] cols attribute changes the size correctly",
+		"textarea[style=\"writing-mode: horizontal-tb\"] rows attribute changes the size correctly",
+		"textarea[style=\"writing-mode: sideways-lr\"] cols attribute changes the size correctly",
+		"textarea[style=\"writing-mode: sideways-lr\"] rows attribute changes the size correctly",
+		"textarea[style=\"writing-mode: sideways-rl\"] cols attribute changes the size correctly",
+		"textarea[style=\"writing-mode: sideways-rl\"] rows attribute changes the size correctly",
+		"textarea[style=\"writing-mode: vertical-lr\"] cols attribute changes the size correctly",
+		"textarea[style=\"writing-mode: vertical-lr\"] rows attribute changes the size correctly",
+		"textarea[style=\"writing-mode: vertical-rl\"] cols attribute changes the size correctly",
+		"textarea[style=\"writing-mode: vertical-rl\"] rows attribute changes the size correctly"
+	],
+	"css/css-writing-modes/orthogonal-block-in-inline-block-axis-position-001.html": [
+		"A block level box on a line in an orthogonal writing mode starts after the line it follows on its container's block axis"
+	],
+	"css/css-writing-modes/orthogonal-block-in-inline-inline-size-001.html": [
+		"A block level box on a line contributes its block size to an orthogonal container's inline size"
+	],
+	"css/css-writing-modes/orthogonal-block-in-inline-line-height-001.html": [
+		"An empty orthogonal block level box on a line does not stretch its containing block (nested)",
+		"An empty orthogonal block level box on a line does not stretch its containing block (sibling)",
+		"Text after an empty orthogonal block level box stays on the first line (nested)",
+		"Text after an empty orthogonal block level box stays on the first line (sibling)"
+	],
+	"css/css-writing-modes/padding-percent-orthogonal-dynamic.html": [
+		"200px minus 100px padding based on #child height",
+		"400px minus 100px padding based on #child height"
+	],
+	"css/css-writing-modes/text-combine-upright-parsing-digits-001.html": [
+		"Computed value for `text-combine-upright: digits` is `digits 2`"
+	],
+	"css/css-writing-modes/text-combine-upright-parsing-digits-002.html": [
+		"Computed value for `text-combine-upright: digits calc(4 / 2)` is `digits 2`"
+	],
+	"css/css-writing-modes/text-combine-upright-parsing-invalid-002.html": [
+		"Computed value for `text-combine-upright: digits calc(0 + 1)` is `none`",
+		"Computed value for `text-combine-upright: digits calc(10 - 3)` is `none`",
+		"Computed value for `text-combine-upright: digits calc(2 + 3)` is `none`",
+		"Computed value for `text-combine-upright: digits calc(2 / 1.0)` is `none`",
+		"Computed value for `text-combine-upright: digits calc(2.0 * 2)` is `none`",
+		"Computed value for `text-combine-upright: digits calc(2e0 * 2e+0)` is `none`",
+		"Computed value for `text-combine-upright: digits calc(2e2 * 2e-2)` is `none`",
+		"Computed value for `text-combine-upright: digits calc(3 * 1.0)` is `none`",
+		"Computed value for `text-combine-upright: digits calc(4 - 3)` is `none`",
+		"Computed value for `text-combine-upright: digits calc(4.0 / 2)` is `none`",
+		"Computed value for `text-combine-upright: digits calc(4e+2 / +2e2)` is `none`"
+	],
+	"css/css-writing-modes/text-orientation-parsing-sideways-right-001.html": [
+		"text-orientation: sideways-right"
+	],
+	"css/css-writing-modes/wm-propagation-body-scroll-offset-vertical-lr.html": [
+		"Check initial scroll position of viewport.",
+		"Scroll to scrollLeft = -1000 should not be possible.",
+		"Scroll to scrollLeft = 1000 should be possible.",
+		"WPT harness completion"
+	],
+	"css/css-writing-modes/wm-propagation-body-scroll-offset-vertical-rl.html": [
+		"Check initial scroll position of viewport.",
+		"Scroll to scrollLeft = -1000 should be possible.",
+		"Scroll to scrollLeft = 1000 should not be possible.",
+		"WPT harness completion"
+	],
+	"css/css-writing-modes/writing-mode-parsing-svg1-001.html": [
+		"writing-mode: tb",
+		"writing-mode: tb-rl"
 	],
 	"css/cssom/CSS-namespace-object-class-string.html": [
 		"@@toStringTag exists on the namespace object with the appropriate descriptor",
