@@ -7,6 +7,7 @@ import { parser, propertyName } from './compile.ts';
 import type { Decl } from './compile.ts';
 import { R_MOUT } from './engine.ts';
 import { serializeIdent } from './serialize.ts';
+import { differentMapping } from './logical.ts';
 import { sameLonghand, serializeShorthand } from './shorthand-serialize.ts';
 import type { Parts } from './shorthand-serialize.ts';
 import { decodeValue, serializeValue } from './values.ts';
@@ -223,7 +224,7 @@ export function serializeBlock(decls: readonly Decl[]): string {
 		// on its own between them keeps its place.
 		if (d.pending && decls.some((x, i) => i > at && samePending(x, d))) continue;
 		if (!d.name.startsWith('--')) {
-			const found = blockShorthand(d, byName, done) ?? pendingShorthand(d, decls, done);
+			const found = blockShorthand(d, decls, byName, done) ?? pendingShorthand(d, decls, done);
 			if (found) {
 				out.push(found);
 				continue;
@@ -275,7 +276,27 @@ function allValue(byName: Map<string, Decl>, t: Table): string {
 	return serializeList('all', t.all, list);
 }
 
-function blockShorthand(d: Decl, byName: Map<string, Decl>, done: Set<string>): string | null {
+/**
+ * Whether a declaration between the first and last of longhands lhs in decls is in the same logical property group as
+ * one of them with a different mapping logic: the shorthand would move it across them (CSSOM's serialize a CSS
+ * declaration block).
+ */
+function crossesMapping(decls: readonly Decl[], lhs: readonly string[]): boolean {
+	const set = new Set(lhs);
+	const at = decls.flatMap((x, i) => (set.has(x.name) ? [i] : []));
+	for (let i = at[0]! + 1; i < at[at.length - 1]!; i++) {
+		const x = decls[i]!;
+		if (!set.has(x.name) && lhs.some((l) => differentMapping(x.name, l))) return true;
+	}
+	return false;
+}
+
+function blockShorthand(
+	d: Decl,
+	decls: readonly Decl[],
+	byName: Map<string, Decl>,
+	done: Set<string>,
+): string | null {
 	for (const s of shorthandsOf(d.name)) {
 		const lhs = longhandsOf(s)!;
 		// A shorthand of one longhand (color-adjust, inset-top, ...) would only rename the declaration.
@@ -286,7 +307,7 @@ function blockShorthand(d: Decl, byName: Map<string, Decl>, done: Set<string>): 
 			if (!x || done.has(l)) break;
 			list.push(x);
 		}
-		if (list.length !== lhs.length) continue;
+		if (list.length !== lhs.length || crossesMapping(decls, lhs)) continue;
 		const value = serializeList(s, lhs, list);
 		if (value === '') continue;
 		for (const l of lhs) done.add(l);

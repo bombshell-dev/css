@@ -7,6 +7,9 @@
 // - letter-spacing: 0 is `normal` (CSS Text 3's legacy resolved value);
 // - colors resolve to rgb() and `currentcolor` to the color.
 //
+// A flow-relative longhand and the physical one it maps to share their computed value, which the record holds under
+// both names (engine/cascade-logical.zena).
+//
 // Properties whose resolved value is a used value that needs layout are serialized as their computed value: width,
 // height, the margins, paddings and insets (and their logical forms) with percentages, `auto` or intrinsic sizes;
 // transforms (a matrix); grid templates (the tracks); and the layout-dependent keywords of align and justify.
@@ -465,7 +468,8 @@ class Computed {
 			if (fs?.kind === 'num') return `${serializeNumber(v.value * fs.value)}px`;
 		}
 		if (name === 'letter-spacing' && v.kind === 'num' && v.value === 0) return 'normal';
-		if (name === 'background-position-x' || name === 'background-position-y') {
+		// The flow-relative forms share their physical longhand's computed value (CSS Logical 1 §4).
+		if (/^background-position-(x|y|inline|block)$/.test(name)) {
 			return computedText(axisOffsets(v));
 		}
 		const ctx = this.#colorContext(node, this.#colorOf(node));

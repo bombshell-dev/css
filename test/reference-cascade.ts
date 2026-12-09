@@ -850,10 +850,98 @@ const originRank = (d: Declared): number =>
 
 const sign = (a: number, b: number): number => (a < b ? -1 : a > b ? 1 : 0);
 
+// ---- Logical property groups (CSS Logical 1 §4, CSS Writing Modes 4) ----
+
+/** An element's computed writing-mode, direction and text-orientation. */
+interface WritingMode {
+	mode: string;
+	direction: string;
+	orientation: string;
+}
+
+const INITIAL_MODE: WritingMode = { mode: 'horizontal-tb', direction: 'ltr', orientation: 'mixed' };
+
+/** Each computed style's writing mode, for its children's `inherit`. */
+const MODES = new WeakMap<RefComputed, WritingMode>();
+
+/** Writing Modes 4 §3.1.1: SVG 1.1's values compute to horizontal-tb and vertical-rl. */
+const SVG_MODES: Record<string, string> = {
+	lr: 'horizontal-tb',
+	'lr-tb': 'horizontal-tb',
+	rl: 'horizontal-tb',
+	'rl-tb': 'horizontal-tb',
+	tb: 'vertical-rl',
+	'tb-rl': 'vertical-rl',
+};
+
+/** The physical side a flow-relative side is on in writing mode m. */
+function physicalSide(side: string, m: WritingMode): string {
+	const blockStart =
+		{ 'horizontal-tb': 'top', 'vertical-rl': 'right', 'sideways-rl': 'right' }[m.mode] ?? 'left';
+	// Writing Modes 4 §5.1: upright typesetting makes the used direction ltr in the vertical modes.
+	const rtl =
+		m.direction === 'rtl' &&
+		!(m.orientation === 'upright' && (m.mode === 'vertical-rl' || m.mode === 'vertical-lr'));
+	const inlineStart =
+		m.mode === 'horizontal-tb'
+			? rtl
+				? 'right'
+				: 'left'
+			: m.mode === 'sideways-lr'
+				? rtl
+					? 'top'
+					: 'bottom'
+				: rtl
+					? 'bottom'
+					: 'top';
+	const opposite: Record<string, string> = {
+		top: 'bottom',
+		bottom: 'top',
+		left: 'right',
+		right: 'left',
+	};
+	const start = side.startsWith('block') ? blockStart : inlineStart;
+	return side.endsWith('start') ? start : opposite[start]!;
+}
+
+/** The physical longhand flow-relative longhand `name` shares its computed value with in writing mode m, or null. */
+function physicalOf(name: string, m: WritingMode): string | null {
+	const horizontal = m.mode === 'horizontal-tb';
+	let out: string | null = null;
+	let match = /^(border|corner)-(start|end)-(start|end)-(radius|shape)$/.exec(name);
+	if (match) {
+		const b = physicalSide(`block-${match[2]}`, m);
+		const i = physicalSide(`inline-${match[3]}`, m);
+		const corner = b === 'top' || b === 'bottom' ? `${b}-${i}` : `${i}-${b}`;
+		out = `${match[1]}-${corner}-${match[4]}`;
+	} else if ((match = /^(.+)-(block|inline)-(start|end)(-.+)?$/.exec(name))) {
+		const side = physicalSide(`${match[2]}-${match[3]}`, m);
+		out = match[1] === 'inset' ? side : `${match[1]}-${side}${match[4] ?? ''}`;
+	} else if ((match = /^(min-|max-|contain-intrinsic-)?(inline|block)-size$/.exec(name))) {
+		out = `${match[1] ?? ''}${(match[2] === 'inline') === horizontal ? 'width' : 'height'}`;
+	} else if (
+		(match =
+			/^(overflow|overscroll-behavior|background-position|background-repeat)-(inline|block)$/.exec(
+				name,
+			))
+	) {
+		out = `${match[1]}-${(match[2] === 'inline') === horizontal ? 'x' : 'y'}`;
+	}
+	return out !== null && PROPS.has(out) ? out : null;
+}
+
+const isLogical = (name: string): boolean => physicalOf(name, INITIAL_MODE) !== null;
+
 // ---- The cascade for one element ----
 
 /** An outcome of cascading one property: no declaration, an invalid one (computed-value time), or a piece. */
 type Outcome = { kind: 'none' } | { kind: 'invalid' } | Piece;
+
+/** A candidate declaration for a property, and the longhand it declares (a flow-relative one for a physical). */
+interface Candidate {
+	e: Entry;
+	as: string;
+}
 
 /** A guarded substitution context (CSS Values 5, "Substitution"). */
 interface Context {
@@ -873,6 +961,10 @@ class ElementStyle {
 	#events = 0;
 	/** Per declaration pending substitution, its longhands once substituted; null when invalid at computed-value time. */
 	readonly #pending = new Map<Declared, Map<string, Piece> | null>();
+	/** Each physical longhand's flow-relative partner in this element's writing mode. */
+	readonly #partner = new Map<string, string>();
+	/** The longhand whose declaration won the last #cascade. */
+	#winner = '';
 
 	constructor(
 		el: RefElement,
@@ -896,9 +988,41 @@ class ElementStyle {
 			const v = this.#customValue(name);
 			if (v !== null) custom.set(name, v);
 		}
+		// The writing mode is computed first, since flow-relative longhands map to physical ones by it.
 		const props = new Map<string, RefValue>();
-		for (const property of LONGHANDS) props.set(property, this.#property(property));
-		return { props, custom };
+		for (const property of ['writing-mode', 'direction', 'text-orientation'])
+			props.set(property, this.#property(property));
+		const mode = this.#writingMode(props);
+		for (const property of LONGHANDS) {
+			const physical = physicalOf(property, mode);
+			if (physical) this.#partner.set(physical, property);
+		}
+		for (const property of LONGHANDS) {
+			if (!props.has(property) && !isLogical(property))
+				props.set(property, this.#property(property));
+		}
+		for (const [physical, logical] of this.#partner) props.set(logical, props.get(physical)!);
+		const out = { props, custom };
+		MODES.set(out, mode);
+		return out;
+	}
+
+	#writingMode(props: Map<string, RefValue>): WritingMode {
+		const parent = (this.#parent && MODES.get(this.#parent)) ?? INITIAL_MODE;
+		const part = (property: string, key: keyof WritingMode): string => {
+			const v = props.get(property)!;
+			if (v.kind === 'value') {
+				const k = asciiLower(cssTrim(v.text));
+				return SVG_MODES[k] ?? k;
+			}
+			if (v.kind === 'inherit') return parent[key];
+			return INITIAL_MODE[key];
+		};
+		return {
+			mode: part('writing-mode', 'mode'),
+			direction: part('direction', 'direction'),
+			orientation: part('text-orientation', 'orientation'),
+		};
 	}
 
 	// ---- Sorting (CSS Cascade 5 6.1) ----
@@ -925,9 +1049,9 @@ class ElementStyle {
 		return d.important ? -position : position;
 	}
 
-	#best(candidates: Entry[]): Entry | null {
-		let best: Entry | null = null;
-		for (const e of candidates) if (best === null || this.#compare(e, best) > 0) best = e;
+	#best(candidates: Candidate[]): Candidate | null {
+		let best: Candidate | null = null;
+		for (const c of candidates) if (best === null || this.#compare(c.e, best.e) > 0) best = c;
 		return best;
 	}
 
@@ -938,22 +1062,35 @@ class ElementStyle {
 	 * by dropping candidates and choosing again. They may come from a longhand, a shorthand, `all`, or a substitution.
 	 */
 	#cascade(property: string): Outcome {
-		let candidates = this.#byProp.get(property) ?? [];
+		let candidates: Candidate[] = (this.#byProp.get(property) ?? []).map((e) => ({
+			e,
+			as: property,
+		}));
+		// A physical longhand cascades together with its flow-relative partner (CSS Logical 1 §4). A declaration that
+		// sets both (`all`) sets the physical one last, so it counts once, as the physical one.
+		const partner = this.#partner.get(property);
+		if (partner) {
+			for (const e of this.#byProp.get(partner) ?? []) {
+				if (!e.d.longhands.includes(property)) candidates.push({ e, as: partner });
+			}
+		}
 		for (;;) {
-			const w = this.#best(candidates);
-			if (w === null) return { kind: 'none' };
-			const piece = this.#resolve(w, property);
+			const best = this.#best(candidates);
+			if (best === null) return { kind: 'none' };
+			const w = best.e;
+			this.#winner = best.as;
+			const piece = this.#resolve(w, best.as);
 			if (piece === null) return { kind: 'invalid' };
 			if (piece.kind === 'wide' && piece.name === 'revert') {
 				// Only declarations of earlier origins, of both importances. A user-agent revert leaves none: unset.
-				candidates = candidates.filter((c) => ORIGIN_RANK[c.d.origin] < ORIGIN_RANK[w.d.origin]);
+				candidates = candidates.filter((c) => ORIGIN_RANK[c.e.d.origin] < ORIGIN_RANK[w.d.origin]);
 			} else if (piece.kind === 'wide' && piece.name === 'revert-layer') {
 				// As if no declaration in w's layer (of its origin and importance; the style attribute and the unlayered
 				// declarations are layers of their own) existed. An important one rolls back to below its layer's normal
 				// level, so everything between the two goes too: weaker important layers, stronger normal ones and the
 				// style attribute's normal declarations (7.3.5). In the style attribute it reverts only the style
 				// attribute. With nothing left in its origin that is a revert.
-				candidates = candidates.filter((c) => !this.#revertedLayer(c, w));
+				candidates = candidates.filter((c) => !this.#revertedLayer(c.e, w));
 			} else return piece;
 		}
 	}
@@ -1122,6 +1259,8 @@ class ElementStyle {
 
 	#property(property: string): RefValue {
 		const outcome = this.#cascade(property);
+		// A flow-relative longhand inherits from its namesake on the parent (CSS Logical 1 §4).
+		const from = outcome.kind === 'none' ? property : this.#winner;
 		const unset = (): RefValue =>
 			PROPS.get(property)!.inherited ? this.#inherit(property) : { kind: 'initial' };
 		switch (outcome.kind) {
@@ -1132,7 +1271,7 @@ class ElementStyle {
 				return outcome.name === 'initial'
 					? { kind: 'initial' }
 					: outcome.name === 'inherit'
-						? this.#inherit(property)
+						? this.#inherit(from)
 						: unset();
 			case 'text':
 				// CSS Color 4: `currentcolor` in `color` is the inherited value.
@@ -1243,6 +1382,7 @@ export function referenceCascade(input: ReferenceInput): Map<RefElement, RefComp
 				layerTable,
 			).compute();
 			const computed = referenceCompute(mx, input.env, specified, above);
+			MODES.set(computed.computed, MODES.get(specified)!);
 			out.set(child, computed.computed);
 			visit(child, computed);
 		}
