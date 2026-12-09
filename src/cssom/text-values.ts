@@ -159,6 +159,10 @@ export function canonical(name: string, v: Value, ser: Serialize): Value {
 			return v.kind === 'keyword' && v.name === 'none' ? keyword('spaces') : v;
 		case 'list-style-type':
 			return symbols(v);
+		case 'content':
+		case 'string-set':
+		case 'bookmark-label':
+			return counterFunctions(v);
 		case 'font-size-adjust':
 			return sizeAdjust(v);
 		case 'font-style':
@@ -177,6 +181,31 @@ function obliqueZero(v: Value): Value {
 		angle.value === 0
 		? keyword('normal')
 		: v;
+}
+
+/**
+ * CSS Lists 3: counter() and counters() leave out their style when it is `decimal` (ASCII case-insensitively), and a
+ * symbols() style its default `symbolic`, wherever the function is in the value.
+ */
+function counterFunctions(v: Value): Value {
+	switch (v.kind) {
+		case 'list':
+			return { ...v, items: v.items.map(counterFunctions) };
+		case 'func': {
+			if (v.name !== 'counter' && v.name !== 'counters') return v;
+			const last = v.name === 'counter' ? 2 : 3;
+			const args = v.args.map((a, i) => (i === last - 1 ? symbols(a) : a));
+			const style = args[last - 1];
+			if (
+				args.length === last &&
+				style?.kind === 'keyword' &&
+				style.name.toLowerCase() === 'decimal'
+			)
+				args.pop();
+			return { ...v, args };
+		}
+	}
+	return v;
 }
 
 /** `list-style-type`: symbols() is symbolic unless it says otherwise. */

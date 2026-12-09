@@ -130,8 +130,8 @@ function resolveColors(v: Value, c: Context): Value {
 	}
 	switch (v.kind) {
 		case 'func':
-			// light-dark() of images where the grammar is generic (image-set()) is a plain function record.
-			if (inImage && v.name === 'light-dark' && v.args.length === 2) {
+			// light-dark() of images where the grammar is generic (image-set(), cursor) is a plain function record.
+			if (v.name === 'light-dark' && v.args.length === 2) {
 				return resolveColors({ kind: 'light-dark', light: v.args[0]!, dark: v.args[1]! }, c);
 			}
 			if (!IMAGE_FUNCTIONS.test(v.name)) return v;
@@ -614,7 +614,7 @@ class Computed {
 				text('block-ellipsis') !== 'no-ellipsis' ||
 				!['auto', 'normal'].includes(text('continue'));
 			v = webkitDisplay(v, vertical && clamped);
-			const parent = this.#host.parent(node);
+			const parent = this.#parent(node);
 			const container =
 				parent >= 0 && displayInsides(this.#valuesOf(parent)[this.#engine.propId('display')]!);
 			const position = keyword('position');
@@ -626,9 +626,17 @@ class Computed {
 				keyword('float') !== 'none'
 			)
 				v = blockify(v);
+		} else if (
+			name === 'outline-color' &&
+			v.kind === 'keyword' &&
+			v.name === 'auto' &&
+			keyword('outline-style') !== 'auto'
+		) {
+			// CSS UI 4 §outline-color: `auto` computes to currentcolor unless outline-style is `auto`.
+			v = { kind: 'keyword', name: 'currentcolor' };
 		} else if (name === 'justify-items' && v.kind === 'keyword' && v.name === 'legacy') {
 			// CSS Box Alignment 3 §6.2: a bare `legacy` is the parent's `legacy left|right|center`, else `normal`.
-			const parent = this.#host.parent(node);
+			const parent = this.#parent(node);
 			const inherited = parent < 0 ? null : this.#adjusted(parent, p);
 			const legacy =
 				inherited?.kind === 'list' &&

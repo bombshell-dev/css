@@ -224,3 +224,7 @@ clip;syntax;rect( [ <length> | auto ]#{4,4} ) | rect( [ <length> | auto ]{4} ) |
 # CSS Logical 1 §2.1 adds inline-start and inline-end to caption-side (specified keyword; the caption's containing
 # block's writing mode maps them at used-value time). webref has only Tables 3's `top | bottom`.
 caption-side;syntax;top | bottom | inline-start | inline-end
+
+# CSS Color 5 §light-dark() lets a property that takes an image take light-dark() of two of them. CSS UI 4's
+# <cursor-image> is a <url> or <url-set>, so light-dark() of those two is the same grammar for each color scheme.
+<cursor-image>;syntax;[ <url> | <url-set> | light-dark( [ <url> | <url-set> ] , [ <url> | <url-set> ] ) ] <number>{2}?

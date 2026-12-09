@@ -14,7 +14,8 @@
 // The list is what both cascades walk: a property's value is its first entry that isn't excluded by revert or
 // revert-layer. Each list item carries its candidate's key, which is also its revert-layer group (one origin,
 // importance and layer, or the style attribute), and its origin.
-import { getU8, getI32 } from './mem.zena';
+import { getU8, setU8, getI32 } from './mem.zena';
+import { strIndex } from './values-color-compute.zena';
 import { regBase } from './region.zena';
 import { R_MOUT, R_RULE, IN_BASE, NODE_SIZE, NODE_KIND, NODE_CHILD, NODE_NEXT, NODE_NAME, NODE_FIRST, NODE_END,
   NK_DECL, NF_IMPORTANT } from './layout.zena';
@@ -29,7 +30,7 @@ import { treeRoot, treeRank } from './match-dom.zena';
 import { ruleScope } from './flatten.zena';
 import { scopeBegin, scopeProximity, PROX_NONE } from './cascade-scope.zena';
 import { specificity } from './selectors.zena';
-import { attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen } from './source.zena';
+import { attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen, qOf, NS_SVG } from './source.zena';
 import {
   entryRule, ruleFlat, ruleOn, ruleOrigin, ruleNormalFirst, ruleNormalCount, ruleImportantFirst, ruleImportantCount,
   ruleNormalKey, ruleImportantKey, ruleOrder, ruleTreeScope, ruleOwner, O_AUTHOR,
@@ -203,7 +204,10 @@ export function orderFinish(el: i32, pe: i32): void {
     if (pRule[i] >= 0) addRule(pRule[i], pSpec[i], pProx[i], pRank[i]);
     i = i + 1;
   }
-  if (pe < 0) styleDecls(el);
+  if (pe < 0) {
+    presentationDecls(el);
+    styleDecls(el);
+  }
   // Insertion sort: lists are short.
   var perm = new FixedArray<i32>(nk, 0);
   var a = 0;
@@ -287,6 +291,82 @@ function styleDecls(el: i32): void {
   let len = attrValueLen(el, at);
   ensureInput(len);
   memMove(IN_BASE, attrValueAddr(el, at), len);
+  declsFromInput(len, false);
+}
+
+// SVG 2's presentation attributes, lowercase, each followed by a space.
+let PRESENTATION: String =
+  'alignment-baseline baseline-shift clip clip-path clip-rule color color-interpolation color-interpolation-filters ' +
+  'cursor direction display dominant-baseline fill fill-opacity fill-rule filter flood-color flood-opacity ' +
+  'font-family font-size font-size-adjust font-stretch font-style font-variant font-weight ' +
+  'glyph-orientation-horizontal glyph-orientation-vertical image-rendering kerning letter-spacing lighting-color ' +
+  'marker-end marker-mid marker-start mask opacity overflow paint-order pointer-events shape-rendering stop-color ' +
+  'stop-opacity stroke stroke-dasharray stroke-dashoffset stroke-linecap stroke-linejoin stroke-miterlimit ' +
+  'stroke-opacity stroke-width text-anchor text-decoration text-overflow text-rendering transform unicode-bidi ' +
+  'vector-effect visibility white-space word-spacing writing-mode ';
+
+// Whether attribute i of el is a presentation attribute with a value that is one declaration's: no namespace, a
+// listed lowercase name, and no `;`, `!`, `{` or `}` (which would end the declaration, make it important or open a
+// block).
+function isPresentation(el: i32, i: i32): boolean {
+  if ((attrQ(el, i) >> 16) != 0) return false;
+  let name = attrNameAddr(el, i);
+  let nameLen = attrNameLen(el, i);
+  var k = 0;
+  while (k < nameLen) {
+    let c = getU8(name + k);
+    if (c >= 65 && c <= 90) return false;
+    k = k + 1;
+  }
+  if (strIndex(PRESENTATION, name, nameLen) < 0) return false;
+  let value = attrValueAddr(el, i);
+  let valueLen = attrValueLen(el, i);
+  var j = 0;
+  while (j < valueLen) {
+    let c = getU8(value + j);
+    if (c == 59 || c == 33 || c == 123 || c == 125) return false;
+    j = j + 1;
+  }
+  return true;
+}
+
+// Writes `name:value;` of attribute i of el at p. Returns its length.
+function writePresentation(el: i32, i: i32, p: i32): i32 {
+  let nameLen = attrNameLen(el, i);
+  let valueLen = attrValueLen(el, i);
+  memMove(p, attrNameAddr(el, i), nameLen);
+  setU8(p + nameLen, 58);
+  memMove(p + nameLen + 1, attrValueAddr(el, i), valueLen);
+  setU8(p + nameLen + 1 + valueLen, 59);
+  return nameLen + valueLen + 2;
+}
+
+// CSS Cascade 5 §6.5: an SVG element's presentation attributes are declarations of an origin between the user's and
+// the author's, so they lose to every author declaration (a normal one; they can't be important). Each is parsed as
+// a declaration of the property of its name.
+function presentationDecls(el: i32): void {
+  if ((qOf(el) >> 16) != NS_SVG) return;
+  let n = attrCount(el);
+  var len = 0;
+  var i = 0;
+  while (i < n) {
+    if (isPresentation(el, i)) len = len + attrNameLen(el, i) + attrValueLen(el, i) + 2;
+    i = i + 1;
+  }
+  if (len == 0) return;
+  ensureInput(len);
+  var at = 0;
+  i = 0;
+  while (i < n) {
+    if (isPresentation(el, i)) at = at + writePresentation(el, i, IN_BASE + at);
+    i = i + 1;
+  }
+  declsFromInput(len, true);
+}
+
+// Compiles the declaration list in the input's first len bytes and adds its candidates: the style attribute's, or a
+// presentation hint's.
+function declsFromInput(len: i32, hint: boolean): void {
   fillTokens(len);
   parseDeclarationList();
   // Compile everything first: expanding a shorthand reuses the token buffer.
@@ -326,8 +406,13 @@ function styleDecls(el: i32): void {
     }
     var hi = (O_AUTHOR << 18) | KEY_INLINE;
     if (pass == 1) hi = ((5 - O_AUTHOR) << 18) | KEY_INLINE;
-    // The style attribute is in the element's own tree: context 0.
-    candidate(hi, 0, 0, PROX_NONE, 0x7fffffff, first, cdCount() - first, O_AUTHOR);
+    if (hint) {
+      // Below every author declaration, whatever its tree context.
+      candidate(O_AUTHOR << 18, 0 - 0x40000000, 0, PROX_NONE, 0, first, cdCount() - first, O_AUTHOR);
+    } else {
+      // The style attribute is in the element's own tree: context 0.
+      candidate(hi, 0, 0, PROX_NONE, 0x7fffffff, first, cdCount() - first, O_AUTHOR);
+    }
     pass = pass + 1;
   }
 }
