@@ -271,7 +271,12 @@ function fitRange(p: i32, off: i32): i32 {
   if ((bits & R_ACCEPTS) == 0) return off;
   var v = valF64(off, 8);
   let orig = v;
-  if ((bits & R_INT) != 0) v = ffloor(v + 0.5);
+  if ((bits & R_INT) != 0) {
+    v = ffloor(v + 0.5);
+    // An <integer> past the range a 32-bit integer holds clamps to it, as browsers keep them.
+    if (v > 2147483647.0) v = 2147483647.0;
+    if (v < -2147483648.0) v = -2147483648.0;
+  }
   if ((bits & R_LO0) != 0 && v < 0.0) v = 0.0;
   if ((bits & R_LO1) != 0 && v < 1.0) v = 1.0;
   if ((bits & R_HI1) != 0 && v > 1.0) v = 1.0;

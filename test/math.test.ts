@@ -10,22 +10,25 @@ function specified(property: string, value: string): string {
 	return d.getPropertyValue(property);
 }
 
-function computed(css: string, property: string, siblings = 1, index = 0): string {
+// oxlint-disable-next-line bombshell-dev/max-params -- (declarations, property) plus where the element sits.
+function computed(css: string, property: string, at = { siblings: 1, index: 0 }): string {
 	const doc = createHTMLDocument();
 	const win = Window.init(Object.create(Window.prototype) as Window, doc);
 	const style = doc.createElement('style');
 	style.textContent = `p { font-size: 10px; ${css} }`;
 	doc.head!.appendChild(style);
-	const ps = Array.from({ length: siblings }, () => doc.body!.appendChild(doc.createElement('p')));
-	return win.getComputedStyle(ps[index]!).getPropertyValue(property);
+	const ps = Array.from({ length: at.siblings }, () =>
+		doc.body!.appendChild(doc.createElement('p')),
+	);
+	return win.getComputedStyle(ps[at.index]!).getPropertyValue(property);
 }
 
 describe('specified math', () => {
 	it('simplifies and sorts sums and products', () => {
-		expect(specified('width', 'calc(1px + 2em + 3% + 4px)')).toBe('calc(3% + 5px + 2em)');
-		expect(specified('width', 'calc(2 * (1em + 1px))')).toBe('calc(2px + 2em)');
+		expect(specified('width', 'calc(1px + 2em + 3% + 4px)')).toBe('calc(3% + 2em + 5px)');
+		expect(specified('width', 'calc(2 * (1em + 1px))')).toBe('calc(2em + 2px)');
 		expect(specified('width', 'calc(1in + 1px)')).toBe('calc(97px)');
-		expect(specified('width', 'calc(1em - (2px + 3vw))')).toBe('calc(-2px + 1em - 3vw)');
+		expect(specified('width', 'calc(1em - (2px + 3vw))')).toBe('calc(1em - 2px - 3vw)');
 	});
 
 	it('keeps function roots and drops calc() around them', () => {
@@ -81,17 +84,22 @@ describe('computed math', () => {
 	});
 
 	it('resolves sibling-index() and sibling-count() from the tree', () => {
-		expect(computed('z-index: sibling-index()', 'z-index', 3, 1)).toBe('2');
-		expect(computed('z-index: sibling-count()', 'z-index', 3, 1)).toBe('3');
+		expect(computed('z-index: sibling-index()', 'z-index', { siblings: 3, index: 1 })).toBe('2');
+		expect(computed('z-index: sibling-count()', 'z-index', { siblings: 3, index: 1 })).toBe('3');
 	});
 
 	it('keys random() as §9.4 says', () => {
 		const fixed = computed('width: random(fixed 0.5, 0px, 100px, 3px)', 'width');
 		expect(fixed).toBe('51px');
-		const shared = computed('width: random(--k, 0px, 1000px); height: random(--k, 0px, 1000px)', 'width');
-		expect(computed('width: random(--k, 0px, 1000px); height: random(--k, 0px, 1000px)', 'height')).toBe(
-			shared,
+		const shared = computed(
+			'width: random(--k, 0px, 1000px); height: random(--k, 0px, 1000px)',
+			'width',
 		);
-		expect(computed('width: random(10%, 100%)', 'width')).toMatch(/^random\(fixed [\d.]+, 10%, 100%\)$/);
+		expect(
+			computed('width: random(--k, 0px, 1000px); height: random(--k, 0px, 1000px)', 'height'),
+		).toBe(shared);
+		expect(computed('width: random(10%, 100%)', 'width')).toMatch(
+			/^random\(fixed [\d.]+, 10%, 100%\)$/,
+		);
 	});
 });

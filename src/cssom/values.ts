@@ -256,7 +256,8 @@ function treeText(v: Value): string {
 			let out = treeText(first!);
 			for (const a of rest) {
 				if (a.kind === 'math' && a.op === 'negate') out += ` - ${treeText(a.args[0]!)}`;
-				else if (a.kind === 'num' && a.value < 0) out += ` - ${leafText({ ...a, value: -a.value })}`;
+				else if (a.kind === 'num' && a.value < 0)
+					out += ` - ${leafText({ ...a, value: -a.value })}`;
 				else out += ` + ${treeText(a)}`;
 			}
 			return `(${out})`;
@@ -316,7 +317,8 @@ function mathText(v: MathValue): string {
 		}
 		case 'calc-size': {
 			const basis = args[0]!;
-			const b = basis.kind === 'math' && basis.op === 'calc-size' ? mathText(basis) : argText(basis);
+			const b =
+				basis.kind === 'math' && basis.op === 'calc-size' ? mathText(basis) : argText(basis);
 			return `calc-size(${b}, ${argText(args[1]!)})`;
 		}
 	}

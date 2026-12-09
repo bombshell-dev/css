@@ -270,7 +270,10 @@ export function css(v: Value | null): string {
 	if (v === null) return '(invalid)';
 	switch (v.kind) {
 		case 'num':
-			return v.constant ?? `${num(v.value)}${v.unit}`;
+			if (v.constant) return v.constant;
+			return Number.isFinite(v.value) || v.unit === ''
+				? `${num(v.value)}${v.unit}`
+				: `${num(v.value)} * 1${v.unit}`;
 		case 'keyword':
 			return v.hash ? `#${v.name}` : v.name;
 		case 'wide':
