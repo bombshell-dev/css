@@ -87,9 +87,26 @@ function before(a: i32, b: i32): boolean {
   return kOrder[a] > kOrder[b];
 }
 
-// Builds element el's list. The style attribute's entries go onto R_CDECL's end.
-export function orderBuild(el: i32): void {
-  nk = 0;
+// The rules matched by orderMatch, before orderFinish adds them: rule record (-1 once dropped) and specificity.
+var pRule: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var pSpec: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var np: i32 = 0;
+
+function pend(rule: i32, spec: i32): void {
+  if (!ruleOn(rule)) return;
+  pRule = grown(pRule, np);
+  pSpec = grown(pSpec, np);
+  pRule[np] = rule;
+  pSpec[np] = spec;
+  np = np + 1;
+}
+
+// Builds element el's list in two steps: orderMatch finds the rules whose selectors match and whose @media
+// conditions apply; the caller then drops the ones whose per-element conditions (@container) don't
+// (orderPendingDrop); orderFinish adds the rest and the style attribute, and sorts. The style attribute's entries go
+// onto R_CDECL's end.
+export function orderMatch(el: i32): void {
+  np = 0;
   let count = riMatches(el, -1);
   var lastRule = -1;
   var lastSpec = 0;
@@ -101,13 +118,35 @@ export function orderBuild(el: i32): void {
     if (rule == lastRule) {
       if (spec > lastSpec) lastSpec = spec;
     } else {
-      if (lastRule >= 0 && ruleOn(lastRule)) addRule(lastRule, lastSpec);
+      if (lastRule >= 0) pend(lastRule, lastSpec);
       lastRule = rule;
       lastSpec = spec;
     }
     i = i + 1;
   }
-  if (lastRule >= 0 && ruleOn(lastRule)) addRule(lastRule, lastSpec);
+  if (lastRule >= 0) pend(lastRule, lastSpec);
+}
+
+export function orderPendingCount(): i32 {
+  return np;
+}
+
+// Pending rule i's rule record, -1 when dropped.
+export function orderPendingRule(i: i32): i32 {
+  return pRule[i];
+}
+
+export function orderPendingDrop(i: i32): void {
+  pRule[i] = -1;
+}
+
+export function orderFinish(el: i32): void {
+  nk = 0;
+  var i = 0;
+  while (i < np) {
+    if (pRule[i] >= 0) addRule(pRule[i], pSpec[i]);
+    i = i + 1;
+  }
   styleDecls(el);
   // Insertion sort: lists are short.
   var perm = new FixedArray<i32>(nk, 0);

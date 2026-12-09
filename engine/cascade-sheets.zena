@@ -17,8 +17,9 @@
 //   origin, 0xffff - rank), so one integer compare orders origin, importance and layer.
 // - the rule index (engine/ruleindex.zena), every live rule's selector list with the flat rule as payload, and R_CENT
 //   mapping each index entry back to its rule record;
-// - each rule's global order and whether its conditions apply: every enclosing @media must be true against ENV, and
-//   an enclosing @container is unknown (there is no layout to query), so its rules never apply.
+// - each rule's global order and whether its conditions apply: every enclosing @media must be true against ENV; an
+//   enclosing @container is per element, so such a rule is on subject to its container conditions, which the cascade
+//   evaluates for each element (engine/cascade-container.zena).
 //
 // A rule record is CR_SIZE bytes, indexed by rule number:
 //   CR_FLAT    the flat rule (R_FLAT word index)
@@ -27,7 +28,7 @@
 //   CR_IFIRST CR_ICOUNT  its !important ones
 //   CR_NHI CR_IHI        sort keys, set by the rebuild
 //   CR_ORDER   its position across live sheets, set by the rebuild
-//   CR_ON      1 when its conditions apply
+//   CR_ON      0 when its conditions don't apply, 1 when they do, 2 when its @media do and it has @container ones
 import { getI32, setI32, divU } from './mem.zena';
 import { regBase, regLen, regClear, regPush } from './region.zena';
 import { R_CRULE, R_CENT, R_FLAT, R_SEL, R_COND, R_VAL, R_CDECL, ENV, ENV_SIZE, K3_TRUE } from './layout.zena';
@@ -222,6 +223,11 @@ export function ruleOrder(i: i32): i32 {
 
 export function ruleOn(i: i32): boolean {
   return rr(i, CR_ON) != 0;
+}
+
+// Whether rule i is on only where its @container conditions hold.
+export function ruleContained(i: i32): boolean {
+  return rr(i, CR_ON) == 2;
 }
 
 // The rule record of rule index entry e.
@@ -485,14 +491,19 @@ function readsViewport(r: i32): boolean {
   return false;
 }
 
-function applies(r: i32): boolean {
+// CR_ON for flat rule r.
+function applies(r: i32): i32 {
+  var on = 1;
   var c = ruleCondition(r);
   while (c >= 0) {
-    if (condKind(c) != FCK_MEDIA) return false;
-    if (evalMedia(condRecord(c)) != K3_TRUE) return false;
+    if (condKind(c) != FCK_MEDIA) {
+      on = 2;
+    } else if (evalMedia(condRecord(c)) != K3_TRUE) {
+      return 0;
+    }
     c = condParent(c);
   }
-  return true;
+  return on;
 }
 
 // Evaluates every live rule's conditions. Returns whether any flipped.
@@ -509,8 +520,7 @@ function evaluate(): boolean {
       var i = shRuleFirst[s];
       let end = i + shRuleCount[s];
       while (i < end) {
-        var on = 0;
-        if (applies(rr(i, CR_FLAT))) on = 1;
+        let on = applies(rr(i, CR_FLAT));
         if (on != rr(i, CR_ON)) flipped = true;
         wr(i, CR_ON, on);
         i = i + 1;

@@ -69,6 +69,9 @@ import { compileMediaQueryList, evalMedia, evalSupports } from './conditions.zen
 // The element being computed and its parent's record (-1 for none).
 var curEl: i32 = -1;
 var parentRec: i32 = -1;
+// While a container query's style() is evaluated (styleQueryOn): the query container's record, whose custom
+// properties are the computed values the query reads; -1 otherwise.
+var queryRec: i32 = -1;
 
 // Custom property slots, one per name the element declares: its atom, and its computed value once known.
 var stamp: i32 = 0;
@@ -253,6 +256,19 @@ function rdWord(reg: i32, off: i32): i32 {
 
 // Sets v* to custom property a's computed value on the element.
 export function customValue(a: i32): void {
+  if (queryRec >= 0) {
+    // A computed record holds every custom property with a value, registered initial values included.
+    let i = recCustomFind(queryRec, a);
+    if (i < 0) {
+      vLen = -1;
+      return;
+    }
+    let off = recBody(queryRec) + recCustomValue(queryRec, i);
+    vReg = R_CREC;
+    vOff = off + 8;
+    vLen = rdWord(R_CREC, off + 4);
+    return;
+  }
   let s = declared(a);
   if (s < 0) {
     defaultValue(a);
@@ -1699,6 +1715,34 @@ function styleQuery(reg: i32, a: i32, b: i32): i32 {
   if (byte(reg, i) == 40 || spells(reg, i, w, 'not')) return boolExpr(reg, a, b, 1);
   // A feature first, maybe followed by and / or.
   let r = styleFeature(reg, a, b);
+  return r;
+}
+
+// A container query's style(<style-query>) (CSS Conditional 5 §style-container): text, an atom, against query
+// container q's computed values, its record rec (its parent's prec). Values in the query (var(), registered
+// properties' computed values) resolve on q; the caller has set q's computation context. Returns K3_*: a query that
+// isn't a <style-query> is unknown, as <general-enclosed> is. Clobbers the element state customsBegin sets up.
+export function styleQueryOn(q: i32, rec: i32, prec: i32, text: i32): i32 {
+  curEl = q;
+  parentRec = prec;
+  stamp = stamp + 1;
+  ns = 0;
+  ng = 0;
+  ntk = 0;
+  guard = 0;
+  cycHit = false;
+  propertyGuard(0, false);
+  regClear(R_CSCR);
+  regClear(R_CMEMO);
+  let n = atomLen(text);
+  regPush(R_CSCR, n);
+  memMove(regBase(R_CSCR), atomAddr(text), n);
+  queryRec = rec;
+  var r = KU;
+  if (rec >= 0) r = styleQuery(R_CSCR, 0, n);
+  queryRec = -1;
+  regClear(R_CSCR);
+  if (r == K_FAIL) return KU;
   return r;
 }
 
