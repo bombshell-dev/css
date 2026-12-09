@@ -16,7 +16,7 @@
 // A shorthand whose expansion kind is `c` (values.mjs's expansionKind) also records which components each longhand's
 // grammar matched: its value is then always a fresh V_LIST with LISTF_SLOTS, followed by a V_SLOTS record of
 // (longhand, record) pairs that cascade-expand.zena reads through slotsOf.
-import { getU8, setI32 } from './mem.zena';
+import { getU8, setU8, setI32 } from './mem.zena';
 import { tokKind, tokFlags, tokValAddr, tokValLen, tokNumAddr, tokNumLen, tokStart } from './tokens.zena';
 import {
   K_IDENT, K_FUNCTION, K_NUMBER, K_PERCENTAGE, K_DIMENSION, K_STRING, K_URL, K_HASH, K_DELIM, K_COMMA, K_COLON,
@@ -29,7 +29,7 @@ import {
   V_KEYWORD, V_STRING, V_URL, V_DELIM, V_FUNC, V_LIST, V_SLOTS, LISTF_SLOTS, U_NONE, U_PERCENT, U_PX,
   T_NUMBER, T_LENGTH, T_PERCENT, T_ANGLE, T_TIME, T_FREQ, T_RES, T_FLEX, T_PCT, NUMF_INT, putNum, putWord, putText,
   putList, valNew, valAddr, header, valMark, valReset, valKind, valWord, valFlags, valSetWord, push, stackTop,
-  stackCut, stackAt, closeOf, compEnd, skipWS, tokIs, wordIndex, unitOf, unitType, lower,
+  stackCut, stackAt, stackSet, closeOf, compEnd, skipWS, tokIs, wordIndex, unitOf, unitType, lower,
 } from './values-core.zena';
 import { mathOp, parseMath, parseCalcSize, CS_AUTO, CS_CONTENT, setMathInteger, typeOf, numToken } from './values-math.zena';
 import { parseColor } from './values-color.zena';
@@ -250,11 +250,13 @@ let TY_ANY_VALUE: i32 = 24;
 let TY_HASH: i32 = 25;
 let TY_TAG: i32 = 26;
 let TY_LANG_TAG: i32 = 27;
+// Grid 1's row of grid-template-areas: a string of cell tokens, written back with single spaces.
+let TY_AREA: i32 = 28;
 // Types values-image.zena reads: <image> and <url-set> are one component; from TY_POSITION on, a type spans
 // several (matchSpan's SPAN_* in this order).
-let TY_IMAGE: i32 = 28;
-let TY_URL_SET: i32 = 29;
-let TY_POSITION: i32 = 30;
+let TY_IMAGE: i32 = 29;
+let TY_URL_SET: i32 = 30;
+let TY_POSITION: i32 = 31;
 
 let NO_MIN: i32 = -2147483647;
 let NO_MAX: i32 = 2147483647;
@@ -877,6 +879,11 @@ var searching = false;
 // The children greedy took, as a bit set.
 var greedyUsed: i32 = 0;
 
+// Where `||` and `&&` children matched (see ordered()).
+var ordKid: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var ordAt: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var ordTop: i32 = 0;
+
 // `||` (at least one child) and `&&` (every child; one that can match nothing may). Each child matches once, the
 // first that can taking each component. When that leaves the range unfinished with a child unused, the other ways
 // through are searched for the one that reaches farthest: in `list-style: none url(x)`, none goes to the type,
@@ -886,6 +893,7 @@ function some(b: i32, p: i32, every: boolean): i32 {
   let mark = valMark();
   let base = stackTop();
   let cap = ncap;
+  let ob = ordTop;
   var q = greedy(b, p);
   var used = greedyUsed;
   let all = (1 << n) - 1;
@@ -898,23 +906,121 @@ function some(b: i32, p: i32, every: boolean): i32 {
     var r = -1;
     if (best > q) {
       reset(mark, base, cap);
+      ordTop = ob;
       if (!outer) budget = REACH_BUDGET;
       r = replay(b, p, every, best);
     }
     searching = outer;
-    if (r >= 0) return r;
+    if (r >= 0) {
+      ordered(ob);
+      return r;
+    }
     if (best > q) {
       // The budget ran out on the way back: the first way through stands.
       reset(mark, base, cap);
+      ordTop = ob;
       q = greedy(b, p);
       used = greedyUsed;
     }
   }
   if (!finished(b, used, q, every)) {
     reset(mark, base, cap);
+    ordTop = ob;
     return -1;
   }
+  ordered(ob);
   return q;
+}
+
+// Where `||` and `&&` children matched, in the order they matched: kid and the stack position its items start at,
+// from ordTop's value on entry to some(). A value's components serialize in the grammar's order (CSS Values 4 §2.2:
+// the components of `||` and `&&` "may occur in any order" and serialize in canonical order), so some() sorts them
+// when it is done.
+
+function ordPush(kid: i32, at: i32): void {
+  if (ordTop == ordKid.length) {
+    let nk = new FixedArray<i32>(ordTop * 2, 0);
+    let na = new FixedArray<i32>(ordTop * 2, 0);
+    var i = 0;
+    while (i < ordTop) {
+      nk[i] = ordKid[i];
+      na[i] = ordAt[i];
+      i = i + 1;
+    }
+    ordKid = nk;
+    ordAt = na;
+  }
+  ordKid[ordTop] = kid;
+  ordAt[ordTop] = at;
+  ordTop = ordTop + 1;
+}
+
+// The properties whose components serialize in the grammar's order. Other properties keep the order they were
+// written in, which WPT expects of them, and for the properties where it means something (position-try-fallbacks'
+// tactics apply in order) it is required.
+let REORDERED: String = ' box-shadow scrollbar-gutter background background-clip border-image border-image-slice grid-area ' +
+  'grid-row grid-column grid-row-start grid-row-end grid-column-start grid-column-end max-lines line-clamp margin-trim ' +
+  'display grid-auto-flow justify-items justify-self place-items scroll-marker-group overflow-clip-margin ';
+
+// Whether the property being matched is in REORDERED: its name between two spaces.
+function reorders(): boolean {
+  if (matching < 0) return false;
+  let b = props[matching] * ENT_SIZE;
+  let a = ent[b];
+  let n = ent[b + 1];
+  var i = 0;
+  while (i + n + 2 <= REORDERED.length) {
+    if (REORDERED.getByteAt(i) == 32 && REORDERED.getByteAt(i + n + 1) == 32) {
+      var j = 0;
+      while (j < n && REORDERED.getByteAt(i + 1 + j) == getU8(a + j)) j = j + 1;
+      if (j == n) return true;
+    }
+    i = i + 1;
+  }
+  return false;
+}
+
+// Puts the items of the children recorded since entry ob in the order of the grammar, and drops the records.
+function ordered(ob: i32): void {
+  let k = ordTop - ob;
+  ordTop = ob;
+  if (k < 2 || !reorders()) return;
+  var sorted = true;
+  var i = 1;
+  while (i < k) {
+    if (ordKid[ob + i] < ordKid[ob + i - 1]) sorted = false;
+    i = i + 1;
+  }
+  if (sorted) return;
+  let from = ordAt[ob];
+  let to = stackTop();
+  let tmp = new FixedArray<i32>(to - from, 0);
+  var done = 0;
+  var w = 0;
+  var c = 0;
+  while (c < k) {
+    var best = -1;
+    var j = 0;
+    while (j < k) {
+      if ((done & (1 << j)) == 0 && (best < 0 || ordKid[ob + j] < ordKid[ob + best])) best = j;
+      j = j + 1;
+    }
+    done = done | (1 << best);
+    var e = to;
+    if (best + 1 < k) e = ordAt[ob + best + 1];
+    var s = ordAt[ob + best];
+    while (s < e) {
+      tmp[w] = stackAt(s);
+      w = w + 1;
+      s = s + 1;
+    }
+    c = c + 1;
+  }
+  i = 0;
+  while (i < w) {
+    stackSet(from + i, tmp[i]);
+    i = i + 1;
+  }
 }
 
 // Node b's children from p, each the first that can taking each component: where they end, with greedyUsed set.
@@ -928,8 +1034,10 @@ function greedy(b: i32, p: i32): i32 {
     var i = 0;
     while (i < n) {
       if ((used & (1 << i)) == 0) {
+        let at = stackTop();
         let r = tryKid(b, i, q);
         if (r > q) {
+          ordPush(i, at);
           used = used | (1 << i);
           q = r;
           progressed = true;
@@ -1010,8 +1118,10 @@ function replay(b: i32, p: i32, every: boolean, target: i32): i32 {
         let mark = valMark();
         let base = stackTop();
         let cap = ncap;
+        let at = stackTop();
         let r = m(kids[pool[b + 1] + i], q);
         if (r > q && reach(b, used | (1 << i), r, every) == target) {
+          ordPush(i, at);
           used = used | (1 << i);
           q = r;
           moved = true;
@@ -1160,6 +1270,74 @@ function excluded(q: i32, s: i32, n: i32): boolean {
   return false;
 }
 
+function areaBlank(c: i32): boolean {
+  return c == 32 || c == 9 || c == 10 || c == 12 || c == 13;
+}
+
+// Grid 1 §7.3: a row of grid-template-areas is white space, named cell tokens (ident code points) and null cell
+// tokens (one or more full stops), with at least one token. A null cell token is written as one full stop.
+function areaRow(p: i32, n: i32): i32 {
+  var out = 0;
+  var tokens = 0;
+  var i = 0;
+  while (i < n) {
+    while (i < n && areaBlank(getU8(p + i))) i = i + 1;
+    if (i >= n) break;
+    var j = i;
+    var dots = true;
+    while (j < n && !areaBlank(getU8(p + j))) {
+      let c = getU8(p + j);
+      if (c != 46) {
+        dots = false;
+        let ident = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c == 45 || c >= 128;
+        if (!ident) return -1;
+      }
+      j = j + 1;
+    }
+    if (tokens > 0) out = out + 1;
+    if (dots) out = out + 1;
+    else out = out + (j - i);
+    tokens = tokens + 1;
+    i = j;
+  }
+  if (tokens == 0) return -1;
+  let off = valNew(8 + out);
+  let a = valAddr(off);
+  setI32(a, header(V_STRING, 0, 0));
+  setI32(a + 4, out);
+  var w = 0;
+  var t = 0;
+  i = 0;
+  while (i < n) {
+    while (i < n && areaBlank(getU8(p + i))) i = i + 1;
+    if (i >= n) break;
+    var j2 = i;
+    var dots2 = true;
+    while (j2 < n && !areaBlank(getU8(p + j2))) {
+      if (getU8(p + j2) != 46) dots2 = false;
+      j2 = j2 + 1;
+    }
+    if (t > 0) {
+      setU8(a + 8 + w, 32);
+      w = w + 1;
+    }
+    if (dots2) {
+      setU8(a + 8 + w, 46);
+      w = w + 1;
+    } else {
+      var x = i;
+      while (x < j2) {
+        setU8(a + 8 + w, getU8(p + x));
+        w = w + 1;
+        x = x + 1;
+      }
+    }
+    t = t + 1;
+    i = j2;
+  }
+  return off;
+}
+
 function numeric(ty: i32): boolean {
   return ty <= TY_FLEX || (ty >= TY_FREQ && ty <= TY_DIM);
 }
@@ -1228,6 +1406,10 @@ function typed(ty: i32, lo: i32, hi: i32, q: i32): i32 {
   if (ty == TY_STRING) {
     if (k != K_STRING) return -1;
     return putText(V_STRING, tokValAddr(q), tokValLen(q));
+  }
+  if (ty == TY_AREA) {
+    if (k != K_STRING) return -1;
+    return areaRow(tokValAddr(q), tokValLen(q));
   }
   if (ty == TY_TAG || ty == TY_LANG_TAG) {
     // Fonts 4's <opentype-tag>: a string of exactly four ASCII characters from U+20 to U+7E. An OpenType language
