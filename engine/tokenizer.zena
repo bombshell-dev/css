@@ -90,16 +90,38 @@ let LBRACE: i32 = 123;
 let RBRACE: i32 = 125;
 let REPLACEMENT: i32 = 0xfffd;
 
-// A byte's classes at CLASSES + byte, so a scanner tests a byte with one load instead of a chain of compares:
-// C_NAME for an ident code point. begin() fills it once per instance from the predicates below.
+// A byte's classes at CLASSES + byte, so a scanner tests a byte with one load instead of a chain of compares. The
+// low bits (C_KIND) are what consume dispatches on: the kind of token the byte always starts on its own (a
+// single-byte token or K_DELIM), K_WHITESPACE, K_IDENT for an ident start, K_NUMBER for a digit, or 0 when the bytes
+// after it decide. C_NAME marks an ident code point. begin() fills the table once per instance from the predicates
+// below.
 let C_NAME: i32 = 0x80;
+let C_KIND: i32 = 0x7f;
 var classesReady: boolean = false;
+
+function kindOf(c: i32): i32 {
+  if (isIdentStart(c)) return K_IDENT;
+  if (isWS(c)) return K_WHITESPACE;
+  if (isDigit(c)) return K_NUMBER;
+  if (c == COLON) return K_COLON;
+  if (c == SEMI) return K_SEMICOLON;
+  if (c == COMMA) return K_COMMA;
+  if (c == LBRACKET) return K_LBRACKET;
+  if (c == RBRACKET) return K_RBRACKET;
+  if (c == LPAREN) return K_LPAREN;
+  if (c == RPAREN) return K_RPAREN;
+  if (c == LBRACE) return K_LBRACE;
+  if (c == RBRACE) return K_RBRACE;
+  if (c == DASH || c == DOT || c == PLUS || c == HASH || c == DQ || c == SQ || c == AT || c == LT) return 0;
+  if (c == BACKSLASH) return 0;
+  return K_DELIM;
+}
 
 function fillClasses(): void {
   var c = 0;
   while (c < 256) {
-    var k = 0;
-    if (isIdent(c)) k = C_NAME;
+    var k = kindOf(c);
+    if (isIdent(c)) k = k | C_NAME;
     setU8(CLASSES + c, k);
     c = c + 1;
   }
@@ -511,21 +533,22 @@ function commentEnd(p: i32): i32 {
 }
 
 function consume(p: i32): i32 {
-  let c = at(p);
   tEnd = p + 1;
-  if (isIdentStart(c)) return identLike(p);
-  if (isWS(c)) {
+  if (p >= end) {
+    tEnd = p;
+    return K_EOF;
+  }
+  let c = getU8(p);
+  let k = getU8(CLASSES + c) & C_KIND;
+  // K_COLON through K_RBRACE are the single-byte tokens.
+  if (k >= K_COLON) return k;
+  if (k == K_WHITESPACE) {
     tEnd = skipWS(p + 1);
     return K_WHITESPACE;
   }
-  if (isDigit(c)) return numeric(p);
-  if (c == COLON) return K_COLON;
-  if (c == SEMI) return K_SEMICOLON;
-  if (c == LBRACE) return K_LBRACE;
-  if (c == RBRACE) return K_RBRACE;
-  if (c == LPAREN) return K_LPAREN;
-  if (c == RPAREN) return K_RPAREN;
-  if (c == COMMA) return K_COMMA;
+  if (k == K_IDENT) return identLike(p);
+  if (k == K_DELIM) return K_DELIM;
+  if (k == K_NUMBER) return numeric(p);
   if (c == DASH) {
     if (startsNumber(p)) return numeric(p);
     if (at(p + 1) == DASH && at(p + 2) == GT) {
@@ -551,8 +574,6 @@ function consume(p: i32): i32 {
     return K_DELIM;
   }
   if (c == DQ || c == SQ) return string(p, c);
-  if (c == LBRACKET) return K_LBRACKET;
-  if (c == RBRACKET) return K_RBRACKET;
   if (c == AT) {
     if (startsIdent(p + 1)) {
       esc = false;
@@ -573,10 +594,6 @@ function consume(p: i32): i32 {
   if (c == BACKSLASH) {
     if (validEscape(p)) return identLike(p);
     return K_DELIM;
-  }
-  if (c < 0) {
-    tEnd = p;
-    return K_EOF;
   }
   return K_DELIM;
 }
