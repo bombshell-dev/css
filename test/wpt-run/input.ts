@@ -7,13 +7,12 @@
 import { State } from '../../src/tree-source.ts';
 import {
 	Element,
-	HTMLElement,
 	HTMLInputElement,
 	HTMLTextAreaElement,
 	type Document,
 	type ShadowRoot,
 } from './dom.ts';
-import type { Node } from './dom.ts';
+import type { HTMLElement, Node } from './dom.ts';
 import { flatChildren } from './layout.ts';
 
 interface KeyInit {

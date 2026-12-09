@@ -2537,7 +2537,6 @@ class HTMLConstrainedElement extends HTMLDisableableElement {
 
 	/** @internal The reset algorithm: back to the default value and checkedness, user interaction forgotten. */
 	_reset(): void {
-		this._custom = this._custom;
 		this._userDirty = false;
 		this._edited = false;
 		this._setState(State.UserInteracted, false);

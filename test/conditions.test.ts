@@ -802,7 +802,8 @@ describe('@supports', () => {
 		['((((((not (foo)))))))', true],
 		['NOT (foo)', true],
 		['()', false],
-		['font-tech(color-colrv1)', false],
+		['font-tech(color-colrv1)', true],
+		['font-tech(nope)', false],
 	] as const)('%j is %j', (cond, want) => {
 		expect(supports(cond)).toBe(want);
 	});

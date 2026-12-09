@@ -250,16 +250,15 @@ function urlOk(value: string): boolean {
 	}
 }
 
-function patternMismatch(el: Control, value: string, multiple: boolean): boolean {
+function patternMismatch(el: Control, parts: string[]): boolean {
 	const pattern = el.getAttribute('pattern');
-	if (pattern === null || value === '') return false;
+	if (pattern === null || parts.every((p) => p === '')) return false;
 	let re: RegExp;
 	try {
 		re = new RegExp(`^(?:${pattern})$`, 'v');
 	} catch {
 		return false;
 	}
-	const parts = multiple ? value.split(',').map((s) => s.trim()) : [value];
 	return !parts.every((p) => re.test(p));
 }
 
@@ -282,7 +281,10 @@ function inputFlags(el: Control, f: Flags): void {
 	if (type === 'email' && value !== '') f.typeMismatch = !emailOk(value, multiple);
 	if (type === 'url' && value !== '') f.typeMismatch = !urlOk(value);
 	if (PATTERN_TYPES.has(type))
-		f.patternMismatch = patternMismatch(el, value, type === 'email' && multiple);
+		f.patternMismatch = patternMismatch(
+			el,
+			type === 'email' && multiple ? value.split(',').map((x) => x.trim()) : [value],
+		);
 	if (LENGTH_TYPES.has(type) && el._userDirty && value !== '') {
 		const max = attrNumber(el, 'maxlength');
 		const min = attrNumber(el, 'minlength');
