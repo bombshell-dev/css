@@ -323,8 +323,16 @@ function matchPseudo(id: number, el: RefElement, ctx: RefContext): boolean {
 // uppercase letter, and not one of the reserved names.
 const isCustomName = (name: string) =>
 	/^[a-z][^A-Z]*-[^A-Z]*$/.test(name) &&
-	!['annotation-xml', 'color-profile', 'font-face', 'font-face-src', 'font-face-uri', 'font-face-format',
-		'font-face-name', 'missing-glyph'].includes(name);
+	![
+		'annotation-xml',
+		'color-profile',
+		'font-face',
+		'font-face-src',
+		'font-face-uri',
+		'font-face-format',
+		'font-face-name',
+		'missing-glyph',
+	].includes(name);
 
 // ---- API ----
 

@@ -14,7 +14,7 @@ import { Engine, Origin } from '../../src/cssom/engine.ts';
 import { indexed } from '../../src/cssom/indexed.ts';
 import { createSheet, setSheetOwner, sheetText } from '../../src/cssom/rules.ts';
 import type { CSSStyleSheet } from '../../src/cssom/rules.ts';
-import { Tree } from '../../src/tree-source.ts';
+import { State, Tree } from '../../src/tree-source.ts';
 import { addListener, dispatch, removeListener } from './events.ts';
 
 export const HTML_NS = 'http://www.w3.org/1999/xhtml';
@@ -37,6 +37,7 @@ li { display: list-item; }
 head, link, meta, script, style, title, template, area, base, basefont, datalist, noembed, noframes, param, rp,
 [hidden] { display: none; }
 table { display: table; }
+:focus-visible { outline: auto 1px; }
 `;
 
 // ---- Events ----
@@ -66,7 +67,7 @@ class EventTargetBase {
 function eventPath(target: object): object[] {
 	const path: object[] = [target];
 	if (target instanceof Node) {
-		for (let p = target.parentNode; p; p = p.parentNode) path.push(p);
+		for (let p = target._parentIncl(); p; p = p._parentIncl()) path.push(p);
 		const top = path[path.length - 1];
 		if (top instanceof Document && top.defaultView) path.push(top.defaultView);
 	}
@@ -143,6 +144,23 @@ export class Node extends EventTargetBase {
 		return p instanceof Element ? p : null;
 	}
 
+	/** @internal HTML's focus fixup, before this node is removed: the focused element in it loses focus, no events. */
+	_unfocusRemoved(): void {
+		const focused = this._doc._focused;
+		if (!focused) return;
+		for (let n: Node | null = focused; n; n = n._parentIncl())
+			if (n === this) {
+				focused._focusBits(false);
+				this._doc._focused = null;
+				return;
+			}
+	}
+
+	/** @internal The shadow-including parent: a shadow root's is its host. */
+	_parentIncl(): Node | null {
+		return this.parentNode ?? (this instanceof ShadowRoot ? this.host : null);
+	}
+
 	get firstChild(): Node | null {
 		return this._doc._node(this._doc._x.nodeFirst(this._id));
 	}
@@ -171,7 +189,7 @@ export class Node extends EventTargetBase {
 	}
 
 	get isConnected(): boolean {
-		return this.getRootNode() instanceof Document;
+		return this.getRootNode({ composed: true }) instanceof Document;
 	}
 
 	get nodeValue(): string | null {
@@ -194,8 +212,9 @@ export class Node extends EventTargetBase {
 		return this.firstChild !== null;
 	}
 
-	getRootNode(): Node {
-		return this.parentNode?.getRootNode() ?? this;
+	getRootNode(options?: { composed?: boolean }): Node {
+		const root = this.parentNode?.getRootNode() ?? this;
+		return options?.composed && root instanceof ShadowRoot ? root.host.getRootNode(options) : root;
 	}
 
 	contains(other: Node | null): boolean {
@@ -247,6 +266,7 @@ export class Node extends EventTargetBase {
 		const doc = this._doc;
 		const old = child.parentNode;
 		if (ref === child) ref = child.nextSibling;
+		if (old) child._unfocusRemoved();
 		doc._tree.insert(this._id, child._id, ref ? ref._id : null);
 		doc._mutated();
 		if (old !== this) child._inserted();
@@ -268,6 +288,7 @@ export class Node extends EventTargetBase {
 
 	removeChild<T extends Node>(child: T): T {
 		if (!child || child.parentNode !== this) throw new DOMException('Not a child', 'NotFoundError');
+		child._unfocusRemoved();
 		this._doc._tree.remove(child._id);
 		this._doc._mutated();
 		for (const e of child instanceof Element
@@ -706,6 +727,85 @@ export class DocumentFragment extends Node {
 	}
 }
 
+/** A shadow root (DOM §4.8): a fragment the store hangs off its host. */
+export class ShadowRoot extends DocumentFragment {
+	/** @internal */
+	_mode: 'open' | 'closed' = 'open';
+	#adopted: CSSStyleSheet[] = [];
+	delegatesFocus = false;
+	slotAssignment = 'named';
+
+	get host(): Element {
+		return this._doc._node(this._doc._tree.host(this._id)) as Element;
+	}
+
+	get mode(): string {
+		return this._mode;
+	}
+
+	get innerHTML(): string {
+		return serialize(this._id, { source: this._doc._tree.source });
+	}
+
+	set innerHTML(html: string) {
+		for (const c of this._children()) this.removeChild(c);
+		const fragment = parseFragmentTree(String(html), { context: 'div', scripting: true });
+		for (const c of fragment.children) this.appendChild(this._doc._build(c));
+	}
+
+	get activeElement(): Element | null {
+		let f = this._doc._focused;
+		while (f) {
+			const r = f.getRootNode();
+			if (r === this) return f;
+			f = r instanceof ShadowRoot ? r.host : null;
+		}
+		return null;
+	}
+
+	/** The sheets of this tree's <style> elements, in tree order. */
+	get styleSheets(): CSSStyleSheet[] {
+		return this._descendants()
+			.filter((e): e is HTMLStyleElement => e instanceof HTMLStyleElement)
+			.map((e) => e.sheet)
+			.filter((sheet): sheet is CSSStyleSheet => sheet !== null);
+	}
+
+	get adoptedStyleSheets(): CSSStyleSheet[] {
+		return [...this.#adopted];
+	}
+
+	set adoptedStyleSheets(sheets: CSSStyleSheet[]) {
+		for (const sheet of this.#adopted) setSheetOwner(sheet, null);
+		this.#adopted = [...sheets];
+		for (const sheet of this.#adopted)
+			setSheetOwner(sheet, { node: null, changed: () => this._doc._sheetsChanged() });
+		this._doc._sheetsChanged();
+	}
+
+	override _cloneSelf(): Node {
+		throw new DOMException('Shadow roots cannot be cloned', 'NotSupportedError');
+	}
+}
+
+/** The elements that can host a shadow root (DOM's attachShadow), besides custom elements. */
+const SHADOW_HOSTS = new Set(
+	'article aside blockquote body div footer h1 h2 h3 h4 h5 h6 header main nav p section span'.split(
+		' ',
+	),
+);
+
+/** Whether name is a valid custom element name, loosely: a lowercase letter first, a hyphen, no uppercase. */
+const isCustomName = (name: string) => /^[a-z][^A-Z]*-[^A-Z]*$/.test(name);
+
+export class FocusEvent extends Event {
+	readonly relatedTarget: EventTarget | null;
+	constructor(type: string, init: FocusEventInit = {}) {
+		super(type, init);
+		this.relatedTarget = init.relatedTarget ?? null;
+	}
+}
+
 // ---- Elements ----
 
 class Attr {
@@ -878,6 +978,17 @@ export class Element extends Node {
 	get classList(): DOMTokenList {
 		this.#classList ??= new DOMTokenList(this, 'class');
 		return this.#classList;
+	}
+
+	#partList: DOMTokenList | undefined;
+
+	get part(): DOMTokenList {
+		this.#partList ??= new DOMTokenList(this, 'part');
+		return this.#partList;
+	}
+
+	set part(v: string) {
+		this.setAttribute('part', v);
 	}
 
 	get attributes(): Attr[] {
@@ -1106,13 +1217,56 @@ export class Element extends Node {
 		return [];
 	}
 
+	// Without layout, an element's border box is its specified px width or height with px padding and borders, and 0
+	// otherwise or when it isn't rendered.
 	get offsetWidth(): number {
-		return 0;
+		return this._box('width', [
+			'padding-left',
+			'padding-right',
+			'border-left-width',
+			'border-right-width',
+		]);
 	}
 
 	get offsetHeight(): number {
-		return 0;
+		return this._box('height', [
+			'padding-top',
+			'padding-bottom',
+			'border-top-width',
+			'border-bottom-width',
+		]);
 	}
+
+	/** @internal Whether the element generates no box: disconnected, or it or an ancestor is display: none. */
+	_unrendered(): boolean {
+		const win = this._doc.defaultView;
+		if (!win || !this.isConnected) return true;
+		const none = (e: Element) => win.getComputedStyle(e).getPropertyValue('display') === 'none';
+		if (none(this)) return true;
+		for (let e = this._parentIncl(); e; e = e._parentIncl())
+			if (e instanceof Element && none(e)) return true;
+		return false;
+	}
+
+	/** @internal */
+	_box(size: string, edges: string[]): number {
+		const win = this._doc.defaultView;
+		if (!win || this._unrendered()) return 0;
+		const cs = win.getComputedStyle(this);
+		const px = (v: string) => (/^-?[\d.]+px$/.test(v) ? Number.parseFloat(v) : Number.NaN);
+		const base = px(cs.getPropertyValue(size));
+		if (Number.isNaN(base)) return 0;
+		return edges.reduce((sum, edge) => sum + (px(cs.getPropertyValue(edge)) || 0), base);
+	}
+
+	// No layout, so nothing scrolls.
+	scrollIntoView(): void {}
+
+	scrollIntoViewIfNeeded(): void {}
+
+	scrollTo(): void {}
+
+	scrollBy(): void {}
 
 	get offsetTop(): number {
 		return 0;
@@ -1122,14 +1276,16 @@ export class Element extends Node {
 		return 0;
 	}
 
-	// CSSOM View: the root element of a no-quirks document reports the viewport (no scroll bar is rendered). There
-	// is no layout, so every other element is 0.
+	// CSSOM View: the root element of a no-quirks document reports the viewport (no scroll bar is rendered). Every
+	// other element is its padding box as offsetWidth estimates it, with no scroll bar.
 	get clientWidth(): number {
-		return this._isViewportRoot() ? VIEWPORT.width : 0;
+		if (this._isViewportRoot()) return VIEWPORT.width;
+		return this._box('width', ['padding-left', 'padding-right']);
 	}
 
 	get clientHeight(): number {
-		return this._isViewportRoot() ? VIEWPORT.height : 0;
+		if (this._isViewportRoot()) return VIEWPORT.height;
+		return this._box('height', ['padding-top', 'padding-bottom']);
 	}
 
 	private _isViewportRoot(): boolean {
@@ -1143,9 +1299,130 @@ export class Element extends Node {
 
 	set scrollTop(_: number) {}
 
-	focus(): void {}
+	get scrollLeft(): number {
+		return 0;
+	}
 
-	blur(): void {}
+	set scrollLeft(_: number) {}
+
+	// ---- Focus ----
+
+	/** @internal Whether the element is focusable (HTML §6.6.2), without layout. */
+	_focusable(): boolean {
+		if (this.namespaceURI !== HTML_NS || this._unrendered()) return false;
+		const name = this.localName;
+		const tabindex = this.getAttribute('tabindex');
+		if (tabindex !== null && /^\s*[+-]?\d+/.test(tabindex)) return !this.matches(':disabled');
+		if ((name === 'a' || name === 'area') && this.hasAttribute('href')) return true;
+		if (name === 'input')
+			return this.getAttribute('type')?.toLowerCase() !== 'hidden' && !this.matches(':disabled');
+		if (['button', 'select', 'textarea'].includes(name)) return !this.matches(':disabled');
+		if (name === 'iframe' || name === 'dialog') return true;
+		if (name === 'summary') {
+			const p = this.parentElement;
+			return p?.localName === 'details' && p.querySelector(':scope > summary') === this;
+		}
+		const editable = this.closest('[contenteditable]');
+		return editable !== null && editable.getAttribute('contenteditable')?.toLowerCase() !== 'false';
+	}
+
+	/** @internal Sets or clears state bits. */
+	_setState(bits: number, on: boolean): void {
+		const now = this._doc._x.nodeState(this._id);
+		this._doc._tree.setState(this._id, on ? now | bits : now & ~bits);
+	}
+
+	/**
+	 * @internal Gives or takes the focus state: :focus and :focus-visible (script focus always shows a ring; there is
+	 * no pointer), :focus-within on it and its shadow-including ancestors, :focus on the hosts the focus is inside.
+	 */
+	_focusBits(on: boolean): void {
+		this._setState(State.Focus | State.FocusVisible | State.FocusWithin, on);
+		let crossed = false;
+		for (let p = this._parentIncl(); p; p = p._parentIncl()) {
+			if (p instanceof ShadowRoot) crossed = true;
+			else if (p instanceof Element) {
+				p._setState(crossed ? State.FocusWithin | State.Focus : State.FocusWithin, on);
+				crossed = false;
+			}
+		}
+	}
+
+	focus(): void {
+		// A host that delegates focus passes it to the first focusable element of its shadow tree.
+		if (this._shadow?.delegatesFocus) {
+			const inner = this._shadow._descendants().find((e) => e._focusable());
+			if (inner) inner.focus();
+			return;
+		}
+		if (!this._focusable()) return;
+		const doc = this._doc;
+		const old = doc._focused;
+		if (old === this) return;
+		if (old) old._unfocus(this);
+		doc._focused = this;
+		this._focusBits(true);
+		this.dispatchEvent(new FocusEvent('focus', { relatedTarget: old }));
+		this.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: old }));
+	}
+
+	blur(): void {
+		if (this._doc._focused === this) this._unfocus(null);
+	}
+
+	/** @internal */
+	_unfocus(next: Element | null): void {
+		this._doc._focused = null;
+		this._focusBits(false);
+		this.dispatchEvent(new FocusEvent('blur', { relatedTarget: next }));
+		this.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: next }));
+	}
+
+	// ---- Shadow trees ----
+
+	/** @internal A closed shadow root, which shadowRoot doesn't show. */
+	_shadow: ShadowRoot | null = null;
+
+	attachShadow(init: {
+		mode?: string;
+		delegatesFocus?: boolean;
+		slotAssignment?: string;
+	}): ShadowRoot {
+		const mode = init?.mode;
+		if (mode !== 'open' && mode !== 'closed')
+			throw new TypeError('attachShadow: mode must be open or closed');
+		const name = this.localName;
+		if (this.namespaceURI !== HTML_NS || !(SHADOW_HOSTS.has(name) || isCustomName(name)))
+			throw new DOMException(`<${name}> cannot host a shadow root`, 'NotSupportedError');
+		if (this._doc._tree.shadowRoot(this._id) >= 0)
+			throw new DOMException('The element already hosts a shadow root', 'NotSupportedError');
+		const root = this._doc._node(this._doc._tree.attachShadow(this._id)) as ShadowRoot;
+		root._mode = mode;
+		root.delegatesFocus = Boolean(init.delegatesFocus);
+		root.slotAssignment = init.slotAssignment === 'manual' ? 'manual' : 'named';
+		this._shadow = root;
+		this._doc._shadows.push(root);
+		this._doc._mutated();
+		return root;
+	}
+
+	get shadowRoot(): ShadowRoot | null {
+		return this._shadow?._mode === 'open' ? this._shadow : null;
+	}
+
+	/** The slot this element is assigned to (DOM's find a slot, named assignment), open shadow roots only. */
+	get assignedSlot(): HTMLSlotElement | null {
+		const slot = assignedSlotOf(this);
+		return slot && (slot.getRootNode() as ShadowRoot).mode === 'open' ? slot : null;
+	}
+
+	get slot(): string {
+		return this.getAttribute('slot') ?? '';
+	}
+
+	set slot(v: string) {
+		this.setAttribute('slot', v);
+	}
 
 	override _cloneSelf(): Node {
 		const el = this._doc.createElementNS(
@@ -1223,6 +1500,23 @@ export class HTMLElement extends Element {
 
 	click(): void {
 		this.dispatchEvent(new Event('click', { bubbles: true, cancelable: true }));
+	}
+
+	get headingOffset(): number {
+		const v = Number.parseInt(this.getAttribute('headingoffset') ?? '', 10);
+		return Number.isNaN(v) || v < 0 ? 0 : Math.min(v, 8);
+	}
+
+	set headingOffset(v: number) {
+		this.setAttribute('headingoffset', String(v));
+	}
+
+	get headingReset(): boolean {
+		return this.hasAttribute('headingreset');
+	}
+
+	set headingReset(v: boolean) {
+		this.toggleAttribute('headingreset', Boolean(v));
 	}
 }
 
@@ -1324,29 +1618,293 @@ export class HTMLTemplateElement extends HTMLElement {
 	}
 }
 
-export class HTMLInputElement extends HTMLElement {
-	get value(): string {
-		return this.getAttribute('value') ?? '';
+/** The slot a slottable is assigned to: the first slot in its parent's shadow tree with its slot name. */
+function assignedSlotOf(n: Node): HTMLSlotElement | null {
+	const host = n.parentNode;
+	if (!(host instanceof Element) || !host._shadow) return null;
+	if (!(n instanceof Element) && !(n instanceof Text)) return null;
+	const name = n instanceof Element ? (n.getAttribute('slot') ?? '') : '';
+	return (
+		(host._shadow
+			._descendants()
+			.find(
+				(e): e is HTMLSlotElement =>
+					e instanceof HTMLSlotElement && (e.getAttribute('name') ?? '') === name,
+			) as HTMLSlotElement | undefined) ?? null
+	);
+}
+
+export class HTMLSlotElement extends HTMLElement {
+	get name(): string {
+		return this.getAttribute('name') ?? '';
 	}
 
-	set value(v: string) {
-		this.setAttribute('value', v);
+	set name(v: string) {
+		this.setAttribute('name', v);
 	}
 
-	get checked(): boolean {
-		return this.hasAttribute('checked');
+	assignedNodes(options?: { flatten?: boolean }): Node[] {
+		const root = this.getRootNode();
+		if (!(root instanceof ShadowRoot)) return [];
+		const nodes = root.host._children().filter((c) => assignedSlotOf(c) === this);
+		if (!options?.flatten) return nodes;
+		return nodes.flatMap((n) => (n instanceof HTMLSlotElement ? n.assignedNodes(options) : [n]));
 	}
 
-	set checked(v: boolean) {
-		this.toggleAttribute('checked', Boolean(v));
+	assignedElements(options?: { flatten?: boolean }): Element[] {
+		return this.assignedNodes(options).filter((n): n is Element => n instanceof Element);
 	}
+}
 
+/** A form control's `disabled` attribute, reflected. */
+class HTMLDisableableElement extends HTMLElement {
 	get disabled(): boolean {
 		return this.hasAttribute('disabled');
 	}
 
 	set disabled(v: boolean) {
 		this.toggleAttribute('disabled', Boolean(v));
+	}
+
+	get name(): string {
+		return this.getAttribute('name') ?? '';
+	}
+
+	set name(v: string) {
+		this.setAttribute('name', v);
+	}
+}
+
+export class HTMLButtonElement extends HTMLDisableableElement {}
+export class HTMLFieldSetElement extends HTMLDisableableElement {}
+export class HTMLOptGroupElement extends HTMLDisableableElement {}
+
+export class HTMLTextAreaElement extends HTMLDisableableElement {
+	#value: string | null = null;
+
+	get value(): string {
+		return this.#value ?? this.textContent;
+	}
+
+	set value(v: string) {
+		this.#value = String(v);
+		this._doc._tree.setValue(this._id, this.#value);
+	}
+
+	get defaultValue(): string {
+		return this.textContent;
+	}
+
+	set defaultValue(v: string) {
+		this.textContent = v;
+	}
+
+	get readOnly(): boolean {
+		return this.hasAttribute('readonly');
+	}
+
+	set readOnly(v: boolean) {
+		this.toggleAttribute('readonly', Boolean(v));
+	}
+
+	get required(): boolean {
+		return this.hasAttribute('required');
+	}
+
+	set required(v: boolean) {
+		this.toggleAttribute('required', Boolean(v));
+	}
+}
+
+export class HTMLOptionElement extends HTMLDisableableElement {
+	get selected(): boolean {
+		return this.matches(':checked');
+	}
+
+	set selected(v: boolean) {
+		const select = this.closest('select');
+		if (v && select && !select.hasAttribute('multiple'))
+			for (const o of select.querySelectorAll('option'))
+				if (o !== this) {
+					o._setState(State.Checked, false);
+					o._setState(State.CheckedSet, true);
+				}
+		this._setState(State.Checked, Boolean(v));
+		this._setState(State.CheckedSet, true);
+	}
+
+	get defaultSelected(): boolean {
+		return this.hasAttribute('selected');
+	}
+
+	set defaultSelected(v: boolean) {
+		this.toggleAttribute('selected', Boolean(v));
+	}
+
+	get value(): string {
+		return this.getAttribute('value') ?? this.textContent.trim();
+	}
+
+	set value(v: string) {
+		this.setAttribute('value', v);
+	}
+
+	get text(): string {
+		return this.textContent;
+	}
+}
+
+export class HTMLSelectElement extends HTMLDisableableElement {
+	get options(): HTMLOptionElement[] {
+		return Array.from(this.querySelectorAll('option')) as HTMLOptionElement[];
+	}
+
+	get selectedIndex(): number {
+		return this.options.findIndex((o) => o.selected);
+	}
+
+	set selectedIndex(i: number) {
+		this.options.forEach((o, k) => {
+			o.selected = k === i;
+		});
+	}
+
+	get value(): string {
+		return this.options.find((o) => o.selected)?.value ?? '';
+	}
+
+	set value(v: string) {
+		for (const o of this.options) o.selected = o.value === v;
+	}
+
+	get multiple(): boolean {
+		return this.hasAttribute('multiple');
+	}
+
+	set multiple(v: boolean) {
+		this.toggleAttribute('multiple', Boolean(v));
+	}
+
+	get required(): boolean {
+		return this.hasAttribute('required');
+	}
+
+	set required(v: boolean) {
+		this.toggleAttribute('required', Boolean(v));
+	}
+}
+
+export class HTMLInputElement extends HTMLDisableableElement {
+	// The value and checkedness are the control's own once set (HTML's dirty flags); the store holds them for
+	// :placeholder-shown, :dir(), :checked and validity.
+	#value: string | null = null;
+
+	get value(): string {
+		const type = this.type.toLowerCase();
+		if (type === 'checkbox' || type === 'radio') return this.getAttribute('value') ?? 'on';
+		return this.#value ?? this.getAttribute('value') ?? '';
+	}
+
+	set value(v: string) {
+		const type = this.type.toLowerCase();
+		if (type === 'checkbox' || type === 'radio') {
+			this.setAttribute('value', v);
+			return;
+		}
+		this.#value = String(v);
+		this._doc._tree.setValue(this._id, this.#value);
+	}
+
+	get defaultValue(): string {
+		return this.getAttribute('value') ?? '';
+	}
+
+	set defaultValue(v: string) {
+		this.setAttribute('value', v);
+	}
+
+	get checked(): boolean {
+		const state = this._doc._x.nodeState(this._id);
+		if (state & State.CheckedSet) return (state & State.Checked) !== 0;
+		return this.hasAttribute('checked');
+	}
+
+	set checked(v: boolean) {
+		// Checking a radio button unchecks the others in its group (same name, same tree).
+		if (v && this.type.toLowerCase() === 'radio' && this.name !== '') {
+			const root = this.getRootNode();
+			for (const other of root instanceof Node ? root._descendants() : [])
+				if (
+					other !== this &&
+					other instanceof HTMLInputElement &&
+					other.type.toLowerCase() === 'radio' &&
+					other.name === this.name
+				)
+					other._setCheckedness(false);
+		}
+		this._setCheckedness(Boolean(v));
+	}
+
+	/** @internal */
+	_setCheckedness(on: boolean): void {
+		this._setState(State.CheckedSet, true);
+		this._setState(State.Checked, on);
+	}
+
+	get defaultChecked(): boolean {
+		return this.hasAttribute('checked');
+	}
+
+	set defaultChecked(v: boolean) {
+		this.toggleAttribute('checked', Boolean(v));
+	}
+
+	get indeterminate(): boolean {
+		return (this._doc._x.nodeState(this._id) & State.Indeterminate) !== 0;
+	}
+
+	set indeterminate(v: boolean) {
+		this._setState(State.Indeterminate, Boolean(v));
+	}
+
+	get readOnly(): boolean {
+		return this.hasAttribute('readonly');
+	}
+
+	set readOnly(v: boolean) {
+		this.toggleAttribute('readonly', Boolean(v));
+	}
+
+	get required(): boolean {
+		return this.hasAttribute('required');
+	}
+
+	set required(v: boolean) {
+		this.toggleAttribute('required', Boolean(v));
+	}
+
+	get placeholder(): string {
+		return this.getAttribute('placeholder') ?? '';
+	}
+
+	set placeholder(v: string) {
+		this.setAttribute('placeholder', v);
+	}
+
+	get min(): string {
+		return this.getAttribute('min') ?? '';
+	}
+
+	set min(v: string) {
+		this.setAttribute('min', v);
+	}
+
+	get max(): string {
+		return this.getAttribute('max') ?? '';
+	}
+
+	set max(v: string) {
+		this.setAttribute('max', v);
 	}
 
 	get type(): string {
@@ -1377,6 +1935,13 @@ export const htmlInterfaces: Record<string, typeof HTMLElement> = {
 	HTMLTemplateElement,
 	HTMLInputElement,
 	HTMLAnchorElement,
+	HTMLSlotElement,
+	HTMLButtonElement,
+	HTMLFieldSetElement,
+	HTMLOptGroupElement,
+	HTMLTextAreaElement,
+	HTMLOptionElement,
+	HTMLSelectElement,
 };
 // Elements with an interface of their own and nothing more than HTMLElement in this DOM.
 for (const [name, tags] of Object.entries({
@@ -1389,7 +1954,6 @@ for (const [name, tags] of Object.entries({
 	HTMLTitleElement: ['title'],
 	HTMLMetaElement: ['meta'],
 	HTMLScriptElement: ['script'],
-	HTMLButtonElement: ['button'],
 	HTMLUListElement: ['ul'],
 	HTMLOListElement: ['ol'],
 	HTMLLIElement: ['li'],
@@ -1398,9 +1962,6 @@ for (const [name, tags] of Object.entries({
 	HTMLTableElement: ['table'],
 	HTMLTableRowElement: ['tr'],
 	HTMLTableCellElement: ['td', 'th'],
-	HTMLSelectElement: ['select'],
-	HTMLOptionElement: ['option'],
-	HTMLTextAreaElement: ['textarea'],
 	HTMLFormElement: ['form'],
 	HTMLLabelElement: ['label'],
 	HTMLPreElement: ['pre'],
@@ -1408,7 +1969,6 @@ for (const [name, tags] of Object.entries({
 	HTMLHRElement: ['hr'],
 	HTMLDetailsElement: ['details'],
 	HTMLDialogElement: ['dialog'],
-	HTMLSlotElement: ['slot'],
 	HTMLCanvasElement: ['canvas'],
 	HTMLVideoElement: ['video'],
 	HTMLAudioElement: ['audio'],
@@ -1425,6 +1985,13 @@ Object.assign(HTML_CLASSES, {
 	template: HTMLTemplateElement,
 	input: HTMLInputElement,
 	a: HTMLAnchorElement,
+	slot: HTMLSlotElement,
+	button: HTMLButtonElement,
+	fieldset: HTMLFieldSetElement,
+	optgroup: HTMLOptGroupElement,
+	textarea: HTMLTextAreaElement,
+	option: HTMLOptionElement,
+	select: HTMLSelectElement,
 });
 
 export class SVGElement extends Element {}
@@ -1458,6 +2025,8 @@ export class Document extends Node {
 	readonly _html: boolean;
 	/** @internal */
 	_window: Window | null = null;
+	/** @internal The focused element. */
+	_focused: Element | null = null;
 	#sheetsDirty = true;
 	#cascadeDirty = true;
 	#sheets: CSSStyleSheet[] = [];
@@ -1532,7 +2101,7 @@ export class Document extends Node {
 				node = make(ProcessingInstruction);
 				break;
 			case K_FRAGMENT:
-				node = make(DocumentFragment);
+				node = make(this._tree.host(id) >= 0 ? ShadowRoot : DocumentFragment);
 				break;
 			default:
 				throw new DOMException(`Unknown node kind ${kind}`, 'InvalidStateError');
@@ -1595,7 +2164,13 @@ export class Document extends Node {
 		const sheets = [...this.styleSheets, ...this.#adopted].filter(
 			(s) => !s.disabled && this._mediaMatches(s.media.mediaText),
 		);
-		const texts = sheets.map(sheetText);
+		// Each shadow tree's sheets after the document's, scoped to it.
+		const scoped: [number, CSSStyleSheet][] = sheets.map((sheet) => [0, sheet]);
+		for (const root of this._shadowRoots())
+			for (const sheet of [...root.styleSheets, ...root.adoptedStyleSheets])
+				if (!sheet.disabled && this._mediaMatches(sheet.media.mediaText))
+					scoped.push([root._id, sheet]);
+		const texts = scoped.map(([scope, sheet]) => `${scope}\u0000${sheetText(sheet)}`);
 		if (
 			!this.#cascadeDirty &&
 			texts.length === this.#loaded.length &&
@@ -1608,13 +2183,23 @@ export class Document extends Node {
 			'cascadeSheetAdd',
 			x.cascadeSheetAdd(this._engine.input(UA_SHEET), Origin.UserAgent),
 		);
-		for (const t of texts)
-			this._engine.check(
+		for (const [scope, sheet] of scoped) {
+			const id = this._engine.check(
 				'cascadeSheetAdd',
-				x.cascadeSheetAdd(this._engine.input(t), Origin.Author),
+				x.cascadeSheetAdd(this._engine.input(sheetText(sheet)), Origin.Author),
 			);
+			if (scope !== 0) x.cascadeSheetScope(id, scope);
+		}
 		this.#loaded = texts;
 		this.#cascadeDirty = false;
+	}
+
+	/** @internal Every shadow root attached in this document, in attachment order. */
+	_shadows: ShadowRoot[] = [];
+
+	/** @internal The connected shadow roots. */
+	_shadowRoots(): ShadowRoot[] {
+		return this._shadows.filter((r) => r.isConnected);
 	}
 
 	/** @internal Whether a media query list matches the viewport. */
@@ -1699,6 +2284,13 @@ export class Document extends Node {
 	}
 
 	get activeElement(): Element | null {
+		// Retargeted out of shadow trees.
+		let f = this._focused;
+		while (f) {
+			const r = f.getRootNode();
+			if (r === this) return f;
+			f = r instanceof ShadowRoot ? r.host : null;
+		}
 		return this.body;
 	}
 
@@ -1836,6 +2428,38 @@ export function createHTMLDocument(): Document {
 
 // ---- Window ----
 
+// engine/selectors.zena's ids of the pseudo-elements getComputedStyle reads; the legacy four take one colon too.
+const PSEUDO_IDS: Record<string, number> = {
+	before: 69,
+	after: 70,
+	'first-line': 71,
+	'first-letter': 72,
+	marker: 73,
+	placeholder: 74,
+	selection: 75,
+	backdrop: 76,
+	'file-selector-button': 77,
+	'grammar-error': 78,
+	'spelling-error': 79,
+	'target-text': 80,
+	'details-content': 82,
+	checkmark: 83,
+	'picker-icon': 84,
+	'scroll-marker': 85,
+	'scroll-marker-group': 86,
+	'search-text': 96,
+};
+
+function pseudoId(text: string | null | undefined): number | undefined {
+	if (!text) return undefined;
+	const m = /^(::?)([a-z-]+)$/i.exec(String(text));
+	if (!m) return undefined;
+	const name = m[2]!.toLowerCase();
+	if (m[1] === ':' && !['before', 'after', 'first-line', 'first-letter'].includes(name))
+		return undefined;
+	return PSEUDO_IDS[name];
+}
+
 class MediaQueryList extends EventTargetBase {
 	readonly media: string;
 	readonly #doc: Document;
@@ -1889,18 +2513,25 @@ export class Window extends EventTargetBase {
 		};
 	}
 
-	getComputedStyle(element: Element, _pseudo?: string | null): CSSStyleDeclaration {
-		void _pseudo;
+	getComputedStyle(element: Element, pseudo?: string | null): CSSStyleDeclaration {
 		const doc = element._doc;
 		const host: ComputeHost = {
 			engine: doc._engine,
 			flush: () => doc._flush(),
+			// The flat tree's parent, as the engine inherits (a shadow root's host, a slotted element's slot).
 			parent: (id) => {
-				const p = doc._x.nodeParent(id);
-				return p >= 0 && doc._x.nodeKind(p) === K_ELEMENT ? p : -1;
+				const x = doc._x;
+				const p = x.nodeParent(id);
+				if (p < 0) return -1;
+				if (x.nodeKind(p) !== K_ELEMENT) return x.nodeHost(p);
+				if (x.nodeShadowRoot(p) < 0) return p;
+				const node = doc._node(id);
+				return (node && assignedSlotOf(node)?._id) ?? p;
 			},
 			connected: () => element.isConnected,
 		};
+		const pe = pseudoId(pseudo);
+		if (pe !== undefined) host.pseudo = pe;
 		return computedStyle(host, element._id);
 	}
 

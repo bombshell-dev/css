@@ -97,15 +97,29 @@ export function treeRoot(n: i32): i32 {
   return c;
 }
 
-// How many shadow trees deep the tree whose root is root is: 0 for the document's (or a detached tree's).
-export function treeDepth(root: i32): i32 {
-  var d = 0;
-  var h = hostOf(root);
-  while (h >= 0) {
-    d = d + 1;
-    h = hostOf(treeRoot(h));
+// Where tree comes among the trees whose rules can apply to element el, in shadow-including tree order: 0 el's own,
+// negative the outer trees (::part, nearest -1), then the trees of the slots el is assigned through (1 up), then el's
+// shadow tree (:host) last. CSS Cascade 5 §6.1's context: normal declarations from an earlier tree win.
+export function treeRank(el: i32, tree: i32): i32 {
+  let own = treeRoot(el);
+  if (tree == own) return 0;
+  if (tree == shadowRootOf(el)) return 0x10000;
+  var k = 1;
+  var slot = assignedSlot(el);
+  while (slot >= 0) {
+    if (treeRoot(slot) == tree) return k;
+    k = k + 1;
+    slot = assignedSlot(slot);
   }
-  return d;
+  var d = -1;
+  var h = hostOf(own);
+  while (h >= 0) {
+    let t = treeRoot(h);
+    if (t == tree) return d;
+    d = d - 1;
+    h = hostOf(t);
+  }
+  return 0;
 }
 
 // The next node after n in document order within root's subtree, -1 past its end.

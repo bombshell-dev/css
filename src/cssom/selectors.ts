@@ -97,7 +97,9 @@ export function serializeSelectorList(engine: Engine, list: number): string {
 						for (const c of classes) inner += `.${serializeIdent(text(c))}`;
 					} else if (aux === PS_SCROLL_BUTTON) inner = items[0] === -1 ? '*' : text(items[0]!);
 					else {
-						const parts = items.map((v) => (aux === PS_HEADING ? String(v) : serializeIdent(text(v))));
+						const parts = items.map((v) =>
+							aux === PS_HEADING ? String(v) : serializeIdent(text(v)),
+						);
 						inner = parts.join(aux === PS_PART ? ' ' : ', ');
 					}
 					out += `(${inner})`;

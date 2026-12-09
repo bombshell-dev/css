@@ -57,7 +57,7 @@ import {
   attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen, quirksMode, hostOf, shadowRootOf,
 } from './source.zena';
 import { nameFind, nameHasUpper, nameEnd, namesEpoch } from './source-names.zena';
-import { HA_CLASS, HA_ID, HA_CI } from './source-atoms.zena';
+import { HA_CLASS, HA_ID, HA_CI, HA_SLOT } from './source-atoms.zena';
 import {
   lower, same, eq, isSpace, isElement, isHtml, hostParent, treeRoot, following, findAttr, findAttrNamed,
   assignedSlot, firstAssigned, langOf, directionality, DIR_LTR, DIR_RTL, headingLevel, isLink, isDisabled, isEnabled,
@@ -816,8 +816,12 @@ function afterMatches(s0: i32, e: i32, el: i32): boolean {
 // ::slotted() at simple pe of compound p, with the pseudo-classes after it up to simple e: el is assigned to a slot
 // of the context tree that the originating compound matches.
 function slottedMatches(p: i32, pe: i32, e: i32, el: i32): boolean {
-  let slot = assignedSlot(el);
-  if (slot < 0 || treeRoot(slot) != ctxTree) return false;
+  // A slot isn't slotted itself (its assigned nodes are, DOM's find flattened slottables); el may reach the
+  // context tree's slot through slots it is reassigned to.
+  if (isHtml(el) && qOf(el) == HA_SLOT) return false;
+  var slot = assignedSlot(el);
+  while (slot >= 0 && treeRoot(slot) != ctxTree) slot = assignedSlot(slot);
+  if (slot < 0) return false;
   let arg = w(pe + SS_B);
   if (!matchOrdinary(arg, el)) return false;
   let s = p + SP_SIZE;

@@ -152,7 +152,9 @@ export function decode(x: Probe, list: number): List {
 			case SK_UNIVERSAL:
 				return { kind: 'universal', ns: ns(flags) };
 			case SK_CLASS:
-				return flags & SF_PREFIX ? { kind: 'class', name: text(a), prefix: true } : { kind: 'class', name: text(a) };
+				return flags & SF_PREFIX
+					? { kind: 'class', name: text(a), prefix: true }
+					: { kind: 'class', name: text(a) };
 			case SK_RAW:
 				return { kind: 'raw', text: text(a) };
 			case SK_ID:
@@ -308,7 +310,9 @@ function simpleText(s: Simple, o: Options & { alone: boolean }): string {
 				let inner: string;
 				if (Array.isArray(s.arg) && isPtName(s.id)) {
 					const [name, ...classes] = s.arg as string[];
-					inner = (name === '*' || name === '' ? name! : ident(name!)) + classes.map((c) => `.${ident(c)}`).join('');
+					inner =
+						(name === '*' || name === '' ? name! : ident(name!)) +
+						classes.map((c) => `.${ident(c)}`).join('');
 				} else if (Array.isArray(s.arg)) {
 					const items = (s.arg as (string | number)[]).map((v) =>
 						typeof v === 'number' ? String(v) : v === '*' ? '*' : ident(v),

@@ -27,7 +27,7 @@ import {
   sheetAdd as sheetAddImpl, sheetReplace as sheetReplaceImpl, sheetRemove as sheetRemoveImpl, sheetScope,
 } from './cascade-sheets.zena';
 import {
-  cascadeResolve, cascadeUpdate, cascadeCompute, cascadeReset, cascadeViewport, recOf, cascadeInitial,
+  cascadeResolve, cascadeUpdate, cascadeCompute, cascadeComputePseudo, cascadeReset, cascadeViewport, recOf, cascadeInitial,
 } from './cascade.zena';
 import { recBody, recSize } from './cascade-record.zena';
 import { propertyRegisterInput } from './cascade-property.zena';
@@ -612,6 +612,17 @@ export function compute(node: i32): i32 {
   if (!isLive(node) || kindOf(node) != NK_ELEMENT) return -ST_NODE;
   return try {
     cascadeCompute(node)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// Computes element node's pseudo-element pe (a PS_* id from engine/selectors.zena) and returns its record, which
+// lives until the next call.
+export function computePseudo(node: i32, pe: i32): i32 {
+  if (!isLive(node) || kindOf(node) != NK_ELEMENT) return -ST_NODE;
+  return try {
+    cascadeComputePseudo(node, pe)
   } catch (e) {
     -statusOf(e)
   };

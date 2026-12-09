@@ -25,7 +25,7 @@ import { atomTok, atomTokLower } from './atoms.zena';
 import { propertyId, compileValue, P_CUSTOM } from './values.zena';
 import { riCandidates, riComplex } from './ruleindex.zena';
 import { matchesIn, matchesPseudo } from './match.zena';
-import { treeRoot, treeDepth } from './match-dom.zena';
+import { treeRoot, treeRank } from './match-dom.zena';
 import { specificity } from './selectors.zena';
 import { attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen } from './source.zena';
 import {
@@ -86,7 +86,7 @@ function candidate(hi: i32, ctx: i32, spec: i32, order: i32, first: i32, count: 
   nk = nk + 1;
 }
 
-// depth: how many shadow trees deep the rule's tree is.
+// depth: the rule's tree's place among the element's trees (match-dom.zena's treeRank).
 function addRule(rule: i32, spec: i32, depth: i32): void {
   let o = ruleOrigin(rule);
   let order = ruleOrder(rule);
@@ -137,13 +137,13 @@ export function orderBuildPseudo(el: i32, pe: i32): void {
         if (lastRule >= 0 && ruleOn(lastRule)) addRule(lastRule, lastSpec, lastDepth);
         lastRule = rule;
         lastSpec = spec;
-        lastDepth = treeDepth(tree);
+        lastDepth = treeRank(el, tree);
       }
     }
     i = i + 1;
   }
   if (lastRule >= 0 && ruleOn(lastRule)) addRule(lastRule, lastSpec, lastDepth);
-  if (pe < 0) styleDecls(el, treeDepth(own));
+  if (pe < 0) styleDecls(el, 0);
   // Insertion sort: lists are short.
   var perm = new FixedArray<i32>(nk, 0);
   var a = 0;

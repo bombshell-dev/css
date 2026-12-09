@@ -1263,7 +1263,7 @@ export function compileNestedSelectorList(first: i32, end: i32): i32 {
 }
 
 // Whether pseudo id's argument (SS_B) is a selector list.
-function argIsList(id: i32): boolean {
+export function argIsList(id: i32): boolean {
   let k = argKind(id);
   return k == A_COMPOUND || k == A_COMPOUNDS || k == A_SIBLINGS;
 }

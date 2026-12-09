@@ -45,7 +45,7 @@ import { sheetAdd, sheetReplace, sheetRemove, sheetsClear, sheetScope } from './
 import { propertyRegisterInput } from './cascade-property.zena';
 import { customsEnvSetInput } from './cascade-var.zena';
 import {
-  cascadeResolve, cascadeUpdate, cascadeFull, cascadeCompute, cascadeReset, cascadeViewport, recOf, cascadeInitial,
+  cascadeResolve, cascadeUpdate, cascadeFull, cascadeCompute, cascadeComputePseudo, cascadeReset, cascadeViewport, recOf, cascadeInitial,
 } from './cascade.zena';
 import { expandInit, expandOut, isShorthand, longhandCount, longhandAt } from './cascade-expand.zena';
 import {
@@ -909,6 +909,15 @@ export function cascadeFullProbe(): i32 {
 export function cascadeComputeProbe(node: i32): i32 {
   return try {
     cascadeCompute(node)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// Computes element node's pseudo-element pe (a PS_* id) and returns its record, which lives until the next call.
+export function cascadeComputePseudoProbe(node: i32, pe: i32): i32 {
+  return try {
+    cascadeComputePseudo(node, pe)
   } catch (e) {
     -statusOf(e)
   };

@@ -237,7 +237,9 @@ const HIGHLIGHT = set('selection target-text spelling-error grammar-error highli
 const STRUCTURAL = set(
 	'nth-child nth-last-child nth-of-type nth-last-of-type root empty first-child last-child only-child first-of-type last-of-type only-of-type host host-context scope has',
 );
-const NAMED_VT = set('view-transition-group view-transition-image-pair view-transition-old view-transition-new');
+const NAMED_VT = set(
+	'view-transition-group view-transition-image-pair view-transition-old view-transition-new',
+);
 /** Selectors 4 §17 (compatibility): any `::-webkit-` pseudo-element is valid and matches nothing. */
 const isWebkit = (name: string) => name.startsWith('-webkit-');
 

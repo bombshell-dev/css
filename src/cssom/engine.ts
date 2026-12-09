@@ -74,6 +74,8 @@ export interface EngineExports extends StoreExports {
 	cascadeSheetAdd(len: number, origin: number): number;
 	cascadeSheetsClear(): number;
 	cascadeComputeProbe(node: number): number;
+	cascadeComputePseudoProbe(node: number, pe: number): number;
+	cascadeSheetScope(sheet: number, root: number): number;
 	cascadeResetProbe(): number;
 	cascadeRecordOf(node: number): number;
 	cascadeRecordBody(rec: number): number;

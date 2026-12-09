@@ -30,12 +30,14 @@ import {
 	DOMImplementation,
 	DOMTokenList,
 	Element,
+	FocusEvent,
 	HTMLCollection,
 	htmlInterfaces,
 	MathMLElement,
 	Node,
 	NodeList,
 	ProcessingInstruction,
+	ShadowRoot,
 	SVGElement,
 	Text,
 	Window,
@@ -61,7 +63,7 @@ const files: string[] = selection ? (JSON.parse(readFileSync(selection, 'utf8'))
 function path(target: object): object[] {
 	const out: object[] = [target];
 	if (target instanceof Node) {
-		for (let p = target.parentNode; p; p = p.parentNode) out.push(p);
+		for (let p = target._parentIncl(); p; p = p._parentIncl()) out.push(p);
 		const top = out[out.length - 1];
 		if (top instanceof Document && top.defaultView) out.push(top.defaultView);
 	}
@@ -103,12 +105,14 @@ const config: Config = {
 		DOMImplementation,
 		DOMTokenList,
 		Element,
+		FocusEvent,
 		HTMLCollection,
 		MathMLElement,
 		MediaList,
 		Node,
 		NodeList,
 		ProcessingInstruction,
+		ShadowRoot,
 		StyleSheet: CSSStyleSheet,
 		SVGElement,
 		Text,
