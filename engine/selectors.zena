@@ -1,0 +1,36 @@
+// Slice B: selectors. STUB: every list is invalid.
+//
+// Contract (docs/contracts.md#b-selectors): compiles token ranges into selector records in R_SEL, per Selectors 4.
+// The record layout is this module's to define and document; other modules use only the functions below. Compiled
+// records are self-contained: names are atoms (engine/atoms.zena), never token ranges, because the token buffer is
+// scratch.
+
+// Compiles tokens [first, end) as a <selector-list> and returns the list's record, or -1 when it is invalid.
+export function compileSelectorList(first: i32, end: i32): i32 {
+  return -1;
+}
+
+// Compiles tokens [first, end) as the prelude of a style rule nested in another (CSS Nesting): a
+// <relative-selector-list> where a selector without `&` is relative to an implied `&`. -1 when invalid.
+export function compileNestedSelectorList(first: i32, end: i32): i32 {
+  return -1;
+}
+
+// Points every `&` in list sel at list parent, the enclosing style rule's selector list; parent -1 means top level,
+// where `&` matches like :scope.
+export function resolveNesting(sel: i32, parent: i32): void {}
+
+// The list's first complex selector, and the one after complex c; -1 past the end.
+export function selFirst(list: i32): i32 {
+  return -1;
+}
+
+export function selNext(c: i32): i32 {
+  return -1;
+}
+
+// Complex selector c's specificity, packed a << 20 | b << 10 | c with each field saturating at 1023. Call it after
+// resolveNesting: `&` counts as its parent list's most specific selector.
+export function specificity(c: i32): i32 {
+  return 0;
+}

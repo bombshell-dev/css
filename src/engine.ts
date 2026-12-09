@@ -11,7 +11,7 @@ interface Exports {
 	memory: { readonly buffer: ArrayBuffer };
 	inbuf(cap: number): number;
 	tokenize(len: number): number;
-	out(): number;
+	tokens(): number;
 }
 
 /** The engine's memory cannot hold the input. */
@@ -102,10 +102,11 @@ const KINDS = [
 export function tokenize(css: string): Token[] {
 	const x = instance();
 	const [ptr, len] = write(x, css);
+	// A negative count is a status: memory ran out holding the records.
 	const count = x.tokenize(len);
 	if (count < 0) throw new InputSizeError(len);
 	const memory = x.memory.buffer;
-	const rec = new Int32Array(memory, x.out(), count * 6);
+	const rec = new Int32Array(memory, x.tokens(), count * 6);
 	const input = new Uint8Array(memory, ptr);
 	const map = indexMap(css, len);
 	const at = (offset: number) => (map === null ? offset : map[offset]!);

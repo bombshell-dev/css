@@ -1,0 +1,27 @@
+// Slice A: the stylesheet parser. STUB: it writes only the sheet node.
+//
+// Contract (docs/contracts.md#a-stylesheet-parser): parses the whole token buffer as a stylesheet, per CSS Syntax 3
+// §5 "parse a stylesheet" with CSS Nesting's "parse a block's contents", into R_RULE nodes (layout.zena's NODE_*).
+// Preludes and declaration values stay token ranges; the parser never interprets them.
+import { setI32 } from './mem.zena';
+import { regClear, regPush } from './region.zena';
+import {
+  R_RULE, NODE_SIZE, NODE_KIND, NODE_PARENT, NODE_CHILD, NODE_NEXT, NODE_NAME, NODE_FIRST, NODE_END, NODE_BLOCK,
+  NK_SHEET,
+} from './layout.zena';
+import { tokCount } from './tokens.zena';
+
+// Parses the token buffer into R_RULE and returns the node count. Node 0 is the sheet, whose range is every token.
+export function parseStylesheet(): i32 {
+  regClear(R_RULE);
+  let p = regPush(R_RULE, NODE_SIZE);
+  setI32(p + NODE_KIND, NK_SHEET);
+  setI32(p + NODE_PARENT, -1);
+  setI32(p + NODE_CHILD, -1);
+  setI32(p + NODE_NEXT, -1);
+  setI32(p + NODE_NAME, -1);
+  setI32(p + NODE_FIRST, 0);
+  setI32(p + NODE_END, tokCount() - 1);
+  setI32(p + NODE_BLOCK, -1);
+  return 1;
+}

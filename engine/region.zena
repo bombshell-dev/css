@@ -1,0 +1,124 @@
+// Growable regions of linear memory, laid out contiguously after the input in R_* order (engine/layout.zena). Each
+// has a 16-byte entry at REG: base address, capacity, length (bytes). Growing a region moves every region above it,
+// so code holds indices and offsets and derives addresses when it needs them.
+//
+// Running out of memory ends the operation with fail(ST_MEMORY), which unwinds to the entry point's try (statusOf).
+import { Memory } from 'zena:memory';
+import { getI32, setI32, memMove } from './mem.zena';
+import { REG, R_LAST } from './layout.zena';
+
+// Statuses an entry point returns, negated, when an operation fails.
+export let ST_MEMORY: i32 = 1;
+export let ST_INPUT: i32 = 2;
+
+// Every address stays below 2 GiB, so sizes and addresses never wrap as i32 and signed compares hold.
+let MEM_LIMIT: i32 = 0x7fff0000;
+
+// The exception fail throws. One instance, made at instantiation, so failing allocates nothing.
+class Fail extends Error {
+  var status: i32 = 0;
+  new() : super('') {}
+}
+let FAIL = new Fail();
+
+export function fail(status: i32): void {
+  FAIL.status = status;
+  throw FAIL;
+}
+
+// The status an operation that threw ends with. Anything but fail's exception is rethrown.
+export function statusOf(e: Error): i32 {
+  if (e is Fail) return (e as Fail).status;
+  throw e;
+}
+
+// Grows memory to hold end bytes. False when end is past MEM_LIMIT or memory.grow fails.
+export function reserve(end: i32): boolean {
+  if (end < 0 || end > MEM_LIMIT) return false;
+  let have = Memory.default.size() << 16;
+  if (have >= end) return true;
+  return Memory.default.grow(((end - have) + 65535) >> 16) >= 0;
+}
+
+function entry(r: i32): i32 {
+  return REG + r * 16;
+}
+
+export function regBase(r: i32): i32 {
+  return getI32(entry(r));
+}
+
+export function regLen(r: i32): i32 {
+  return getI32(entry(r) + 8);
+}
+
+export function regClear(r: i32): void {
+  setI32(entry(r) + 8, 0);
+}
+
+function liveEnd(): i32 {
+  let last = entry(R_LAST);
+  return getI32(last) + getI32(last + 4);
+}
+
+// Makes the regions start at or above start, moving them up when they sit lower. False when memory can't hold them.
+export function regPlace(start: i32): boolean {
+  let first = getI32(entry(0));
+  // An instance's first call: every region is empty at address 0.
+  if (first == 0) {
+    var k = 0;
+    while (k <= R_LAST) {
+      setI32(entry(k), start);
+      setI32(entry(k) + 4, 0);
+      setI32(entry(k) + 8, 0);
+      k = k + 1;
+    }
+    return reserve(start);
+  }
+  if (start <= first) return true;
+  let delta = start - first;
+  let top = liveEnd();
+  if (delta > MEM_LIMIT - top || !reserve(top + delta)) return false;
+  memMove(start, first, top - first);
+  var r = 0;
+  while (r <= R_LAST) {
+    setI32(entry(r), getI32(entry(r)) + delta);
+    r = r + 1;
+  }
+  return true;
+}
+
+// Reserves n bytes at the end of region r and returns their address, good until the next push to region r or below.
+export function regPush(r: i32, n: i32): i32 {
+  let a = entry(r);
+  let len = getI32(a + 8);
+  let end = len + n;
+  // end < len: n is negative or the sum wrapped.
+  if (end > getI32(a + 4) || end < len) grow(r, n);
+  setI32(a + 8, end);
+  return getI32(a) + len;
+}
+
+function grow(r: i32, n: i32): void {
+  let a = entry(r);
+  let len = getI32(a + 8);
+  if (n < 0 || n > MEM_LIMIT - len) fail(ST_MEMORY);
+  let cap = getI32(a + 4);
+  let need = (len + n + 15) & -16;
+  let top = liveEnd();
+  let room = MEM_LIMIT - top;
+  // Double, or take only what is needed when doubling would not fit.
+  var ncap = need;
+  if (cap > need - cap && cap <= room) ncap = cap * 2;
+  if (ncap < 256) ncap = 256;
+  let delta = ncap - cap;
+  if (delta > room || !reserve(top + delta)) fail(ST_MEMORY);
+  let from = getI32(a) + cap;
+  if (r < R_LAST) memMove(from + delta, from, top - from);
+  setI32(a + 4, ncap);
+  var k = r + 1;
+  while (k <= R_LAST) {
+    setI32(entry(k), getI32(entry(k)) + delta);
+    k = k + 1;
+  }
+}

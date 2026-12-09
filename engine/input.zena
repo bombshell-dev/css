@@ -1,0 +1,22 @@
+// The host's input: UTF-8 at IN_BASE, followed by the arena for decoded token values, then the regions.
+import { IN_BASE } from './layout.zena';
+import { reserve, regPlace } from './region.zena';
+
+// The most input inbuf accepts, so the input and its arena (4 bytes per input byte) stay far below 2 GiB.
+let MAX_INPUT: i32 = 0x10000000;
+
+var inCap: i32 = 0;
+
+// The address the host writes up to cap bytes of input to, or 0 when memory can't hold them.
+export function inbuf(cap: i32): i32 {
+  if (cap < 0 || cap > MAX_INPUT) return 0;
+  let end = IN_BASE + cap * 4;
+  if (!reserve(end) || !regPlace((end + 15) & -16)) return 0;
+  inCap = cap;
+  return IN_BASE;
+}
+
+// Whether len bytes of input fit what inbuf reserved.
+export function inputFits(len: i32): boolean {
+  return len >= 0 && len <= inCap;
+}

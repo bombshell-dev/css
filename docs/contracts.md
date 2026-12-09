@@ -1,0 +1,192 @@
+# Engine contracts
+
+This page is the shared ground for the wave 1 slices in [the plan](plan.md). It defines what each slice reads,
+what it writes and which files it owns. `engine/layout.zena` holds the constants. When this page and the code
+disagree, the code is right and this page needs a fix.
+
+A slice can change its own private records freely. To change anything on this page, record the change in the
+slice's report so the integrator can accept it and update this page.
+
+## Conventions
+
+- Every module is Zena in `engine/`, built by `scripts/build.sh` into two engines. `build/css.wasm` ships and holds
+  only what the public API reaches. `build/probe.wasm` is the test engine (`engine/probe.zena`), which exposes every
+  slice's entry points. Neither engine has imports, and the build fails if one does.
+- Zena gaps the engine works around: no ternary, `/` is float division (use `divU`), and an imported `var` can't
+  be assigned. More are in `@bomb.sh/html`'s `docs/zena-compiler-issues.md`.
+- All addresses stay below 2 GiB, so i32 arithmetic on them never wraps.
+- Failure unwinds. Code anywhere calls `fail(status)` (`engine/region.zena`), and the entry point's `try` turns it
+  into a negative return. No internal function returns an error code for running out of memory.
+- Case: CSS matches property names, at-rule names, element names (in HTML) and attribute names ASCII
+  case-insensitively. Intern those with `atomLower`. Classes, IDs and custom property names are case-sensitive, so
+  intern them with `atom`.
+
+## Memory
+
+```
+[1024, 1280)  REG      region table
+[1536, 1600)  ENV      environment record (host writes)
+65536         IN_BASE  input, then the decoded-value arena (3 bytes per input byte)
+...           regions  R_TOK, R_RULE, R_ASTR, R_ATOM, R_AIDX, R_SEL, R_COND, R_VAL
+```
+
+A region grows in place (`regPush`) by moving every region above it. **Hold indices and offsets, never addresses,
+across a push.** An address from `regBase` or `regPush` is good only until the next push to that region or a lower
+one.
+
+| Region | Lifetime | Owner | Contents |
+| --- | --- | --- | --- |
+| `R_TOK` | scratch | `tokens.zena` | token records |
+| `R_RULE` | scratch | A | parsed stylesheet nodes |
+| `R_ASTR`, `R_ATOM`, `R_AIDX` | persistent | `atoms.zena` | atom text, records, hash index |
+| `R_SEL` | compiled | B | selector records |
+| `R_COND` | compiled | C | condition records |
+| `R_VAL` | compiled | D | value records |
+
+Scratch regions are cleared by the next tokenize or parse. **Compiled records must never point into scratch**: they
+hold atoms and their own copies of anything else. That rule keeps a compiled stylesheet valid after its source is
+gone. When compiled regions get cleared and how several stylesheets coexist is the host API's question (wave 2,
+slice I). For now, a compile may assume it owns them.
+
+## Tokens (`engine/tokens.zena`)
+
+`fillTokens(len)` tokenizes the input into `R_TOK`, ending with an EOF record, and returns the count. Slices read
+tokens by index through these accessors:
+
+| Accessor | Returns |
+| --- | --- |
+| `tokCount()` | records, EOF included; index `tokCount() - 1` is EOF |
+| `tokKind(i)`, `tokFlags(i)` | `K_*` and `F_*` from `engine/tokenizer.zena` |
+| `tokStart(i)`, `tokEnd(i)` | source byte offsets from `IN_BASE` |
+| `tokValAddr(i)`, `tokValLen(i)` | the value, escapes decoded: ident, function name (no `(`), at-keyword and hash name (no `@`/`#`), string and url contents, dimension unit |
+| `tokNumAddr(i)`, `tokNumLen(i)` | a numeric token's number text, for `parseNumber` |
+
+A **token range** `[first, end)` is two token indices. `end` is at most the EOF index. Every sub-parser takes a
+range and reads only inside it. Comments are not tokens. Whitespace is, so sub-parsers skip `K_WHITESPACE` where
+their grammar allows it.
+
+## Atoms (`engine/atoms.zena`)
+
+| Function | Returns |
+| --- | --- |
+| `atom(p, n)`, `atomLower(p, n)` | the atom of `n` bytes at `p`, exact or ASCII-lowercased |
+| `atomTok(i)`, `atomTokLower(i)` | the atom of token `i`'s value |
+| `atomAddr(a)`, `atomLen(a)` | the atom's text |
+
+Atoms are dense i32 ids from 0 and persist for the instance's lifetime. Sharing an atom table with
+`@bomb.sh/html` is deferred. Code compares atoms as integers and never assumes particular ids.
+
+## Slice A: stylesheet parser
+
+**Owns** `engine/parser.zena`, `test/parser.ts`, `test/parser.test.ts` and its section of `engine/probe.zena`.
+
+`parseStylesheet(): i32` parses the whole token buffer into `R_RULE` and returns the node count. It follows CSS
+Syntax 3 §5 ("parse a stylesheet", "consume a list of rules", "consume a qualified rule", "consume an at-rule",
+"consume a block's contents") with CSS Nesting's rules for style rules inside style rules.
+
+Each node is 32 bytes (`NODE_*`):
+
+| Field | Meaning |
+| --- | --- |
+| `NODE_KIND` | `NK_*` in the low byte, `NF_*` flags above it |
+| `NODE_PARENT`, `NODE_CHILD`, `NODE_NEXT` | node indices, -1 for none |
+| `NODE_NAME` | at-rule: its at-keyword token; declaration: its ident token; otherwise -1 |
+| `NODE_FIRST`, `NODE_END` | rule: prelude range, whitespace-trimmed; declaration: value range, whitespace-trimmed, `!important` removed |
+| `NODE_BLOCK` | rule: its `{` token; statement at-rule (`@import ...;`): -1 |
+
+- Node 0 is `NK_SHEET`, and its range covers every token.
+- Nodes are written in document order, each parent before its children, so a pre-order walk is a scan.
+- Declarations set `NF_IMPORTANT` when they ended in `!important`.
+- `NK_NESTED_DECLS` wraps declarations that come after a nested rule in the same block (CSS Nesting's nested
+  declarations rule).
+- An at-rule's block is parsed as rules or declarations depending on the at-rule: style blocks like `@media` and
+  `@supports` hold rules and declarations, while `@font-face` and `@page` hold declarations. Unknown at-rules keep
+  their block as a range with no children.
+- The parser doesn't validate preludes or values. A qualified rule whose prelude later fails selector compilation
+  is dropped by the integration step (wave 2, slice F), not here.
+
+**Test oracle:** a TypeScript reference written straight from the spec without reading the engine
+(`test/reference-parser.ts`), compared with the engine in a differential fuzz.
+
+## Slice B: selectors
+
+**Owns** `engine/selectors.zena`, `test/selectors.ts`, `test/selectors.test.ts` and its probe section.
+
+The functions in `engine/selectors.zena` are the contract: `compileSelectorList`, `compileNestedSelectorList`,
+`resolveNesting`, `selFirst`, `selNext` and `specificity`. B defines and documents the record layout in
+`engine/selectors.zena`, aimed at a matcher that walks right to left (wave 2, slice G). It should cover:
+
+- type, universal, class, ID and attribute selectors (all matchers, plus `i`/`s` flags)
+- the combinators ` `, `>`, `+`, `~`
+- `:is`, `:where`, `:not`, `:has` (with `:has` getting real specificity), `:nth-child`, `:nth-last-child`,
+  `:nth-of-type`, `:nth-last-of-type` (An+B, plus `of S`)
+- `&`
+- the user-action and tree-structural pseudo-classes as one kind with an atom
+- pseudo-elements, parsed and kept, even though nothing matches them yet
+
+`:is` and `:where` take forgiving lists.
+
+**Test sources:** hand-written cases, then `wpt/css/selectors/parsing/` in `../ui`'s `@bomb.sh/web-platform-tests`
+checkout, read as a case list (it runs through CSSOM, which the engine doesn't have yet).
+
+## Slice C: conditions
+
+**Owns** `engine/conditions.zena`, `test/conditions.ts`, `test/conditions.test.ts` and its probe section.
+
+The functions in `engine/conditions.zena` are the contract: `compileMediaQueryList`, `evalMedia`,
+`compileContainer`, `containerName`, `evalContainer` and `evalSupports`. Evaluation is Kleene (`K3_*`). The
+environment record at `ENV`:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `ENV_WIDTH`, `ENV_HEIGHT` | f64 | viewport in CSS px, NaN when unknown |
+| `ENV_DPPX` | f64 | resolution |
+| `ENV_SCHEME` | i32 | 0 light, 1 dark |
+| `ENV_REDUCED_MOTION` | i32 | 0 no-preference, 1 reduce |
+
+C may add fields after these. Report each addition.
+
+Length units in queries resolve against fixed values until computed values exist: `em` and `rem` at 16px. Range
+syntax, `not`, `and`, `or`, `only` and the legacy `min-`/`max-` forms are in scope. `@supports` uses
+`declSupported` from slice D for declaration tests, and `selector()` uses slice B's `compileSelectorList`. With the
+other slice still a stub, those tests read false.
+
+## Slice D: values
+
+**Owns** `engine/values.zena` (and any `engine/values-*.zena` it splits into), `test/values.ts`,
+`test/values.test.ts` and its probe section.
+
+The functions in `engine/values.zena` are the contract: `propertyId`, `compileValue`, `declSupported` and
+`parseNumber`. D owns the property table: ids, names, whether each property is inherited, and initial values. Start
+with the properties the corpus and `@clack/ui` use. Canonical values in scope:
+
+- numbers, correctly rounded
+- percentages
+- lengths with absolute and font-relative units
+- colors: hex, named, `rgb`/`hsl`/`hwb`, `lab`/`lch`/`oklab`/`oklch`, `color-mix`, `light-dark`, `currentcolor`
+- keywords as atoms
+- strings and urls
+- comma- and space-separated lists
+- `calc()` as a tree
+
+A value with `var()`, `env()` or `attr()` is stored unparsed, as its own copy of the text.
+
+## Slice E: tokenizer speed
+
+**Owns** `engine/tokenizer.zena`, `engine/tokens.zena` and the decode loop in `src/engine.ts`. The token records'
+layout and meaning are fixed. The tokenizer fuzz (`test/differential.test.ts`) must stay green. Measure with
+`node scripts/bench.ts`, and report engine time apart from JS object building.
+
+## Probes and tests
+
+`engine/probe.zena` has one section per slice. Change only your own section. `test/probe.ts` loads
+`build/probe.wasm` and gives `probe()` (a fresh instance per call), `input()`, `words(region)` and `atomText()`.
+Write your decoder from records to plain objects in `test/<slice>.ts`.
+
+`pnpm test` builds both engines and runs every test. A slice is done when its own tests and every existing test
+pass, and `pnpm lint`, `pnpm format:check` and `pnpm check:engine` are green.
+
+## Merging
+
+`src/wasm.ts` is generated, so every branch changes it. Resolve the conflict by taking either side, then run
+`pnpm build:engine`. Conflicts elsewhere mean a slice wrote outside what it owns.

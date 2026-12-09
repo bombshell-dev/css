@@ -1,0 +1,123 @@
+// Interned names: each distinct byte string gets one i32 atom, so names compare as integers. Atoms are persistent
+// (they outlive a compile), so compiled records hold atoms, never token ranges. Text lives in R_ASTR, records in
+// R_ATOM (text offset, length, hash), and an open-addressed hash index in R_AIDX whose slots hold atom + 1 (0 empty).
+//
+// The hash is FNV-1a, which is not collision-resistant: a hostile stylesheet can make lookups slow. html hardened
+// its name table with SipHash; this one should follow once the engine sees untrusted input.
+import { getU8, setU8, getI32, setI32, divU } from './mem.zena';
+import { regBase, regLen, regClear, regPush } from './region.zena';
+import { R_ASTR, R_ATOM, R_AIDX } from './layout.zena';
+import { tokValAddr, tokValLen } from './tokens.zena';
+
+let ATOM_SIZE: i32 = 12;
+
+function fold(c: i32, lower: boolean): i32 {
+  if (lower && c >= 65 && c <= 90) return c | 32;
+  return c;
+}
+
+function hash(p: i32, n: i32, lower: boolean): i32 {
+  var h = 0x811c9dc5;
+  var i = 0;
+  while (i < n) {
+    h = (h ^ fold(getU8(p + i), lower)) * 0x01000193;
+    i = i + 1;
+  }
+  return h;
+}
+
+export function atomCount(): i32 {
+  return divU(regLen(R_ATOM), ATOM_SIZE);
+}
+
+// The address of the atom's text, good until the next push to R_ASTR or below.
+export function atomAddr(a: i32): i32 {
+  return regBase(R_ASTR) + getI32(regBase(R_ATOM) + a * ATOM_SIZE);
+}
+
+export function atomLen(a: i32): i32 {
+  return getI32(regBase(R_ATOM) + a * ATOM_SIZE + 4);
+}
+
+function slots(): i32 {
+  return regLen(R_AIDX) >> 2;
+}
+
+function same(a: i32, p: i32, n: i32, lower: boolean): boolean {
+  if (atomLen(a) != n) return false;
+  let t = atomAddr(a);
+  var i = 0;
+  while (i < n) {
+    if (getU8(t + i) != fold(getU8(p + i), lower)) return false;
+    i = i + 1;
+  }
+  return true;
+}
+
+// Rebuilds the index with twice the slots (64 at first), so it stays at most half full.
+function rehash(): void {
+  var size = slots() * 2;
+  if (size < 64) size = 64;
+  regClear(R_AIDX);
+  let base = regPush(R_AIDX, size * 4);
+  var i = 0;
+  while (i < size) {
+    setI32(base + i * 4, 0);
+    i = i + 1;
+  }
+  let n = atomCount();
+  var a = 0;
+  while (a < n) {
+    var s = getI32(regBase(R_ATOM) + a * ATOM_SIZE + 8) & (size - 1);
+    while (getI32(base + s * 4) != 0) s = (s + 1) & (size - 1);
+    setI32(base + s * 4, a + 1);
+    a = a + 1;
+  }
+}
+
+function intern(p: i32, n: i32, lower: boolean): i32 {
+  let h = hash(p, n, lower);
+  if (atomCount() * 2 >= slots()) rehash();
+  let mask = slots() - 1;
+  var s = h & mask;
+  while (true) {
+    let v = getI32(regBase(R_AIDX) + s * 4);
+    if (v == 0) break;
+    if (getI32(regBase(R_ATOM) + (v - 1) * ATOM_SIZE + 8) == h && same(v - 1, p, n, lower)) return v - 1;
+    s = (s + 1) & mask;
+  }
+  // Growing R_ASTR moves only the regions above it, so p stays valid unless it points into one of them.
+  let off = regLen(R_ASTR);
+  let t = regPush(R_ASTR, n);
+  var i = 0;
+  while (i < n) {
+    setU8(t + i, fold(getU8(p + i), lower));
+    i = i + 1;
+  }
+  let a = atomCount();
+  let r = regPush(R_ATOM, ATOM_SIZE);
+  setI32(r, off);
+  setI32(r + 4, n);
+  setI32(r + 8, h);
+  setI32(regBase(R_AIDX) + s * 4, a + 1);
+  return a;
+}
+
+// The atom for the n bytes at p, exactly. p must not point into a region above R_ASTR.
+export function atom(p: i32, n: i32): i32 {
+  return intern(p, n, false);
+}
+
+// The atom for the n bytes at p with ASCII letters lowercased, for names CSS matches ASCII case-insensitively.
+export function atomLower(p: i32, n: i32): i32 {
+  return intern(p, n, true);
+}
+
+// The atom for token i's value.
+export function atomTok(i: i32): i32 {
+  return intern(tokValAddr(i), tokValLen(i), false);
+}
+
+export function atomTokLower(i: i32): i32 {
+  return intern(tokValAddr(i), tokValLen(i), true);
+}

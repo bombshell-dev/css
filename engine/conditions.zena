@@ -1,0 +1,40 @@
+// Slice C: conditions. STUB: media queries never match, container conditions are invalid, @supports is false.
+//
+// Contract (docs/contracts.md#c-conditions): compiles @media, @container and @supports preludes into condition
+// records in R_COND, per Media Queries 5, CSS Conditional 5 (container queries) and CSS Conditional 3/4 (@supports),
+// and evaluates them. Results are Kleene (layout.zena's K3_*). The record layout is this module's to define; records
+// are self-contained (atoms, not token ranges).
+import { K3_FALSE } from './layout.zena';
+
+// Compiles tokens [first, end) as a <media-query-list> and returns its record. Never -1: an invalid query becomes
+// `not all`, as the spec requires.
+export function compileMediaQueryList(first: i32, end: i32): i32 {
+  return 0;
+}
+
+// Evaluates media query list m against the environment record at ENV (layout.zena's ENV_*). An empty list is true.
+export function evalMedia(m: i32): i32 {
+  return K3_FALSE;
+}
+
+// Compiles tokens [first, end) as an @container prelude (an optional name, then a <container-condition>) and returns
+// its record, or -1 when invalid.
+export function compileContainer(first: i32, end: i32): i32 {
+  return -1;
+}
+
+// Container record c's name as an atom, or -1 when it names none.
+export function containerName(c: i32): i32 {
+  return -1;
+}
+
+// Evaluates container record c's size features against a container of the given size in CSS px (NaN: unknown).
+export function evalContainer(c: i32, width: f64, height: f64): i32 {
+  return K3_FALSE;
+}
+
+// Evaluates tokens [first, end) as a <supports-condition> at compile time. Declaration tests go through
+// engine/values.zena's declSupported.
+export function evalSupports(first: i32, end: i32): i32 {
+  return K3_FALSE;
+}

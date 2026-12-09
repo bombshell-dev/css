@@ -1,0 +1,29 @@
+// Slice D: values and properties. STUB: no property is known and every value is invalid.
+//
+// Contract (docs/contracts.md#d-values): owns the property table (name, inherited, initial value) and compiles
+// declaration values into canonical value records in R_VAL, per CSS Values 4 and CSS Color 4/5. The record layout is
+// this module's to define. Records are self-contained: a value holding var(), env() or attr() can't be checked until
+// computed-value time, so it is stored unparsed, as its own copy of the text.
+
+// A custom property (`--*`): any value is valid, and it is case-sensitive.
+export let P_CUSTOM: i32 = 0;
+
+// The property whose name is atom a (lowercased unless custom), or -1 when the engine doesn't know it.
+export function propertyId(a: i32): i32 {
+  return -1;
+}
+
+// Compiles tokens [first, end) as property prop's value and returns its record, or -1 when invalid.
+export function compileValue(prop: i32, first: i32, end: i32): i32 {
+  return -1;
+}
+
+// Whether a declaration with name token nameTok and value tokens [first, end) would be accepted, for @supports.
+export function declSupported(nameTok: i32, first: i32, end: i32): boolean {
+  return false;
+}
+
+// The n-byte number text at p (a numeric token's text, tokens.zena's tokNumAddr), correctly rounded to f64.
+export function parseNumber(p: i32, n: i32): f64 {
+  return 0.0;
+}

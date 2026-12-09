@@ -1,0 +1,122 @@
+// The test engine (build/probe.wasm, never shipped): the shipping ABI plus each slice's entry points, so tests drive
+// a slice before anything calls it. Each slice owns its section below and changes nothing outside it. Every probe
+// returns a negative status (engine/region.zena's ST_*) on failure.
+import { inbuf as inbufImpl, inputFits } from './input.zena';
+import { fillTokens, tokCount } from './tokens.zena';
+import { regBase, regLen, statusOf, ST_INPUT } from './region.zena';
+import { ENV, IN_BASE } from './layout.zena';
+import {
+  atom as atomImpl, atomLower as atomLowerImpl, atomTokLower, atomAddr as atomAddrImpl, atomLen as atomLenImpl,
+} from './atoms.zena';
+import { parseStylesheet } from './parser.zena';
+import { compileSelectorList, selFirst, specificity } from './selectors.zena';
+import { compileMediaQueryList, evalMedia } from './conditions.zena';
+import { propertyId, compileValue } from './values.zena';
+
+// ---- Shared ----
+
+export function inbuf(cap: i32): i32 {
+  return inbufImpl(cap);
+}
+
+export function tokenize(len: i32): i32 {
+  if (!inputFits(len)) return -ST_INPUT;
+  return try {
+    fillTokens(len)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// Region r's address and length in bytes (layout.zena's R_*).
+export function region(r: i32): i32 {
+  return regBase(r);
+}
+
+export function regionLen(r: i32): i32 {
+  return regLen(r);
+}
+
+export function env(): i32 {
+  return ENV;
+}
+
+// Interns the n bytes at p (p is an input offset from inbuf's address), exactly or lowercased.
+export function atom(p: i32, n: i32, lower: i32): i32 {
+  let addr = IN_BASE + p;
+  return try {
+    if (lower != 0) {
+      atomLowerImpl(addr, n)
+    } else {
+      atomImpl(addr, n)
+    }
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function atomAddr(a: i32): i32 {
+  return atomAddrImpl(a);
+}
+
+export function atomLen(a: i32): i32 {
+  return atomLenImpl(a);
+}
+
+// ---- Slice A: stylesheet parser ----
+
+// Tokenizes and parses the input. Returns the node count; the nodes are in region R_RULE.
+export function probeParse(len: i32): i32 {
+  if (!inputFits(len)) return -ST_INPUT;
+  return try {
+    fillTokens(len);
+    parseStylesheet()
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// ---- Slice B: selectors ----
+
+// Tokenizes the input and compiles all of it as a <selector-list>. Returns the list's record or -1 when invalid.
+export function probeSelector(len: i32): i32 {
+  if (!inputFits(len)) return -ST_INPUT;
+  return try {
+    fillTokens(len);
+    compileSelectorList(0, tokCount() - 1)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function probeSpecificity(list: i32): i32 {
+  return specificity(selFirst(list));
+}
+
+// ---- Slice C: conditions ----
+
+// Tokenizes the input, compiles it as a <media-query-list> and evaluates it against the record at env().
+export function probeMedia(len: i32): i32 {
+  if (!inputFits(len)) return -ST_INPUT;
+  return try {
+    fillTokens(len);
+    evalMedia(compileMediaQueryList(0, tokCount() - 1))
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// ---- Slice D: values ----
+
+// Tokenizes the input as `name: value` (an ident, a colon, then the value) and compiles the value for that property.
+// Returns the value's record, or -1 when the property is unknown or the value invalid.
+export function probeValue(len: i32): i32 {
+  if (!inputFits(len)) return -ST_INPUT;
+  return try {
+    fillTokens(len);
+    let prop = propertyId(atomTokLower(0));
+    compileValue(prop, 2, tokCount() - 1)
+  } catch (e) {
+    -statusOf(e)
+  };
+}

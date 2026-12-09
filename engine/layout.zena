@@ -1,0 +1,73 @@
+// The engine's shared data contracts: where things live in linear memory and the shape of every record more than
+// one module reads. docs/contracts.md explains each one. A slice's private records stay in its own module; a record
+// another slice reads belongs here.
+//
+// Memory, low to high:
+//   [1024, 1280)   REG, the region table (engine/region.zena)
+//   [1536, 1600)   ENV, the environment record the host writes before evaluating conditions
+//   IN_BASE        the input (inbuf's capacity), then the arena of decoded token values (3 bytes per input byte)
+//   then           the regions, in R_* order, each growing in place by moving the ones above it
+// Everything stays above 1 KiB, which --low-memory-unused (scripts/build.sh) reserves.
+
+export let REG: i32 = 1024;
+export let ENV: i32 = 1536;
+export let IN_BASE: i32 = 65536;
+
+// Regions. Records in a region are addressed by index or byte offset, never by address: growing a region moves every
+// region above it. Scratch regions are cleared by the compile that fills them; persistent ones live as long as the
+// instance.
+export let R_TOK: i32 = 0; // scratch: token records (engine/tokens.zena)
+export let R_RULE: i32 = 1; // scratch: the parsed stylesheet (engine/parser.zena)
+export let R_ASTR: i32 = 2; // persistent: atom text (engine/atoms.zena)
+export let R_ATOM: i32 = 3; // persistent: atom records
+export let R_AIDX: i32 = 4; // persistent: the atom hash index
+export let R_SEL: i32 = 5; // compiled: selectors (engine/selectors.zena)
+export let R_COND: i32 = 6; // compiled: conditions (engine/conditions.zena)
+export let R_VAL: i32 = 7; // compiled: values (engine/values.zena)
+export let R_LAST: i32 = 7;
+
+// A token record in R_TOK, 24 bytes: kind | flags << 8, then byte offsets from IN_BASE. A value at or past the input's
+// length lives in the arena. engine/tokenizer.zena's K_* and F_* name the kinds and flags.
+export let TOK_SIZE: i32 = 24;
+export let TOK_KIND: i32 = 0;
+export let TOK_START: i32 = 4;
+export let TOK_END: i32 = 8;
+export let TOK_VAL: i32 = 12;
+export let TOK_VAL_LEN: i32 = 16;
+// For numeric tokens, the length of the number's text from TOK_START.
+export let TOK_NUM: i32 = 20;
+
+// A parsed-stylesheet node in R_RULE, 32 bytes. Nodes are written in document order, a parent before its children;
+// children form a list through NODE_NEXT. Index 0 is the stylesheet itself (NK_SHEET). Ranges are token indices
+// [first, end) into R_TOK.
+export let NODE_SIZE: i32 = 32;
+export let NODE_KIND: i32 = 0; // NK_* | NF_* << 8
+export let NODE_PARENT: i32 = 4; // node index, -1 for the sheet
+export let NODE_CHILD: i32 = 8; // first child's node index, -1 for none
+export let NODE_NEXT: i32 = 12; // next sibling's node index, -1 for none
+export let NODE_NAME: i32 = 16; // at-rule: its at-keyword token; declaration: its ident token; else -1
+export let NODE_FIRST: i32 = 20; // rule: prelude range; declaration: value range, trimmed, without !important
+export let NODE_END: i32 = 24;
+export let NODE_BLOCK: i32 = 28; // rule: its `{` token, -1 for a statement at-rule; declaration: -1
+
+export let NK_SHEET: i32 = 0;
+export let NK_QUALIFIED: i32 = 1;
+export let NK_AT: i32 = 2;
+export let NK_DECL: i32 = 3;
+// A run of declarations after a nested rule (CSS Nesting's nested declarations rule); its children are NK_DECL.
+export let NK_NESTED_DECLS: i32 = 4;
+
+export let NF_IMPORTANT: i32 = 1;
+
+// The environment record at ENV, written by the host, read by condition evaluation. A dimension the host doesn't
+// know is NaN, which makes features that read it evaluate to unknown.
+export let ENV_WIDTH: i32 = 0; // f64, viewport width in CSS px
+export let ENV_HEIGHT: i32 = 8; // f64, viewport height in CSS px
+export let ENV_DPPX: i32 = 16; // f64, resolution in dots per CSS px
+export let ENV_SCHEME: i32 = 24; // i32, 0 light, 1 dark
+export let ENV_REDUCED_MOTION: i32 = 28; // i32, 0 no-preference, 1 reduce
+
+// Kleene results of condition evaluation.
+export let K3_FALSE: i32 = 0;
+export let K3_TRUE: i32 = 1;
+export let K3_UNKNOWN: i32 = 2;

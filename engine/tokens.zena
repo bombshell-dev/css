@@ -1,0 +1,79 @@
+// The token buffer: every token of the input as a record in R_TOK (layout.zena's TOK_*), so the parser and the
+// sub-parsers address tokens by index and look ahead freely. Every slice reads tokens through these accessors.
+import { getI32, setI32, divU } from './mem.zena';
+import { begin, next, tFlags, tStart, tEnd, tVal, tValLen, tNum, K_EOF } from './tokenizer.zena';
+import { regBase, regLen, regClear, regPush } from './region.zena';
+import {
+  IN_BASE, R_TOK, TOK_SIZE, TOK_KIND, TOK_START, TOK_END, TOK_VAL, TOK_VAL_LEN, TOK_NUM,
+} from './layout.zena';
+
+var inLen: i32 = 0;
+
+// Tokenizes the len bytes at IN_BASE into R_TOK, the last record EOF, and returns the record count. The arena for
+// decoded values starts at the input's end and must hold 3 * len bytes (engine/main.zena's inbuf reserves it).
+export function fillTokens(len: i32): i32 {
+  inLen = len;
+  regClear(R_TOK);
+  begin(IN_BASE, len, IN_BASE + len);
+  while (true) {
+    let p = regPush(R_TOK, TOK_SIZE);
+    let k = next();
+    setI32(p + TOK_KIND, k | (tFlags << 8));
+    setI32(p + TOK_START, tStart);
+    setI32(p + TOK_END, tEnd);
+    setI32(p + TOK_VAL, tVal);
+    setI32(p + TOK_VAL_LEN, tValLen);
+    setI32(p + TOK_NUM, tNum);
+    if (k == K_EOF) break;
+  }
+  return tokCount();
+}
+
+// The number of records, EOF included: index tokCount() - 1 is EOF. A range a slice is given never runs past it.
+export function tokCount(): i32 {
+  return divU(regLen(R_TOK), TOK_SIZE);
+}
+
+function rec(i: i32): i32 {
+  return regBase(R_TOK) + i * TOK_SIZE;
+}
+
+export function tokKind(i: i32): i32 {
+  return getI32(rec(i) + TOK_KIND) & 0xff;
+}
+
+export function tokFlags(i: i32): i32 {
+  return getI32(rec(i) + TOK_KIND) >> 8;
+}
+
+// Byte offsets of the token's source text from IN_BASE.
+export function tokStart(i: i32): i32 {
+  return getI32(rec(i) + TOK_START);
+}
+
+export function tokEnd(i: i32): i32 {
+  return getI32(rec(i) + TOK_END);
+}
+
+// The address of the token's value (escapes decoded) and its length in bytes.
+export function tokValAddr(i: i32): i32 {
+  return IN_BASE + getI32(rec(i) + TOK_VAL);
+}
+
+export function tokValLen(i: i32): i32 {
+  return getI32(rec(i) + TOK_VAL_LEN);
+}
+
+// A numeric token's number text: the address and length of its source, e.g. `-1.5e3` in `-1.5e3px`.
+export function tokNumAddr(i: i32): i32 {
+  return IN_BASE + getI32(rec(i) + TOK_START);
+}
+
+export function tokNumLen(i: i32): i32 {
+  return getI32(rec(i) + TOK_NUM);
+}
+
+// The length of the input the buffer was filled from.
+export function inputLen(): i32 {
+  return inLen;
+}

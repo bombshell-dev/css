@@ -41,4 +41,6 @@ engine() {
 }
 
 engine css engine/main.zena
+# The test engine: the shipping ABI plus every slice's entry points (engine/probe.zena). Never bundled.
+engine probe engine/probe.zena
 [ -n "$NAMES" ] || node scripts/bundle.mjs
