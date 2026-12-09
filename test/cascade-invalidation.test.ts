@@ -1,5 +1,6 @@
 // Invalidation fuzz: random sequences of mutations (tree inserts, removals and releases, attribute and style
-// attribute changes, state, text, sheet adds, replacements and removals, environment and resolved-set changes), each
+// attribute changes, writing mode changes, state, text, sheet adds, replacements and removals, environment and
+// resolved-set changes), each
 // followed by cascadeUpdate. After every step the incremental records must equal a fresh engine's full computation,
 // Style and ChildStyle must be clear, and Build must be set on exactly the elements whose record changed and their
 // ancestors. Some steps first ask for one element on demand (cascadeCompute), which must already be current. At the
@@ -122,7 +123,7 @@ class Model {
 	step(): string {
 		const { r, e } = this;
 		const els = this.elements();
-		const op = r.int(14);
+		const op = r.int(15);
 		if (op === 0 || op === 1) {
 			// Insert a new element, or reattach a detached one.
 			let n: RefNode;
@@ -223,6 +224,22 @@ class Model {
 			this.env = randomEnv(r);
 			e.env(this.env);
 			return 'env';
+		}
+		if (op === 13) {
+			// A writing mode change, mostly on an element with children, whose flow-relative longhands it remaps.
+			if (!els.length) return 'noop';
+			const parents = els.filter((el) => el.children.some((c) => c.kind === 'element'));
+			const el = r.pick(parents.length && r.chance(0.8) ? parents : els);
+			const parts = [
+				r.chance(0.7) &&
+					`writing-mode: ${r.pick(['horizontal-tb', 'vertical-rl', 'vertical-lr', 'sideways-lr', 'tb', 'inherit'])}`,
+				r.chance(0.6) && `direction: ${r.pick(['ltr', 'rtl', 'inherit', 'var(--a, rtl)'])}`,
+				r.chance(0.3) && `text-orientation: ${r.pick(['upright', 'mixed', 'sideways'])}`,
+				r.chance(0.5) && `margin-inline-start: ${r.pick(['1px', '2px', 'inherit'])}`,
+				r.chance(0.3) && `border-block-end: ${r.pick(['1px solid', 'thick dotted red', 'none'])}`,
+			].filter(Boolean);
+			this.setAttr(el, { ns: 'none', name: 'style', value: parts.join('; ') });
+			return 'writing mode';
 		}
 		const p = r.pick(RESOLVABLE);
 		this.resolve(p, !this.resolved.has(p));

@@ -299,6 +299,11 @@ const DECLS: Record<string, readonly string[]> = {
 	],
 	'border-left': ['2px solid currentcolor', 'none'],
 	'border-top-color': COLORS,
+	'padding-inline': ['1px 2px', '3px'],
+	'padding-block-start': ['4px', '0'],
+	'border-inline-end': ['1px solid red', 'none'],
+	'writing-mode': ['vertical-rl', 'horizontal-tb'],
+	direction: ['rtl', 'ltr'],
 	cursor: ['pointer', 'text', 'zoom-out', 'auto', 'not-allowed', 'default'],
 };
 
@@ -329,6 +334,23 @@ describe('pack records', () => {
 				Buffer.from(ttyGroups(op)).toString('hex'),
 			);
 		}
+	});
+
+	it('packs flow-relative sides as the physical sides they map to', () => {
+		const pack = (style: string) => {
+			const { e, rec } = packedOf(style);
+			return Buffer.from(e.pack(rec)).toString('hex');
+		};
+		expect(
+			pack('padding-inline: 1px 2px; padding-block: 3px 4px; border-inline-end: 2px solid red'),
+		).toBe(pack('padding: 3px 2px 4px 1px; border-right: 2px solid red'));
+		expect(
+			pack(
+				'writing-mode: vertical-rl; direction: rtl; padding-inline-start: 1px; padding-block-start: 2px',
+			),
+		).toBe(
+			pack('writing-mode: vertical-rl; direction: rtl; padding-bottom: 1px; padding-right: 2px'),
+		);
 	});
 
 	it('leaves out what tty has no group for', () => {
