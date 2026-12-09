@@ -68,6 +68,16 @@ seam that lets style ownership move between ui and tty: today ui's Build turns r
 the records directly, and in the end tty takes CSS-shaped input itself. Records hold no pointers into this engine's
 memory, so a host can copy their bytes into tty's memory. The engine has no imports and can't share memory with tty.
 
+Prior decisions (the 2026-08-27 `@clack/css` design in the ui repo) shape what H should build:
+
+- tty owns the wire format. A packed style record is a property mask plus words, byte-compatible with tty's element
+  property groups (`CLAYTERM_PROP_*` in tty's `src/clayterm.h`, packed by `OP_OPEN_ELEMENT` in `ops.ts`).
+  `DEFINE_STYLE`, which hands tty a style record once rather than repeating it per element, is a future tty spec
+  change.
+- Turning declarations into packed words is a pure function at the boundary, so the binary form can slot in without
+  changing the cascade. H keeps two layers: computed values for every CSS property, and the packing into the subset
+  tty expresses.
+
 ## Wave 3
 
 `@keyframes`, `@layer` statements, container-query feedback from layout, and a size, speed and correctness
