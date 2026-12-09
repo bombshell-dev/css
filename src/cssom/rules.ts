@@ -5,6 +5,7 @@
 // the engine (compile.ts). A sheet's cascade input is its source text until a script changes it, then the
 // serialization of its rules.
 import { conditionsText } from './container.ts';
+import { CSS } from './css.ts';
 import { parseCustomMedia } from './custom-media.ts';
 import { parseScope } from './scope.ts';
 import type { ContainerCondition } from './container.ts';
@@ -23,6 +24,7 @@ import type { Decl, Namespace } from './compile.ts';
 import {
 	addDecl,
 	CSSStyleDeclaration,
+	CSSStyleProperties,
 	declsOfBlock,
 	serializeDecls,
 	setDeclOwner,
@@ -49,13 +51,13 @@ export { CSSGroupingRule, CSSRule, CSSRuleList } from './rule-base.ts';
 
 export class CSSStyleRule extends CSSGroupingRule {
 	#selector: string;
-	readonly #style: CSSStyleDeclaration;
+	readonly #style: CSSStyleProperties;
 
 	/** @internal */
 	constructor(selector: string, decls: Decl[]) {
 		super();
 		this.#selector = selector;
-		this.#style = new CSSStyleDeclaration(decls, { rule: this, changed: () => this._changed() });
+		this.#style = new CSSStyleProperties(decls, { rule: this, changed: () => this._changed() });
 	}
 
 	get type(): number {
@@ -79,7 +81,7 @@ export class CSSStyleRule extends CSSGroupingRule {
 		this._changed();
 	}
 
-	get style(): CSSStyleDeclaration {
+	get style(): CSSStyleProperties {
 		return this.#style;
 	}
 
@@ -108,19 +110,19 @@ export class CSSStyleRule extends CSSGroupingRule {
 }
 
 export class CSSNestedDeclarations extends CSSRule {
-	readonly #style: CSSStyleDeclaration;
+	readonly #style: CSSStyleProperties;
 
 	/** @internal */
 	constructor(decls: Decl[]) {
 		super();
-		this.#style = new CSSStyleDeclaration(decls, { rule: this, changed: () => this._changed() });
+		this.#style = new CSSStyleProperties(decls, { rule: this, changed: () => this._changed() });
 	}
 
 	get type(): number {
 		return 0;
 	}
 
-	get style(): CSSStyleDeclaration {
+	get style(): CSSStyleProperties {
 		return this.#style;
 	}
 
@@ -391,8 +393,12 @@ export class CSSImportRule extends CSSRule {
 
 	#sheet: CSSStyleSheet | undefined;
 
-	/** The imported sheet: what the host's loader gives for the URL, or an empty sheet when it gives nothing. */
+	/**
+	 * The imported sheet: what the host's loader gives for the URL, or an empty sheet when it gives nothing. None when
+	 * the supports() condition is false, since the sheet then must not be fetched (CSS Cascade 5 §2.1).
+	 */
 	get styleSheet(): CSSStyleSheet | null {
+		if (this.#supports !== null && !CSS.supports(this.#supports)) return null;
 		if (!this.#sheet) {
 			const base = this.parentStyleSheet?.href ?? sheetHost.base();
 			let href: string;
@@ -845,7 +851,11 @@ export class CSSStyleSheet {
 			throw new DOMException('@import must come first', 'HierarchyRequestError');
 		if (r instanceof CSSNamespaceRule && before.some((x) => !early(x)))
 			throw new DOMException('@namespace must come before other rules', 'HierarchyRequestError');
-		if (!(r instanceof CSSImportRule) && after.some((x) => x instanceof CSSImportRule))
+		// @layer statements may come before @import (CSS Cascade 5 §2).
+		if (
+			!(r instanceof CSSImportRule || r instanceof CSSLayerStatementRule) &&
+			after.some((x) => x instanceof CSSImportRule)
+		)
 			throw new DOMException('Rules cannot come before @import', 'HierarchyRequestError');
 		if (!early(r) && after.some((x) => x instanceof CSSNamespaceRule))
 			throw new DOMException('Rules cannot come before @namespace', 'HierarchyRequestError');
@@ -1007,7 +1017,34 @@ export function createSheet(
 
 /** The text a sheet gives the cascade. */
 export function sheetText(sheet: CSSStyleSheet): string {
-	return sheet._text();
+	return cascadeText(sheet, sheet.href === null ? [] : [sheet.href]);
+}
+
+/** How deep imports nest before the cascade stops loading them. */
+const MAX_IMPORT_DEPTH = 32;
+
+/**
+ * A sheet's text with each @import replaced by its sheet inlined where it stands (docs/contracts.md#imported-sheets),
+ * chain holding the URLs of the sheets importing it.
+ */
+function cascadeText(sheet: CSSStyleSheet, chain: readonly string[]): string {
+	if (!sheet._rules.some((r) => r instanceof CSSImportRule)) return sheet._text();
+	return sheet._rules
+		.map((r) => (r instanceof CSSImportRule ? importText(r, chain) : r.cssText))
+		.join('\n');
+}
+
+/**
+ * An @import inlined: its prelude, then its sheet as a block. A sheet that would import one of the sheets importing
+ * it is a cycle and contributes no rules, as one that fails to load; its layer is still declared.
+ */
+function importText(rule: CSSImportRule, chain: readonly string[]): string {
+	const head = rule.cssText.slice(0, -1);
+	const sheet = rule.styleSheet;
+	const href = sheet?.href ?? null;
+	if (!sheet || (href !== null && chain.includes(href)) || chain.length >= MAX_IMPORT_DEPTH)
+		return `${head} {}`;
+	return `${head} {\n${cascadeText(sheet, href === null ? chain : [...chain, href])}\n}`;
 }
 
 /** Sets who a constructed sheet tells about changes (a document adopting it). */
@@ -1019,6 +1056,8 @@ ruleParsing.parse = parseOneRule;
 ruleParsing.children = (block, nested) => childRules(block, nested, true);
 
 tagClasses([
+	CSSStyleDeclaration,
+	CSSStyleProperties,
 	CSSRuleList,
 	CSSStyleRule,
 	CSSNestedDeclarations,

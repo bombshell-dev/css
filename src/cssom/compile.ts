@@ -87,6 +87,8 @@ export function compileSelector(
 
 /** A specified value as a declaration of longhand `name` keeps it. */
 export function specifiedText(name: string, v: Value): string {
+	// A CSS-wide keyword is the whole value: no property's canonical form applies to it.
+	if (v.kind === 'wide') return serializeValue(v);
 	return serializeValue(
 		canonicalValue(name, layoutCanonical(name, canonical(name, v, serializeValue))),
 	);

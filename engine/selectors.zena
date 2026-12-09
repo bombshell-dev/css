@@ -42,8 +42,10 @@
 //                  whose name ends in `-`
 //   SK_ID          A = name (atom)
 //   SK_ATTR        A = name (atomLower), B = value (atom, exactly as written; -1 for AO_EXISTS), C = name as
-//                  written (atom), for elements outside the HTML namespace
-//                  aux AO_*; flags NS_ANY or NS_NONE, AF_I or AF_S for the `i`/`s` modifiers
+//                  written (atom), for elements outside the HTML namespace; with NS_NAMED, C is instead an args
+//                  record of 2: the name as written, then the namespace URI (atom)
+//                  aux AO_*; flags NS_ANY (`[*|a]`), NS_NONE (`[|a]`, the same as `[a]`) or NS_NAMED (`[ns|a]`),
+//                  AF_I or AF_S for the `i`/`s` modifiers
 //   SK_PSEUDO      a pseudo-class without its own kind: A = name (atomLower), aux = PS_* id,
 //                  B = argument (-1 bare): a list for :host(), :host-context() and :has-slotted(), args for
 //                  :lang() (atoms), :dir() (atomLower), :state() and :active-view-transition-type() (atoms),
@@ -854,12 +856,17 @@ function attribute(): void {
     }
   }
   if (i >= end || tokKind(i) != K_IDENT) bad();
+  // `ns|name`: the prefix must be declared. The record's name as written waits for compileDeferred, which writes
+  // it with the namespace; until then C holds the name's token.
+  if (ns == 0 && attrPrefixed(i, end)) {
+    if (nsLookup(i) < 0) bad();
+    ns = NS_NAMED;
+    i = i + 2;
+  }
   let name = atomTokLower(i);
-  let exact = atomTok(i);
-  i = i + 1;
-  // `ns|name`, with an undeclared prefix.
-  if (i < end && tokKind(i) == K_DELIM && getU8(IN_BASE + tokStart(i)) == 124 && matcherAt(i, end) < 0) bad();
-  i = skipWS(i, end);
+  var exact = atomTok(i);
+  if (ns == NS_NAMED) exact = i;
+  i = skipWS(i + 1, end);
   var op = AO_EXISTS;
   var value = -1;
   var flags = ns;
@@ -895,6 +902,24 @@ function attribute(): void {
   } else {
     pos = close + 1;
   }
+}
+
+// Whether the ident at i is a namespace prefix: `|` follows it (not `|=`), then the attribute's name.
+function attrPrefixed(i: i32, end: i32): boolean {
+  if (i + 2 >= end || tokKind(i + 1) != K_DELIM || getU8(IN_BASE + tokStart(i + 1)) != 124) return false;
+  if (matcherAt(i + 1, end) >= 0) return false;
+  if (tokKind(i + 2) != K_IDENT) bad();
+  return true;
+}
+
+// The args record of a namespaced attribute selector whose name is token t: the name as written, then the URI of
+// the prefix before it.
+function attrNamespace(t: i32): i32 {
+  let r = alloc(3);
+  wr(r, 2);
+  wr(r + 1, atomTok(t));
+  wr(r + 2, nsLookup(t - 2));
+  return r;
 }
 
 // Whether the pseudo-element id may follow the pseudo-element pe in a compound.
@@ -1118,6 +1143,8 @@ function compileDeferred(first: i32, last: i32, cx: i32, end: i32): void {
       } else if (kind == SK_NTH) {
         let ofList = rd(s + SS_C);
         if (ofList >= 0) wr(s + SS_C, compileList(ofList, argEnd(ofList, end), cx | after | CX_NO_PE, LM_PLAIN));
+      } else if (kind == SK_ATTR && ((head >> 8) & NS_NAMED) != 0) {
+        wr(s + SS_C, attrNamespace(rd(s + SS_C)));
       } else if (kind == SK_PSEUDO || kind == SK_PSEUDO_ELEMENT) {
         let a0 = rd(s + SS_B);
         let a1 = rd(s + SS_C);

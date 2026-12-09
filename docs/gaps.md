@@ -180,15 +180,16 @@ Left:
 - `@scope`: a host that doesn't call `sheetSetOwner` for a `<style>` or `<link>` sheet gets the rules of a constructed
   stylesheet, whose implicit scope is rooted at the document (`:scope` matches no element) or the shadow host; a
   scoping root's attribute changes aren't in the dependency summary.
-- `@import` isn't loaded, so its `layer()` and `supports()` conditions do nothing.
+- `scope()` on `@import` (CSS Cascade 6) isn't read; imported sheets otherwise cascade in place
+  (docs/contracts.md#imported-sheets).
 
 ## 8. Other at-rules and selectors
 
 Lower priority, because they are not properties or values:
 
-- At-rules skipped today: `@starting-style`, `@font-face`, `@keyframes`, `@page`, `@import`.
+- At-rules skipped today: `@starting-style`, `@font-face`, `@keyframes`, `@page`.
 - Selectors the matcher doesn't support: media pseudo-classes (`:playing`, `:muted`, ...), `:autofill`, `:visited`
-  (never matches, by design), `:picture-in-picture`, `:state()`, `::cue`, attributes in other namespaces, XML
+  (never matches, by design), `:picture-in-picture`, `:state()`, `::cue`, XML
   documents. Pseudo-elements match through `::slotted()` and `::part()` and compute on demand, but nothing renders
   them, and `::first-line` / `::first-letter` don't inherit into their text. `:dir(auto)` approximates the bidi
   algorithm with a strong-character scan. Slots assign by name only (no manual assignment).

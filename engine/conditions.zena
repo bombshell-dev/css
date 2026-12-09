@@ -1658,6 +1658,16 @@ export function evalSupports(first: i32, end: i32): i32 {
   return r;
 }
 
+// Evaluates tokens [first, end), the argument of an @import's supports() (CSS Cascade 5 §2.1): a
+// <supports-condition>, or else a <declaration> tested as if it were parenthesized.
+export function evalImportSupports(first: i32, end: i32): i32 {
+  let r = evalSupports(first, end);
+  if (r != K3_UNKNOWN) return r;
+  pos = first;
+  lim = end;
+  return supContents();
+}
+
 // Like condition, but evaluating as it goes. Returns K3_TRUE / K3_FALSE, or -1 on a syntax error.
 function supCondition(): i32 {
   skipWs();

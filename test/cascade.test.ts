@@ -390,6 +390,127 @@ describe('@custom-media', () => {
 	});
 });
 
+describe('attribute namespaces', () => {
+	it('matches attributes in a declared namespace, none or any', () => {
+		const e = new CascadeEngine();
+		e.env({});
+		e.sheet(
+			'author',
+			`@namespace x url(http://www.w3.org/1999/xlink);
+			@namespace e "";
+			@namespace o url(http://example.org/other);
+			[x|href="#x"] { color: green }
+			[e|id] { width: 1px }
+			[x|id] { height: 1px }
+			[o|href] { margin-top: 1px }
+			[*|href] { margin-left: 1px }`,
+		);
+		const a = el('svg:a', [
+			{ ns: 'none', name: 'id', value: 'a' },
+			{ ns: 'xlink', name: 'href', value: '#x' },
+		]);
+		const { id } = e.load(doc(el('body', {}, a)));
+		e.full();
+		const text = (prop: string) => e.text(e.record(id.get(a)!), prop);
+		expect(text('color')).toBe('green');
+		expect(text('width')).toBe('1px');
+		expect(text('height')).toBe(null);
+		expect(text('margin-top')).toBe(null);
+		expect(text('margin-left')).toBe('1px');
+	});
+});
+
+describe('inlined @import', () => {
+	it('puts an imported sheet where its @import stands, in its layer, after earlier @layer statements', () => {
+		const { p, text } = setup(`
+			@layer a;
+			@import url(x.css) layer(b) { p { color: red; width: 1px } }
+			@import "y.css" layer { p { color: blue; height: 1px } }
+			@import url("z.css") { p { margin-top: 1px } }
+			@layer a { p { color: green; width: 2px; height: 2px } }
+			p { margin-top: 2px }
+		`);
+		expect(text(p, 'color')).toBe('blue');
+		expect(text(p, 'width')).toBe('1px');
+		expect(text(p, 'height')).toBe('1px');
+		expect(text(p, 'margin-top')).toBe('2px');
+	});
+
+	it('nests an import inside its parent import, layers and all', () => {
+		const { p, text } = setup(`
+			@import url(a.css) layer {
+				@import url(b.css) { p { color: red } }
+				@layer y;
+				@layer y { p { width: 1px } }
+				p { height: 1px }
+			}
+			@layer { p { color: green } }
+			@layer y { p { width: 2px } }
+		`);
+		expect(text(p, 'color')).toBe('green');
+		expect(text(p, 'width')).toBe('2px');
+		expect(text(p, 'height')).toBe('1px');
+	});
+
+	it('applies the media query list and supports() condition', () => {
+		const { e, p, text } = setup(`
+			@import url(x.css) (max-width: 500px) { p { color: green } }
+			@import url(x.css) supports(foo: bar) { p { width: 1px } }
+			@import url(x.css) supports(display: block) all { p { height: 1px } }
+			@import url(x.css) supports((display: grid) and (not (foo: bar))) { p { margin-top: 1px } }
+		`);
+		expect(text(p, 'color')).toBe(null);
+		expect(text(p, 'width')).toBe(null);
+		expect(text(p, 'height')).toBe('1px');
+		expect(text(p, 'margin-top')).toBe('1px');
+		e.env({ width: 400 });
+		e.update();
+		expect(text(p, 'color')).toBe('green');
+	});
+
+	it('declares a layer under its media query list only', () => {
+		const { p, text } = setup(`
+			@import url(x.css) layer(b) (max-width: 1px) {}
+			@import url(x.css) layer(a) {}
+			@layer b { p { color: green } }
+			@layer a { p { color: red } }
+		`);
+		expect(text(p, 'color')).toBe('green');
+	});
+
+	it('scopes @namespace rules to their sheet', () => {
+		const { p, text } = setup(`
+			@import url(x.css) {
+				@namespace url(http://www.w3.org/2000/svg);
+				p { color: red }
+			}
+			@namespace h url(http://www.w3.org/1999/xhtml);
+			h|p { width: 1px }
+			p { height: 1px }
+		`);
+		expect(text(p, 'color')).toBe(null);
+		expect(text(p, 'width')).toBe('1px');
+		expect(text(p, 'height')).toBe('1px');
+	});
+
+	it('drops an @import after other rules, nested in a block or with an invalid prelude', () => {
+		const { p, text } = setup(`
+			p { color: green }
+			@import url(x.css) { p { color: red } }
+		`);
+		expect(text(p, 'color')).toBe('green');
+		const nested = setup(`
+			@media all { @import url(x.css) { p { color: red } } }
+			@import nonsense { p { width: 1px } }
+			@namespace h url(http://www.w3.org/1999/xhtml);
+			@import url(x.css) { p { height: 1px } }
+		`);
+		expect(nested.text(nested.p, 'color')).toBe(null);
+		expect(nested.text(nested.p, 'width')).toBe(null);
+		expect(nested.text(nested.p, 'height')).toBe(null);
+	});
+});
+
 describe('@scope', () => {
 	it('matches inside the scoping root and stops at the limit', () => {
 		const { p, span, d, text } = setup(

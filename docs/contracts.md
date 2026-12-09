@@ -277,6 +277,8 @@ in document order, and returns the rule count. It compiles selector lists, condi
   block is dropped. An invalid `@container` prelude drops its block.
 - `@layer` blocks give each rule its innermost layer: a tree of layer records, named (found again by parent and name)
   or anonymous (new each time), numbered in creation order. Ordering layers and `@layer` statements are the cascade's.
+- An `@import` with a block is an imported sheet the host inlined ([Imported sheets](#imported-sheets)): its rules
+  take its media query list and layer, and `supports()` drops it. `@namespace` rules apply within their own sheet.
 - Every other at-rule, and every at-rule without a block, is skipped with its contents. `flattenAt` is where a later
   wave adds one.
 
@@ -506,6 +508,35 @@ and exits 1. Each file runs in the test DOM (`test/wpt-run/dom.ts`): a Document 
 `@bomb.sh/html`, with `<style>` sheets in `document.styleSheets`, the `style` attribute, `getComputedStyle` and
 `matchMedia` on an 800x600 viewport. A failure missing from `test/wpt-run/expected-failures.json` fails the run; a
 listed failure that passes is reported, and `--update` rewrites the list. Arguments filter files by path.
+
+## Imported sheets
+
+An `@import` feeds the cascade by inlining: the host hands the engine one text per top-level sheet, with each
+`@import` replaced by its sheet in a block where the rule stands, `@import <prelude> { <imported sheet> }`
+(`src/cssom/rules.ts`'s `sheetText`, read by the test DOM's flush). The prelude is the rule's serialization, so its
+media list, `supports()` and `layer`/`layer()` go along, and the engine applies them (`engine/flatten.zena`'s
+`importBlock`): the block's rules are under the media query list, inside the import's layer (a new anonymous one for
+bare `layer`), and dropped when `supports()` is false. The layer is declared under the media query list, as if by an
+`@layer` rule inside an `@media` one, so it takes its place in layer order even when the sheet is empty (CSS Cascade
+5 §2.1, §6.4.3). Imported rules then sort where the `@import` stands (Cascade 5 §2), after `@layer` statements before
+it, and an imported sheet's own imports nest the same way.
+
+Why inlining, rather than handing imported sheets to the engine as sheets of their own: an anonymous layer and its
+nested imports must be one layer, and layer order must follow `@layer` statements written before the `@import`. One
+sheet keeps both without new cross-sheet identity.
+
+The block is a container, as the sheet is: within it, an `@import` (statement or block) is valid only before every
+other rule but `@layer` statements, `@namespace` rules and `@charset`, and `@namespace` only before every other rule
+but those and imports. An `@import` block anywhere else is dropped with its contents, so the form means nothing in an
+author's sheet outside the import zone. `@namespace` rules apply within their own block or sheet: the selector
+namespace table is emptied when flattening moves to another container.
+
+The host leaves an import's block empty when it has no sheet: the load failed, `supports()` is false (the sheet then
+isn't fetched, and `CSSImportRule.styleSheet` is null), the sheet is one of the sheets importing it (a cycle), or
+imports nest deeper than 32. A sheet without imports is passed as its source text; one with imports is serialized
+from its rules, as any sheet is once a script changes it. Each `@import` of the same URL inlines its own copy.
+
+`scope()` on `@import` (CSS Cascade 6) isn't read.
 
 ## Probes and tests
 

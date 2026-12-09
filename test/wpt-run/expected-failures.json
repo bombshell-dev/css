@@ -1,16 +1,5 @@
 {
 	"css/css-anchor-position/at-position-try-cssom.html": [
-		"CSSPositionTryDescriptors[align-content] (set)",
-		"CSSPositionTryDescriptors[align-items] (set)",
-		"CSSPositionTryDescriptors[alignContent] (get)",
-		"CSSPositionTryDescriptors[alignItems] (get)",
-		"CSSPositionTryDescriptors[background] (set)",
-		"CSSPositionTryDescriptors[color] (set)",
-		"CSSPositionTryDescriptors[direction] (set)",
-		"CSSPositionTryDescriptors[display] (set)",
-		"CSSPositionTryDescriptors[position] (set)",
-		"CSSPositionTryDescriptors[writing-mode] (set)",
-		"CSSPositionTryDescriptors[writingMode] (get)",
 		"CSSPositionTryRule.style.setProperty setting allowed and disallowed properties"
 	],
 	"css/css-anchor-position/parsing/position-try-fallbacks-computed.html": [
@@ -87,9 +76,6 @@
 		"WPT harness completion",
 		"setup"
 	],
-	"css/css-cascade/all-prop-revert-layer.html": [
-		"animation-name"
-	],
 	"css/css-cascade/declaration-context.html": [
 		"@keyframes inside @scope vs. in the stylesheet accepts the same properties set",
 		"@keyframes inside @scope vs. in the stylesheet parses the same declarations",
@@ -119,24 +105,12 @@
 		"WPT harness completion"
 	],
 	"css/css-cascade/import-conditions.html": [
-		"layer supports(selector(a)) is a valid import condition",
 		"layer(A.B) supports(font-format(opentype)) is a valid import condition",
-		"supports((display:block) and (display:flex)) is a valid import condition",
-		"supports((display:block) or (display:flex)) is a valid import condition",
-		"supports((display:block) or (foo:bar)) is a valid import condition",
-		"supports((display:flex)) is a valid import condition",
 		"supports(at-rule(@import)) is a valid import condition",
 		"supports(at-rule(@media) or at-rule(@doesnotexist)) is a valid import condition",
-		"supports(display: block !important) is a valid import condition",
-		"supports(display:block) (width >= 0px) is a valid import condition",
-		"supports(display:block) is a valid import condition",
 		"supports(font-format(opentype)) is a valid import condition",
 		"supports(font-format(woff)) is a valid import condition",
-		"supports(font-tech(color-COLRv1)) is a valid import condition",
-		"supports(selector(a)) is a valid import condition",
-		"supports(selector(p + a)) is a valid import condition",
-		"supports(selector(p > a)) is a valid import condition",
-		"supports(selector(p a)) is a valid import condition"
+		"supports(font-tech(color-COLRv1)) is a valid import condition"
 	],
 	"css/css-cascade/import-mime-type-quirks.html": [
 		"WPT harness completion"
@@ -150,24 +124,6 @@
 		"@font-face override update with appended sheet 1",
 		"@font-face override update with appended sheet 2",
 		"@font-face unlayered overrides layered"
-	],
-	"css/css-cascade/layer-import.html": [
-		"A1 Layer rules with import",
-		"A3 Layer rules with import",
-		"A4 Layer rules with import",
-		"B2 Anonymous imports",
-		"B4 Anonymous imports",
-		"C2 Named imports",
-		"C6 Named imports",
-		"C7 Named imports",
-		"C8 Named imports",
-		"C9 Named imports",
-		"D1 Layer statement with imports",
-		"D2 Layer statement with imports",
-		"D3 Layer statement with imports",
-		"D4 Layer statement with imports",
-		"D5 Layer statement with imports",
-		"E1 Named imports establish layer even with network errors"
 	],
 	"css/css-cascade/layer-keyframes-override.html": [
 		"@keyframes override between layers",
@@ -185,9 +141,6 @@
 		"C3 Reordering",
 		"C4 Reordering",
 		"WPT harness completion"
-	],
-	"css/css-cascade/layer-statement-before-import.html": [
-		"insertRule before imports"
 	],
 	"css/css-cascade/parsing/supports-import-parsing.html": [
 		"@import \"nonexist.css\" supports(display:block); should be a valid supports() import rule",
@@ -2149,6 +2102,11 @@
 	"css/css-overflow/parsing/scroll-markers-invalid.tentative.html": [
 		"e.style['scroll-marker-group'] = \"links after\" should not set the property value",
 		"e.style['scroll-marker-group'] = \"tabs before\" should not set the property value"
+	],
+	"css/css-page/parsing/margin-rules-002.html": [
+		"margin rule followed by @page properties",
+		"margin rule preceded by @page properties",
+		"margin rules with @page properties between"
 	],
 	"css/css-page/parsing/page-orientation-computed.tentative.html": [
 		"page-orientation is not a property (only a descriptor)"
@@ -7681,20 +7639,11 @@
 		"Media queries are not deduplicated",
 		"Media queries are not sorted lexicographically"
 	],
-	"css/cssom/page-descriptors.html": [
-		"CSSPageDescriptors does not expose properties that are not @page descriptors"
-	],
-	"css/cssom/selectorSerialize.html": [
-		"escaped character in attribute prefix",
-		"escaped character in both attribute prefix and name"
-	],
 	"css/cssom/serialize-media-rule.html": [
 		"type - omission of all"
 	],
 	"css/cssom/serialize-values.html": [
-		"clip: rect(1em, auto, 0.5px, 2000em)",
 		"content: counter(par-num, decimal)",
-		"font-family: 'Lucida Grande'",
 		"outline-color: invert"
 	],
 	"css/cssom/style-attr-stray-braces.tentative.html": [
@@ -7809,14 +7758,6 @@
 		"WPT harness completion"
 	],
 	"css/selectors/attribute-selectors/attribute-case/semantics.html": [
-		"@namespace x 'A'; [x|foo='' i] <div {a}foo=\"\"> in standards mode",
-		"@namespace x 'A'; [x|foo='' s] <div {a}foo=\"\"> in standards mode",
-		"@namespace x 'a'; [x|foo='' i] <div {A}foo=\"\"> in standards mode",
-		"@namespace x 'a'; [x|foo='' s] <div {A}foo=\"\"> in standards mode",
-		"@namespace x 'http://www.w3.org/XML/1998/namespace'; [x|lang='A' i] <div {http://www.w3.org/XML/1998/namespace}lang=\"a\"> in standards mode",
-		"@namespace x 'http://www.w3.org/XML/1998/namespace'; [x|lang='A' s] <div {http://www.w3.org/XML/1998/namespace}lang=\"A\"> in standards mode",
-		"@namespace x 'http://www.w3.org/XML/1998/namespace'; [x|lang='A' s] <div {http://www.w3.org/XML/1998/namespace}lang=\"a\"> in standards mode",
-		"@namespace x 'http://www.w3.org/XML/1998/namespace'; [x|lang='A'] /* sanity check (match) */ <div {http://www.w3.org/XML/1998/namespace}lang=\"A\"> in standards mode",
 		"@namespace x 'http://www.w3.org/XML/1998/namespace'; [x|lang='A'] /* sanity check (no match) */ <div {http://www.w3.org/XML/1998/namespace}lang=\"a\"> in standards mode",
 		"WPT harness completion",
 		"[*|lang='A'] /* sanity check (no match) */ <div {http://www.w3.org/XML/1998/namespace}lang=\"a\"> in standards mode",

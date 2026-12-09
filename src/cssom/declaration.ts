@@ -1,6 +1,9 @@
 /* oxlint-disable bombshell-dev/max-params, bombshell-dev/no-generic-error -- setProperty's signature and its TypeError are WebIDL's. */
-// CSSStyleDeclaration (https://drafts.csswg.org/cssom/#the-cssstyledeclaration-interface): a rule's declarations,
-// an element's style attribute, or a computed style (read-only). Declarations are kept as serialized text.
+// CSSStyleDeclaration (https://drafts.csswg.org/cssom/#the-cssstyledeclaration-interface): a declaration block, kept as
+// serialized text. CSSStyleProperties (https://drafts.csswg.org/cssom/#cssstyleproperties) is the block of a style rule,
+// a keyframe, a nested declarations rule, an element's style attribute or a computed style (read-only), and carries
+// the property accessors; the at-rules' descriptor blocks (descriptor-block.ts) extend CSSStyleDeclaration directly and
+// carry only their own.
 import {
 	compileDecl,
 	knownProperty,
@@ -25,6 +28,20 @@ export interface DeclarationOwner {
 	computed?(): Decl[];
 	/** For a computed style: a shorthand's resolved value. */
 	computedShorthand?(name: string): string;
+	/** For a block that accepts only some names (an at-rule's descriptors, or the properties its context allows). */
+	filter?: DeclarationFilter;
+}
+
+/** The names a block accepts, and how it compiles them. */
+export interface DeclarationFilter {
+	/** The name a declaration is stored under: the descriptor, an alias's target or the property's name. */
+	canonical(name: string): string;
+	/** Whether a canonical name is a descriptor, which never expands as a shorthand. */
+	descriptor(name: string): boolean;
+	/** A declaration's compiled form, or null when the block rejects it. */
+	compile(name: string, value: string, important: boolean): Decl[] | null;
+	/** A declaration list's text, compiled as the block accepts it. */
+	parse(text: string): Decl[];
 }
 
 interface State {
@@ -62,7 +79,6 @@ function changed(s: State): void {
 
 export class CSSStyleDeclaration {
 	constructor(decls: Decl[] = [], owner: DeclarationOwner = {}) {
-		installPropertyAccessors();
 		const proxy: CSSStyleDeclaration = indexed(this, {
 			length: () => declsOf(state(proxy)).length,
 			item: (i) => declsOf(state(proxy))[i]?.name,
@@ -79,7 +95,7 @@ export class CSSStyleDeclaration {
 	set cssText(text: string) {
 		const s = state(this);
 		if (s.owner.computed) throw readonlyError();
-		s.decls = parseDecls(String(text));
+		s.decls = s.owner.filter ? s.owner.filter.parse(String(text)) : parseDecls(String(text));
 		changed(s);
 	}
 
@@ -91,22 +107,14 @@ export class CSSStyleDeclaration {
 		return state(this).owner.rule ?? null;
 	}
 
-	get cssFloat(): string {
-		return this.getPropertyValue('float');
-	}
-
-	set cssFloat(value: string) {
-		this.setProperty('float', value);
-	}
-
 	item(index: number): string {
 		return declsOf(state(this))[index >>> 0]?.name ?? '';
 	}
 
 	getPropertyValue(property: string): string {
 		const s = state(this);
-		const name = propertyName(String(property));
-		if (!name.startsWith('--') && longhandsOf(name)) {
+		const name = canonicalName(s, String(property));
+		if (shorthandOf(s, name)) {
 			if (s.owner.computedShorthand) return s.owner.computedShorthand(name);
 			const decls = declsOf(s);
 			return shorthandValue(name, (l) => decls.find((d) => d.name === l));
@@ -116,9 +124,10 @@ export class CSSStyleDeclaration {
 	}
 
 	getPropertyPriority(property: string): string {
-		const name = propertyName(String(property));
-		const decls = declsOf(state(this));
-		const lhs = name.startsWith('--') ? null : longhandsOf(name);
+		const s = state(this);
+		const name = canonicalName(s, String(property));
+		const decls = declsOf(s);
+		const lhs = shorthandOf(s, name);
 		if (lhs) {
 			const all = lhs.every((l) => decls.find((d) => d.name === l)?.important);
 			return all ? 'important' : '';
@@ -130,7 +139,7 @@ export class CSSStyleDeclaration {
 		const s = state(this);
 		if (s.owner.computed) throw readonlyError();
 		const name = String(property);
-		if (!name.startsWith('--') && !knownProperty(name)) return;
+		if (!s.owner.filter && !name.startsWith('--') && !knownProperty(name)) return;
 		const text = value === null ? '' : String(value);
 		if (text.trim() === '') {
 			this.removeProperty(name);
@@ -138,7 +147,9 @@ export class CSSStyleDeclaration {
 		}
 		const p = String(priority ?? '');
 		if (p !== '' && p.toLowerCase() !== 'important') return;
-		const list = compileDecl(name, text, p !== '');
+		const list = s.owner.filter
+			? s.owner.filter.compile(name, text, p !== '')
+			: compileDecl(name, text, p !== '');
 		if (!list) return;
 		let updated = false;
 		for (const d of list) {
@@ -173,8 +184,8 @@ export class CSSStyleDeclaration {
 	removeProperty(property: string): string {
 		const s = state(this);
 		if (s.owner.computed) throw readonlyError();
-		const name = propertyName(String(property));
-		const lhs = name.startsWith('--') ? null : longhandsOf(name);
+		const name = canonicalName(s, String(property));
+		const lhs = shorthandOf(s, name);
 		if (lhs) {
 			const value = this.getPropertyValue(name);
 			const set = new Set(lhs);
@@ -188,6 +199,32 @@ export class CSSStyleDeclaration {
 		const [old] = s.decls.splice(i, 1);
 		changed(s);
 		return declValue(old!);
+	}
+}
+
+function canonicalName(s: State, property: string): string {
+	return s.owner.filter ? s.owner.filter.canonical(property) : propertyName(property);
+}
+
+/** A shorthand's longhands, or null for a longhand, a custom property or a descriptor. */
+function shorthandOf(s: State, name: string): readonly string[] | null {
+	if (name.startsWith('--') || s.owner.filter?.descriptor(name)) return null;
+	return longhandsOf(name);
+}
+
+/** CSSOM's CSSStyleProperties: a declaration block of CSS properties, with an accessor per supported property. */
+export class CSSStyleProperties extends CSSStyleDeclaration {
+	constructor(decls: Decl[] = [], owner: DeclarationOwner = {}) {
+		installPropertyAccessors();
+		super(decls, owner);
+	}
+
+	get cssFloat(): string {
+		return this.getPropertyValue('float');
+	}
+
+	set cssFloat(value: string | null) {
+		this.setProperty('float', value === null ? '' : value);
 	}
 }
 
@@ -215,7 +252,10 @@ const camel = (name: string) => name.replace(/-([a-z])/g, (_, c: string) => c.to
 
 let installed = false;
 
-/** Adds an accessor per known property (`color`, `backgroundColor`, `background-color`, `webkitFoo`), once. */
+/**
+ * Adds CSSStyleProperties' camel-cased, webkit-cased and dashed attributes (`backgroundColor`, `webkitFoo`,
+ * `background-color`) per known property, once.
+ */
 function installPropertyAccessors(): void {
 	if (installed) return;
 	installed = true;
@@ -223,8 +263,8 @@ function installPropertyAccessors(): void {
 		const names = new Set([name, camel(name)]);
 		if (name.startsWith('-webkit-')) names.add(camel(name.slice(1)));
 		for (const key of names) {
-			if (key in CSSStyleDeclaration.prototype) continue;
-			Object.defineProperty(CSSStyleDeclaration.prototype, key, {
+			if (key in CSSStyleProperties.prototype) continue;
+			Object.defineProperty(CSSStyleProperties.prototype, key, {
 				get(this: CSSStyleDeclaration) {
 					return this.getPropertyValue(name);
 				},

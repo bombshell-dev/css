@@ -6,12 +6,12 @@
 // CSSPositionTryRule. Each registers its builder (rule-base.ts's atRules); descriptors parse in descriptors.ts.
 import { parser, parseRaw } from './compile.ts';
 import type { Decl } from './compile.ts';
-import type { CSSStyleDeclaration } from './declaration.ts';
+import { CSSStyleProperties, declsOfBlock } from './declaration.ts';
 import {
 	CSSDescriptors,
 	compileDescriptors,
 	defineAccessors,
-	descriptorDecls,
+	filterOf,
 } from './descriptor-block.ts';
 import type { DescriptorSet } from './descriptor-block.ts';
 import {
@@ -94,7 +94,7 @@ export class CSSFontFaceRule extends TopLevelRule {
 	}
 
 	_cssText(): string {
-		return block('@font-face', serializeBlock(descriptorDecls(this.#style)));
+		return block('@font-face', serializeBlock(declsOfBlock(this.#style)));
 	}
 }
 
@@ -642,13 +642,19 @@ const MARGIN_RULES = new Set([
 
 export class CSSMarginRule extends CSSRule {
 	readonly #name: string;
-	readonly #style: CSSDescriptors;
+	readonly #style: CSSStyleProperties;
 
 	/** @internal */
 	constructor(name: string, decls: Decl[]) {
 		super();
 		this.#name = name;
-		this.#style = new CSSDescriptors(MARGIN_SET, decls, this, () => this._changed());
+		// CSSOM ED types this as CSSMarginDescriptors, which no spec defines; the margin context takes properties, so it is
+		// a CSSStyleProperties, as the WPT idlharness objects expect.
+		this.#style = new CSSStyleProperties(decls, {
+			rule: this,
+			changed: () => this._changed(),
+			filter: filterOf(MARGIN_SET),
+		});
 	}
 
 	get type(): number {
@@ -659,7 +665,7 @@ export class CSSMarginRule extends CSSRule {
 		return this.#name;
 	}
 
-	get style(): CSSStyleDeclaration {
+	get style(): CSSStyleProperties {
 		return this.#style;
 	}
 
@@ -672,7 +678,7 @@ export class CSSMarginRule extends CSSRule {
 	}
 
 	_cssText(): string {
-		return block(`@${this.#name}`, serializeBlock(descriptorDecls(this.#style)));
+		return block(`@${this.#name}`, serializeBlock(declsOfBlock(this.#style)));
 	}
 }
 
@@ -746,10 +752,7 @@ export class CSSPageRule extends CSSGroupingRule {
 	}
 
 	_cssText(): string {
-		const parts = [
-			serializeBlock(descriptorDecls(this.#style)),
-			...this._rules.map((r) => r.cssText),
-		];
+		const parts = [serializeBlock(declsOfBlock(this.#style)), ...this._rules.map((r) => r.cssText)];
 		return block(
 			this.#selector === '' ? '@page' : `@page ${this.#selector}`,
 			parts.filter((p) => p !== '').join(' '),
@@ -836,13 +839,17 @@ const KEYFRAME_SET: DescriptorSet = {
 
 export class CSSKeyframeRule extends CSSRule {
 	#key: string;
-	readonly #style: CSSStyleDeclaration;
+	readonly #style: CSSStyleProperties;
 
 	/** @internal */
 	constructor(key: string, decls: Decl[]) {
 		super();
 		this.#key = key;
-		this.#style = new CSSDescriptors(KEYFRAME_SET, decls, this, () => this._changed());
+		this.#style = new CSSStyleProperties(decls, {
+			rule: this,
+			changed: () => this._changed(),
+			filter: filterOf(KEYFRAME_SET),
+		});
 	}
 
 	get type(): number {
@@ -861,7 +868,7 @@ export class CSSKeyframeRule extends CSSRule {
 		this._changed();
 	}
 
-	get style(): CSSStyleDeclaration {
+	get style(): CSSStyleProperties {
 		return this.#style;
 	}
 
@@ -878,7 +885,7 @@ export class CSSKeyframeRule extends CSSRule {
 	}
 
 	_cssText(): string {
-		return block(this.#key, serializeBlock(descriptorDecls(this.#style as CSSDescriptors)));
+		return block(this.#key, serializeBlock(declsOfBlock(this.#style)));
 	}
 }
 
@@ -1185,7 +1192,7 @@ export class CSSPositionTryRule extends TopLevelRule {
 	}
 
 	_cssText(): string {
-		return block(`@position-try ${this.#name}`, serializeBlock(descriptorDecls(this.#style)));
+		return block(`@position-try ${this.#name}`, serializeBlock(declsOfBlock(this.#style)));
 	}
 }
 

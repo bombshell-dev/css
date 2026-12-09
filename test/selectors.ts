@@ -32,6 +32,7 @@ const SK_RAW = 14;
 
 const NS_ANY = 1;
 const NS_NONE = 2;
+const NS_NAMED = 64;
 const AF_I = 4;
 const AF_S = 8;
 const SF_FUNC = 16;
@@ -72,6 +73,8 @@ export type Simple =
 			name: string;
 			exact: string;
 			ns: Ns;
+			/** The namespace URI of `[ns|a]`. */
+			uri?: string;
 			op: string;
 			value: string | null;
 			modifier: '' | 'i' | 's';
@@ -163,8 +166,9 @@ export function decode(x: Probe, list: number): List {
 				return {
 					kind: 'attr',
 					name: text(a),
-					exact: text(c),
+					exact: text(flags & NS_NAMED ? w[c + 1]! : c),
 					ns: ns(flags),
+					...(flags & NS_NAMED ? { uri: text(w[c + 2]!) } : {}),
 					op: AO[aux]!,
 					value: aux === 0 ? null : text(b),
 					modifier: flags & AF_I ? 'i' : flags & AF_S ? 's' : '',
