@@ -23,11 +23,6 @@
 		"e.style['animation'] = \"anim paused both reverse, 4 1s -3s cubic-bezier(0, -2, 1, 3)\" should not set unrelated longhands",
 		"e.style['animation'] = \"anim paused both reverse, 4 1s -3s cubic-bezier(0, -2, 1, 3)\" should set animation-timeline"
 	],
-	"css/css-backgrounds/parsing/background-shorthand-serialization.html": [
-		"horizontal offset from an edge with the initial vertical offset",
-		"the serialized shorthand parses back to itself",
-		"vertical offset from an edge with the initial horizontal offset"
-	],
 	"css/css-backgrounds/parsing/background-valid.html": [
 		"e.style['background'] = \"border-area text\" should not set unrelated longhands",
 		"e.style['background'] = \"border-area\" should not set unrelated longhands",

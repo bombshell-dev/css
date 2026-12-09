@@ -264,6 +264,13 @@ const SIDED = new Set(
 export function sameLonghand(longhand: string, a: string, b: string): boolean {
 	if (a === b) return true;
 	if (longhand === 'font-width') return (FONT_WIDTHS.get(a) ?? a) === (FONT_WIDTHS.get(b) ?? b);
+	// An offset from the start edge is the lone offset (`left 10px` and `10px`): `background` writes the edge when the
+	// other axis needs it.
+	const edge = longhand === 'background-position-x' ? 'left' : 'top';
+	if (longhand === 'background-position-x' || longhand === 'background-position-y') {
+		const bare = (v: string) => v.replace(new RegExp(`(^|, )${edge} (?=[-+.\\d]|[a-z-]+\\()`, 'g'), '$1');
+		return bare(a) === bare(b);
+	}
 	return SIDED.has(longhand) && shortSides(a) === shortSides(b);
 }
 
@@ -369,13 +376,27 @@ def('list-style', (p) => {
 
 // ---- Layered shorthands ----
 
+/**
+ * background-position-x and -y as one <position> (Backgrounds 4 §2.7): when either axis is an edge with an offset
+ * (`right 10px`), a lone offset on the other axis names its own default edge, as `right 10px 0%` isn't a position.
+ */
+function positionOf(x: string, y: string): string {
+	const edged = (v: string) => /^[a-z-]+\s+\S+$/.test(v);
+	const lone = (v: string) => /^[-+.\d]|^[a-z-]+\(/.test(v);
+	if (edged(x) || edged(y)) {
+		if (lone(x)) x = `left ${x}`;
+		if (lone(y)) y = `top ${y}`;
+	}
+	return `${x} ${y}`;
+}
+
 def('background-position', (p, lhs) => {
 	const m = layers(p, lhs);
 	if (!m) return '';
 	const ys = m.get(lhs[1]!)!;
 	return m
 		.get(lhs[0]!)!
-		.map((x, i) => `${x} ${ys[i]}`)
+		.map((x, i) => positionOf(x, ys[i]!))
 		.join(', ');
 });
 
@@ -402,7 +423,7 @@ def('background', (p) => {
 		if (keep('background-image')) parts.push(at('background-image'));
 		const sized = keep('background-size');
 		if (sized || keep('background-position-x') || keep('background-position-y')) {
-			parts.push(`${at('background-position-x')} ${at('background-position-y')}`);
+			parts.push(positionOf(at('background-position-x'), at('background-position-y')));
 			if (sized) parts.push(`/ ${at('background-size')}`);
 		}
 		if (keep('background-repeat')) parts.push(at('background-repeat'));
