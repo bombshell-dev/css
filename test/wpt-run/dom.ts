@@ -125,6 +125,11 @@ function fireSheetLoad(el: HTMLElement & { onload: ((e: Event) => unknown) | nul
 }
 
 export const HTML_NS = 'http://www.w3.org/1999/xhtml';
+
+/** ASCII lowercase (DOM Standard): only A-Z fold, so the Kelvin sign stays. */
+function asciiLower(s: string): string {
+	return s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+}
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const MATHML_NS = 'http://www.w3.org/1998/Math/MathML';
 const K_DOCUMENT = 0;
@@ -149,6 +154,8 @@ table { display: table; }
 :visited { color: VisitedText; }
 :any-link:active { color: ActiveText; }
 mark { background-color: Mark; color: MarkText; }
+[dir]:dir(ltr), bdi:dir(ltr), input[type=tel i]:dir(ltr) { direction: ltr; }
+[dir]:dir(rtl), bdi:dir(rtl), input[type=tel i]:dir(rtl) { direction: rtl; }
 input, select, textarea { color: FieldText; background-color: Field; }
 button, input:is([type=button i], [type=submit i], [type=reset i], [type=color i]) {
 	color: ButtonText; background-color: ButtonFace; border-color: ButtonBorder;
@@ -659,7 +666,7 @@ export class Node extends EventTargetBase {
 				(e) =>
 					name === '*' ||
 					e.localName === name ||
-					(e.namespaceURI === HTML_NS && e.localName === name.toLowerCase()),
+					(e.namespaceURI === HTML_NS && e.localName === asciiLower(name)),
 			),
 		);
 	}
@@ -1271,7 +1278,7 @@ export class Element extends Node {
 
 	#attrName(name: string): string {
 		return this.namespaceURI === HTML_NS && this._doc._html
-			? String(name).toLowerCase()
+			? asciiLower(String(name))
 			: String(name);
 	}
 
@@ -3432,8 +3439,8 @@ export class Document extends Node {
 	}
 
 	createElement(name: string): HTMLElement {
-		const local = this._html ? String(name).toLowerCase() : String(name);
-		if (!/^[A-Za-z][^\s/>\0]*$/.test(local))
+		const local = this._html ? asciiLower(String(name)) : String(name);
+		if (!/^[\p{L}:_][^\s/>\0]*$/u.test(local))
 			throw new DOMException(`Invalid element name ${name}`, 'InvalidCharacterError');
 		const id = this._tree.createElement(local, this._html ? HTML_NS : null);
 		const state = initialState(local, this._html);

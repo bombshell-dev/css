@@ -7043,9 +7043,6 @@
 	"css/selectors/attribute-selectors/attribute-case/value-case-sensitivity-svg.html": [
 		"WPT harness completion"
 	],
-	"css/selectors/dir-pseudo-on-input-element.html": [
-		"input element whose type attribute is in the telephone state in a RTL block"
-	],
 	"css/selectors/focus-visible-007.html": [
 		"Using keyboard while element is focused should trigger :focus-visible; using mouse without moving focus should not cancel it; moving focus using mouse should cancel it."
 	],
@@ -7114,9 +7111,7 @@
 		"Importing quirks mode element into standards mode document"
 	],
 	"css/selectors/selectors-case-sensitive-001.html": [
-		"CSS selector should match for Unicode uppercase element",
-		"Elements with namespace should work the same way",
-		"`querySelector` should not use Unicode case-folding"
+		"Elements with namespace should work the same way"
 	],
 	"css/selectors/user-action-pseudo-top-layer.html": [
 		"User action pseudo-classes on customizable-select (open)",
