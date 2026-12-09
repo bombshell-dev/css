@@ -1,0 +1,431 @@
+// Math functions (CSS Values 4 §10): calc() and its relatives, parsed into a tree of V_MATH records whose leaves are
+// V_NUM records. Each node carries its type (values-core.zena's T_*), checked by Values 4's rules except typed
+// arithmetic: a product needs a number on one side, and a quotient a number or the same type below the line.
+// The tree is kept as written; simplification and resolution belong to computed values.
+import { tokKind, tokValAddr, tokValLen, tokNumAddr, tokNumLen, tokFlags, tokStart } from './tokens.zena';
+import {
+  K_FUNCTION, K_NUMBER, K_PERCENTAGE, K_DIMENSION, K_IDENT, K_LPAREN, K_DELIM, K_COMMA, K_WHITESPACE, F_NUMBER,
+} from './tokenizer.zena';
+import { getU8 } from './mem.zena';
+import { IN_BASE } from './layout.zena';
+import { atomTokLower } from './atoms.zena';
+import { parseNumber } from './values-number.zena';
+import {
+  V_NUM, V_MATH, U_NONE, U_PERCENT, U_OTHER, U_DEG, U_GRAD, U_RAD, U_TURN, T_NUMBER, T_ANGLE, T_PERCENT, T_PCT,
+  T_OTHER, NUMF_INT, NUMF_CONST, putNum, valNew, valAddr, header, valKind, valSub, valFlags, valWord, valF64,
+  valMark, valReset, push, stackTop, stackCut, stackAt, closeOf, unitOf, unitType, wordIndex, tokIs,
+} from './values-core.zena';
+import { setI32 } from './mem.zena';
+
+// V_MATH ops, the record's sub byte. M_CALC is calc() itself, around one child.
+export let M_CALC: i32 = 0;
+export let M_SUM: i32 = 1;
+export let M_NEGATE: i32 = 2;
+export let M_PRODUCT: i32 = 3;
+export let M_INVERT: i32 = 4;
+// M_MIN.. follow FNS's order from its second word.
+export let M_MIN: i32 = 5;
+export let M_MAX: i32 = 6;
+export let M_CLAMP: i32 = 7;
+export let M_ROUND: i32 = 8;
+export let M_MOD: i32 = 9;
+export let M_REM: i32 = 10;
+export let M_ABS: i32 = 11;
+export let M_SIGN: i32 = 12;
+export let M_SIN: i32 = 13;
+export let M_COS: i32 = 14;
+export let M_TAN: i32 = 15;
+export let M_ASIN: i32 = 16;
+export let M_ACOS: i32 = 17;
+export let M_ATAN: i32 = 18;
+export let M_ATAN2: i32 = 19;
+export let M_POW: i32 = 20;
+export let M_SQRT: i32 = 21;
+export let M_HYPOT: i32 = 22;
+export let M_LOG: i32 = 23;
+export let M_EXP: i32 = 24;
+let FNS = 'calc min max clamp round mod rem abs sign sin cos tan asin acos atan atan2 pow sqrt hypot log exp ';
+let CONSTS = 'e pi infinity -infinity nan ';
+// round()'s strategies, stored in the flags above the type: 0 nearest, 1 up, 2 down, 3 to-zero.
+let ROUNDING = 'nearest up down to-zero ';
+
+// A V_MATH record: header (V_MATH, op, type | strategy << 8), child count, child offsets (-1 for clamp's `none`).
+
+var pos: i32 = 0;
+var lim: i32 = 0;
+// The type percentages resolve against where the function is used (T_LENGTH for <length-percentage>), -1 when they
+// are allowed but can't mix with other types, -2 when they aren't allowed.
+var basis: i32 = -1;
+
+// The op of the math function at token i, or -1 when it isn't one.
+export function mathOp(i: i32): i32 {
+  if (tokKind(i) != K_FUNCTION) return -1;
+  let f = wordIndex(FNS, tokValAddr(i), tokValLen(i));
+  if (f <= 0) return f;
+  return f + 4;
+}
+
+// A record's type: T_* (with T_PCT), or -1 for a record that isn't numeric.
+export function typeOf(off: i32): i32 {
+  let k = valKind(off);
+  if (k == V_NUM) return unitType(valSub(off));
+  if (k == V_MATH) return valFlags(off) & 0xff;
+  return -1;
+}
+
+function addType(a: i32, b: i32): i32 {
+  if (a < 0 || b < 0 || a == T_OTHER || b == T_OTHER) return -1;
+  if (a == b) return a;
+  if (a == T_PERCENT && (b & 7) == basis) return basis | T_PCT;
+  if (b == T_PERCENT && (a & 7) == basis) return basis | T_PCT;
+  if (a != T_NUMBER && b != T_NUMBER && (a & 7) == (b & 7)) return (a & 7) | T_PCT;
+  return -1;
+}
+
+function putMath(op: i32, from: i32, ty: i32): i32 {
+  let n = stackTop() - from;
+  let off = valNew(8 + n * 4);
+  let a = valAddr(off);
+  setI32(a, header(V_MATH, op, ty));
+  setI32(a + 4, n);
+  var i = 0;
+  while (i < n) {
+    setI32(a + 8 + i * 4, stackAt(from + i));
+    i = i + 1;
+  }
+  stackCut(from);
+  return off;
+}
+
+function one(op: i32, child: i32, ty: i32): i32 {
+  let from = stackTop();
+  push(child);
+  return putMath(op, from, ty);
+}
+
+// Parses the math function at token i (within a range ending at end) and returns its record, or -1 when it is
+// invalid, with nothing left written. Percentages resolve against type pct (T_* or -1).
+export function parseMath(i: i32, end: i32, pct: i32): i32 {
+  let mark = valMark();
+  let base = stackTop();
+  let savePos = pos;
+  let saveLim = lim;
+  let saveBasis = basis;
+  basis = pct;
+  let r = fn(i, end);
+  pos = savePos;
+  lim = saveLim;
+  basis = saveBasis;
+  if (r < 0) {
+    valReset(mark);
+    stackCut(base);
+  }
+  return r;
+}
+
+function ws(): void {
+  while (pos < lim && tokKind(pos) == K_WHITESPACE) pos = pos + 1;
+}
+
+function delimIs(i: i32, c: i32): boolean {
+  return i < lim && tokKind(i) == K_DELIM && getU8(IN_BASE + tokStart(i)) == c;
+}
+
+function fn(i: i32, end: i32): i32 {
+  let op = mathOp(i);
+  if (op < 0) return -1;
+  let close = closeOf(i, end);
+  pos = i + 1;
+  lim = close;
+  if (op == M_CALC) {
+    let s = sum();
+    ws();
+    if (s < 0 || pos != lim) return -1;
+    return one(M_CALC, s, typeOf(s));
+  }
+  var strategy = 0;
+  if (op == M_ROUND) {
+    ws();
+    if (pos < lim && tokKind(pos) == K_IDENT) {
+      let r = wordIndex(ROUNDING, tokValAddr(pos), tokValLen(pos));
+      if (r >= 0) {
+        strategy = r;
+        pos = pos + 1;
+        ws();
+        if (pos >= lim || tokKind(pos) != K_COMMA) return -1;
+        pos = pos + 1;
+      }
+    }
+  }
+  let from = stackTop();
+  var ty = -2;
+  var count = 0;
+  while (true) {
+    ws();
+    var arg = -1;
+    if (op == M_CLAMP && pos < lim && tokKind(pos) == K_IDENT && tokIs(pos, 'none') && count != 1) {
+      pos = pos + 1;
+    } else {
+      arg = sum();
+      if (arg < 0) return -1;
+      let t = typeOf(arg);
+      if (ty == -2) {
+        ty = t;
+      } else if (op == M_POW || op == M_LOG) {
+        if (t != T_NUMBER) return -1;
+      } else {
+        ty = addType(ty, t);
+        if (ty < 0) return -1;
+      }
+    }
+    push(arg);
+    count = count + 1;
+    ws();
+    if (pos >= lim) break;
+    if (tokKind(pos) != K_COMMA) return -1;
+    pos = pos + 1;
+  }
+  // Arity and result type.
+  if (op == M_CLAMP) {
+    if (count != 3) return -1;
+  } else if (op == M_MIN || op == M_MAX || op == M_HYPOT) {
+    // Any count.
+  } else if (op == M_ROUND) {
+    if (count > 2 || (count == 1 && ty != T_NUMBER)) return -1;
+  } else if (op == M_MOD || op == M_REM || op == M_ATAN2 || op == M_POW) {
+    if (count != 2) return -1;
+  } else if (op == M_LOG) {
+    if (count > 2) return -1;
+  } else if (count != 1) {
+    return -1;
+  }
+  if (ty == -2) return -1;
+  var result = ty;
+  if (op == M_SIGN) {
+    result = T_NUMBER;
+  } else if (op == M_SIN || op == M_COS || op == M_TAN) {
+    if (ty != T_NUMBER && ty != T_ANGLE) return -1;
+    result = T_NUMBER;
+  } else if (op == M_ASIN || op == M_ACOS || op == M_ATAN) {
+    if (ty != T_NUMBER) return -1;
+    result = T_ANGLE;
+  } else if (op == M_ATAN2) {
+    result = T_ANGLE;
+  } else if (op == M_POW || op == M_SQRT || op == M_LOG || op == M_EXP) {
+    if (ty != T_NUMBER) return -1;
+  }
+  return putMath(op, from, result | (strategy << 8));
+}
+
+// <calc-sum>: products joined by `+` or `-`, which need whitespace on both sides.
+function sum(): i32 {
+  let first = product();
+  if (first < 0) return -1;
+  let from = stackTop();
+  push(first);
+  var ty = typeOf(first);
+  while (true) {
+    let save = pos;
+    if (pos >= lim || tokKind(pos) != K_WHITESPACE) break;
+    ws();
+    let plus = delimIs(pos, 43);
+    if (!plus && !delimIs(pos, 45)) {
+      pos = save;
+      break;
+    }
+    pos = pos + 1;
+    if (pos >= lim || tokKind(pos) != K_WHITESPACE) return -1;
+    var term = product();
+    if (term < 0) return -1;
+    ty = addType(ty, typeOf(term));
+    if (ty < 0) return -1;
+    if (!plus) term = one(M_NEGATE, term, typeOf(term));
+    push(term);
+  }
+  if (stackTop() - from == 1) {
+    stackCut(from);
+    return first;
+  }
+  return putMath(M_SUM, from, ty);
+}
+
+// <calc-product>: values joined by `*` or `/`.
+function product(): i32 {
+  let first = value();
+  if (first < 0) return -1;
+  let from = stackTop();
+  push(first);
+  var ty = typeOf(first);
+  while (true) {
+    let save = pos;
+    ws();
+    let times = delimIs(pos, 42);
+    if (!times && !delimIs(pos, 47)) {
+      pos = save;
+      break;
+    }
+    pos = pos + 1;
+    var v = value();
+    if (v < 0) return -1;
+    let t = typeOf(v);
+    if (times) {
+      if (ty == T_NUMBER) {
+        ty = t;
+      } else if (t != T_NUMBER) {
+        return -1;
+      }
+    } else {
+      if (t == T_NUMBER) {
+        // type stays.
+      } else if (t == ty && (t & T_PCT) == 0 && t != T_OTHER) {
+        ty = T_NUMBER;
+      } else {
+        return -1;
+      }
+      v = one(M_INVERT, v, t);
+    }
+    push(v);
+  }
+  if (stackTop() - from == 1) {
+    stackCut(from);
+    return first;
+  }
+  return putMath(M_PRODUCT, from, ty);
+}
+
+// <calc-value>: a number, dimension, percentage, constant, parenthesized sum or nested math function.
+function value(): i32 {
+  ws();
+  if (pos >= lim) return -1;
+  let k = tokKind(pos);
+  let i = pos;
+  if (k == K_NUMBER || k == K_PERCENTAGE || k == K_DIMENSION) {
+    if (k == K_PERCENTAGE && basis == -2) return -1;
+    pos = pos + 1;
+    return numToken(i);
+  }
+  if (k == K_IDENT) {
+    let c = wordIndex(CONSTS, tokValAddr(i), tokValLen(i));
+    if (c < 0) return -1;
+    pos = pos + 1;
+    return putNum(U_NONE, c + 1, constValue(c + 1), NUMF_CONST);
+  }
+  if (k == K_LPAREN) {
+    let close = closeOf(i, lim);
+    let saveLim = lim;
+    pos = i + 1;
+    lim = close;
+    let s = sum();
+    ws();
+    let ok = s >= 0 && pos == lim;
+    lim = saveLim;
+    pos = close + 1;
+    if (!ok) return -1;
+    return s;
+  }
+  if (k == K_FUNCTION) {
+    let saveLim = lim;
+    let close = closeOf(i, lim);
+    let r = fn(i, lim);
+    lim = saveLim;
+    pos = close + 1;
+    return r;
+  }
+  return -1;
+}
+
+function constValue(c: i32): f64 {
+  if (c == 1) return 2.718281828459045;
+  if (c == 2) return 3.141592653589793;
+  if (c == 3) return 1.0 / 0.0;
+  if (c == 4) return -1.0 / 0.0;
+  return 0.0 / 0.0;
+}
+
+// The V_NUM record for numeric token i (a number, percentage or dimension).
+export function numToken(i: i32): i32 {
+  let k = tokKind(i);
+  let v = parseNumber(tokNumAddr(i), tokNumLen(i));
+  var flags = 0;
+  if ((tokFlags(i) & F_NUMBER) == 0) flags = NUMF_INT;
+  if (k == K_NUMBER) return putNum(U_NONE, 0, v, flags);
+  if (k == K_PERCENTAGE) return putNum(U_PERCENT, 0, v, flags);
+  let u = unitOf(i);
+  var aux = 0;
+  if (u == U_OTHER) aux = atomTokLower(i);
+  return putNum(u, aux, v, flags);
+}
+
+// ---- Evaluation, for contexts that need a number now (color channels) ----
+
+// Set by evalMath when the tree holds something it can't resolve: a length, or a function it doesn't evaluate.
+export var evalBad: boolean = false;
+
+// Evaluates a numeric record whose leaves are numbers, percentages (as their number) and angles (in degrees).
+export function evalNum(off: i32): f64 {
+  evalBad = false;
+  return ev(off);
+}
+
+function ev(off: i32): f64 {
+  if (valKind(off) == V_NUM) {
+    let u = valSub(off);
+    let v = valF64(off, 8);
+    if (u == U_NONE || u == U_PERCENT || u == U_DEG) return v;
+    if (u == U_GRAD) return v * 0.9;
+    if (u == U_RAD) return v * 57.29577951308232;
+    if (u == U_TURN) return v * 360.0;
+    evalBad = true;
+    return 0.0;
+  }
+  let op = valSub(off);
+  let n = valWord(off, 1);
+  if (op == M_CALC) return ev(valWord(off, 2));
+  if (op == M_NEGATE) return -ev(valWord(off, 2));
+  if (op == M_INVERT) return 1.0 / ev(valWord(off, 2));
+  if (op == M_SUM || op == M_PRODUCT || op == M_MIN || op == M_MAX) {
+    var acc = ev(valWord(off, 2));
+    var i = 1;
+    while (i < n) {
+      let v = ev(valWord(off, 2 + i));
+      if (op == M_SUM) {
+        acc = acc + v;
+      } else if (op == M_PRODUCT) {
+        acc = acc * v;
+      } else if (v != v || acc != acc) {
+        acc = 0.0 / 0.0;
+      } else if ((op == M_MIN && v < acc) || (op == M_MAX && v > acc)) {
+        acc = v;
+      }
+      i = i + 1;
+    }
+    return acc;
+  }
+  if (op == M_CLAMP) {
+    var v = ev(valWord(off, 3));
+    let lo = valWord(off, 2);
+    let hi = valWord(off, 4);
+    if (hi >= 0) {
+      let h = ev(hi);
+      if (v > h) v = h;
+    }
+    if (lo >= 0) {
+      let l = ev(lo);
+      if (v < l) v = l;
+    }
+    return v;
+  }
+  if (op == M_ABS) {
+    let v = ev(valWord(off, 2));
+    if (v < 0.0) return -v;
+    return v;
+  }
+  if (op == M_SIGN) {
+    let v = ev(valWord(off, 2));
+    if (v > 0.0) return 1.0;
+    if (v < 0.0) return -1.0;
+    return v;
+  }
+  evalBad = true;
+  return 0.0;
+}

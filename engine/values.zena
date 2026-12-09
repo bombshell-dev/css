@@ -1,28 +1,203 @@
-// Slice D: values and properties. STUB: no property is known and every value is invalid.
+// Slice D: values and properties (CSS Values 4, CSS Color 4/5). Compiles a declaration's value tokens into canonical
+// records in R_VAL, checked against the property's grammar (engine/values-props.zena).
 //
-// Contract (docs/contracts.md#d-values): owns the property table (name, inherited, initial value) and compiles
-// declaration values into canonical value records in R_VAL, per CSS Values 4 and CSS Color 4/5. The record layout is
-// this module's to define. Records are self-contained: a value holding var(), env() or attr() can't be checked until
-// computed-value time, so it is stored unparsed, as its own copy of the text.
-
+// Records are self-contained: they hold numbers, atoms and their own copies of text, never token indices, so they
+// outlive the token buffer. A record is addressed by its byte offset in R_VAL, 8-byte aligned. Its first word is
+// kind | sub << 8 | flags << 16 (values-core.zena's V_*), then:
+//
+//   V_NUM        16 bytes  sub: unit (U_NONE, U_PERCENT, a unit index, U_OTHER); word 1: the unit's atom for
+//                          U_OTHER, the constant for NUMF_CONST; f64 at byte 8. Flags NUMF_INT, NUMF_CONST.
+//   V_KEYWORD     8 bytes  word 1: the keyword's atom, lowercased (exact for <custom-ident>, and for a hash that
+//                          isn't a color, which has sub 1).
+//   V_WIDE        8 bytes  sub: W_* (initial, inherit, unset, revert, revert-layer); word 1: its atom.
+//   V_STRING, V_URL, V_UNPARSED   word 1: byte length n; the bytes from byte 8. V_UNPARSED is the source text of a
+//                          value holding var(), env() or attr(), and of every custom property's value.
+//   V_COLOR      40 bytes  values-color.zena documents it, and V_MIX and V_LIGHT_DARK.
+//   V_LIST                 sub: 0 space-separated, 1 comma-separated; word 1: count; then the items' offsets.
+//   V_FUNC       12 bytes  sub: 0 function, 1 `[]`, 2 `()`, 3 `{}` block; word 1: the name's atom (-1 for a block);
+//                          word 2: the arguments, a comma V_LIST of groups.
+//   V_MATH                 sub: M_* op; flags: the result type (T_*) | rounding strategy << 8; word 1: count; then
+//                          the operands' offsets (-1 for clamp's `none`). values-math.zena documents the tree.
+//   V_DELIM       8 bytes  word 1: the delimiter's byte (`/`, or any delim in an ungrammared value).
+//
+// A value is one record: a single component's, or a V_LIST (values-grammar.zena explains the shape).
+import { getU8 } from './mem.zena';
+import { tokKind, tokValAddr, tokValLen } from './tokens.zena';
+import {
+  K_IDENT, K_FUNCTION, K_WHITESPACE, K_COMMA, K_BAD_STRING, K_BAD_URL, K_LPAREN, K_LBRACKET, K_LBRACE, K_RPAREN, K_RBRACKET,
+  K_RBRACE,
+} from './tokenizer.zena';
+import { atomTok, atomTokLower, atomAddr, atomLen, atomLower } from './atoms.zena';
+import { VAL_SCRATCH } from './layout.zena';
 import { parseNumber as numberImpl } from './values-number.zena';
+import {
+  V_WIDE, V_UNPARSED, V_KEYWORD, U_NONE, NUMF_INT, putWord, putText, putNum, valMark, valReset, wordIndex,
+  srcAddr, srcLen, unitAt, closeOf, skipWS,
+} from './values-core.zena';
+import { putColor, CS_SRGB, COLORF_LEGACY, COLORF_NAMED } from './values-color.zena';
+import { matchProperty, propByName, propCount as countImpl, propInherited as inheritedImpl, propText } from './values-grammar.zena';
 
 // A custom property (`--*`): any value is valid, and it is case-sensitive.
 export let P_CUSTOM: i32 = 0;
 
+// V_WIDE's sub: the CSS-wide keywords, in WIDE's order.
+export let W_INITIAL: i32 = 0;
+export let W_INHERIT: i32 = 1;
+export let W_UNSET: i32 = 2;
+export let W_REVERT: i32 = 3;
+export let W_REVERT_LAYER: i32 = 4;
+let WIDE = 'initial inherit unset revert revert-layer ';
+// Functions substituted at computed-value time, which make a value unparseable until then.
+let SUBSTITUTIONS = 'var env attr inherit if ';
+let NAMED_SUBSTITUTIONS = 'var inherit ';
+
+// Atom id + 1 to property id + 1 (0 not looked up yet, -1 not a property), filled as names are looked up.
+var cache: FixedArray<i32> = new FixedArray<i32>(256, 0);
+
 // The property whose name is atom a (lowercased unless custom), or -1 when the engine doesn't know it.
 export function propertyId(a: i32): i32 {
-  return -1;
+  let p = atomAddr(a);
+  let n = atomLen(a);
+  if (n >= 2 && getU8(p) == 45 && getU8(p + 1) == 45) return P_CUSTOM;
+  if (a >= cache.length) {
+    var size = cache.length * 2;
+    while (size <= a) size = size * 2;
+    let bigger = new FixedArray<i32>(size, 0);
+    var i = 0;
+    while (i < cache.length) {
+      bigger[i] = cache[i];
+      i = i + 1;
+    }
+    cache = bigger;
+  }
+  if (cache[a] == 0) {
+    let id = propByName(p, n);
+    cache[a] = id + 1;
+    if (id < 0) cache[a] = -1;
+  }
+  if (cache[a] < 0) return -1;
+  return cache[a] - 1;
+}
+
+export function propCount(): i32 {
+  return countImpl();
+}
+
+export function propInherited(prop: i32): boolean {
+  return inheritedImpl(prop);
+}
+
+// The property's name as an atom.
+export function propName(prop: i32): i32 {
+  let n = propText(prop, 0, VAL_SCRATCH, 64);
+  return atomLower(VAL_SCRATCH, n);
+}
+
+// The property's initial value as a new record, or -1 for a shorthand (and custom properties, whose initial value
+// is the guaranteed-invalid value).
+export function initialValue(prop: i32): i32 {
+  let n = propText(prop, 3, VAL_SCRATCH, 64);
+  if (n == 0) return -1;
+  let c = getU8(VAL_SCRATCH);
+  if (c >= 48 && c <= 57) {
+    var d = 1;
+    while (d < n && getU8(VAL_SCRATCH + d) >= 48 && getU8(VAL_SCRATCH + d) <= 57) d = d + 1;
+    let v = numberImpl(VAL_SCRATCH, d);
+    var unit = U_NONE;
+    if (d < n) unit = unitAt(VAL_SCRATCH + d, n - d);
+    return putNum(unit, 0, v, NUMF_INT);
+  }
+  let a = atomLower(VAL_SCRATCH, n);
+  if (n == 11 && getU8(VAL_SCRATCH) == 116 && getU8(VAL_SCRATCH + 1) == 114) {
+    // transparent
+    return putColor(CS_SRGB, COLORF_LEGACY | COLORF_NAMED, a, 0.0, 0.0, 0.0, 0.0);
+  }
+  return putWord(V_KEYWORD, 0, a);
 }
 
 // Compiles tokens [first, end) as property prop's value and returns its record, or -1 when invalid.
 export function compileValue(prop: i32, first: i32, end: i32): i32 {
-  return -1;
+  if (prop < 0) return -1;
+  var f = first;
+  var e = end;
+  while (f < e && tokKind(f) == K_WHITESPACE) f = f + 1;
+  while (e > f && tokKind(e - 1) == K_WHITESPACE) e = e - 1;
+  if (f == e) {
+    if (prop == P_CUSTOM) return putText(V_UNPARSED, 0, 0);
+    return -1;
+  }
+  if (e == f + 1 && tokKind(f) == K_IDENT) {
+    let w = wordIndex(WIDE, tokValAddr(f), tokValLen(f));
+    if (w >= 0) return putWord(V_WIDE, w, atomTokLower(f));
+  }
+  if (prop == P_CUSTOM) {
+    if (!wellFormed(f, e)) return -1;
+    return putText(V_UNPARSED, srcAddr(f), srcLen(f, e));
+  }
+  if (substitutes(f, e)) {
+    if (!wellFormed(f, e) || !namesOk(f, e)) return -1;
+    return putText(V_UNPARSED, srcAddr(f), srcLen(f, e));
+  }
+  return matchProperty(prop, f, e);
+}
+
+// Whether tokens [first, end) call var(), env() or attr().
+function substitutes(first: i32, end: i32): boolean {
+  var i = first;
+  while (i < end) {
+    if (tokKind(i) == K_FUNCTION && wordIndex(SUBSTITUTIONS, tokValAddr(i), tokValLen(i)) >= 0) return true;
+    i = i + 1;
+  }
+  return false;
+}
+
+// Whether every var() and inherit() in tokens [first, end) starts with a custom property name, then `,` or `)`.
+function namesOk(first: i32, end: i32): boolean {
+  var i = first;
+  while (i < end) {
+    if (tokKind(i) == K_FUNCTION && wordIndex(NAMED_SUBSTITUTIONS, tokValAddr(i), tokValLen(i)) >= 0) {
+      let close = closeOf(i, end);
+      let a = skipWS(i + 1, close);
+      if (a >= close || tokKind(a) != K_IDENT || tokValLen(a) < 3) return false;
+      let p = tokValAddr(a);
+      if (getU8(p) != 45 || getU8(p + 1) != 45) return false;
+      let b = skipWS(a + 1, close);
+      if (b < close && tokKind(b) != K_COMMA) return false;
+    }
+    i = i + 1;
+  }
+  return true;
+}
+
+// Whether tokens [first, end) can be a custom property's value: no bad strings or urls, and no unmatched `)`, `]`
+// or `}`.
+function wellFormed(first: i32, end: i32): boolean {
+  var depth = 0;
+  var i = first;
+  while (i < end) {
+    let k = tokKind(i);
+    if (k == K_BAD_STRING || k == K_BAD_URL) return false;
+    if (k == K_FUNCTION || k == K_LPAREN || k == K_LBRACKET || k == K_LBRACE) depth = depth + 1;
+    if (k == K_RPAREN || k == K_RBRACKET || k == K_RBRACE) {
+      if (depth == 0) return false;
+      depth = depth - 1;
+    }
+    i = i + 1;
+  }
+  return true;
 }
 
 // Whether a declaration with name token nameTok and value tokens [first, end) would be accepted, for @supports.
 export function declSupported(nameTok: i32, first: i32, end: i32): boolean {
-  return false;
+  if (tokKind(nameTok) != K_IDENT) return false;
+  var a = atomTokLower(nameTok);
+  let n = tokValLen(nameTok);
+  let p = tokValAddr(nameTok);
+  if (n >= 2 && getU8(p) == 45 && getU8(p + 1) == 45) a = atomTok(nameTok);
+  let mark = valMark();
+  let r = compileValue(propertyId(a), first, end);
+  valReset(mark);
+  return r >= 0;
 }
 
 // The n-byte number text at p (a numeric token's text, tokens.zena's tokNumAddr), correctly rounded to f64.

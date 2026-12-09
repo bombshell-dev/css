@@ -1,0 +1,281 @@
+// The property table. One line per property: `name;inherited;initial;grammar`. A property's id is its line's index,
+// so `--` (custom properties) is P_CUSTOM, 0. Lines starting with `<` define the named types grammars refer to. The
+// grammar is CSS's value definition syntax (CSS Values 4 §2) as values-grammar.zena reads it:
+//
+//   a b       both, in order         a | b    one of them (the longer match wins)
+//   a || b    one or more, any order a && b   all, any order
+//   [ a ]     group                  a? a* a+ a{m,n} a#   multipliers (`#`: comma-separated)
+//   <type>    a built-in type or a `<name>` line; `<type [min,max]>` bounds a number (`inf` for none), and
+//             `<custom-ident !a !b>` excludes keywords
+//   <'prop'>  another property's grammar
+//   name( a ) a function with arguments a
+//
+// Built-in types are values-grammar.zena's TYPES. The initial value is one token (a keyword, a number or a length),
+// empty for shorthands. A shorthand's grammar accepts what it accepts; expanding it into longhands is the cascade's.
+// Grammars marked "approximate" accept a superset of the spec's.
+export let PROPS = `--;-;;
+<line-style>;;;none | hidden | dotted | dashed | solid | double | groove | ridge | inset | outset
+<line-width>;;;<length [0,inf]> | thin | medium | thick
+<size>;;;auto | <length-percentage [0,inf]> | min-content | max-content | fit-content | fit-content( <length-percentage [0,inf]> ) | stretch
+<max-size>;;;none | <length-percentage [0,inf]> | min-content | max-content | fit-content | fit-content( <length-percentage [0,inf]> ) | stretch
+<margin>;;;<length-percentage> | auto
+<inset>;;;auto | <length-percentage>
+<self-position>;;;center | start | end | self-start | self-end | flex-start | flex-end
+<content-position>;;;center | start | end | flex-start | flex-end
+<baseline-position>;;;baseline | first baseline | last baseline
+<overflow-position>;;;safe | unsafe
+<easing>;;;linear | ease | ease-in | ease-out | ease-in-out | step-start | step-end | cubic-bezier( <number> , <number> , <number> , <number> ) | steps( <integer [1,inf]> [ , <step-position> ]? ) | linear( <any>+ )
+<step-position>;;;jump-start | jump-end | jump-none | jump-both | start | end
+<shadow>;;;<color>? && <length>{2,4} && inset?
+<ratio>;;;<number [0,inf]> [ / <number [0,inf]> ]?
+<position>;;;[ left | center | right | top | bottom | <length-percentage> ]{1,4}
+<bg-size>;;;[ <length-percentage [0,inf]> | auto ]{1,2} | cover | contain
+<repeat-style>;;;repeat-x | repeat-y | [ repeat | space | round | no-repeat ]{1,2}
+<box>;;;border-box | padding-box | content-box
+<bg-layer>;;;<color> || [ none | <image> ] || <position> [ / <bg-size> ]? || <repeat-style> || [ scroll | fixed | local ] || <box>{1,2} || text
+<grid-line>;;;auto | span && [ <integer [1,inf]> || <custom-ident !span !auto> ] | <integer> && <custom-ident !span !auto>? | <custom-ident !span !auto>
+<family>;;;<string> | <custom-ident>+
+<transition>;;;<easing> || <time> || <time> || [ none | <custom-ident> ] || [ normal | allow-discrete ]
+<animation>;;;<easing> || <time> || <time> || [ infinite | <number [0,inf]> ] || [ normal | reverse | alternate | alternate-reverse ] || [ none | forwards | backwards | both ] || [ running | paused ] || [ none | <custom-ident> ]
+accent-color;i;auto;auto | <color>
+align-content;-;normal;normal | <baseline-position> | space-between | space-around | space-evenly | stretch | <overflow-position>? <content-position>
+align-items;-;normal;normal | stretch | <baseline-position> | anchor-center | <overflow-position>? <self-position>
+align-self;-;auto;auto | normal | stretch | <baseline-position> | anchor-center | <overflow-position>? <self-position>
+all;-;;
+animation;-;;<animation>#
+animation-delay;-;0s;<time>#
+animation-direction;-;normal;[ normal | reverse | alternate | alternate-reverse ]#
+animation-duration;-;auto;[ auto | <time [0,inf]> ]#
+animation-fill-mode;-;none;[ none | forwards | backwards | both ]#
+animation-iteration-count;-;1;[ infinite | <number [0,inf]> ]#
+animation-name;-;none;[ none | <custom-ident> | <string> ]#
+animation-play-state;-;running;[ running | paused ]#
+animation-timing-function;-;ease;<easing>#
+appearance;-;none;none | auto | <ident>
+aspect-ratio;-;auto;auto || <ratio>
+background;-;;<bg-layer>#
+background-attachment;-;scroll;[ scroll | fixed | local ]#
+background-clip;-;border-box;[ <box> | text ]#
+background-color;-;transparent;<color>
+background-image;-;none;[ none | <image> ]#
+background-origin;-;padding-box;<box>#
+background-position;-;0%;<position>#
+background-repeat;-;repeat;<repeat-style>#
+background-size;-;auto;<bg-size>#
+block-size;-;auto;<size>
+border;-;;<line-width> || <line-style> || <color>
+border-block;-;;<line-width> || <line-style> || <color>
+border-block-color;-;;<color>{1,2}
+border-block-end;-;;<line-width> || <line-style> || <color>
+border-block-end-color;-;currentcolor;<color>
+border-block-end-style;-;none;<line-style>
+border-block-end-width;-;medium;<line-width>
+border-block-start;-;;<line-width> || <line-style> || <color>
+border-block-start-color;-;currentcolor;<color>
+border-block-start-style;-;none;<line-style>
+border-block-start-width;-;medium;<line-width>
+border-block-style;-;;<line-style>{1,2}
+border-block-width;-;;<line-width>{1,2}
+border-bottom;-;;<line-width> || <line-style> || <color>
+border-bottom-color;-;currentcolor;<color>
+border-bottom-left-radius;-;0px;<length-percentage [0,inf]>{1,2}
+border-bottom-right-radius;-;0px;<length-percentage [0,inf]>{1,2}
+border-bottom-style;-;none;<line-style>
+border-bottom-width;-;medium;<line-width>
+border-collapse;i;separate;collapse | separate
+border-color;-;;<color>{1,4}
+border-inline;-;;<line-width> || <line-style> || <color>
+border-inline-color;-;;<color>{1,2}
+border-inline-end;-;;<line-width> || <line-style> || <color>
+border-inline-end-color;-;currentcolor;<color>
+border-inline-end-style;-;none;<line-style>
+border-inline-end-width;-;medium;<line-width>
+border-inline-start;-;;<line-width> || <line-style> || <color>
+border-inline-start-color;-;currentcolor;<color>
+border-inline-start-style;-;none;<line-style>
+border-inline-start-width;-;medium;<line-width>
+border-inline-style;-;;<line-style>{1,2}
+border-inline-width;-;;<line-width>{1,2}
+border-left;-;;<line-width> || <line-style> || <color>
+border-left-color;-;currentcolor;<color>
+border-left-style;-;none;<line-style>
+border-left-width;-;medium;<line-width>
+border-radius;-;;<length-percentage [0,inf]>{1,4} [ / <length-percentage [0,inf]>{1,4} ]?
+border-right;-;;<line-width> || <line-style> || <color>
+border-right-color;-;currentcolor;<color>
+border-right-style;-;none;<line-style>
+border-right-width;-;medium;<line-width>
+border-spacing;i;0px;<length [0,inf]>{1,2}
+border-style;-;;<line-style>{1,4}
+border-top;-;;<line-width> || <line-style> || <color>
+border-top-color;-;currentcolor;<color>
+border-top-left-radius;-;0px;<length-percentage [0,inf]>{1,2}
+border-top-right-radius;-;0px;<length-percentage [0,inf]>{1,2}
+border-top-style;-;none;<line-style>
+border-top-width;-;medium;<line-width>
+border-width;-;;<line-width>{1,4}
+bottom;-;auto;<inset>
+box-shadow;-;none;none | <shadow>#
+box-sizing;-;content-box;content-box | border-box
+caption-side;i;top;top | bottom
+caret-color;i;auto;auto | <color>
+clear;-;none;inline-start | inline-end | block-start | block-end | left | right | top | bottom | both-inline | both-block | both | none
+color;i;canvastext;<color>
+color-scheme;i;normal;normal | [ light | dark | <custom-ident !only !normal> ]+ && only?
+column-gap;-;normal;normal | <length-percentage [0,inf]>
+contain;-;none;none | strict | content | [ size | inline-size ] || layout || style || paint
+container;-;;<'container-name'> [ / <'container-type'> ]?
+container-name;-;none;none | <custom-ident !none !and !or !not>+
+container-type;-;normal;normal | [ size | inline-size ] || scroll-state | scroll-state
+content;-;normal;normal | none | [ <string> | <image> | <function> | open-quote | close-quote | no-open-quote | no-close-quote ]+ [ / [ <string> | <function> ]+ ]?
+counter-increment;-;none;none | [ <custom-ident !none> <integer>? ]+
+counter-reset;-;none;none | [ <custom-ident !none> <integer>? ]+
+counter-set;-;none;none | [ <custom-ident !none> <integer>? ]+
+cursor;i;auto;[ <url> [ <number> <number> ]? , ]* [ auto | default | none | context-menu | help | pointer | progress | wait | cell | crosshair | text | vertical-text | alias | copy | move | no-drop | not-allowed | grab | grabbing | e-resize | n-resize | ne-resize | nw-resize | s-resize | se-resize | sw-resize | w-resize | ew-resize | ns-resize | nesw-resize | nwse-resize | col-resize | row-resize | all-scroll | zoom-in | zoom-out ]
+direction;i;ltr;ltr | rtl
+display;-;inline;contents | none | inline-block | inline-table | inline-flex | inline-grid | table-row-group | table-header-group | table-footer-group | table-row | table-cell | table-column-group | table-column | table-caption | ruby-base | ruby-text | ruby-base-container | ruby-text-container | [ block | inline | run-in ] || [ flow | flow-root | table | flex | grid | ruby ] | list-item && [ block | inline | run-in ]? && [ flow | flow-root ]?
+empty-cells;i;show;show | hide
+filter;-;none;none | [ <function> | <url> ]+
+flex;-;;none | [ <number [0,inf]> <number [0,inf]>? ] || <'flex-basis'>
+flex-basis;-;auto;content | <size>
+flex-direction;-;row;row | row-reverse | column | column-reverse
+flex-flow;-;;<'flex-direction'> || <'flex-wrap'>
+flex-grow;-;0;<number [0,inf]>
+flex-shrink;-;1;<number [0,inf]>
+flex-wrap;-;nowrap;nowrap | wrap | wrap-reverse
+float;-;none;left | right | none | inline-start | inline-end
+font;i;;[ <'font-style'> || small-caps || <'font-weight'> || <'font-stretch'> ]? <'font-size'> [ / <'line-height'> ]? <'font-family'> | caption | icon | menu | message-box | small-caption | status-bar
+font-family;i;monospace;<family>#
+font-size;i;medium;xx-small | x-small | small | medium | large | x-large | xx-large | xxx-large | larger | smaller | math | <length-percentage [0,inf]>
+font-stretch;i;normal;normal | ultra-condensed | extra-condensed | condensed | semi-condensed | semi-expanded | expanded | extra-expanded | ultra-expanded | <percentage [0,inf]>
+font-style;i;normal;normal | italic | oblique <angle>?
+font-variant;i;normal;normal | none | <ident>+
+font-weight;i;normal;normal | bold | bolder | lighter | <number [1,1000]>
+gap;-;;<'row-gap'> <'column-gap'>?
+grid;-;;<any>+
+grid-area;-;auto;<grid-line> [ / <grid-line> ]{0,3}
+grid-auto-columns;-;auto;<any>+
+grid-auto-flow;-;row;[ row | column ] || dense
+grid-auto-rows;-;auto;<any>+
+grid-column;-;auto;<grid-line> [ / <grid-line> ]?
+grid-column-end;-;auto;<grid-line>
+grid-column-start;-;auto;<grid-line>
+grid-row;-;auto;<grid-line> [ / <grid-line> ]?
+grid-row-end;-;auto;<grid-line>
+grid-row-start;-;auto;<grid-line>
+grid-template;-;;<any>+
+grid-template-areas;-;none;none | <string>+
+grid-template-columns;-;none;none | <any>+
+grid-template-rows;-;none;none | <any>+
+height;-;auto;<size>
+hyphens;i;manual;none | manual | auto
+inline-size;-;auto;<size>
+inset;-;;<inset>{1,4}
+inset-block;-;;<inset>{1,2}
+inset-block-end;-;auto;<inset>
+inset-block-start;-;auto;<inset>
+inset-inline;-;;<inset>{1,2}
+inset-inline-end;-;auto;<inset>
+inset-inline-start;-;auto;<inset>
+isolation;-;auto;auto | isolate
+justify-content;-;normal;normal | space-between | space-around | space-evenly | stretch | <overflow-position>? [ <content-position> | left | right ]
+justify-items;-;legacy;normal | stretch | <baseline-position> | anchor-center | legacy && [ left | right | center ]? | <overflow-position>? [ <self-position> | left | right ]
+justify-self;-;auto;auto | normal | stretch | <baseline-position> | anchor-center | <overflow-position>? [ <self-position> | left | right ]
+left;-;auto;<inset>
+letter-spacing;i;normal;normal | <length-percentage>
+line-height;i;normal;normal | <number [0,inf]> | <length-percentage [0,inf]>
+list-style;i;;<'list-style-position'> || <'list-style-image'> || <'list-style-type'>
+list-style-image;i;none;none | <image>
+list-style-position;i;outside;inside | outside
+list-style-type;i;disc;none | <string> | <custom-ident !none>
+margin;-;;<margin>{1,4}
+margin-block;-;;<margin>{1,2}
+margin-block-end;-;0px;<margin>
+margin-block-start;-;0px;<margin>
+margin-bottom;-;0px;<margin>
+margin-inline;-;;<margin>{1,2}
+margin-inline-end;-;0px;<margin>
+margin-inline-start;-;0px;<margin>
+margin-left;-;0px;<margin>
+margin-right;-;0px;<margin>
+margin-top;-;0px;<margin>
+max-block-size;-;none;<max-size>
+max-height;-;none;<max-size>
+max-inline-size;-;none;<max-size>
+max-width;-;none;<max-size>
+min-block-size;-;auto;<size>
+min-height;-;auto;<size>
+min-inline-size;-;auto;<size>
+min-width;-;auto;<size>
+mix-blend-mode;-;normal;normal | multiply | screen | overlay | darken | lighten | color-dodge | color-burn | hard-light | soft-light | difference | exclusion | hue | saturation | color | luminosity | plus-darker | plus-lighter
+object-fit;-;fill;fill | contain | cover | none | scale-down
+opacity;-;1;<number> | <percentage>
+order;-;0;<integer>
+orphans;i;2;<integer [1,inf]>
+outline;-;;<'outline-color'> || <'outline-style'> || <'outline-width'>
+outline-color;-;auto;auto | <color>
+outline-offset;-;0px;<length>
+outline-style;-;none;auto | <line-style>
+outline-width;-;medium;<line-width>
+overflow;-;;[ visible | hidden | clip | scroll | auto ]{1,2}
+overflow-wrap;i;normal;normal | break-word | anywhere
+overflow-x;-;visible;visible | hidden | clip | scroll | auto
+overflow-y;-;visible;visible | hidden | clip | scroll | auto
+padding;-;;<length-percentage [0,inf]>{1,4}
+padding-block;-;;<length-percentage [0,inf]>{1,2}
+padding-block-end;-;0px;<length-percentage [0,inf]>
+padding-block-start;-;0px;<length-percentage [0,inf]>
+padding-bottom;-;0px;<length-percentage [0,inf]>
+padding-inline;-;;<length-percentage [0,inf]>{1,2}
+padding-inline-end;-;0px;<length-percentage [0,inf]>
+padding-inline-start;-;0px;<length-percentage [0,inf]>
+padding-left;-;0px;<length-percentage [0,inf]>
+padding-right;-;0px;<length-percentage [0,inf]>
+padding-top;-;0px;<length-percentage [0,inf]>
+place-content;-;;<'align-content'> <'justify-content'>?
+place-items;-;;<'align-items'> <'justify-items'>?
+place-self;-;;<'align-self'> <'justify-self'>?
+pointer-events;i;auto;auto | bounding-box | visiblepainted | visiblefill | visiblestroke | visible | painted | fill | stroke | all | none
+position;-;static;static | relative | absolute | sticky | fixed
+quotes;i;auto;auto | none | [ <string> <string> ]+
+resize;-;none;none | both | horizontal | vertical | block | inline
+right;-;auto;<inset>
+row-gap;-;normal;normal | <length-percentage [0,inf]>
+scrollbar-color;i;auto;auto | <color>{2}
+scrollbar-gutter;-;auto;auto | stable && both-edges?
+scrollbar-width;-;auto;auto | thin | none
+tab-size;i;8;<number [0,inf]> | <length [0,inf]>
+table-layout;-;auto;auto | fixed
+text-align;i;start;start | end | left | right | center | justify | match-parent | justify-all
+text-decoration;-;;<'text-decoration-line'> || <'text-decoration-style'> || <'text-decoration-color'> || <'text-decoration-thickness'>
+text-decoration-color;-;currentcolor;<color>
+text-decoration-line;-;none;none | underline || overline || line-through || blink
+text-decoration-style;-;solid;solid | double | dotted | dashed | wavy
+text-decoration-thickness;-;auto;auto | from-font | <length-percentage>
+text-indent;i;0px;<length-percentage> && hanging? && each-line?
+text-overflow;-;clip;[ clip | ellipsis | <string> ]{1,2}
+text-shadow;i;none;none | [ <color>? && <length>{2,3} ]#
+text-transform;i;none;none | [ capitalize | uppercase | lowercase ] || full-width || full-size-kana
+text-wrap;i;;wrap | nowrap | balance | stable | pretty
+text-wrap-mode;i;wrap;wrap | nowrap
+top;-;auto;<inset>
+transform;-;none;none | <function>+
+transition;-;;<transition>#
+transition-behavior;-;normal;[ normal | allow-discrete ]#
+transition-delay;-;0s;<time>#
+transition-duration;-;0s;<time [0,inf]>#
+transition-property;-;all;none | [ <custom-ident> ]#
+transition-timing-function;-;ease;<easing>#
+unicode-bidi;-;normal;normal | embed | isolate | bidi-override | isolate-override | plaintext
+user-select;-;auto;auto | text | none | contain | all
+vertical-align;-;baseline;baseline | sub | super | text-top | text-bottom | middle | top | bottom | <length-percentage>
+visibility;i;visible;visible | hidden | collapse
+white-space;i;normal;normal | pre | nowrap | pre-wrap | break-spaces | pre-line
+widows;i;2;<integer [1,inf]>
+width;-;auto;<size>
+will-change;-;auto;auto | <custom-ident !auto !will-change !none !all>#
+word-break;i;normal;normal | keep-all | break-all | break-word
+word-spacing;i;normal;normal | <length-percentage>
+writing-mode;i;horizontal-tb;horizontal-tb | vertical-rl | vertical-lr | sideways-rl | sideways-lr
+z-index;-;auto;auto | <integer>
+`;

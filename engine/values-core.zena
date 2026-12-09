@@ -1,0 +1,310 @@
+// Value records in R_VAL, and the token helpers every value parser shares. engine/values.zena documents the layout.
+import { getU8, setU8, getI32, setI32, setF64, getF64 } from './mem.zena';
+import { regBase, regLen, regClear, regPush } from './region.zena';
+import { R_VAL, IN_BASE } from './layout.zena';
+import { tokKind, tokStart, tokEnd, tokValAddr, tokValLen } from './tokens.zena';
+import {
+  K_FUNCTION, K_LPAREN, K_RPAREN, K_LBRACKET, K_RBRACKET, K_LBRACE, K_RBRACE, K_WHITESPACE,
+} from './tokenizer.zena';
+
+// Record kinds, the low byte of a record's first word.
+export let V_NUM: i32 = 1;
+export let V_KEYWORD: i32 = 2;
+export let V_WIDE: i32 = 3;
+export let V_STRING: i32 = 4;
+export let V_URL: i32 = 5;
+export let V_UNPARSED: i32 = 6;
+export let V_COLOR: i32 = 7;
+export let V_LIST: i32 = 8;
+export let V_FUNC: i32 = 9;
+export let V_MATH: i32 = 10;
+export let V_MIX: i32 = 11;
+export let V_LIGHT_DARK: i32 = 12;
+export let V_DELIM: i32 = 13;
+
+// Units, V_NUM's sub byte. 0 is a bare number, 1 a percentage, 255 a unit the engine doesn't know (its atom follows).
+// The rest index UNITS from 2, grouped by type: lengths, angles, times, frequencies, resolutions, flex.
+export let U_NONE: i32 = 0;
+export let U_PERCENT: i32 = 1;
+export let U_OTHER: i32 = 255;
+let UNITS = 'px cm mm q in pt pc em rem ex rex cap rcap ch rch ic ric lh rlh vw vh vi vb vmin vmax svw svh svi svb svmin svmax lvw lvh lvi lvb lvmin lvmax dvw dvh dvi dvb dvmin dvmax cqw cqh cqi cqb cqmin cqmax deg grad rad turn s ms hz khz dpi dpcm dppx x fr ';
+export let U_PX: i32 = 2;
+export let U_DEG: i32 = 51;
+export let U_GRAD: i32 = 52;
+export let U_RAD: i32 = 53;
+export let U_TURN: i32 = 54;
+export let U_S: i32 = 55;
+let U_FIRST_FREQ: i32 = 57;
+let U_FIRST_RES: i32 = 59;
+let U_FR: i32 = 63;
+
+// Value types, for math functions and grammar checks: a base type, plus T_PCT when a percentage is mixed in
+// (`calc(10px + 5%)` is a length that still needs a percentage basis).
+export let T_NUMBER: i32 = 0;
+export let T_LENGTH: i32 = 1;
+export let T_ANGLE: i32 = 2;
+export let T_TIME: i32 = 3;
+export let T_FREQ: i32 = 4;
+export let T_RES: i32 = 5;
+export let T_FLEX: i32 = 6;
+export let T_PERCENT: i32 = 7;
+export let T_PCT: i32 = 8;
+export let T_OTHER: i32 = 15;
+
+// V_NUM flags: the number was written as an integer; a math constant (aux: 1 e, 2 pi, 3 infinity, 4 -infinity, 5 NaN).
+export let NUMF_INT: i32 = 1;
+export let NUMF_CONST: i32 = 2;
+
+// ---- Writing records ----
+
+export function valMark(): i32 {
+  return regLen(R_VAL);
+}
+
+// Drops every record written since mark.
+export function valReset(mark: i32): void {
+  regClear(R_VAL);
+  regPush(R_VAL, mark);
+}
+
+export function valAddr(off: i32): i32 {
+  return regBase(R_VAL) + off;
+}
+
+// Reserves a record of n bytes, rounded up to 8, and returns its offset.
+export function valNew(n: i32): i32 {
+  let off = regLen(R_VAL);
+  regPush(R_VAL, (n + 7) & -8);
+  return off;
+}
+
+export function header(kind: i32, sub: i32, flags: i32): i32 {
+  return kind | (sub << 8) | (flags << 16);
+}
+
+export function putNum(unit: i32, aux: i32, v: f64, flags: i32): i32 {
+  let off = valNew(16);
+  let a = valAddr(off);
+  setI32(a, header(V_NUM, unit, flags));
+  setI32(a + 4, aux);
+  setF64(a + 8, v);
+  return off;
+}
+
+// A two-word record: kind, sub and a word (an atom for V_KEYWORD and V_WIDE, a byte for V_DELIM).
+export function putWord(kind: i32, sub: i32, w: i32): i32 {
+  let off = valNew(8);
+  let a = valAddr(off);
+  setI32(a, header(kind, sub, 0));
+  setI32(a + 4, w);
+  return off;
+}
+
+// A text record (V_STRING, V_URL, V_UNPARSED): kind, byte length, then the bytes, copied from p. p must not be in
+// R_VAL.
+export function putText(kind: i32, p: i32, n: i32): i32 {
+  let off = valNew(8 + n);
+  let a = valAddr(off);
+  setI32(a, header(kind, 0, 0));
+  setI32(a + 4, n);
+  var i = 0;
+  while (i < n) {
+    setU8(a + 8 + i, getU8(p + i));
+    i = i + 1;
+  }
+  return off;
+}
+
+export function valWord(off: i32, i: i32): i32 {
+  return getI32(valAddr(off) + i * 4);
+}
+
+export function valSetWord(off: i32, i: i32, w: i32): void {
+  setI32(valAddr(off) + i * 4, w);
+}
+
+export function valF64(off: i32, byte: i32): f64 {
+  return getF64(valAddr(off) + byte);
+}
+
+export function valSetF64(off: i32, byte: i32, v: f64): void {
+  setF64(valAddr(off) + byte, v);
+}
+
+export function valKind(off: i32): i32 {
+  return valWord(off, 0) & 0xff;
+}
+
+export function valSub(off: i32): i32 {
+  return (valWord(off, 0) >> 8) & 0xff;
+}
+
+export function valFlags(off: i32): i32 {
+  return valWord(off, 0) >>> 16;
+}
+
+// ---- The item stack: record offsets collected for a list, popped into one V_LIST ----
+
+var stack: FixedArray<i32> = new FixedArray<i32>(256, 0);
+var sp: i32 = 0;
+
+export function stackTop(): i32 {
+  return sp;
+}
+
+export function stackCut(n: i32): void {
+  sp = n;
+}
+
+export function stackAt(i: i32): i32 {
+  return stack[i];
+}
+
+export function push(off: i32): void {
+  if (sp == stack.length) {
+    let bigger = new FixedArray<i32>(stack.length * 2, 0);
+    var i = 0;
+    while (i < sp) {
+      bigger[i] = stack[i];
+      i = i + 1;
+    }
+    stack = bigger;
+  }
+  stack[sp] = off;
+  sp = sp + 1;
+}
+
+// A V_LIST of the items pushed since from (sep 0: spaces, 1: commas), which it pops. One item is returned as is when
+// single is true.
+export function putList(sep: i32, from: i32, single: boolean): i32 {
+  let n = sp - from;
+  if (n == 1 && single) {
+    sp = from;
+    return stack[from];
+  }
+  let off = valNew(8 + n * 4);
+  let a = valAddr(off);
+  setI32(a, header(V_LIST, sep, 0));
+  setI32(a + 4, n);
+  var i = 0;
+  while (i < n) {
+    setI32(a + 8 + i * 4, stack[from + i]);
+    i = i + 1;
+  }
+  sp = from;
+  return off;
+}
+
+// ---- Tokens ----
+
+function opens(k: i32): boolean {
+  return k == K_FUNCTION || k == K_LPAREN || k == K_LBRACKET || k == K_LBRACE;
+}
+
+function closes(k: i32): boolean {
+  return k == K_RPAREN || k == K_RBRACKET || k == K_RBRACE;
+}
+
+// For a function or block starting at i, the index of its closing token, or end when the range ends first.
+export function closeOf(i: i32, end: i32): i32 {
+  var depth = 0;
+  var j = i;
+  while (j < end) {
+    let k = tokKind(j);
+    if (opens(k)) {
+      depth = depth + 1;
+    } else if (closes(k)) {
+      depth = depth - 1;
+      if (depth == 0) return j;
+    }
+    j = j + 1;
+  }
+  return end;
+}
+
+// The index past the component value starting at i: a token, or a function or block with its contents.
+export function compEnd(i: i32, end: i32): i32 {
+  if (opens(tokKind(i))) {
+    let c = closeOf(i, end);
+    if (c < end) return c + 1;
+    return end;
+  }
+  return i + 1;
+}
+
+export function skipWS(i: i32, end: i32): i32 {
+  var j = i;
+  while (j < end && tokKind(j) == K_WHITESPACE) j = j + 1;
+  return j;
+}
+
+// Whether token i's value is s, ASCII case-insensitively. s is lowercase.
+export function tokIs(i: i32, s: String): boolean {
+  let n = tokValLen(i);
+  if (n != s.length) return false;
+  let p = tokValAddr(i);
+  var j = 0;
+  while (j < n) {
+    if (lower(getU8(p + j)) != s.getByteAt(j)) return false;
+    j = j + 1;
+  }
+  return true;
+}
+
+export function lower(c: i32): i32 {
+  if (c >= 65 && c <= 90) return c | 32;
+  return c;
+}
+
+// The index of the space-separated word in table (each word followed by one space) equal to the n bytes at p, ASCII
+// case-insensitively, or -1.
+export function wordIndex(table: String, p: i32, n: i32): i32 {
+  var idx = 0;
+  var s = 0;
+  let len = table.length;
+  while (s < len) {
+    var e = s;
+    while (table.getByteAt(e) != 32) e = e + 1;
+    if (e - s == n) {
+      var j = 0;
+      while (j < n && lower(getU8(p + j)) == table.getByteAt(s + j)) j = j + 1;
+      if (j == n) return idx;
+    }
+    idx = idx + 1;
+    s = e + 1;
+  }
+  return -1;
+}
+
+export function unitOf(i: i32): i32 {
+  return unitAt(tokValAddr(i), tokValLen(i));
+}
+
+// The unit named by the n bytes at p: `%`, a known unit, or U_OTHER.
+export function unitAt(p: i32, n: i32): i32 {
+  if (n == 1 && getU8(p) == 37) return U_PERCENT;
+  let u = wordIndex(UNITS, p, n);
+  if (u < 0) return U_OTHER;
+  return u + 2;
+}
+
+export function unitType(u: i32): i32 {
+  if (u == U_NONE) return T_NUMBER;
+  if (u == U_PERCENT) return T_PERCENT;
+  if (u == U_OTHER) return T_OTHER;
+  if (u < U_DEG) return T_LENGTH;
+  if (u < U_S) return T_ANGLE;
+  if (u < U_FIRST_FREQ) return T_TIME;
+  if (u < U_FIRST_RES) return T_FREQ;
+  if (u < U_FR) return T_RES;
+  return T_FLEX;
+}
+
+// The source text of tokens [first, end) as an address and length, for unparsed values.
+export function srcAddr(first: i32): i32 {
+  return IN_BASE + tokStart(first);
+}
+
+export function srcLen(first: i32, end: i32): i32 {
+  return tokEnd(end - 1) - tokStart(first);
+}

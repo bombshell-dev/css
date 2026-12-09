@@ -25,6 +25,7 @@ slice's report so the integrator can accept it and update this page.
 
 ```
 [1024, 1280)  REG      region table
+[1280, 1536)  VAL_SCRATCH  scratch for slice D (table text interned as atoms)
 [1536, 1600)  ENV      environment record (host writes)
 65536         IN_BASE  input, then the decoded-value arena (3 bytes per input byte)
 ...           regions  R_TOK, R_RULE, R_ASTR, R_ATOM, R_AIDX, R_SEL, R_COND, R_VAL
@@ -170,6 +171,9 @@ with the properties the corpus and `@clack/ui` use. Canonical values in scope:
 - `calc()` as a tree
 
 A value with `var()`, `env()` or `attr()` is stored unparsed, as its own copy of the text.
+
+D also exports `propCount`, `propName`, `propInherited` and `initialValue` for the cascade (slice H), and uses
+`VAL_SCRATCH` (`engine/layout.zena`) to intern table text as atoms. `engine/values.zena` documents the records.
 
 ## Slice E: tokenizer speed
 

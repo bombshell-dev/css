@@ -1,0 +1,834 @@
+// Property grammars: values-props.zena's table, its grammars compiled on first use into a node pool, and a matcher
+// that walks a token range against one and writes the value's records as it goes.
+//
+// Matching is ordered and greedy with local backtracking: `|` tries every alternative and keeps the longest match,
+// multipliers take as many repetitions as match, `||` and `&&` take the first unused child that matches at each step.
+// A failed branch drops what it wrote (valReset) and its stack entries. That covers CSS's property grammars, which
+// are written to be read greedily, but not a grammar whose later part needs an earlier one to match less.
+//
+// What a match writes: each component's record (a keyword, number, color, ...) in source order, `/` as a V_DELIM, and
+// top-level commas splitting the components into groups. A value is its one record, a space V_LIST of several, or a
+// comma V_LIST of groups (each a record or a space V_LIST). Typed functions and unknown functions become V_FUNC.
+import { getU8, setU8 } from './mem.zena';
+import { tokKind, tokFlags, tokValAddr, tokValLen, tokNumAddr, tokNumLen, tokStart } from './tokens.zena';
+import {
+  K_IDENT, K_FUNCTION, K_NUMBER, K_PERCENTAGE, K_DIMENSION, K_STRING, K_URL, K_HASH, K_DELIM, K_COMMA,
+  K_LPAREN, K_LBRACKET, K_LBRACE, K_WHITESPACE, F_NUMBER,
+} from './tokenizer.zena';
+import { IN_BASE } from './layout.zena';
+import { atomTok, atomTokLower } from './atoms.zena';
+import { parseNumber } from './values-number.zena';
+import {
+  V_KEYWORD, V_STRING, V_URL, V_DELIM, V_FUNC, U_NONE, U_PERCENT, U_PX, U_DEG, T_NUMBER, T_LENGTH, T_PERCENT,
+  T_ANGLE, T_TIME, T_RES, T_FLEX, T_PCT, NUMF_INT, putNum, putWord, putText, putList, valNew, valAddr, header,
+  valMark, valReset, push, stackTop, stackCut, stackAt, closeOf, compEnd, skipWS, tokIs, wordIndex, unitOf, unitType,
+  lower,
+} from './values-core.zena';
+import { mathOp, parseMath, typeOf, numToken } from './values-math.zena';
+import { parseColor } from './values-color.zena';
+import { PROPS } from './values-props.zena';
+import { setI32 } from './mem.zena';
+
+// ---- The table ----
+
+// Per line, 8 words: name offset, name length, 1 when inherited (2 for a `<name>` line), initial offset, initial length, grammar offset,
+// grammar length, compiled root node (-1 until compiled).
+let ENT_SIZE: i32 = 8;
+var ent: FixedArray<i32> = new FixedArray<i32>(0, 0);
+var lines: i32 = 0;
+// Property id to line.
+var props: FixedArray<i32> = new FixedArray<i32>(0, 0);
+var nprops: i32 = 0;
+
+function init(): void {
+  if (lines > 0) return;
+  let n = PROPS.length;
+  var count = 0;
+  var i = 0;
+  while (i < n) {
+    if (PROPS.getByteAt(i) == 10) count = count + 1;
+    i = i + 1;
+  }
+  ent = new FixedArray<i32>(count * ENT_SIZE, 0);
+  props = new FixedArray<i32>(count, 0);
+  var s = 0;
+  while (s < n) {
+    let e = lineEnd(s);
+    let f1 = field(s, e);
+    let f2 = field(f1 + 1, e);
+    let f3 = field(f2 + 1, e);
+    let b = lines * ENT_SIZE;
+    var ns = s;
+    var ne = f1;
+    let rule = PROPS.getByteAt(s) == 60;
+    if (rule) {
+      ns = s + 1;
+      ne = f1 - 1;
+    }
+    ent[b] = ns;
+    ent[b + 1] = ne - ns;
+    ent[b + 2] = 0;
+    if (f2 > f1 + 1 && PROPS.getByteAt(f1 + 1) == 105) ent[b + 2] = 1;
+    if (rule) ent[b + 2] = 2;
+    ent[b + 3] = f2 + 1;
+    ent[b + 4] = f3 - f2 - 1;
+    ent[b + 5] = f3 + 1;
+    ent[b + 6] = e - f3 - 1;
+    ent[b + 7] = -1;
+    if (!rule) {
+      props[nprops] = lines;
+      nprops = nprops + 1;
+    }
+    lines = lines + 1;
+    s = e + 1;
+  }
+}
+
+function lineEnd(s: i32): i32 {
+  var e = s;
+  while (PROPS.getByteAt(e) != 10) e = e + 1;
+  return e;
+}
+
+function field(s: i32, e: i32): i32 {
+  var i = s;
+  while (i < e && PROPS.getByteAt(i) != 59) i = i + 1;
+  return i;
+}
+
+export function propCount(): i32 {
+  init();
+  return nprops;
+}
+
+// The property named by the n bytes at p (already lowercased), or -1.
+export function propByName(p: i32, n: i32): i32 {
+  init();
+  var id = 0;
+  while (id < nprops) {
+    let b = props[id] * ENT_SIZE;
+    if (ent[b + 1] == n) {
+      let s = ent[b];
+      var j = 0;
+      while (j < n && getU8(p + j) == PROPS.getByteAt(s + j)) j = j + 1;
+      if (j == n) return id;
+    }
+    id = id + 1;
+  }
+  return -1;
+}
+
+export function propInherited(id: i32): boolean {
+  init();
+  return ent[props[id] * ENT_SIZE + 2] == 1;
+}
+
+// The property's name or initial-value text (part 0 or 3), copied to the n bytes at dst; returns the length (it
+// copies at most n bytes).
+export function propText(id: i32, part: i32, dst: i32, n: i32): i32 {
+  init();
+  let b = props[id] * ENT_SIZE;
+  let s = ent[b + part];
+  var len = ent[b + part + 1];
+  if (len > n) len = n;
+  var i = 0;
+  while (i < len) {
+    setU8(dst + i, PROPS.getByteAt(s + i));
+    i = i + 1;
+  }
+  return ent[b + part + 1];
+}
+
+// ---- Compiling grammars ----
+
+let G_KW: i32 = 1;
+let G_TYPE: i32 = 2;
+let G_REF: i32 = 3;
+let G_PROP: i32 = 4;
+let G_LIT: i32 = 5;
+let G_FUNC: i32 = 6;
+let G_SEQ: i32 = 7;
+let G_ALT: i32 = 8;
+let G_ANY: i32 = 9;
+let G_ALL: i32 = 10;
+let G_MULT: i32 = 11;
+let G_HASH: i32 = 12;
+
+let TYPES = 'length length-percentage percentage number integer angle time resolution flex color string url image custom-ident ident dashed-ident any function ';
+let TY_LENGTH: i32 = 0;
+let TY_LP: i32 = 1;
+let TY_PCT: i32 = 2;
+let TY_NUMBER: i32 = 3;
+let TY_INTEGER: i32 = 4;
+let TY_ANGLE: i32 = 5;
+let TY_TIME: i32 = 6;
+let TY_RES: i32 = 7;
+let TY_FLEX: i32 = 8;
+let TY_COLOR: i32 = 9;
+let TY_STRING: i32 = 10;
+let TY_URL: i32 = 11;
+let TY_IMAGE: i32 = 12;
+let TY_CIDENT: i32 = 13;
+let TY_IDENT: i32 = 14;
+let TY_DIDENT: i32 = 15;
+let TY_ANY: i32 = 16;
+let TY_FUNCTION: i32 = 17;
+
+let NO_MIN: i32 = -2147483647;
+let NO_MAX: i32 = 2147483647;
+
+// Nodes, 4 words: kind, then by kind: G_KW text offset and length; G_TYPE type, min, max; G_REF line; G_PROP
+// property; G_LIT byte; G_FUNC name offset, length, child; G_SEQ/G_ALT/G_ANY/G_ALL first child in kids, count;
+// G_MULT/G_HASH child, min, max.
+var pool: FixedArray<i32> = new FixedArray<i32>(1024, 0);
+var nodes: i32 = 0;
+var kids: FixedArray<i32> = new FixedArray<i32>(512, 0);
+var nkids: i32 = 0;
+
+function grown(a: FixedArray<i32>, need: i32): FixedArray<i32> {
+  if (need <= a.length) return a;
+  var size = a.length * 2;
+  while (size < need) size = size * 2;
+  let b = new FixedArray<i32>(size, 0);
+  var i = 0;
+  while (i < a.length) {
+    b[i] = a[i];
+    i = i + 1;
+  }
+  return b;
+}
+
+function node(kind: i32, a: i32, b: i32, c: i32): i32 {
+  pool = grown(pool, nodes * 4 + 4);
+  let p = nodes * 4;
+  pool[p] = kind;
+  pool[p + 1] = a;
+  pool[p + 2] = b;
+  pool[p + 3] = c;
+  nodes = nodes + 1;
+  return nodes - 1;
+}
+
+// A group of the nodes pushed since from; one node stands for itself.
+function group(kind: i32, from: i32): i32 {
+  let n = stackTop() - from;
+  if (n == 1 && kind != G_ALT) {
+    let only = stackAt(from);
+    stackCut(from);
+    return only;
+  }
+  kids = grown(kids, nkids + n);
+  let first = nkids;
+  var i = 0;
+  while (i < n) {
+    kids[nkids] = stackAt(from + i);
+    nkids = nkids + 1;
+    i = i + 1;
+  }
+  stackCut(from);
+  return node(kind, first, n, 0);
+}
+
+var dp: i32 = 0;
+var de: i32 = 0;
+
+function peek(): i32 {
+  if (dp < de) return PROPS.getByteAt(dp);
+  return -1;
+}
+
+function blank(): void {
+  while (peek() == 32) dp = dp + 1;
+}
+
+// Whether the next text is s, then skips it.
+function eat(s: String): boolean {
+  blank();
+  var i = 0;
+  while (i < s.length) {
+    if (dp + i >= de || PROPS.getByteAt(dp + i) != s.getByteAt(i)) return false;
+    i = i + 1;
+  }
+  dp = dp + s.length;
+  return true;
+}
+
+function root(line: i32): i32 {
+  let b = line * ENT_SIZE;
+  if (ent[b + 7] >= 0) return ent[b + 7];
+  let saveDp = dp;
+  let saveDe = de;
+  dp = ent[b + 5];
+  de = dp + ent[b + 6];
+  let r = alt();
+  dp = saveDp;
+  de = saveDe;
+  ent[b + 7] = r;
+  return r;
+}
+
+function alt(): i32 {
+  let from = stackTop();
+  push(any());
+  while (true) {
+    blank();
+    if (peek() != 124 || (dp + 1 < de && PROPS.getByteAt(dp + 1) == 124)) break;
+    dp = dp + 1;
+    push(any());
+  }
+  return group(G_ALT, from);
+}
+
+function any(): i32 {
+  let from = stackTop();
+  push(all());
+  while (eat('||')) push(all());
+  return group(G_ANY, from);
+}
+
+function all(): i32 {
+  let from = stackTop();
+  push(seq());
+  while (eat('&&')) push(seq());
+  return group(G_ALL, from);
+}
+
+function seq(): i32 {
+  let from = stackTop();
+  while (true) {
+    blank();
+    let c = peek();
+    if (c < 0 || c == 124 || c == 38 || c == 93 || c == 41) break;
+    push(term());
+  }
+  if (stackTop() == from) return group(G_ALT, from);
+  return group(G_SEQ, from);
+}
+
+function term(): i32 {
+  var a = atomNode();
+  while (true) {
+    let c = peek();
+    if (c == 63) {
+      a = node(G_MULT, a, 0, 1);
+    } else if (c == 42) {
+      a = node(G_MULT, a, 0, NO_MAX);
+    } else if (c == 43) {
+      a = node(G_MULT, a, 1, NO_MAX);
+    } else if (c == 35) {
+      a = node(G_HASH, a, 1, NO_MAX);
+    } else if (c == 123) {
+      dp = dp + 1;
+      let lo = int();
+      var hi = lo;
+      if (peek() == 44) {
+        dp = dp + 1;
+        hi = NO_MAX;
+        if (peek() != 125) hi = int();
+      }
+      a = node(G_MULT, a, lo, hi);
+    } else {
+      break;
+    }
+    dp = dp + 1;
+  }
+  return a;
+}
+
+function int(): i32 {
+  blank();
+  if (eat('inf')) return NO_MAX;
+  var neg = false;
+  if (peek() == 45) {
+    neg = true;
+    dp = dp + 1;
+  }
+  var v = 0;
+  while (peek() >= 48 && peek() <= 57) {
+    v = v * 10 + peek() - 48;
+    dp = dp + 1;
+  }
+  if (neg) return -v;
+  return v;
+}
+
+function isWordByte(c: i32): boolean {
+  return (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 45;
+}
+
+function atomNode(): i32 {
+  blank();
+  let c = peek();
+  if (c == 91) {
+    dp = dp + 1;
+    let r = alt();
+    eat(']');
+    return r;
+  }
+  if (c == 44 || c == 47) {
+    dp = dp + 1;
+    return node(G_LIT, c, 0, 0);
+  }
+  if (c == 60) {
+    dp = dp + 1;
+    if (peek() == 39) {
+      dp = dp + 1;
+      let s = dp;
+      while (peek() != 39) dp = dp + 1;
+      let id = propByText(s, dp - s);
+      dp = dp + 2;
+      return node(G_PROP, id, 0, 0);
+    }
+    let s = dp;
+    while (isWordByte(peek())) dp = dp + 1;
+    let ty = textIndex(TYPES, s, dp - s);
+    let name = dp;
+    var lo = NO_MIN;
+    var hi = NO_MAX;
+    if (eat('[')) {
+      lo = int();
+      eat(',');
+      hi = int();
+      eat(']');
+    } else if (eat('!')) {
+      // Excluded keywords, `!a !b`: their text's offset and length take the bounds' place.
+      lo = dp - 1;
+      while (peek() != 62) dp = dp + 1;
+      hi = dp - lo;
+    }
+    eat('>');
+    if (ty >= 0) return node(G_TYPE, ty, lo, hi);
+    return node(G_REF, ruleByText(s, name - s), 0, 0);
+  }
+  let s = dp;
+  while (isWordByte(peek())) dp = dp + 1;
+  let n = dp - s;
+  if (n == 0) {
+    // Not grammar text: skip it, so a typo in the table can't stall the compiler.
+    dp = dp + 1;
+    return node(G_ALT, 0, 0, 0);
+  }
+  if (peek() == 40) {
+    dp = dp + 1;
+    let child = alt();
+    eat(')');
+    return node(G_FUNC, s, n, child);
+  }
+  return node(G_KW, s, n, 0);
+}
+
+// The index of the word in table equal to PROPS[s, s + n), or -1.
+function textIndex(table: String, s: i32, n: i32): i32 {
+  var idx = 0;
+  var t = 0;
+  while (t < table.length) {
+    var e = t;
+    while (table.getByteAt(e) != 32) e = e + 1;
+    if (e - t == n) {
+      var j = 0;
+      while (j < n && table.getByteAt(t + j) == PROPS.getByteAt(s + j)) j = j + 1;
+      if (j == n) return idx;
+    }
+    idx = idx + 1;
+    t = e + 1;
+  }
+  return -1;
+}
+
+function sameText(line: i32, s: i32, n: i32): boolean {
+  let b = line * ENT_SIZE;
+  if (ent[b + 1] != n) return false;
+  var j = 0;
+  while (j < n && PROPS.getByteAt(ent[b] + j) == PROPS.getByteAt(s + j)) j = j + 1;
+  return j == n;
+}
+
+function propByText(s: i32, n: i32): i32 {
+  var id = 0;
+  while (id < nprops) {
+    if (sameText(props[id], s, n)) return id;
+    id = id + 1;
+  }
+  return -1;
+}
+
+function ruleByText(s: i32, n: i32): i32 {
+  var line = 0;
+  while (line < lines) {
+    if (ent[line * ENT_SIZE + 2] == 2 && sameText(line, s, n)) return line;
+    line = line + 1;
+  }
+  return -1;
+}
+
+// ---- Matching ----
+
+var lim: i32 = 0;
+// A comma between groups, on the item stack.
+let COMMA: i32 = -2;
+
+// Matches tokens [first, end) against property id's grammar. Returns the value's record or -1, with nothing written.
+export function matchProperty(id: i32, first: i32, end: i32): i32 {
+  init();
+  let mark = valMark();
+  let base = stackTop();
+  let saveLim = lim;
+  lim = end;
+  var r = m(root(props[id]), first);
+  if (r >= 0) r = skipWS(r, end);
+  lim = saveLim;
+  if (r != end) {
+    valReset(mark);
+    stackCut(base);
+    return -1;
+  }
+  return frame(base, false);
+}
+
+function reset(mark: i32, base: i32): void {
+  valReset(mark);
+  stackCut(base);
+}
+
+function m(n: i32, p: i32): i32 {
+  let b = n * 4;
+  let kind = pool[b];
+  if (kind == G_SEQ) {
+    var q = p;
+    var i = 0;
+    while (i < pool[b + 2]) {
+      q = m(kids[pool[b + 1] + i], q);
+      if (q < 0) return -1;
+      i = i + 1;
+    }
+    return q;
+  }
+  if (kind == G_ALT) {
+    let mark = valMark();
+    let base = stackTop();
+    var best = -1;
+    var pick = -1;
+    var i = 0;
+    while (i < pool[b + 2]) {
+      let r = m(kids[pool[b + 1] + i], p);
+      reset(mark, base);
+      if (r > best) {
+        best = r;
+        pick = i;
+      }
+      i = i + 1;
+    }
+    if (pick < 0) return -1;
+    return m(kids[pool[b + 1] + pick], p);
+  }
+  if (kind == G_ANY || kind == G_ALL) return some(b, p, kind == G_ALL);
+  if (kind == G_MULT || kind == G_HASH) return repeat(b, p, kind == G_HASH);
+  if (kind == G_REF) return m(root(pool[b + 1]), p);
+  if (kind == G_PROP) return m(root(props[pool[b + 1]]), p);
+  let q = skipWS(p, lim);
+  if (q >= lim) return -1;
+  let k = tokKind(q);
+  if (kind == G_KW) {
+    if (k != K_IDENT || !keyword(q, pool[b + 1], pool[b + 2])) return -1;
+    push(putWord(V_KEYWORD, 0, atomTokLower(q)));
+    return q + 1;
+  }
+  if (kind == G_LIT) {
+    if (pool[b + 1] == 44) {
+      if (k != K_COMMA) return -1;
+      push(COMMA);
+      return q + 1;
+    }
+    if (k != K_DELIM || getU8(IN_BASE + tokStart(q)) != pool[b + 1]) return -1;
+    push(putWord(V_DELIM, 0, pool[b + 1]));
+    return q + 1;
+  }
+  if (kind == G_TYPE) {
+    let r = typed(pool[b + 1], pool[b + 2], pool[b + 3], q);
+    if (r < 0) return -1;
+    push(r);
+    return compEnd(q, lim);
+  }
+  // G_FUNC
+  if (k != K_FUNCTION || !keyword(q, pool[b + 1], pool[b + 2])) return -1;
+  let close = closeOf(q, lim);
+  let saveLim = lim;
+  let from = stackTop();
+  lim = close;
+  var r = m(pool[b + 3], q + 1);
+  if (r >= 0) r = skipWS(r, close);
+  lim = saveLim;
+  if (r != close) return -1;
+  let name = atomTokLower(q);
+  push(putFunc(0, name, frame(from, true)));
+  return compEnd(q, lim);
+}
+
+// `||` (at least one child) and `&&` (every child; one that can match nothing may).
+function some(b: i32, p: i32, every: boolean): i32 {
+  let first = pool[b + 1];
+  let n = pool[b + 2];
+  var used = 0;
+  var q = p;
+  var progressed = true;
+  while (progressed) {
+    progressed = false;
+    var i = 0;
+    while (i < n) {
+      if ((used & (1 << i)) == 0) {
+        let mark = valMark();
+        let base = stackTop();
+        let r = m(kids[first + i], q);
+        if (r > q) {
+          used = used | (1 << i);
+          q = r;
+          progressed = true;
+          break;
+        }
+        reset(mark, base);
+      }
+      i = i + 1;
+    }
+  }
+  if (used == 0 && !every) return -1;
+  if (every) {
+    var i = 0;
+    while (i < n) {
+      if ((used & (1 << i)) == 0) {
+        let mark = valMark();
+        let base = stackTop();
+        let r = m(kids[first + i], q);
+        reset(mark, base);
+        if (r != q) return -1;
+      }
+      i = i + 1;
+    }
+  }
+  return q;
+}
+
+function repeat(b: i32, p: i32, hash: boolean): i32 {
+  let child = pool[b + 1];
+  let lo = pool[b + 2];
+  let hi = pool[b + 3];
+  var count = 0;
+  var q = p;
+  while (count < hi) {
+    let mark = valMark();
+    let base = stackTop();
+    var s = q;
+    if (hash && count > 0) {
+      s = skipWS(q, lim);
+      if (s >= lim || tokKind(s) != K_COMMA) break;
+      push(COMMA);
+      s = s + 1;
+    }
+    let r = m(child, s);
+    if (r < 0 || r == q) {
+      reset(mark, base);
+      break;
+    }
+    q = r;
+    count = count + 1;
+  }
+  if (count < lo) return -1;
+  return q;
+}
+
+// Whether ident or function token i's name is PROPS[s, s + n), ASCII case-insensitively.
+function keyword(i: i32, s: i32, n: i32): boolean {
+  if (tokValLen(i) != n) return false;
+  let p = tokValAddr(i);
+  var j = 0;
+  while (j < n) {
+    if (lower(getU8(p + j)) != PROPS.getByteAt(s + j)) return false;
+    j = j + 1;
+  }
+  return true;
+}
+
+// The items pushed since from as a value: groups split at COMMA entries. With args, always a comma V_LIST (a
+// function's arguments); otherwise one group stands for itself.
+function frame(from: i32, args: boolean): i32 {
+  let n = stackTop() - from;
+  let items = new FixedArray<i32>(n, 0);
+  var i = 0;
+  while (i < n) {
+    items[i] = stackAt(from + i);
+    i = i + 1;
+  }
+  stackCut(from);
+  var start = from;
+  var commas = false;
+  i = 0;
+  while (i < n) {
+    if (items[i] == COMMA) {
+      push(putList(0, start, true));
+      start = start + 1;
+      commas = true;
+    } else {
+      push(items[i]);
+    }
+    i = i + 1;
+  }
+  if (stackTop() > start) push(putList(0, start, true));
+  if (args || commas) return putList(1, from, false);
+  if (stackTop() == from) return putList(0, from, false);
+  return putList(0, from, true);
+}
+
+// A V_FUNC record: header (V_FUNC, form), the name's atom (-1 for a block), the arguments' comma V_LIST. Form 0 is a
+// function, 1 a `[]` block, 2 a `()` block, 3 a `{}` block.
+function putFunc(form: i32, name: i32, args: i32): i32 {
+  let off = valNew(12);
+  let a = valAddr(off);
+  setI32(a, header(V_FUNC, form, 0));
+  setI32(a + 4, name);
+  setI32(a + 8, args);
+  return off;
+}
+
+// ---- Types ----
+
+// Whether ident q is one of the `!word` exclusions in PROPS[s, s + n).
+function excluded(q: i32, s: i32, n: i32): boolean {
+  var i = s;
+  while (i < s + n) {
+    // At a `!`: the word runs to the next space or the end.
+    var e = i + 1;
+    while (e < s + n && PROPS.getByteAt(e) != 32) e = e + 1;
+    if (keyword(q, i + 1, e - i - 1)) return true;
+    i = e;
+    while (i < s + n && PROPS.getByteAt(i) != 33) i = i + 1;
+  }
+  return false;
+}
+
+let IMAGES = 'linear-gradient radial-gradient conic-gradient repeating-linear-gradient repeating-radial-gradient repeating-conic-gradient image image-set cross-fade element paint ';
+// Idents a <custom-ident> can't be: the CSS-wide keywords and `default`.
+let RESERVED = 'initial inherit unset revert revert-layer default ';
+
+function accepts(ty: i32, t: i32): boolean {
+  if (ty == TY_LENGTH) return t == T_LENGTH;
+  if (ty == TY_LP) return t == T_LENGTH || t == T_PERCENT || t == (T_LENGTH | T_PCT);
+  if (ty == TY_PCT) return t == T_PERCENT;
+  if (ty == TY_NUMBER || ty == TY_INTEGER) return t == T_NUMBER;
+  if (ty == TY_ANGLE) return t == T_ANGLE;
+  if (ty == TY_TIME) return t == T_TIME;
+  if (ty == TY_RES) return t == T_RES;
+  if (ty == TY_FLEX) return t == T_FLEX;
+  return false;
+}
+
+// The record for the component at token q as type ty (bounded by lo and hi when numeric), or -1.
+function typed(ty: i32, lo: i32, hi: i32, q: i32): i32 {
+  let k = tokKind(q);
+  if (ty <= TY_FLEX) {
+    if (k == K_NUMBER || k == K_PERCENTAGE || k == K_DIMENSION) {
+      let v = parseNumber(tokNumAddr(q), tokNumLen(q));
+      var unit = U_NONE;
+      if (k == K_PERCENTAGE) unit = U_PERCENT;
+      if (k == K_DIMENSION) unit = unitOf(q);
+      if ((lo != NO_MIN && v < (lo as f64)) || (hi != NO_MAX && v > (hi as f64))) return -1;
+      if (ty == TY_INTEGER) {
+        if (k != K_NUMBER || (tokFlags(q) & F_NUMBER) != 0) return -1;
+        return numToken(q);
+      }
+      if (accepts(ty, unitType(unit))) return numToken(q);
+      // A unitless zero is a length (or, as browsers allow, an angle).
+      if (k == K_NUMBER && v == 0.0) {
+        if (ty == TY_LENGTH || ty == TY_LP) return putNum(U_PX, 0, v, NUMF_INT);
+        if (ty == TY_ANGLE) return putNum(U_DEG, 0, v, NUMF_INT);
+      }
+      return -1;
+    }
+    if (mathOp(q) >= 0) {
+      let mark = valMark();
+      var pct = -2;
+      if (ty == TY_LP) pct = T_LENGTH;
+      if (ty == TY_PCT) pct = -1;
+      let r = parseMath(q, lim, pct);
+      if (r >= 0 && accepts(ty, typeOf(r))) return r;
+      valReset(mark);
+    }
+    return -1;
+  }
+  if (ty == TY_COLOR) return parseColor(q, lim);
+  if (ty == TY_STRING) {
+    if (k != K_STRING) return -1;
+    return putText(V_STRING, tokValAddr(q), tokValLen(q));
+  }
+  if (ty == TY_URL || ty == TY_IMAGE) {
+    if (k == K_URL) return putText(V_URL, tokValAddr(q), tokValLen(q));
+    if (k != K_FUNCTION) return -1;
+    if (tokIs(q, 'url') || tokIs(q, 'src')) {
+      let close = closeOf(q, lim);
+      let s = skipWS(q + 1, close);
+      if (s >= close || tokKind(s) != K_STRING || skipWS(s + 1, close) != close) return -1;
+      return putText(V_URL, tokValAddr(s), tokValLen(s));
+    }
+    if (ty == TY_URL || wordIndex(IMAGES, tokValAddr(q), tokValLen(q)) < 0) return -1;
+    return generic(q, lim);
+  }
+  if (ty == TY_CIDENT) {
+    if (k != K_IDENT || wordIndex(RESERVED, tokValAddr(q), tokValLen(q)) >= 0) return -1;
+    if (lo != NO_MIN && excluded(q, lo, hi)) return -1;
+    return putWord(V_KEYWORD, 0, atomTok(q));
+  }
+  if (ty == TY_IDENT) {
+    if (k != K_IDENT) return -1;
+    return putWord(V_KEYWORD, 0, atomTokLower(q));
+  }
+  if (ty == TY_DIDENT) {
+    if (k != K_IDENT || tokValLen(q) < 2 || getU8(tokValAddr(q)) != 45 || getU8(tokValAddr(q) + 1) != 45) return -1;
+    return putWord(V_KEYWORD, 0, atomTok(q));
+  }
+  if (ty == TY_FUNCTION && k != K_FUNCTION) return -1;
+  return generic(q, lim);
+}
+
+// The record for any component value at token q: what it looks like, without a grammar.
+export function generic(q: i32, end: i32): i32 {
+  let k = tokKind(q);
+  if (k == K_NUMBER || k == K_PERCENTAGE || k == K_DIMENSION) return numToken(q);
+  if (k == K_IDENT) return putWord(V_KEYWORD, 0, atomTokLower(q));
+  if (k == K_STRING) return putText(V_STRING, tokValAddr(q), tokValLen(q));
+  if (k == K_URL) return putText(V_URL, tokValAddr(q), tokValLen(q));
+  if (k == K_HASH) {
+    let c = parseColor(q, end);
+    if (c >= 0) return c;
+    return putWord(V_KEYWORD, 1, atomTok(q));
+  }
+  if (k == K_DELIM) return putWord(V_DELIM, 0, getU8(IN_BASE + tokStart(q)));
+  if (k == K_COMMA) return putWord(V_DELIM, 0, 44);
+  var form = -1;
+  if (k == K_FUNCTION) {
+    if (mathOp(q) >= 0) return parseMath(q, end, T_LENGTH);
+    let c = parseColor(q, end);
+    if (c >= 0) return c;
+    form = 0;
+  }
+  if (k == K_LBRACKET) form = 1;
+  if (k == K_LPAREN) form = 2;
+  if (k == K_LBRACE) form = 3;
+  if (form < 0) return -1;
+  let close = closeOf(q, end);
+  let from = stackTop();
+  var j = skipWS(q + 1, close);
+  while (j < close) {
+    if (tokKind(j) == K_COMMA) {
+      push(COMMA);
+    } else {
+      let r = generic(j, close);
+      if (r < 0) {
+        stackCut(from);
+        return -1;
+      }
+      push(r);
+    }
+    j = skipWS(compEnd(j, close), close);
+  }
+  var name = -1;
+  if (form == 0) name = atomTokLower(q);
+  return putFunc(form, name, frame(from, true));
+}
