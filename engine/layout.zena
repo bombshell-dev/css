@@ -4,7 +4,6 @@
 //
 // Memory, low to high:
 //   [1024, 1280)   REG, the region table (engine/region.zena)
-//   [1280, 1536)   CLASSES, the tokenizer's byte classes (engine/tokenizer.zena)
 //   [1536, 1600)   ENV, the environment record the host writes before evaluating conditions
 //   [2048, 65536)  static tables, copied in at instantiation (mem.zena's loadBytes), one area per owner below
 //   IN_BASE        the input (inbuf's capacity), then the arena of decoded token values (3 bytes per input byte)
@@ -12,7 +11,6 @@
 // Everything stays above 1 KiB, which --low-memory-unused (scripts/build.sh) reserves.
 
 export let REG: i32 = 1024;
-export let CLASSES: i32 = 1280;
 export let ENV: i32 = 1536;
 export let IN_BASE: i32 = 65536;
 

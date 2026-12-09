@@ -10,7 +10,7 @@
 // Non-ASCII code points are ident code points, as in the 2021 CR and every browser, rather than the editor's
 // draft's restricted ranges. In UTF-8 that is any byte >= 0x80, so ident scanning never decodes.
 import { getU8, setU8 } from './mem.zena';
-import { CLASSES } from './layout.zena';
+import { T_TOKENIZER } from './layout.zena';
 
 export let K_EOF: i32 = 0;
 export let K_WHITESPACE: i32 = 1;
@@ -65,73 +65,43 @@ let LF: i32 = 10;
 let FF: i32 = 12;
 let CR: i32 = 13;
 let SPACE: i32 = 32;
-let DQ: i32 = 34;
-let HASH: i32 = 35;
+export let DQ: i32 = 34;
+export let HASH: i32 = 35;
 let PERCENT: i32 = 37;
-let SQ: i32 = 39;
-let LPAREN: i32 = 40;
-let RPAREN: i32 = 41;
+export let SQ: i32 = 39;
+export let LPAREN: i32 = 40;
+export let RPAREN: i32 = 41;
 let STAR: i32 = 42;
-let PLUS: i32 = 43;
-let COMMA: i32 = 44;
-let DASH: i32 = 45;
-let DOT: i32 = 46;
+export let PLUS: i32 = 43;
+export let COMMA: i32 = 44;
+export let DASH: i32 = 45;
+export let DOT: i32 = 46;
 let SLASH: i32 = 47;
-let COLON: i32 = 58;
-let SEMI: i32 = 59;
-let LT: i32 = 60;
+export let COLON: i32 = 58;
+export let SEMI: i32 = 59;
+export let LT: i32 = 60;
 let GT: i32 = 62;
-let AT: i32 = 64;
-let LBRACKET: i32 = 91;
-let BACKSLASH: i32 = 92;
-let RBRACKET: i32 = 93;
+export let AT: i32 = 64;
+export let LBRACKET: i32 = 91;
+export let BACKSLASH: i32 = 92;
+export let RBRACKET: i32 = 93;
 let LOWLINE: i32 = 95;
-let LBRACE: i32 = 123;
-let RBRACE: i32 = 125;
+export let LBRACE: i32 = 123;
+export let RBRACE: i32 = 125;
 let REPLACEMENT: i32 = 0xfffd;
 
 // A byte's classes at CLASSES + byte, so a scanner tests a byte with one load instead of a chain of compares. The
 // low bits (C_KIND) are what consume dispatches on: the kind of token the byte always starts on its own (a
 // single-byte token or K_DELIM), K_WHITESPACE, K_IDENT for an ident start, K_NUMBER for a digit, or 0 when the bytes
-// after it decide. C_NAME marks an ident code point. begin() fills the table once per instance from the predicates
-// below.
-let C_NAME: i32 = 0x80;
-let C_KIND: i32 = 0x7f;
-var classesReady: boolean = false;
-
-function kindOf(c: i32): i32 {
-  if (isIdentStart(c)) return K_IDENT;
-  if (isWS(c)) return K_WHITESPACE;
-  if (isDigit(c)) return K_NUMBER;
-  if (c == COLON) return K_COLON;
-  if (c == SEMI) return K_SEMICOLON;
-  if (c == COMMA) return K_COMMA;
-  if (c == LBRACKET) return K_LBRACKET;
-  if (c == RBRACKET) return K_RBRACKET;
-  if (c == LPAREN) return K_LPAREN;
-  if (c == RPAREN) return K_RPAREN;
-  if (c == LBRACE) return K_LBRACE;
-  if (c == RBRACE) return K_RBRACE;
-  if (c == DASH || c == DOT || c == PLUS || c == HASH || c == DQ || c == SQ || c == AT || c == LT) return 0;
-  if (c == BACKSLASH) return 0;
-  return K_DELIM;
-}
-
-function fillClasses(): void {
-  var c = 0;
-  while (c < 256) {
-    var k = kindOf(c);
-    if (isIdent(c)) k = k | C_NAME;
-    setU8(CLASSES + c, k);
-    c = c + 1;
-  }
-  classesReady = true;
-}
+// after it decide. C_NAME marks an ident code point. engine/chartable.zena fills the table at instantiation from the
+// predicates below.
+export let CLASSES: i32 = T_TOKENIZER;
+export let C_NAME: i32 = 0x80;
+export let C_KIND: i32 = 0x7f;
 
 // Starts tokenizing the len bytes at inBase, with decoded values written from arena on. The arena must hold 3 * len
 // bytes: a NUL, one byte, decodes to U+FFFD, three.
 export function begin(inBase: i32, len: i32, arena: i32): void {
-  if (!classesReady) fillClasses();
   base = inBase;
   end = inBase + len;
   pos = inBase;
@@ -148,11 +118,11 @@ function isNewline(c: i32): boolean {
   return c == LF || c == CR || c == FF;
 }
 
-function isWS(c: i32): boolean {
+export function isWS(c: i32): boolean {
   return c == SPACE || c == TAB || isNewline(c);
 }
 
-function isDigit(c: i32): boolean {
+export function isDigit(c: i32): boolean {
   return c >= 48 && c <= 57;
 }
 
@@ -167,12 +137,12 @@ function hexVal(c: i32): i32 {
 }
 
 // NUL is U+FFFD after preprocessing, so it starts an ident too.
-function isIdentStart(c: i32): boolean {
+export function isIdentStart(c: i32): boolean {
   let l = c | 32;
   return (l >= 97 && l <= 122) || c >= 0x80 || c == LOWLINE || c == 0;
 }
 
-function isIdent(c: i32): boolean {
+export function isIdent(c: i32): boolean {
   return isIdentStart(c) || isDigit(c) || c == DASH;
 }
 
