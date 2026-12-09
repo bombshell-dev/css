@@ -12,8 +12,11 @@ slice's report so the integrator can accept it and update this page.
 - Every module is Zena in `engine/`, built by `scripts/build.sh` into two engines. `build/css.wasm` ships and holds
   only what the public API reaches. `build/probe.wasm` is the test engine (`engine/probe.zena`), which exposes every
   slice's entry points. Neither engine has imports, and the build fails if one does.
-- Zena gaps the engine works around: no ternary, `/` is float division (use `divU`), and an imported `var` can't
-  be assigned. More are in `@bomb.sh/html`'s `docs/zena-compiler-issues.md`.
+- There is no `.wat`: everything is Zena, built with `zena build` and `wasm-opt`, as in `@bomb.sh/html` after its
+  PR 7. Zena gaps the engine works around: no ternary, `/` is float division (use `divU`), an imported `var` can't
+  be assigned, no `memory.copy`/`memory.fill` (use `memMove`), and no data segments (see static tables below). The
+  full list, with what each workaround costs, is `docs/zena-compiler-issues.md` on html's
+  `natemoo-re/zena-registry-publishing-e6e952` branch (`../html/.claude/worktrees/zena-registry-publishing-e6e952`).
 - All addresses stay below 2 GiB, so i32 arithmetic on them never wraps.
 - Failure unwinds. Code anywhere calls `fail(status)` (`engine/region.zena`), and the entry point's `try` turns it
   into a negative return. No internal function returns an error code for running out of memory.
@@ -27,6 +30,8 @@ slice's report so the integrator can accept it and update this page.
 [1024, 1280)  REG      region table
 [1280, 1536)  VAL_SCRATCH  scratch for slice D (table text interned as atoms)
 [1536, 1600)  ENV      environment record (host writes)
+[2048, 4096)  T_TOKENIZER  slice E's static tables (engine/chartable.zena)
+[4096, 65536) T_VALUES     slice D's static tables (engine/values-data.zena)
 65536         IN_BASE  input, then the decoded-value arena (3 bytes per input byte)
 ...           regions  R_TOK, R_RULE, R_ASTR, R_ATOM, R_AIDX, R_SEL, R_COND, R_VAL
 ```
@@ -43,6 +48,16 @@ one.
 | `R_SEL` | compiled | B | selector records |
 | `R_COND` | compiled | C | condition records |
 | `R_VAL` | compiled | D | value records |
+
+### Static tables
+
+Zena has no data segments, so a table (a character-class table, property names, named colors) ships as a string
+literal that `loadBytes` (`engine/mem.zena`) copies to a fixed address at instantiation. Write a generator in
+`scripts/gen/` on top of `zenaTable` (`scripts/gen/table.mjs`). It emits a Zena module that declares
+`load<Name>()` and fails when the table overruns the owner's area. Commit the generated module. Each entry module
+calls the loaders it needs from its `init()` (`let READY: boolean = init();`). `engine/main.zena` loads only what
+the shipping API reads, and `engine/probe.zena` loads everything. Tables can also be filled by code in `init()` when
+that is smaller than storing them.
 
 Scratch regions are cleared by the next tokenize or parse. **Compiled records must never point into scratch**: they
 hold atoms and their own copies of anything else. That rule keeps a compiled stylesheet valid after its source is
@@ -154,7 +169,8 @@ other slice still a stub, those tests read false.
 
 ## Slice D: values
 
-**Owns** `engine/values.zena` (and any `engine/values-*.zena` it splits into), `test/values.ts`,
+**Owns** `engine/values.zena` (and any `engine/values-*.zena` it splits into, including `engine/values-data.zena`
+for its tables at `T_VALUES`), `test/values.ts`,
 `test/values.test.ts` and its probe section.
 
 The functions in `engine/values.zena` are the contract: `propertyId`, `compileValue`, `declSupported` and
@@ -177,7 +193,8 @@ D also exports `propCount`, `propName`, `propInherited` and `initialValue` for t
 
 ## Slice E: tokenizer speed
 
-**Owns** `engine/tokenizer.zena`, `engine/tokens.zena` and the decode loop in `src/engine.ts`. The token records'
+**Owns** `engine/tokenizer.zena`, `engine/tokens.zena`, `engine/chartable.zena` (its tables at `T_TOKENIZER`)
+and the decode loop in `src/engine.ts`. The token records'
 layout and meaning are fixed. The tokenizer fuzz (`test/differential.test.ts`) must stay green. Measure with
 `node scripts/bench.ts`, and report engine time apart from JS object building.
 

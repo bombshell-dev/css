@@ -1,0 +1,4 @@
+// Slice E's static tables at T_TOKENIZER (engine/layout.zena). STUB: no tables yet. Replace this file with the
+// output of a generator built on scripts/gen/table.mjs.
+
+export function loadChartable(): void {}
