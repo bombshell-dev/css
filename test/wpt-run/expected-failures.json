@@ -541,12 +541,6 @@
 	"css/css-conditional/container-queries/container-for-shadow-dom.html": [
 		"WPT harness completion"
 	],
-	"css/css-conditional/container-queries/container-ident-function.html": [
-		"Property container value '--c ident(\"--myident\" calc(42 * sign(1em - 1px))) / size'",
-		"Property container value 'ident(\"--myident\" calc(42 * sign(1em - 1px)))'",
-		"Property container-name value '--c ident(\"--myident\" calc(42 * sign(1em - 1px)))'",
-		"Property container-name value 'ident(\"--myident\" calc(42 * sign(1em - 1px)))'"
-	],
 	"css/css-conditional/container-queries/container-inner-at-rules.html": [
 		"@font-face is defined regardless of evaluation",
 		"@keyframes is defined regardless of evaluation"
@@ -734,14 +728,7 @@
 		"Pseudo-elements ::before and ::after respond to container size changes"
 	],
 	"css/css-conditional/container-queries/pseudo-elements-003.html": [
-		"Originating element container for ::after",
-		"Originating element container for ::backdrop",
-		"Originating element container for ::before",
-		"Originating element container for ::first-letter",
-		"Originating element container for ::first-line",
-		"Originating element container for ::marker",
-		"Originating element container for outer ::first-letter",
-		"Originating element container for outer ::first-line"
+		"Originating element container for ::backdrop"
 	],
 	"css/css-conditional/container-queries/pseudo-elements-004.html": [
 		"Color for ::after depending on container",
@@ -750,10 +737,6 @@
 		"Color for ::first-letter depending on container",
 		"Color for ::first-line depending on container",
 		"Color for ::marker depending on container"
-	],
-	"css/css-conditional/container-queries/pseudo-elements-005.html": [
-		"::before pseudo element matching style() query after class change",
-		"::before pseudo element querying style() of originating element"
 	],
 	"css/css-conditional/container-queries/pseudo-elements-006.html": [
 		"Originating element container for ::after",
@@ -1851,6 +1834,251 @@
 	"css/css-masking/parsing/mask-invalid.html": [
 		"e.style['mask'] = \"margin-box\" should not set the property value"
 	],
+	"css/css-mixins/function-definition-scope.html": [
+		"WPT harness completion"
+	],
+	"css/css-mixins/function-parameter-scoping.html": [
+		"WPT harness completion"
+	],
+	"css/css-mixins/function-relative-units.html": [
+		"WPT harness completion"
+	],
+	"css/css-mixins/functions/dashed-function-cycles.html": [
+		"WPT harness completion"
+	],
+	"css/css-mixins/functions/dashed-function-eval.html": [
+		"WPT harness completion"
+	],
+	"css/css-mixins/functions/dashed-function-named-arg.tentative.html": [
+		"e.style['top'] = \"--func( --myident : )\" should not set the property value",
+		"e.style['top'] = \"--func( --myident:)\" should not set the property value",
+		"e.style['top'] = \"--func(--myident :)\" should not set the property value",
+		"e.style['top'] = \"--func(--myident: )\" should not set the property value",
+		"e.style['top'] = \"--func(--myident:)\" should not set the property value",
+		"e.style['top'] = \"--func(10px, --myident : )\" should not set the property value"
+	],
+	"css/css-mixins/functions/dashed-function-parsing.html": [
+		"e.style['top'] = \"--func( , )\" should not set the property value",
+		"e.style['top'] = \"--func( ,)\" should not set the property value",
+		"e.style['top'] = \"--func(, )\" should not set the property value",
+		"e.style['top'] = \"--func(,)\" should not set the property value",
+		"e.style['top'] = \"--func(1, { })\" should not set the property value",
+		"e.style['top'] = \"--func(1, {})\" should not set the property value",
+		"e.style['top'] = \"--func(a, ,b)\" should not set the property value",
+		"e.style['top'] = \"--func(a,,b)\" should not set the property value",
+		"e.style['top'] = \"--func(asdf,)\" should not set the property value",
+		"e.style['top'] = \"--func({})\" should not set the property value"
+	],
+	"css/css-mixins/functions/function-attr.html": [
+		"WPT harness completion"
+	],
+	"css/css-mixins/functions/function-conditionals.html": [
+		"WPT harness completion"
+	],
+	"css/css-mixins/functions/function-invalidation.html": [
+		"Deleting a rule"
+	],
+	"css/css-mixins/functions/function-layer.html": [
+		"WPT harness completion"
+	],
+	"css/css-mixins/functions/function-parameter-types.tentative.html": [
+		"WPT harness completion"
+	],
+	"css/css-mixins/functions/function-shadow-animations.html": [
+		"WPT harness completion"
+	],
+	"css/css-mixins/functions/function-shadow-cache.html": [
+		"WPT harness completion"
+	],
+	"css/css-mixins/functions/function-shadow-container.html": [
+		"WPT harness completion"
+	],
+	"css/css-mixins/functions/function-shadow.html": [
+		"WPT harness completion"
+	],
+	"css/css-mixins/functions/local-attr-substitution.html": [
+		"WPT harness completion"
+	],
+	"css/css-mixins/functions/local-if-substitution.html": [
+		"WPT harness completion"
+	],
+	"css/css-mixins/functions/local-inherit-substitution.html": [
+		"WPT harness completion"
+	],
+	"css/css-mixins/functions/local-var-substitution.html": [
+		"WPT harness completion"
+	],
+	"css/css-mixins/mixins/apply-nested-declarations.html": [
+		"Can mix declarations into pseudo-elements"
+	],
+	"css/css-mixins/mixins/apply-within-mixin.html": [
+		"CSS Mixins: Mixins depending on other mixins"
+	],
+	"css/css-mixins/mixins/contents-nested-declarations-fallback.html": [
+		"Can mix declarations into pseudo-elements via @contents"
+	],
+	"css/css-mixins/mixins/contents-nested-declarations.html": [
+		"Can mix declarations into pseudo-elements via @contents"
+	],
+	"css/css-mixins/mixins/contents-rule.html": [
+		"@apply with no block uses the @contents fallback",
+		"Block in @apply overrides fallback",
+		"Empty @contents block is allowed, but does nothing",
+		"Empty @contents parameter does not crash",
+		"Fallback is used if @apply has no block",
+		"Implicit semicolon after @contents, at end of block",
+		"Simple @contents with no fallback"
+	],
+	"css/css-mixins/mixins/important.html": [
+		"!important is valid in mixin result declarations"
+	],
+	"css/css-mixins/mixins/mixin-basic.html": [
+		"CSS Mixins: Basic test"
+	],
+	"css/css-mixins/mixins/mixin-conditionals.html": [
+		"@container wrapping @result",
+		"@container wrapping locals",
+		"@container wrapping locals with different container is not cached",
+		"@media and @supports wrapping @result",
+		"@media and @supports wrapping locals",
+		"Bare locals overriding earlier conditional-wrapped locals",
+		"Nested @media and @container locals"
+	],
+	"css/css-mixins/mixins/mixin-cross-stylesheet.html": [
+		"CSS Mixins: Mixin from another stylesheet"
+	],
+	"css/css-mixins/mixins/mixin-cssom.tentative.html": [
+		"serialization of @apply with an empty contents block",
+		"serialization of @mixin",
+		"serialization of @mixin defined without a parameter list",
+		"serialization of @mixin with @contents",
+		"serialization of @mixin with parameters",
+		"serialization of rule with @apply",
+		"serialization of rule with @apply and contents argument"
+	],
+	"css/css-mixins/mixins/mixin-cycle.tentative.html": [
+		"CSS Mixins: Cycles"
+	],
+	"css/css-mixins/mixins/mixin-declarations.html": [
+		"CSS Mixins: Declarations directly in mixin"
+	],
+	"css/css-mixins/mixins/mixin-from-import-with-media-queries.html": [
+		"CSS Mixins: @import with media queries"
+	],
+	"css/css-mixins/mixins/mixin-from-import.html": [
+		"CSS Mixins: Mixin from an imported stylesheet"
+	],
+	"css/css-mixins/mixins/mixin-invalidation.tentative.html": [
+		"invalidation of @mixin from different stylesheet",
+		"invalidation of @mixin from same stylesheet",
+		"invalidation on adding @apply rule"
+	],
+	"css/css-mixins/mixins/mixin-layers.html": [
+		"Mixins in stronger layer wins",
+		"Mixins in stronger layer wins (source order matching layer order)",
+		"Mixins work inside layers",
+		"Mixins work inside layers (anonymous)"
+	],
+	"css/css-mixins/mixins/mixin-locals.html": [
+		"!important invalidates a mixin local declaration",
+		"An invalid !important local does not define the variable",
+		"Basic local support",
+		"Locals after @result are seen",
+		"Locals resolve against each other",
+		"Locals resolve against parameters",
+		"Mixin is not cached if locals are different",
+		"Parameters do not resolve against locals"
+	],
+	"css/css-mixins/mixins/mixin-media-query-invalidation-2.html": [
+		"CSS Mixins: Invalidates on negative media query becoming positive"
+	],
+	"css/css-mixins/mixins/mixin-media-query-invalidation.html": [
+		"CSS Mixins: Media Queries and invalidation"
+	],
+	"css/css-mixins/mixins/mixin-parameters.html": [
+		"Basic mixin parameter passing",
+		"Defaults in mixin parameters",
+		"Fallback is ignored if argument is given",
+		"Fallback is used with no parameter and no default",
+		"Mixin argument parsing with arguments wrapped in {}",
+		"Mixin arguments are resolved at call site, not at use",
+		"Mixins can be called multiple times with different parameters",
+		"Mixins with invalid parameter lists are ignored",
+		"Too few parameters and no default ignores mixin",
+		"var() can access parameters from outer mixins",
+		"var() can be accessed from attributes",
+		"var() refuses illegal syntax parameters, but does not fail entire mixin",
+		"var() resolves typed parameters",
+		"var() supports default parameters",
+		"var() typed default parameters are resolved against the element",
+		"var() works inside if, in condition and false branch",
+		"var() works inside if, in condition and true branch"
+	],
+	"css/css-mixins/mixins/mixin-parsing.html": [
+		"@container is valid in @mixin",
+		"@layer (anonymous) is invalid in @mixin",
+		"@layer (anonymous) within @result is valid in @mixin",
+		"@layer (block) is invalid in @mixin",
+		"@layer (block) within @result is valid in @mixin",
+		"@layer (statement) is invalid in @mixin",
+		"@layer (statement) within @result is valid in @mixin",
+		"@layer is dropped within @container",
+		"@layer is dropped within @media",
+		"@layer is dropped within @result (block)",
+		"@layer is dropped within @result (statement)",
+		"@layer is dropped within @scope",
+		"@layer is dropped within @supports",
+		"@layer is dropped within a body-level @container",
+		"@layer is dropped within a body-level @media",
+		"@layer is dropped within a body-level @supports",
+		"@layer is dropped within a nested style rule",
+		"@media is valid in @mixin",
+		"@mixin and @keyframes are valid within @container",
+		"@mixin and @keyframes are valid within @layer",
+		"@mixin and @keyframes are valid within @media",
+		"@mixin and @keyframes are valid within @navigation",
+		"@mixin and @keyframes are valid within @supports",
+		"@scope (implicit) is valid in @mixin",
+		"@scope is valid in @mixin",
+		"@starting-style is valid in @mixin",
+		"@supports is valid in @mixin",
+		"style rule (relative) is valid in @mixin",
+		"style rule is valid in @mixin"
+	],
+	"css/css-mixins/mixins/mixin-shadow-dom.html": [
+		"WPT harness completion"
+	],
+	"css/css-mixins/mixins/mixin-shared-across-documents.html": [
+		"A shared stylesheet's @apply resolves to each document's own mixin"
+	],
+	"css/css-mixins/mixins/mixin-shared-sheet-no-mixins-in-scope.html": [
+		"A scope with no mixins does not affect @apply in a scope that declares the mixin",
+		"An applied mixin does not affect @apply in a scope that has no mixins"
+	],
+	"css/css-mixins/private/private-cssom-insert-rule.tentative.html": [
+		"@private can be inserted into a style rule"
+	],
+	"css/css-mixins/private/private-cssom-serialization.tentative.html": [
+		"!important declaration is omitted",
+		"A typed variable without a value is omitted",
+		"A variable without a value is omitted",
+		"An all-invalid block serializes as an empty rule",
+		"Empty @private rule",
+		"Escaped custom-ident type",
+		"Escaped variable name",
+		"Invalid declarations are omitted",
+		"Multi-component type",
+		"Multiple variables",
+		"Repeated variable name",
+		"Single-component type() is unwrapped",
+		"Structured default value",
+		"Trailing whitespace is omitted",
+		"Typed variable with a default",
+		"Untyped variable with a default"
+	],
+	"css/css-mixins/private/private-shared-stylesheet.tentative.html": [
+		"Shared stylesheets and detached rules preserve authored private names"
+	],
 	"css/css-multicol/parsing/column-pseudo-computed.html": [
 		"::column font-size applied",
 		"::column scroll-snap-align",
@@ -2468,9 +2696,6 @@
 		"<color> values are computed correctly [currentcolor]",
 		"<color> values are computed correctly [light-dark(currentcolor, red)]",
 		"<color> values are computed correctly [light-dark(lime, red)]"
-	],
-	"css/css-properties-values-api/registered-property-ident-function.html": [
-		"The ident() function is resolved in a registered custom property"
 	],
 	"css/css-properties-values-api/registered-property-initial.html": [
 		"Initial value for <url> correctly computed [url(a)]",
@@ -5855,50 +6080,6 @@
 		"hypot(0% + 772.333px) should be used-value-equivalent to calc(0% + 772.333px)",
 		"hypot(0% + 772.35px) should be used-value-equivalent to calc(0% + 772.35px)"
 	],
-	"css/css-values/ident-function-computed.html": [
-		"Property view-transition-name value 'ident(\"--prop\" calc(1 + 2))'",
-		"Property view-transition-name value 'ident(\"my\" \"ident\")'",
-		"Property view-transition-name value 'ident(\"my\" ident)'",
-		"Property view-transition-name value 'ident(\"myident\" 3)'",
-		"Property view-transition-name value 'ident(\"myident\" 42)'",
-		"Property view-transition-name value 'ident(\"myident\")'",
-		"Property view-transition-name value 'ident(-- myident)'",
-		"Property view-transition-name value 'ident(3 \"myident\")'",
-		"Property view-transition-name value 'ident(5px)'",
-		"Property view-transition-name value 'ident(my \"ident\")'",
-		"Property view-transition-name value 'ident(my 3 3 3 3 ident)'",
-		"Property view-transition-name value 'ident(my ident)'",
-		"Property view-transition-name value 'ident(myident)'",
-		"Property view-transition-name value 'ident(rgb(1, 2, 3))'"
-	],
-	"css/css-values/ident-function-parsing.html": [
-		"e.style['view-transition-name'] = \"ident( myident)\" should set the property value",
-		"e.style['view-transition-name'] = \"ident(-- myident)\" should set the property value",
-		"e.style['view-transition-name'] = \"ident(3 \\\"myident\\\")\" should set the property value",
-		"e.style['view-transition-name'] = \"ident(5px)\" should set the property value",
-		"e.style['view-transition-name'] = \"ident(\\\"my\\\" \\\"ident\\\")\" should set the property value",
-		"e.style['view-transition-name'] = \"ident(\\\"my\\\" ident)\" should set the property value",
-		"e.style['view-transition-name'] = \"ident(\\\"myident\\\" 3)\" should set the property value",
-		"e.style['view-transition-name'] = \"ident(\\\"myident\\\" 42)\" should set the property value",
-		"e.style['view-transition-name'] = \"ident(\\\"myident\\\")\" should set the property value",
-		"e.style['view-transition-name'] = \"ident(my 3 3 3 3 ident)\" should set the property value",
-		"e.style['view-transition-name'] = \"ident(my \\\"ident\\\")\" should set the property value",
-		"e.style['view-transition-name'] = \"ident(my ident)\" should set the property value",
-		"e.style['view-transition-name'] = \"ident(myident )\" should set the property value",
-		"e.style['view-transition-name'] = \"ident(myident)\" should set the property value",
-		"e.style['view-transition-name'] = \"ident(rgb(1, 2, 3))\" should set the property value"
-	],
-	"css/css-values/ident-function-substitution.html": [
-		"a math function over sibling-index() in the ident() argument",
-		"an argument that is not <ident-arg>+ makes ident() invalid at computed-value time",
-		"an ident() with no attr() involved does not taint the property it names",
-		"attr() in the ident() argument",
-		"ident() building the var() name argument from an attribute",
-		"ident() in the ident() argument",
-		"ident() substituting a value the property does not accept",
-		"sibling-index() in the ident() argument",
-		"var() in the ident() argument"
-	],
 	"css/css-values/if-conditionals.html": [
 		"CSS Values and Units Test: CSS inline if() function 1",
 		"CSS Values and Units Test: CSS inline if() function 114",
@@ -6232,11 +6413,9 @@
 		"Property font-palette value 'palette-mix(in lch, --blue random(90%, 10%), --yellow 10%)'",
 		"Property math-depth value 'add(random(30, 10))'",
 		"Property translate value 'random(fixed random(-2, -1), 10%, 100%)'",
-		"Property view-transition-name value 'ident(\"myident\" random(30, 10))'",
 		"Property width value 'random(fixed random(1, 2), 10px, 100px)'",
 		"Shared by property 'color' with values 'color-mix(in srgb, rgb(from blue random(10, 30) random(g, g + 30) random(b, b)), rgb(random(10, 90) 0 0))', 'color-mix(in srgb, rgb(from blue random(property-index-scoped, 10, 30) random(property-index-scoped, g, g + 30) random(property-index-scoped, b, b)), rgb(random(property-index-scoped, 10, 90) 0 0))'",
-		"Shared by property 'color' with values 'light-dark(rgb(random(10, 30) random(10, 60) random(10, 90)),  rgb(random(30, 10) random(60, 10) random(90, 10)))', 'light-dark(rgb(random(property-index-scoped, 10, 30) random(property-index-scoped, 10, 60) random(property-index-scoped, 10, 90)),\n                                           rgb(random(property-index-scoped, 30, 10) random(property-index-scoped, 60, 10) random(property-index-scoped, 90, 10)))'",
-		"Shared by property 'view-transition-name' with values 'ident(\"myident\" random(1, 300000))', 'ident(\"myident\" random(property-index-scoped, 1, 300000))'"
+		"Shared by property 'color' with values 'light-dark(rgb(random(10, 30) random(10, 60) random(10, 90)),  rgb(random(30, 10) random(60, 10) random(90, 10)))', 'light-dark(rgb(random(property-index-scoped, 10, 30) random(property-index-scoped, 10, 60) random(property-index-scoped, 10, 90)),\n                                           rgb(random(property-index-scoped, 30, 10) random(property-index-scoped, 60, 10) random(property-index-scoped, 90, 10)))'"
 	],
 	"css/css-values/random-in-animations.tentative.html": [
 		"CSS Animations: property <--number> from [100] to [random(300, 100)] at (0) should be [100]",
@@ -6271,71 +6450,6 @@
 		"Web Animations: property <font-weight> from [100] to [random(300, 100)] at (0.5) should be [200]",
 		"Web Animations: property <font-weight> from [100] to [random(300, 100)] at (1) should be [300]",
 		"Web Animations: property <font-weight> from [100] to [random(300, 100)] at (1.5) should be [400]"
-	],
-	"css/css-values/random-in-custom-function.tentative.html": [
-		"random(e-s) in typed arg and set in body, same function at different indexes",
-		"random(e-s) in typed arg and set in body, same function in different properties",
-		"random(e-s) in typed arg and set in body, same function on different elements",
-		"random(e-s) in typed arg defaults, same function at different indexes",
-		"random(e-s) in typed arg defaults, same function in different properties",
-		"random(e-s) in typed arg defaults, same function on different elements",
-		"random(e-s) in typed result, different functions at different indexes",
-		"random(e-s) in typed result, different functions in different properties",
-		"random(e-s) in typed result, different functions on different elements",
-		"random(e-s) in typed result, same function at different indexes",
-		"random(e-s) in typed result, same function in different properties",
-		"random(e-s) in typed result, same function on different elements",
-		"random(e-s) in untyped arg defaults, same function at different indexes",
-		"random(e-s) in untyped arg defaults, same function in different properties",
-		"random(e-s) in untyped arg defaults, same function on different elements",
-		"random(e-s) in untyped result, different functions at different indexes",
-		"random(e-s) in untyped result, different functions in different properties",
-		"random(e-s) in untyped result, different functions on different elements",
-		"random(e-s) in untyped result, same function at different indexes",
-		"random(e-s) in untyped result, same function in different properties",
-		"random(e-s) in untyped result, same function on different elements",
-		"random(p-i-s) in multiple untyped locals, substituted into untyped result",
-		"random(p-i-s) in typed arg and set in body, different function at different indexes",
-		"random(p-i-s) in typed arg and set in body, different function in different properties",
-		"random(p-i-s) in typed arg and set in body, different function on different elements",
-		"random(p-i-s) in typed arg and set in body, same function at different indexes",
-		"random(p-i-s) in typed arg and set in body, same function in different properties",
-		"random(p-i-s) in typed arg and set in body, same function on different elements",
-		"random(p-i-s) in typed arg default, different function at different indexes",
-		"random(p-i-s) in typed arg default, different function in different properties",
-		"random(p-i-s) in typed arg default, different function on different elements",
-		"random(p-i-s) in typed arg default, same function at different indexes",
-		"random(p-i-s) in typed arg default, same function in different properties",
-		"random(p-i-s) in typed arg default, same function on different elements",
-		"random(p-i-s) in typed result, different function at different indexes",
-		"random(p-i-s) in typed result, different function in different properties",
-		"random(p-i-s) in typed result, different function on different elements",
-		"random(p-i-s) in typed result, same function at different indexes",
-		"random(p-i-s) in typed result, same function in different properties",
-		"random(p-i-s) in typed result, same function on different elements",
-		"random(p-i-s) in untyped local, different functions at different indexes",
-		"random(p-i-s) in untyped local, different functions in different properties",
-		"random(p-i-s) in untyped local, different functions on different elements",
-		"random(p-i-s) in untyped local, same function at different indexes",
-		"random(p-i-s) in untyped local, same function in different properties",
-		"random(p-i-s) in untyped local, same function on different elements",
-		"random(p-i-s) in untyped local, substituted multiple times into typed result",
-		"random(p-i-s) in untyped result, different functions at different indexes",
-		"random(p-i-s) in untyped result, different functions in different properties",
-		"random(p-i-s) in untyped result, different functions on different elements",
-		"random(p-i-s) in untyped result, same function at different indexes",
-		"random(p-i-s) in untyped result, same function in different properties",
-		"random(p-i-s) in untyped result, same function on different elements",
-		"random(p-i-s) substituted into  typed result, different function at different indexes",
-		"random(p-i-s) substituted into  typed result, different function in different properties",
-		"random(p-i-s) substituted into  typed result, different function on different elements",
-		"random(p-i-s) substituted into  typed result, same function at different indexes",
-		"random(p-i-s) substituted into  typed result, same function in different properties",
-		"random(p-i-s) substituted into typed result, same function on different elements",
-		"random(p-s) in multiple untyped locals, substituted into untyped result",
-		"random(p-s) in typed arg defaults, substituted into untyped result",
-		"random(p-s) in untyped arg defaults, substituted into typed result",
-		"random(p-s) in untyped local, substituted multiple times into typed result"
 	],
 	"css/css-values/random-in-descriptors.tentative.html": [
 		"element-scoped random() should not be allowed in @font-face font-stretch descriptor",
@@ -6663,10 +6777,6 @@
 	],
 	"css/css-variables/test_variable_legal_values.html": [
 		"WPT harness completion"
-	],
-	"css/css-variables/var-ident-function.html": [
-		"Referencing a custom property with ident()",
-		"ident() is substituted on custom properties"
 	],
 	"css/css-variables/var-parsing.html": [
 		"e.style['width'] = \"var(--x {--y})\" should not set the property value",
