@@ -19,6 +19,7 @@ import { State, Tree } from '../../src/tree-source.ts';
 import { addListener, dispatch, removeListener } from './events.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { Layout } from './layout.ts';
 import { PreferenceManager } from './preferences.ts';
 
 // ---- Style sheet loading ----
@@ -397,6 +398,10 @@ export class Node extends EventTargetBase {
 
 	/** @internal HTML's focus fixup, before this node is removed: the focused element in it loses focus, no events. */
 	_unfocusRemoved(): void {
+		// Leaving the document also takes a modal dialog or an open popover out of the top layer.
+		if (this instanceof Element)
+			for (const e of [this, ...this._descendants()])
+				if (e instanceof Element && e._topLayer()) e._setState(State.Modal | State.PopoverOpen, false);
 		const focused = this._doc._focused;
 		if (!focused) return;
 		for (let n: Node | null = focused; n; n = n._parentIncl())
@@ -1492,21 +1497,22 @@ export class Element extends Node {
 	}
 
 	getBoundingClientRect(): DOMRectReadOnly {
-		return {
-			x: 0,
-			y: 0,
-			width: 0,
-			height: 0,
-			top: 0,
-			left: 0,
-			right: 0,
-			bottom: 0,
-			toJSON: () => ({}),
-		} as DOMRectReadOnly;
+		const rects = this.getClientRects();
+		if (rects.length === 0) return domRect(0, 0, 0, 0);
+		const left = Math.min(...rects.map((r) => r.left));
+		const top = Math.min(...rects.map((r) => r.top));
+		const right = Math.max(...rects.map((r) => r.right));
+		const bottom = Math.max(...rects.map((r) => r.bottom));
+		return domRect(left, top, right - left, bottom - top);
 	}
 
+	/** The boxes layout.ts's block flow gives the element, in viewport coordinates; none unrendered. */
 	getClientRects(): DOMRectReadOnly[] {
-		return [];
+		if (!this.isConnected || this._unrendered()) return [];
+		const layout = this._doc._layout();
+		return (layout.rects.get(this) ?? []).map((r) =>
+			domRect(r.left, r.top - layout.scrollY, r.width, r.height),
+		);
 	}
 
 	// Without layout, an element's border box is its specified px width or height with px padding and borders, and 0
@@ -1551,8 +1557,14 @@ export class Element extends Node {
 		return edges.reduce((sum, edge) => sum + (px(cs.getPropertyValue(edge)) || 0), base);
 	}
 
-	// No layout, so nothing scrolls.
-	scrollIntoView(): void {}
+	// The document scrolls to bring the element's box to the bottom edge of the viewport, as testdriver's click asks
+	// (block: end); nothing else scrolls.
+	scrollIntoView(): void {
+		const doc = this._doc;
+		const layout = doc._layout();
+		const rect = layout.rects.get(this)?.[0];
+		if (rect) doc._scrollY = Math.max(0, rect.top + rect.height - layout.height);
+	}
 
 	scrollIntoViewIfNeeded(): void {}
 
@@ -1625,35 +1637,92 @@ export class Element extends Node {
 	}
 
 	/**
-	 * @internal Gives or takes the focus state: :focus and :focus-visible (script focus always shows a ring; there is
-	 * no pointer), :focus-within on it and its shadow-including ancestors, :focus on the hosts the focus is inside.
+	 * @internal Gives or takes the focus state: :focus, :focus-visible when `visible`, :focus-within on it and its
+	 * shadow-including ancestors (up to the first top layer element, which ends it), :focus on the hosts the focus is
+	 * inside.
 	 */
-	_focusBits(on: boolean): void {
-		this._setState(State.Focus | State.FocusVisible | State.FocusWithin, on);
+	_focusBits(on: boolean, visible = true): void {
+		this._setState(State.Focus | State.FocusWithin, on);
+		this._setState(State.FocusVisible, on && visible);
 		let crossed = false;
+		let inner: Element = this;
 		for (let p = this._parentIncl(); p; p = p._parentIncl()) {
+			// A top layer element is rendered outside its ancestors: they don't contain the focus.
+			if (inner._topLayer()) break;
 			if (p instanceof ShadowRoot) crossed = true;
 			else if (p instanceof Element) {
 				p._setState(crossed ? State.FocusWithin | State.Focus : State.FocusWithin, on);
 				crossed = false;
+				inner = p;
 			}
 		}
 	}
 
+	/** @internal Sets or clears a user-action bit on the element and its shadow-including ancestors, up to a top layer element. */
+	_setChain(bit: number, on: boolean): void {
+		for (let n: Node | null = this; n; n = n._parentIncl()) {
+			if (!(n instanceof Element)) continue;
+			n._setState(bit, on);
+			if (n._topLayer()) break;
+		}
+	}
+
+	/** @internal Whether the element is in the top layer: a modal dialog or an open popover. */
+	_topLayer(): boolean {
+		return (this._doc._x.nodeState(this._id) & (State.Modal | State.PopoverOpen)) !== 0;
+	}
+
+	/** @internal Whether the element takes keyboard text input, which :focus-visible always matches (HTML §6.6.4). */
+	_textEditable(): boolean {
+		if (this.namespaceURI !== HTML_NS) return false;
+		if (this.localName === 'textarea') return true;
+		if (this.localName === 'input') {
+			const type = (this.getAttribute('type') ?? 'text').toLowerCase();
+			return ![
+				'button',
+				'checkbox',
+				'color',
+				'file',
+				'hidden',
+				'image',
+				'radio',
+				'range',
+				'reset',
+				'submit',
+			].includes(type);
+		}
+		const editable = this.closest('[contenteditable]');
+		return editable !== null && editable.getAttribute('contenteditable')?.toLowerCase() !== 'false';
+	}
+
 	focus(): void {
+		this._focusWith('script');
+	}
+
+	/**
+	 * @internal Focuses the element for a reason. Script focus shows the ring unless the last focus came from a
+	 * pointing device; a pointer or keyboard focus shows it as the Selectors 4 heuristics say: a keyboard always, a
+	 * pointer only on a control that takes text.
+	 */
+	_focusWith(how: 'script' | 'pointer' | 'keyboard'): void {
 		// A host that delegates focus passes it to the first focusable element of its shadow tree.
 		if (this._shadow?.delegatesFocus) {
 			const inner = this._shadow._descendants().find((e) => e._focusable());
-			if (inner) inner.focus();
+			if (inner) inner._focusWith(how);
 			return;
 		}
 		if (!this._focusable()) return;
 		const doc = this._doc;
 		const old = doc._focused;
 		if (old === this) return;
+		if (how === 'pointer') doc._focusType = 'pointer';
+		else if (how === 'keyboard') doc._focusType = 'keyboard';
+		const visible = this._textEditable() || doc._focusType !== 'pointer';
 		if (old) old._unfocus(this);
+		// The blur and focusout listeners may have moved the focus or removed the element.
+		if (doc._focused !== null || !this._focusable()) return;
 		doc._focused = this;
-		this._focusBits(true);
+		this._focusBits(true, visible);
 		this.dispatchEvent(new FocusEvent('focus', { relatedTarget: old }));
 		this.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: old }));
 	}
@@ -1800,6 +1869,69 @@ export class HTMLElement extends Element {
 
 	click(): void {
 		this.dispatchEvent(new Event('click', { bubbles: true, cancelable: true }));
+	}
+
+	// Popovers (HTML §6.12): the open ones are in the top layer, and :popover-open. No light dismiss or auto
+	// popover stacking.
+	get popover(): string | null {
+		const v = this.getAttribute('popover')?.toLowerCase();
+		if (v === undefined) return null;
+		return v === 'manual' ? 'manual' : 'auto';
+	}
+
+	set popover(v: string | null) {
+		if (v === null) this.removeAttribute('popover');
+		else this.setAttribute('popover', v);
+	}
+
+	showPopover(): void {
+		if (this.popover === null)
+			throw new DOMException('The element has no popover attribute', 'NotSupportedError');
+		if (this.matches(':popover-open')) return;
+		if (!this.isConnected)
+			throw new DOMException('The element is not connected', 'InvalidStateError');
+		const before = new Event('beforetoggle', { cancelable: true });
+		Object.assign(before, { oldState: 'closed', newState: 'open' });
+		if (!this.dispatchEvent(before)) return;
+		this._setState(State.PopoverOpen, true);
+		this._doc._refreshChains();
+		const toggle = new Event('toggle');
+		Object.assign(toggle, { oldState: 'closed', newState: 'open' });
+		this.dispatchEvent(toggle);
+	}
+
+	hidePopover(): void {
+		if (this.popover === null)
+			throw new DOMException('The element has no popover attribute', 'NotSupportedError');
+		if (!this.matches(':popover-open')) return;
+		const before = new Event('beforetoggle');
+		Object.assign(before, { oldState: 'open', newState: 'closed' });
+		this.dispatchEvent(before);
+		this._setState(State.PopoverOpen, false);
+		this._doc._refreshChains();
+		const toggle = new Event('toggle');
+		Object.assign(toggle, { oldState: 'open', newState: 'closed' });
+		this.dispatchEvent(toggle);
+	}
+
+	togglePopover(force?: boolean): boolean {
+		const open = this.matches(':popover-open');
+		if (open && force !== true) this.hidePopover();
+		else if (!open && force !== false) this.showPopover();
+		return this.matches(':popover-open');
+	}
+
+	override _inserted(): void {
+		// Autofocus (HTML §6.6.3): the first connected element with the attribute takes focus when nothing has it.
+		if (this.hasAttribute('autofocus') && this.isConnected) {
+			const doc = this._doc;
+			setTimeout(() => {
+				if (doc._focused === null && this.isConnected && !doc._autofocused) {
+					doc._autofocused = true;
+					this._focusWith('script');
+				}
+			}, 0);
+		}
 	}
 
 	get headingOffset(): number {
@@ -2591,6 +2723,48 @@ export class Document extends Node {
 	_window: Window | null = null;
 	/** @internal The focused element. */
 	_focused: Element | null = null;
+	/** @internal What the last user input that moved or cleared focus was: nothing, a key or a pointer. */
+	_focusType: 'none' | 'keyboard' | 'pointer' = 'none';
+	/** @internal Counts the changes to the tree, its sheets and the viewport: layout.ts's cache is good for one value. */
+	_generation = 0;
+	#layout: { key: string; layout: Layout } | null = null;
+
+	/** @internal The synthetic layout of the document as it is now. */
+	_layout(): Layout {
+		const size = this._viewportSize();
+		const key = `${this._generation}:${this._scrollY}:${size.width}x${size.height}`;
+		if (this.#layout?.key !== key) this.#layout = { key, layout: new Layout(this) };
+		return this.#layout.layout;
+	}
+
+	/** @internal The element the pointer is over, and the one it pressed. */
+	_hovered: Element | null = null;
+	_pressed: Element | null = null;
+
+	/**
+	 * @internal Puts :hover, :active and :focus-within on the right ancestors again, after an element entered or left
+	 * the top layer: they stop at a top layer element (Selectors 4's user action pseudo-classes).
+	 */
+	_refreshChains(): void {
+		const clear = (el: Element | null, bits: number) => {
+			for (let n: Node | null = el; n; n = n._parentIncl()) if (n instanceof Element) n._setState(bits, false);
+		};
+		clear(this._hovered, State.Hover);
+		this._hovered?._setChain(State.Hover, true);
+		clear(this._pressed, State.Active);
+		this._pressed?._setChain(State.Active, true);
+		const focused = this._focused;
+		if (focused) {
+			const visible = (this._x.nodeState(focused._id) & State.FocusVisible) !== 0;
+			clear(focused, State.Focus | State.FocusWithin | State.FocusVisible);
+			focused._focusBits(true, visible);
+		}
+	}
+
+	/** @internal Whether autofocus has focused an element. */
+	_autofocused = false;
+	/** @internal How far scrollIntoView moved the viewport down. */
+	_scrollY = 0;
 	#sheetsDirty = true;
 	#cascadeDirty = true;
 	#sheets: CSSStyleSheet[] = [];
@@ -2612,6 +2786,26 @@ export class Document extends Node {
 		this._engine = engine;
 		this._x = engine.x;
 		this._tree = new Tree(engine.x);
+		// Every tree write changes what layout.ts would find.
+		const tree = this._tree as unknown as Record<string, (...args: unknown[]) => unknown>;
+		for (const write of [
+			'insert',
+			'remove',
+			'setAttribute',
+			'removeAttribute',
+			'setData',
+			'setState',
+			'appendText',
+			'addAttributes',
+			'moveChildren',
+			'createRoot',
+		]) {
+			const original = tree[write]!.bind(tree);
+			tree[write] = (...args) => {
+				this._generation++;
+				return original(...args);
+			};
+		}
 		this._tree.createRoot(false);
 		engine.x.cascadeResetProbe();
 		this._nodes = new Map([[0, this]]);
@@ -2678,6 +2872,12 @@ export class Document extends Node {
 		if (last && (last.width !== size.width || last.height !== size.height)) {
 			this.#frameReported = { width: size.width, height: size.height };
 			this._window?.dispatchEvent(new Event('resize'));
+		}
+		// HTML's focus fixup rule: an element that stopped being focusable (display: none, removed) loses the focus.
+		const focused = this._focused;
+		if (focused && !focused._focusable()) {
+			this._focused = null;
+			focused._focusBits(false);
 		}
 		for (const list of Array.from(this._mediaLists)) list._check();
 		for (const list of this._containerLists) list._check();
@@ -2778,11 +2978,13 @@ export class Document extends Node {
 
 	/** @internal A node was inserted, removed or changed its text. */
 	_mutated(): void {
+		this._generation++;
 		this.#sheetsDirty = true;
 	}
 
 	/** @internal A sheet's rules changed. */
 	_sheetsChanged(): void {
+		this._generation++;
 		this.#cascadeDirty = true;
 	}
 
@@ -3048,6 +3250,14 @@ export class Document extends Node {
 		return this.body;
 	}
 
+	elementsFromPoint(x: number, y: number): Element[] {
+		return this._layout().elementsFromPoint(Number(x), Number(y));
+	}
+
+	elementFromPoint(x: number, y: number): Element | null {
+		return this.elementsFromPoint(x, y)[0] ?? null;
+	}
+
 	get fonts(): { ready: Promise<unknown>; status: string } {
 		return { ready: Promise.resolve(this), status: 'loaded' };
 	}
@@ -3171,6 +3381,20 @@ export class DOMImplementation {
 	hasFeature(): boolean {
 		return true;
 	}
+}
+
+function domRect(x: number, y: number, width: number, height: number): DOMRectReadOnly {
+	return {
+		x,
+		y,
+		width,
+		height,
+		top: y,
+		left: x,
+		right: x + width,
+		bottom: y + height,
+		toJSON: () => ({ x, y, width, height }),
+	} as DOMRectReadOnly;
 }
 
 /** An HTML document with `html`, `head` and `body`. */
@@ -3323,6 +3547,16 @@ const navigators = new WeakMap<Window, object>();
 /** Node's navigator, read before any window's scope can shadow it. */
 const hostNavigator = globalThis.navigator as Navigator | undefined;
 
+let frameIds = 0;
+const frameQueues = new WeakMap<object, { callbacks: Map<number, (t: number) => void>; timer?: unknown }>();
+
+function frameQueue(doc: Document | null | undefined) {
+	const key = doc ?? globalThis;
+	let queue = frameQueues.get(key);
+	if (!queue) frameQueues.set(key, (queue = { callbacks: new Map() }));
+	return queue;
+}
+
 export class Window extends EventTargetBase {
 	declare readonly document: Document;
 
@@ -3402,15 +3636,23 @@ export class Window extends EventTargetBase {
 	requestAnimationFrame(cb: (t: number) => void): number {
 		// Tests call it bare, so `this` may be unset; the latest document is the window's.
 		const doc = (this as Window | undefined)?.document ?? current;
-		return (globalThis.setTimeout as (f: () => void, d: number) => number)(() => {
+		const queue = frameQueue(doc);
+		const id = ++frameIds;
+		queue.callbacks.set(id, cb);
+		// The callbacks asked for before the frame run in it, after the rendering update.
+		queue.timer ??= setTimeout(() => {
+			queue.timer = undefined;
+			const run = [...queue.callbacks.values()];
+			queue.callbacks.clear();
 			// Updating the rendering reports resizes and evaluates media and container query lists first.
 			doc?._updateRendering();
-			cb(performance.now());
+			for (const callback of run) callback(performance.now());
 		}, 16);
+		return id;
 	}
 
 	cancelAnimationFrame(id: number): void {
-		globalThis.clearTimeout(id);
+		frameQueue((this as Window | undefined)?.document ?? current).callbacks.delete(Number(id));
 	}
 
 	scrollTo(): void {}
@@ -3768,6 +4010,7 @@ export class HTMLDialogElement extends HTMLElement {
 			throw new DOMException('The dialog is not connected', 'InvalidStateError');
 		this.setAttribute('open', '');
 		this._setState(State.Modal, true);
+		this._doc._refreshChains();
 	}
 
 	close(result?: string): void {
@@ -3784,6 +4027,7 @@ export class HTMLDialogElement extends HTMLElement {
 		if (!this.open) return;
 		this.removeAttribute('open');
 		this._setState(State.Modal, false);
+		this._doc._refreshChains();
 		if (result !== null) this.returnValue = result;
 		setTimeout(() => this.dispatchEvent(new Event('close')), 0);
 	}
