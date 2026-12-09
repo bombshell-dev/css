@@ -22,6 +22,7 @@ const SUITES = [
 	'css/css-cascade',
 	'css/css-variables',
 	'css/css-color',
+	'css/css-values',
 	'css/cssom',
 ];
 const CSSOM_SUBSET =
