@@ -11,6 +11,7 @@ import type { StoreExports } from '../tree-source.ts';
 
 /** The engine exports the CSSOM uses. Names are the test engine's (engine/probe.zena). */
 export interface EngineExports extends StoreExports {
+	storeSeed(a: number, b: number, c: number, d: number): number;
 	memory: WebAssembly.Memory;
 	region(r: number): number;
 	regionLen(r: number): number;
@@ -147,6 +148,9 @@ export class Engine {
 			.exports as unknown as EngineExports,
 	) {
 		this.x = x;
+		// The per-document seed: it keys the name hash and the document identifier of random()'s cache names.
+		const seed = globalThis.crypto.getRandomValues(new Int32Array(4));
+		x.storeSeed(seed[0]!, seed[1]!, seed[2]!, seed[3]!);
 		this.input(' ');
 		const count = x.probePropCount();
 		this.propNames = Array.from({ length: count }, (_, p) => this.atom(x.probePropName(p)));

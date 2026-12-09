@@ -51,6 +51,7 @@ let C_DISPLAY: i32 = 8;
 let C_WRITING_MODE: i32 = 9;
 let C_TEXT_ORIENTATION: i32 = 10;
 let C_COMBINE: i32 = 11;
+let C_SCALE: i32 = 12;
 
 var cls: FixedArray<i32> = new FixedArray<i32>(0, 0);
 // For a width property of C_BORDER_WIDTH, its style property.
@@ -138,6 +139,7 @@ export function computeInit(): void {
   setCls('flood-opacity', C_OPACITY);
   setCls('stop-opacity', C_OPACITY);
   setCls('shape-image-threshold', C_OPACITY);
+  setCls('scale', C_SCALE);
   pair('border-top-width', 'border-top-style');
   pair('border-right-width', 'border-right-style');
   pair('border-bottom-width', 'border-bottom-style');
@@ -539,6 +541,14 @@ export function zeroWidth(): i32 {
   return mkNum(U_PX, 0, 0.0);
 }
 
+// scale: a percentage is the number it stands for (CSS Transforms 2), so math in it folds before it is compared.
+function scale(p: i32, v: i32): i32 {
+  setPercent(2, 0.0);
+  let r = walk(p, v);
+  setPercent(0, 0.0);
+  return r;
+}
+
 function opacity(v: i32): i32 {
   setPercent(2, 0.0);
   var r = v;
@@ -590,6 +600,7 @@ export function computedValue(p: i32, v: i32): i32 {
   }
   if (c == C_SPACING && kwIs(v, 'normal')) return mkNum(U_PX, 0, 0.0);
   if (c == C_OPACITY) return opacity(v);
+  if (c == C_SCALE) return scale(p, v);
   if (c == C_FONT_STYLE) return fontStyle(p, v);
   if (c == C_DISPLAY) return display(v);
   if (c == C_WRITING_MODE) return writingMode(v);

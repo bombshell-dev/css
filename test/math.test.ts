@@ -75,7 +75,8 @@ describe('specified math', () => {
 describe('computed math', () => {
 	it('resolves relative lengths and keeps percentages', () => {
 		expect(computed('width: calc(10% - 1em + 2px)', 'width')).toBe('calc(10% - 8px)');
-		expect(computed('width: min(20%, max(10%, 15%))', 'width')).toBe('15%');
+		// Percentages may resolve against a negative basis, so they stay uncompared (CSS Values 4 §10.9.1).
+		expect(computed('width: min(20%, max(10%, 15%))', 'width')).toBe('min(20%, max(10%, 15%))');
 	});
 
 	it('censors infinities and NaN', () => {
@@ -91,13 +92,24 @@ describe('computed math', () => {
 	it('keys random() as §9.4 says', () => {
 		const fixed = computed('width: random(fixed 0.5, 0px, 100px, 3px)', 'width');
 		expect(fixed).toBe('51px');
-		const shared = computed(
-			'width: random(--k, 0px, 1000px); height: random(--k, 0px, 1000px)',
-			'width',
+		// One document: the random cache name includes the document, so another one draws its own base.
+		const doc = createHTMLDocument();
+		const win = Window.init(Object.create(Window.prototype) as Window, doc);
+		const style = doc.createElement('style');
+		style.textContent = 'p { width: random(--k, 0px, 1000px); height: random(--k, 0px, 1000px) }';
+		doc.head!.appendChild(style);
+		const p = doc.body!.appendChild(doc.createElement('p'));
+		const cs = win.getComputedStyle(p);
+		expect(cs.getPropertyValue('width')).toBe(cs.getPropertyValue('height'));
+		const other = createHTMLDocument();
+		const otherWin = Window.init(Object.create(Window.prototype) as Window, other);
+		const otherStyle = other.createElement('style');
+		otherStyle.textContent = style.textContent;
+		other.head!.appendChild(otherStyle);
+		const q = other.body!.appendChild(other.createElement('p'));
+		expect(otherWin.getComputedStyle(q).getPropertyValue('width')).not.toBe(
+			cs.getPropertyValue('width'),
 		);
-		expect(
-			computed('width: random(--k, 0px, 1000px); height: random(--k, 0px, 1000px)', 'height'),
-		).toBe(shared);
 		expect(computed('width: random(10%, 100%)', 'width')).toMatch(
 			/^random\(fixed [\d.]+, 10%, 100%\)$/,
 		);
