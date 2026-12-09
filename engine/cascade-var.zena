@@ -35,6 +35,10 @@
 //   custom properties: `--x` that it isn't the initial value, `--x: value` that the computed values are the same
 //   (registered: both computed against the syntax; otherwise the text with whitespace collapsed); initial, inherit
 //   and unset name those values; anything else is false.
+// - --name(arguments) (CSS Functions and Mixins §3): the custom function the name refers to (a tree-scoped reference,
+//   engine/cascade-function.zena), evaluated as described under "Custom functions" below.
+// - ident(args) (CSS Values 5 §6.1): the argument, substituted, as <ident-arg>+: strings, idents and integers (math
+//   functions included), concatenated and serialized as one identifier.
 // A result that is one CSS-wide keyword acts as that keyword (revert and revert-layer roll the cascade back).
 // Where two pieces meet and could tokenize as one, `/**/` goes between them (CSS Syntax 3 §9's serialization pairs).
 //
@@ -45,13 +49,16 @@
 // Text is scanned byte by byte (comments, strings, escapes and unquoted url() are skipped whole), so substitution
 // doesn't use the token buffer, and nested computations can run in the middle of one. Outputs go to R_CSCR; each
 // computed custom property's text is kept in R_CMEMO.
-import { getU8, setU8, getI32 } from './mem.zena';
+import { getU8, setU8, getI32, divU } from './mem.zena';
 import { regBase, regLen, regClear, regPush, regTruncate } from './region.zena';
 import { R_VAL, R_CREC, R_CSCR, R_CMEMO, R_NSTR, R_COND, R_SEL, R_ASTR, IN_BASE, ENV, ENV_SIZE, K3_TRUE } from './layout.zena';
 import { memMove } from './mem.zena';
 import { atom, atomFind, atomCount, atomAddr, atomLen } from './atoms.zena';
-import { fillTokens, tokKind, tokStart, tokEnd } from './tokens.zena';
-import { K_NUMBER, K_WHITESPACE, K_EOF } from './tokenizer.zena';
+import { fillTokens, tokKind, tokFlags, tokStart, tokEnd, tokValAddr, tokValLen } from './tokens.zena';
+import {
+  K_NUMBER, K_WHITESPACE, K_EOF, K_STRING, K_IDENT, K_FUNCTION, K_LPAREN, K_RPAREN, K_LBRACKET, K_RBRACKET, K_LBRACE,
+  K_RBRACE, F_NUMBER,
+} from './tokenizer.zena';
 import { P_CUSTOM, W_INITIAL, W_INHERIT, W_UNSET, W_REVERT, W_REVERT_LAYER, W_REVERT_RULE } from './values.zena';
 import {
   V_WIDE, V_UNPARSED, T_NUMBER, T_LENGTH, valKind, valSub, valWord, valMark, valReset, wordIndex,
@@ -61,12 +68,19 @@ import { attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLe
 import { recCustomFind, recCustomValue, recCustomCount, recCustomName, recBody } from './cascade-record.zena';
 import { listCount, listEntry, listKey, listOrigin, listRule, KEY_INLINE } from './cascade-order.zena';
 import { cdProp, cdValue, cdName, ensureInput } from './cascade-expand.zena';
-import { O_UA } from './cascade-sheets.zena';
+import { O_UA, entryTree } from './cascade-sheets.zena';
 import {
   regOf, regInherits, regUniversal, regSortedCount, regSorted, regName, computeRegistered, computeInitial,
-  CR_CYCLE, propertyGuard, matchedUrl, syntaxMatch, numericValue, numType, numValue, conditionBegin,
+  CR_CYCLE, propertyGuard, matchedUrl, syntaxMatch, numericValue, numType, numValue, conditionBegin, computeTyped,
 } from './cascade-property.zena';
+import {
+  fnField, fnParam, fnItem, FN_NAME, FN_RETURN, FN_PARAMS, FN_ITEMS, FP_NAME, FP_TYPE, FP_DEFAULT, FI_NAME, FI_VALUE,
+  FI_COND,
+} from './flatten-function.zena';
+import { condKind, condRecord, condParent, FCK_MEDIA } from './flatten.zena';
+import { functionLookup, fnFound, fnFoundScope, referenceTree, functionContainerHolds } from './cascade-function.zena';
 import { compileMediaQueryList, evalMedia, evalSupports } from './conditions.zena';
+import { setRandomNode } from './values-math-simplify.zena';
 
 // The element being computed and its parent's record (-1 for none).
 var curEl: i32 = -1;
@@ -136,6 +150,56 @@ var rangeKind: i32 = 0;
 var mediaRead: boolean = false;
 var envSeen: FixedArray<i32> = new FixedArray<i32>(ENV_SIZE >> 2, 0);
 
+// The tree scope of the text being substituted, where <dashed-function> names resolve: a root node, or negative for
+// the element's own tree.
+var refTree: i32 = -1;
+// The custom property (or local) whose value is being substituted, -1 for a property or the result.
+var callName: i32 = -1;
+// The custom function calls the element made.
+var calls: i32 = 0;
+
+// Frames: the function record, its tree scope, the calling context's property (excluded from what the frame
+// inherits), its locals [frFirst, frFirst + frCount), and its phase (1 parameters, 2 body).
+var frFn: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var frTree: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var frExclude: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var frFirst: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var frCount: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var frPhase: FixedArray<i32> = new FixedArray<i32>(8, 0);
+// The call's number among the element's calls.
+var frSerial: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var nf: i32 = 0;
+// The frame whose locals var() reads, -1 for the element.
+var cf: i32 = -1;
+
+// Locals: name atom (-1 the result), type (a syntax string atom, -1 universal), what declares it (region, offset,
+// length; -1 length for none; whether it is substituted in the frame; a CSS-wide keyword W_*, else -1), a parameter's
+// default (atom, -1 for none) and value from the first phase (for initial; -1 length: guaranteed-invalid), and its
+// computed value once known.
+var lAtom: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var lType: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var lSReg: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var lSOff: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var lSLen: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var lSub: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var lWide: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var lDef: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var lIReg: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var lIOff: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var lILen: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var lDone: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var lVReg: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var lVOff: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var lVLen: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var nl: i32 = 0;
+
+// Guarded contexts beyond custom property slots and attributes: a local, and a function.
+let CTX_LOCAL: i32 = 0x20000000;
+let CTX_FUNCTION: i32 = 0x40000000;
+
+// Where ident()'s text starts in R_CSCR (identArgs).
+var argsEnd: i32 = 0;
+
 function grown(a: FixedArray<i32>, n: i32): FixedArray<i32> {
   if (n < a.length) return a;
   var size = a.length * 2;
@@ -160,6 +224,12 @@ export function customsBegin(el: i32, parent: i32): void {
   ntk = 0;
   guard = 0;
   cycHit = false;
+  cf = -1;
+  nf = 0;
+  nl = 0;
+  refTree = -1;
+  callName = -1;
+  calls = 0;
   propertyGuard(0, false);
   regClear(R_CSCR);
   regClear(R_CMEMO);
@@ -217,6 +287,11 @@ function declared(a: i32): i32 {
 
 // Sets v* to the parent's computed value of custom property a; a registered one's initial value without one.
 function inherited(a: i32): void {
+  if (cf >= 0) {
+    // Inside a custom function, the hypothetical element's parent is its calling context.
+    outerValue(cf, a);
+    return;
+  }
   let i = recCustomFind(parentRec, a);
   if (i < 0) {
     let r = regOf(a);
@@ -274,6 +349,10 @@ export function customValue(a: i32): void {
     vLen = rdWord(R_CREC, off + 4);
     return;
   }
+  if (cf >= 0) {
+    frameValue(cf, a);
+    return;
+  }
   let s = declared(a);
   if (s < 0) {
     defaultValue(a);
@@ -290,8 +369,13 @@ export function customValue(a: i32): void {
   let savedFloor = floor;
   let savedPending = pending;
   let savedHit = cycHit;
+  let savedTree = refTree;
+  let savedName = callName;
   cycHit = false;
+  callName = sAtom[s];
   computeCustom(s);
+  refTree = savedTree;
+  callName = savedName;
   floor = savedFloor;
   pending = savedPending;
   if (cycHit) sCyc[s] = guard;
@@ -351,6 +435,7 @@ function computeCustom(s: i32): void {
       } else {
         let len = valWord(v, 1);
         let start = regLen(R_CSCR);
+        refTree = entryTree(e);
         if (!hasFunctions(R_VAL, v + 8, v + 8 + len)) {
           if (r < 0 || regUniversal(r)) {
             vReg = R_VAL;
@@ -634,8 +719,12 @@ function urlFunction(a: i32, b: i32): boolean {
 // count, or -1 when the result is invalid. wideResult says whether it is one CSS-wide keyword (W_*), else -1.
 export var wideResult: i32 = -1;
 
-export function substituteToInput(off: i32, n: i32): i32 {
+// tree: the declaration's tree scope (engine/cascade-sheets.zena's entryTree), where its <dashed-function> names
+// resolve.
+export function substituteToInput(off: i32, n: i32, tree: i32): i32 {
   conditionBegin();
+  refTree = tree;
+  callName = -1;
   let start = regLen(R_CSCR);
   floor = start;
   pending = false;
@@ -880,15 +969,20 @@ function hasFunctions(reg: i32, from: i32, to: i32): boolean {
   return false;
 }
 
-// Substitution functions: F_VAR, F_ENV, F_ATTR, F_INHERIT, F_IF; 0 none.
+// Substitution functions: F_VAR, F_ENV, F_ATTR, F_INHERIT, F_IF, F_RANDOM_ITEM, F_DASHED (a <dashed-function>),
+// F_IDENT; 0 none.
 let F_VAR: i32 = 1;
 let F_ENV: i32 = 2;
 let F_ATTR: i32 = 3;
 let F_INHERIT: i32 = 4;
 let F_IF: i32 = 5;
 let F_RANDOM_ITEM: i32 = 6;
+let F_DASHED: i32 = 7;
+let F_IDENT: i32 = 8;
 
 function asf(reg: i32, a: i32, b: i32): i32 {
+  if (b - a >= 3 && byte(reg, a) == 45 && byte(reg, a + 1) == 45) return F_DASHED;
+  if (spells(reg, a, b, 'ident')) return F_IDENT;
   if (spells(reg, a, b, 'var')) return F_VAR;
   if (spells(reg, a, b, 'env')) return F_ENV;
   if (spells(reg, a, b, 'attr')) return F_ATTR;
@@ -1095,23 +1189,7 @@ function outMoved(from: i32, to: i32): void {
 // Substitutes bytes [from, to) of reg onto the output. ctx is the guarded context being computed (a custom property
 // slot, or -2 - i for the element's attribute i), or -1. Returns -1 when the result is the guaranteed-invalid value.
 function subst(reg: i32, from: i32, to: i32, ctx: i32): i32 {
-  if (ctx != -1) {
-    var at = 0;
-    while (at < ng && gSlot[at] != ctx) at = at + 1;
-    if (at < ng) {
-      events = events + 1;
-      while (at < ng) {
-        gCyc[at] = 1;
-        at = at + 1;
-      }
-      return -1;
-    }
-    gSlot = grown(gSlot, ng);
-    gCyc = grown(gCyc, ng);
-    gSlot[ng] = ctx;
-    gCyc[ng] = 0;
-    ng = ng + 1;
-  }
+  if (ctx != -1 && !guardPush(ctx)) return -1;
   var invalid = false;
   let savedDead = dead;
   dead = false;
@@ -1132,7 +1210,13 @@ function subst(reg: i32, from: i32, to: i32, ctx: i32): i32 {
         if (f > 0) {
           outRunNear(reg, run, i, pending, true);
           let close = closeOf(reg, j + 1, to);
-          if (replace(f, reg, j + 1, close) < 0) {
+          var r = 0;
+          if (f == F_DASHED) {
+            r = dashedCall(reg, i, j, j + 1, close);
+          } else {
+            r = replace(f, reg, j + 1, close);
+          }
+          if (r < 0) {
             invalid = true;
             dead = true;
           }
@@ -1160,12 +1244,36 @@ function subst(reg: i32, from: i32, to: i32, ctx: i32): i32 {
   }
   outRunNear(reg, run, to, pending, false);
   dead = savedDead;
-  if (ctx != -1) {
-    ng = ng - 1;
-    if (gCyc[ng] != 0) return -1;
-  }
+  if (ctx != -1 && guardPop()) return -1;
   if (invalid) return -1;
   return 0;
+}
+
+// Guards context ctx (CSS Values 5 Appendix A). False when it is already guarded: every context from it to the
+// innermost is then cyclic.
+function guardPush(ctx: i32): boolean {
+  var at = 0;
+  while (at < ng && gSlot[at] != ctx) at = at + 1;
+  if (at < ng) {
+    events = events + 1;
+    while (at < ng) {
+      gCyc[at] = 1;
+      at = at + 1;
+    }
+    return false;
+  }
+  gSlot = grown(gSlot, ng);
+  gCyc = grown(gCyc, ng);
+  gSlot[ng] = ctx;
+  gCyc[ng] = 0;
+  ng = ng + 1;
+  return true;
+}
+
+// Unguards the innermost context; returns whether it was found cyclic.
+function guardPop(): boolean {
+  ng = ng - 1;
+  return gCyc[ng] != 0;
 }
 
 // Substitutes bytes [a, b) of reg as a separate output appended at the end of R_CSCR. Returns where it starts, or -1
@@ -1203,6 +1311,7 @@ function commaOf(reg: i32, a: i32, b: i32): i32 {
 // Substitutes function f with arguments [a, b) of reg. Returns -1 for the guaranteed-invalid value.
 function replace(f: i32, reg: i32, a: i32, b: i32): i32 {
   if (f == F_IF) return ifFunction(reg, a, b);
+  if (f == F_IDENT) return identFunction(reg, a, b);
   if (f == F_RANDOM_ITEM) return randomItem(reg, a, b);
   let comma = commaOf(reg, a, b);
   var firstEnd = b;
@@ -1281,6 +1390,644 @@ function fallback(reg: i32, a: i32, b: i32): i32 {
   let r = subst(reg, a, b, -1);
   pending = true;
   return r;
+}
+
+// ---- Custom functions ----
+//
+// A <dashed-function> (CSS Functions and Mixins §3) looks its name up from the tree of the text being substituted
+// (refTree), substitutes its arguments in the caller's context, then evaluates the function (§3.1) as a frame: a
+// "hypothetical element", a child of the calling context, whose custom properties are the function's locals. The
+// function itself is a guarded context, so a function reached again through its own evaluation is cyclic.
+//
+// Evaluation has two phases. The first resolves each parameter to first-valid(argument, default): the argument when
+// there is one and it is valid (with a type: parses against it), else the default, substituted in the frame (so it
+// can read other parameters), else the guaranteed-invalid value. The second takes the parameters' values and the body
+// declarations whose conditions hold (@media against the environment, @container against the calling context's root
+// element), the last one for a name winning, and computes every local, then the result. A local or parameter is a
+// guarded context; one with a type computes against it. On a local, initial is the parameter's value from the first
+// phase (the guaranteed-invalid value for any other local), inherit is the calling context's value, and the other
+// CSS-wide keywords are the guaranteed-invalid value; on the result they are left as they are, unless the function has
+// a return type, which no keyword matches. A value invalid at computed-value time is the guaranteed-invalid value.
+//
+// var() in a frame reads its locals, then the calling context's custom properties: the outer frame's, then the
+// element's. The calling context's own property (the one whose value called the function) reads as the
+// guaranteed-invalid value there. random() in a typed local or result keys on the function's name and the
+// descriptor's.
+
+function newLocal(name: i32, syntax: i32): i32 {
+  let l = nl;
+  lAtom = grown(lAtom, l);
+  lType = grown(lType, l);
+  lSReg = grown(lSReg, l);
+  lSOff = grown(lSOff, l);
+  lSLen = grown(lSLen, l);
+  lSub = grown(lSub, l);
+  lWide = grown(lWide, l);
+  lDef = grown(lDef, l);
+  lIReg = grown(lIReg, l);
+  lIOff = grown(lIOff, l);
+  lILen = grown(lILen, l);
+  lDone = grown(lDone, l);
+  lVReg = grown(lVReg, l);
+  lVOff = grown(lVOff, l);
+  lVLen = grown(lVLen, l);
+  lAtom[l] = name;
+  lType[l] = syntax;
+  lSLen[l] = -1;
+  lSub[l] = 0;
+  lWide[l] = -1;
+  lDef[l] = -1;
+  lILen[l] = -1;
+  lDone[l] = 0;
+  nl = nl + 1;
+  return l;
+}
+
+function localOf(k: i32, a: i32): i32 {
+  var l = frFirst[k];
+  let end = l + frCount[k];
+  while (l < end) {
+    if (lAtom[l] == a) return l;
+    l = l + 1;
+  }
+  return -1;
+}
+
+// Sets v* to custom property a's value in frame k.
+function frameValue(k: i32, a: i32): void {
+  let l = localOf(k, a);
+  if (l >= 0) {
+    computeLocal(k, l);
+    return;
+  }
+  outerValue(k, a);
+}
+
+// Sets v* to custom property a's value in frame k's calling context: what the frame inherits.
+function outerValue(k: i32, a: i32): void {
+  if (a == frExclude[k]) {
+    vLen = -1;
+    return;
+  }
+  let saved = cf;
+  cf = k - 1;
+  customValue(a);
+  cf = saved;
+}
+
+// Sets v* to local l's computed value in frame k.
+function computeLocal(k: i32, l: i32): void {
+  if (lDone[l] != 0) {
+    vReg = lVReg[l];
+    vOff = lVOff[l];
+    vLen = lVLen[l];
+    return;
+  }
+  let savedCf = cf;
+  let savedTree = refTree;
+  let savedName = callName;
+  let savedFloor = floor;
+  let savedPending = pending;
+  cf = k;
+  refTree = frTree[k];
+  callName = lAtom[l];
+  let before = events;
+  resolveLocal(k, l);
+  cf = savedCf;
+  refTree = savedTree;
+  callName = savedName;
+  floor = savedFloor;
+  pending = savedPending;
+  if (events == before) {
+    lDone[l] = 1;
+    lVReg[l] = vReg;
+    lVOff[l] = vOff;
+    lVLen[l] = vLen;
+  }
+}
+
+function resolveLocal(k: i32, l: i32): void {
+  if (frPhase[k] == 1) {
+    // first-valid(argument, default).
+    if (lSLen[l] >= 0 && tryValue(k, l, lSReg[l], lSOff[l], lSLen[l], false)) return;
+    let d = lDef[l];
+    if (d >= 0) {
+      let base = regBase(R_ASTR);
+      if (tryValue(k, l, R_ASTR, atomAddr(d) - base, atomLen(d), true)) return;
+    }
+    vLen = -1;
+    return;
+  }
+  if (lWide[l] >= 0 && lAtom[l] < 0) {
+    // The result: a CSS-wide keyword is left as it is, and matches no return type.
+    vLen = -1;
+    if (lType[l] >= 0) return;
+    let start = regLen(R_CSCR);
+    wideKeyword(lWide[l]);
+    keep(start);
+    return;
+  }
+  if (lWide[l] >= 0) {
+    keyword(k, l, lWide[l]);
+    return;
+  }
+  if (lSLen[l] < 0 || !tryValue(k, l, lSReg[l], lSOff[l], lSLen[l], lSub[l] != 0)) vLen = -1;
+}
+
+// Resolves local l of frame k from the n bytes at offset off of reg, substituted in the frame when sub (a default
+// value, whose {}-wrapping is dropped, or a body declaration). False when the value isn't valid: it doesn't substitute,
+// or doesn't parse against the local's type. Otherwise sets v*.
+function tryValue(k: i32, l: i32, reg: i32, off: i32, n: i32, sub: boolean): boolean {
+  let start = regLen(R_CSCR);
+  trim(reg, off, off + n);
+  if (sub && frPhase[k] == 1) unwrap(reg);
+  let a = tA;
+  let b = tB;
+  floor = start;
+  pending = false;
+  if (sub) {
+    if (subst(reg, a, b, CTX_LOCAL | l) < 0) {
+      truncate(start);
+      return false;
+    }
+  } else {
+    outRun(reg, a, b);
+  }
+  let end = regLen(R_CSCR);
+  if (lAtom[l] < 0) {
+    // The result: CSS-wide keywords are left as they are, and match no return type.
+    if (lType[l] < 0) {
+      keep(start);
+      return true;
+    }
+    if (wideText(start, end) >= 0) {
+      truncate(start);
+      return false;
+    }
+  } else {
+    let w = wideText(start, end);
+    if (w >= 0) {
+      truncate(start);
+      keyword(k, l, w);
+      return true;
+    }
+  }
+  return typed(k, l, start);
+}
+
+// Keeps output [start, end of R_CSCR) as local l's value, computed against its type when it has one. False when it
+// doesn't parse against it.
+function typed(k: i32, l: i32, start: i32): boolean {
+  if (lType[l] < 0) {
+    keep(start);
+    return true;
+  }
+  // An element-scoped random() keys on the hypothetical element: one per call, the same each time the element computes.
+  setRandomNode(0x40000000 | ((curEl & 0xfffff) << 10) | (frSerial[k] & 0x3ff));
+  let res = computeTyped(lType[l], randomName(k, l), R_CSCR, start, regLen(R_CSCR) - start, start);
+  setRandomNode(-1);
+  if (res < 0) {
+    truncate(start);
+    return false;
+  }
+  keep(start);
+  return true;
+}
+
+// Appends CSS-wide keyword w (W_*) to the output.
+function wideKeyword(w: i32): void {
+  if (w == W_INITIAL) {
+    appendText('initial');
+  } else if (w == W_INHERIT) {
+    appendText('inherit');
+  } else if (w == W_UNSET) {
+    appendText('unset');
+  } else if (w == W_REVERT) {
+    appendText('revert');
+  } else {
+    appendText('revert-layer');
+  }
+}
+
+// A CSS-wide keyword declared for local l of frame k.
+function keyword(k: i32, l: i32, w: i32): void {
+  if (w == W_INITIAL) {
+    // The parameter's registration's initial value: its value from the first phase.
+    vReg = lIReg[l];
+    vOff = lIOff[l];
+    vLen = lILen[l];
+    return;
+  }
+  if (w == W_INHERIT) {
+    // inherit(--name), read with the local's type.
+    outerValue(k, lAtom[l]);
+    if (vLen < 0 || lType[l] < 0) return;
+    let start = regLen(R_CSCR);
+    floor = start;
+    pending = false;
+    outRun(vReg, vOff, vOff + vLen);
+    if (!typed(k, l, start)) vLen = -1;
+    return;
+  }
+  vLen = -1;
+}
+
+// The name random() keys on in local l of frame k: the function's name and the local's (`result` for the result).
+// Built in the input buffer, which nothing reads during substitution.
+function randomName(k: i32, l: i32): i32 {
+  let fname = fnField(frFn[k], FN_NAME);
+  let fn = atomLen(fname);
+  let local = lAtom[l];
+  var ln = 6;
+  if (local >= 0) ln = atomLen(local);
+  let n = fn + 1 + ln;
+  ensureInput(n);
+  memMove(IN_BASE, atomAddr(fname), fn);
+  setU8(IN_BASE + fn, 32);
+  if (local >= 0) {
+    memMove(IN_BASE + fn + 1, atomAddr(local), ln);
+  } else {
+    let r = 'result';
+    var i = 0;
+    while (i < 6) {
+      setU8(IN_BASE + fn + 1 + i, r.getByteAt(i));
+      i = i + 1;
+    }
+  }
+  return atom(IN_BASE, n);
+}
+
+// Whether body condition chain c holds.
+function bodyCondition(c: i32): boolean {
+  var k = c;
+  while (k >= 0) {
+    if (condKind(k) == FCK_MEDIA) {
+      mediaRead = true;
+      if (evalMedia(condRecord(k)) != K3_TRUE) return false;
+    } else if (!functionContainerHolds(k)) {
+      return false;
+    }
+    k = condParent(k);
+  }
+  return true;
+}
+
+// A <dashed-function> with name bytes [na, nb) and arguments [a, b) of reg. Returns -1 for the guaranteed-invalid
+// value.
+function dashedCall(reg: i32, na: i32, nb: i32, a: i32, b: i32): i32 {
+  if (queryRec >= 0) return -1;
+  let t = regLen(R_CSCR);
+  outRawRun(reg, na, nb);
+  let name = customAtom(t, t, regLen(R_CSCR));
+  if (name < 0) return -1;
+  functionLookup(name, referenceTree(refTree, curEl));
+  let fn = fnFound;
+  let tree = fnFoundScope;
+  if (fn < 0) return -1;
+  let np = fnField(fn, FN_PARAMS);
+  // The arguments, each substituted in the caller's context and kept: offset and length in R_CMEMO (-1: invalid).
+  var argOff = new FixedArray<i32>(np + 1, 0);
+  var argLen = new FixedArray<i32>(np + 1, -1);
+  var nargs = 0;
+  trim(reg, a, b);
+  if (tA < tB) {
+    var at = a;
+    while (true) {
+      let c = commaOf(reg, at, b);
+      var e = b;
+      if (c >= 0) e = c;
+      if (nargs >= np) return -1;
+      argument(reg, at, e);
+      argOff[nargs] = vOff;
+      argLen[nargs] = vLen;
+      nargs = nargs + 1;
+      if (c < 0) break;
+      at = c + 1;
+    }
+  }
+  if (evaluate(fn, tree, argOff, argLen, nargs) < 0) return -1;
+  outPiece(vReg, vOff, vOff + vLen);
+  return 0;
+}
+
+// Substitutes the argument in bytes [a, b) of reg ({}-wrapping dropped) and keeps it: sets v* (vLen -1 when invalid).
+function argument(reg: i32, a: i32, b: i32): void {
+  trim(reg, a, b);
+  unwrap(reg);
+  let s = substAside(reg, tA, tB, -1);
+  if (s < 0) {
+    vLen = -1;
+    return;
+  }
+  keep(s);
+}
+
+// Copies bytes [a, b) of reg to the end of R_CSCR as they are.
+function outRawRun(reg: i32, a: i32, b: i32): void {
+  let n = b - a;
+  let d = regLen(R_CSCR);
+  regPush(R_CSCR, n);
+  memMove(regBase(R_CSCR) + d, regBase(reg) + a, n);
+}
+
+// Evaluates custom function fn (defined in tree scope tree) with nargs arguments kept in R_CMEMO. Sets v* to the
+// result and returns 0, or returns -1 for the guaranteed-invalid value.
+function evaluate(fn: i32, tree: i32, argOff: FixedArray<i32>, argLen: FixedArray<i32>, nargs: i32): i32 {
+  if (!guardPush(CTX_FUNCTION | fn)) return -1;
+  calls = calls + 1;
+  let k = nf;
+  frFn = grown(frFn, k);
+  frTree = grown(frTree, k);
+  frExclude = grown(frExclude, k);
+  frFirst = grown(frFirst, k);
+  frCount = grown(frCount, k);
+  frPhase = grown(frPhase, k);
+  frSerial = grown(frSerial, k);
+  frSerial[k] = calls;
+  frFn[k] = fn;
+  frTree[k] = tree;
+  frExclude[k] = callName;
+  frFirst[k] = nl;
+  frPhase[k] = 1;
+  nf = k + 1;
+  let first = nl;
+  let np = fnField(fn, FN_PARAMS);
+  var p = 0;
+  while (p < np) {
+    let l = newLocal(fnParam(fn, p, FP_NAME), fnParam(fn, p, FP_TYPE));
+    lDef[l] = fnParam(fn, p, FP_DEFAULT);
+    if (p < nargs && argLen[p] >= 0) {
+      lSReg[l] = R_CMEMO;
+      lSOff[l] = argOff[p];
+      lSLen[l] = argLen[p];
+    }
+    p = p + 1;
+  }
+  frCount[k] = np;
+  // The first phase's values, computed eagerly.
+  var pReg = new FixedArray<i32>(np + 1, 0);
+  var pOff = new FixedArray<i32>(np + 1, 0);
+  var pLen = new FixedArray<i32>(np + 1, -1);
+  p = 0;
+  while (p < np) {
+    computeLocal(k, first + p);
+    pReg[p] = vReg;
+    pOff[p] = vOff;
+    pLen[p] = vLen;
+    p = p + 1;
+  }
+  // The second phase: the parameters, then the body's declarations that apply.
+  nl = first;
+  frPhase[k] = 2;
+  p = 0;
+  while (p < np) {
+    let l = newLocal(fnParam(fn, p, FP_NAME), fnParam(fn, p, FP_TYPE));
+    lIReg[l] = pReg[p];
+    lIOff[l] = pOff[p];
+    lILen[l] = pLen[p];
+    lDone[l] = 1;
+    lVReg[l] = pReg[p];
+    lVOff[l] = pOff[p];
+    lVLen[l] = pLen[p];
+    p = p + 1;
+  }
+  frCount[k] = np;
+  let result = bodyLocals(k, fn);
+  // Every local computes, so a cycle through any of them counts.
+  var l = first;
+  while (l < first + frCount[k]) {
+    computeLocal(k, l);
+    l = l + 1;
+  }
+  vLen = -1;
+  if (result >= 0) {
+    let r = newLocal(-1, fnField(fn, FN_RETURN));
+    declareLocal(r, fnItem(fn, result, FI_VALUE));
+    computeLocal(k, r);
+  }
+  nl = first;
+  nf = k;
+  if (guardPop() || vLen < 0) return -1;
+  return 0;
+}
+
+// Declares frame k's locals from function fn's body items whose conditions hold. Returns the result item that
+// applies, -1 for none.
+function bodyLocals(k: i32, fn: i32): i32 {
+  var result = -1;
+  let items = fnField(fn, FN_ITEMS);
+  var t = 0;
+  while (t < items) {
+    if (bodyCondition(fnItem(fn, t, FI_COND))) {
+      let name = fnItem(fn, t, FI_NAME);
+      if (name < 0) {
+        result = t;
+      } else {
+        declareNamed(k, name, fnItem(fn, t, FI_VALUE));
+      }
+    }
+    t = t + 1;
+  }
+  return result;
+}
+
+function declareNamed(k: i32, name: i32, v: i32): void {
+  var l = localOf(k, name);
+  if (l < 0) {
+    l = newLocal(name, -1);
+    frCount[k] = frCount[k] + 1;
+  }
+  declareLocal(l, v);
+}
+
+// Declares local l with value record v (V_UNPARSED text or V_WIDE), replacing what declared it before.
+function declareLocal(l: i32, v: i32): void {
+  lDone[l] = 0;
+  lWide[l] = -1;
+  if (valKind(v) == V_WIDE) {
+    lWide[l] = valSub(v);
+    lSLen[l] = 0;
+    return;
+  }
+  lSReg[l] = R_VAL;
+  lSOff[l] = v + 8;
+  lSLen[l] = valWord(v, 1);
+  lSub[l] = 1;
+}
+
+// ---- ident() ----
+
+// ident( <declaration-value> ) (CSS Values 5 §6.1) with its argument [a, b) of reg: substituted, then parsed as
+// <ident-arg>+ (strings, idents, integers: an integer math function rounds), concatenated and serialized as an
+// identifier. Anything else, or an empty identifier, is the guaranteed-invalid value.
+function identFunction(reg: i32, a: i32, b: i32): i32 {
+  trim(reg, a, b);
+  if (tA == tB) return -1;
+  let t = substAside(reg, tA, tB, -1);
+  if (t < 0) return -1;
+  let wasTainted = tainted(R_CSCR, t, regLen(R_CSCR));
+  if (!identArgs(t) || regLen(R_CSCR) == argsEnd) {
+    truncate(t);
+    return -1;
+  }
+  let out = regLen(R_CSCR);
+  outIdent(argsEnd, out);
+  let len = regLen(R_CSCR) - out;
+  let off = regLen(R_CMEMO);
+  regPush(R_CMEMO, len);
+  memMove(regBase(R_CMEMO) + off, regBase(R_CSCR) + out, len);
+  truncate(t);
+  outPiece(R_CMEMO, off, off + len);
+  if (wasTainted) taint(R_CSCR, regLen(R_CSCR) - len, regLen(R_CSCR));
+  return 0;
+}
+
+// Parses output [t, end of R_CSCR) as <ident-arg>+ and appends the identifier's text after it (from argsEnd). False
+// when it isn't one.
+function identArgs(t: i32): boolean {
+  let n = regLen(R_CSCR) - t;
+  ensureInput(n);
+  memMove(IN_BASE, regBase(R_CSCR) + t, n);
+  let count = fillTokens(n) - 1;
+  // Each argument's source range in the output, and kind: 0 a string or ident, 1 an integer, 2 a math function.
+  var kA = new FixedArray<i32>(8, 0);
+  var kB = new FixedArray<i32>(8, 0);
+  var kKind = new FixedArray<i32>(8, 0);
+  var nk = 0;
+  var i = 0;
+  while (i < count) {
+    let kind = tokKind(i);
+    var e = i + 1;
+    if (kind != K_WHITESPACE) {
+      var what = 0;
+      if (kind == K_NUMBER) {
+        if ((tokFlags(i) & F_NUMBER) != 0) return false;
+        what = 1;
+      } else if (kind == K_FUNCTION) {
+        e = tokenClose(i, count);
+        what = 2;
+      } else if (kind != K_STRING && kind != K_IDENT) {
+        return false;
+      }
+      kA = grown(kA, nk);
+      kB = grown(kB, nk);
+      kKind = grown(kKind, nk);
+      kA[nk] = tokStart(i);
+      kB[nk] = tokEnd(e - 1);
+      kKind[nk] = what;
+      nk = nk + 1;
+    }
+    i = e;
+  }
+  argsEnd = regLen(R_CSCR);
+  var j = 0;
+  while (j < nk) {
+    if (!identArg(t + kA[j], kB[j] - kA[j], kKind[j])) return false;
+    j = j + 1;
+  }
+  return true;
+}
+
+// The token after the block opened at token i, before end.
+function tokenClose(i: i32, end: i32): i32 {
+  var depth = 0;
+  var j = i;
+  while (j < end) {
+    let k = tokKind(j);
+    if (k == K_FUNCTION || k == K_LPAREN || k == K_LBRACKET || k == K_LBRACE) depth = depth + 1;
+    if (k == K_RPAREN || k == K_RBRACKET || k == K_RBRACE) {
+      depth = depth - 1;
+      if (depth == 0) return j + 1;
+    }
+    j = j + 1;
+  }
+  return end;
+}
+
+// Appends the text of one <ident-arg>, the n bytes at offset off of R_CSCR, to the end of R_CSCR. False when it isn't
+// one.
+function identArg(off: i32, n: i32, kind: i32): boolean {
+  if (kind == 2) {
+    if (!numericValue(R_CSCR, off, n) || numType != T_NUMBER) return false;
+    let v = numValue;
+    if (v != v || v > 2147483647.0 || v < -2147483648.0) return false;
+    var r = v as i32;
+    // Rounded to the nearest integer, halves toward +∞ (CSS Values 4 §10.9).
+    if (v - (r as f64) >= 0.5) r = r + 1;
+    if ((r as f64) - v > 0.5) r = r - 1;
+    outInt(r);
+    return true;
+  }
+  if (kind == 1) {
+    outRawRun(R_CSCR, off, off + n);
+    return true;
+  }
+  // A string's or an ident's value, escapes decoded.
+  ensureInput(n);
+  memMove(IN_BASE, regBase(R_CSCR) + off, n);
+  fillTokens(n);
+  let len = tokValLen(0);
+  let d = regLen(R_CSCR);
+  regPush(R_CSCR, len);
+  memMove(regBase(R_CSCR) + d, tokValAddr(0), len);
+  return true;
+}
+
+function outInt(v: i32): void {
+  var x = v;
+  if (x < 0) {
+    outByte(45);
+    x = 0 - x;
+  }
+  var digits = new FixedArray<i32>(12, 0);
+  var n = 0;
+  while (true) {
+    let q = divU(x, 10);
+    digits[n] = 48 + x - q * 10;
+    n = n + 1;
+    x = q;
+    if (x == 0) break;
+  }
+  while (n > 0) {
+    n = n - 1;
+    outByte(digits[n]);
+  }
+}
+
+// CSSOM's serialize an identifier, for bytes [a, b) of R_CSCR, appended to R_CSCR.
+function outIdent(a: i32, b: i32): void {
+  if (b - a == 1 && byte(R_CSCR, a) == 45) {
+    outByte(92);
+    outByte(45);
+    return;
+  }
+  var i = a;
+  while (i < b) {
+    let c = byte(R_CSCR, i);
+    if (c == 0) {
+      outByte(0xef);
+      outByte(0xbf);
+      outByte(0xbd);
+    } else if ((c >= 1 && c <= 0x1f) || c == 0x7f) {
+      outHexEscape(c);
+    } else if (c >= 48 && c <= 57 && (i == a || (i == a + 1 && byte(R_CSCR, a) == 45))) {
+      outHexEscape(c);
+    } else if (c >= 0x80 || c == 45 || c == 95 || (c >= 48 && c <= 57) || (c >= 65 && c <= 90) ||
+      (c >= 97 && c <= 122)) {
+      outByte(c);
+    } else {
+      outByte(92);
+      outByte(c);
+    }
+    i = i + 1;
+  }
+}
+
+function outHexEscape(c: i32): void {
+  outByte(92);
+  if (c >= 16) outByte(hexDigit(c >> 4));
+  outByte(hexDigit(c & 15));
+  outByte(32);
 }
 
 // ---- random-item() ----
@@ -1919,6 +2666,12 @@ export function styleQueryOn(q: i32, rec: i32, prec: i32, text: i32): i32 {
   ntk = 0;
   guard = 0;
   cycHit = false;
+  cf = -1;
+  nf = 0;
+  nl = 0;
+  refTree = -1;
+  callName = -1;
+  calls = 0;
   propertyGuard(0, false);
   regClear(R_CSCR);
   regClear(R_CMEMO);
@@ -2028,7 +2781,13 @@ function styleFeature(reg: i32, a: i32, b: i32): i32 {
     cLen = vLen;
     if (cLen > 0 && tainted(cReg, cOff, cOff + cLen)) condTaint = true;
   }
-  let r = regOf(atom);
+  var r = regOf(atom);
+  // In a custom function only the parameters' types are registrations (CSS Functions and Mixins §3.1).
+  var local = -1;
+  if (cf >= 0) {
+    r = -1;
+    if (atom >= 0) local = localOf(cf, atom);
+  }
   if (!hasValue) {
     // Whether it isn't the initial value.
     if (cLen < 0) return KF;
@@ -2054,7 +2813,11 @@ function styleFeature(reg: i32, a: i32, b: i32): i32 {
         if (wide == W_INITIAL || wide == W_UNSET || wide == W_INHERIT) return boolK(cLen < 0);
       }
       if (wide == W_INITIAL) {
-        if (r >= 0) {
+        if (local >= 0) {
+          vReg = lIReg[local];
+          vOff = lIOff[local];
+          vLen = lILen[local];
+        } else if (r >= 0) {
           initialValue(r);
         } else {
           vLen = -1;
@@ -2082,7 +2845,14 @@ function styleFeature(reg: i32, a: i32, b: i32): i32 {
     truncate(t);
     return KF;
   }
-  if (r >= 0 && !regUniversal(r)) {
+  if (local >= 0 && lType[local] >= 0) {
+    let res = computeTyped(lType[local], randomName(cf, local), R_CSCR, t, regLen(R_CSCR) - t, t);
+    taintTruncate(t);
+    if (res != 0) {
+      truncate(t);
+      return KF;
+    }
+  } else if (r >= 0 && !regUniversal(r)) {
     let res = computeRegistered(r, R_CSCR, t, regLen(R_CSCR) - t, t);
     taintTruncate(t);
     if (res != 0) {
@@ -2148,6 +2918,12 @@ function boolK(b: boolean): i32 {
 // Whether custom property a is being computed. A style() query on it evaluates to false, and guarding it marks the
 // contexts from it on as cyclic (CSS Values 5 §7.3), as substituting it would.
 function guarded(a: i32): boolean {
+  if (cf >= 0) {
+    // In a custom function: the local, else the calling context's property.
+    let l = localOf(cf, a);
+    if (l >= 0) return markCycle(CTX_LOCAL | l);
+    if (a == frExclude[cf]) return false;
+  }
   let s = declared(a);
   if (s < 0) return false;
   return markCycle(s);

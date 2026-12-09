@@ -185,14 +185,88 @@ export function compileValue(prop: i32, first: i32, end: i32): i32 {
   return matchProperty(prop, f, e);
 }
 
-// Whether tokens [first, end) call var(), env() or attr().
+// Whether tokens [first, end) call an arbitrary substitution function: var(), env(), attr(), ident() and the rest of
+// SUBSTITUTIONS, or a <dashed-function>.
 function substitutes(first: i32, end: i32): boolean {
   var i = first;
   while (i < end) {
-    if (tokKind(i) == K_FUNCTION && wordIndex(SUBSTITUTIONS, tokValAddr(i), tokValLen(i)) >= 0) return true;
+    if (tokKind(i) == K_FUNCTION && substitutionAt(i)) return true;
     i = i + 1;
   }
   return false;
+}
+
+// Whether function token i is an arbitrary substitution function.
+export function substitutionAt(i: i32): boolean {
+  return wordIndex(SUBSTITUTIONS, tokValAddr(i), tokValLen(i)) >= 0 || dashedFunction(i);
+}
+
+// Whether function token i is a <dashed-function> (CSS Functions and Mixins §3): its name is `--` and at least one
+// more code point, as a <custom-property-name> is.
+export function dashedFunction(i: i32): boolean {
+  let n = tokValLen(i);
+  let p = tokValAddr(i);
+  return n >= 3 && getU8(p) == 45 && getU8(p + 1) == 45;
+}
+
+// Whether function token i is ident(), ASCII case-insensitively.
+function isIdent(i: i32): boolean {
+  if (tokValLen(i) != 5) return false;
+  let p = tokValAddr(i);
+  return (getU8(p) | 32) == 105 && (getU8(p + 1) | 32) == 100 && (getU8(p + 2) | 32) == 101 &&
+    (getU8(p + 3) | 32) == 110 && (getU8(p + 4) | 32) == 116;
+}
+
+// Whether the arguments of the function at token i, closed at token close, are comma-separated free-form productions
+// (CSS Values 5 §3.1.1): no top-level `!` or `;`, and an argument that starts with a {}-block is that block alone
+// (it stands for its contents) while any other holds no top-level {}-block. one: ident( <declaration-value> ), a
+// single non-empty argument; otherwise a <dashed-function>'s [ <declaration-value>? ]#? ,?, where any argument may be
+// empty.
+function freeArgsOk(i: i32, close: i32, one: boolean): boolean {
+  var j = skipWS(i + 1, close);
+  if (one && j >= close) return false;
+  while (j < close) {
+    let k = tokKind(j);
+    if (k == K_LBRACE) {
+      let b = closeOf(j, close);
+      if (b >= close) return false;
+      if (one && skipWS(j + 1, b) >= b) return false;
+      if (!noBang(j + 1, b)) return false;
+      j = skipWS(b + 1, close);
+      if (j < close && tokKind(j) != K_COMMA) return false;
+    } else {
+      while (j < close && tokKind(j) != K_COMMA) {
+        let t = tokKind(j);
+        if (t == K_LBRACE || t == K_SEMICOLON || (t == K_DELIM && getU8(IN_BASE + tokStart(j)) == 33)) return false;
+        if (t == K_FUNCTION || t == K_LPAREN || t == K_LBRACKET) {
+          j = closeOf(j, close) + 1;
+        } else {
+          j = j + 1;
+        }
+      }
+    }
+    if (j < close) {
+      // A comma: a second argument, which ident() doesn't take.
+      if (one) return false;
+      j = skipWS(j + 1, close);
+    }
+  }
+  return true;
+}
+
+// Whether tokens [a, b) hold no top-level `!` or `;`.
+function noBang(a: i32, b: i32): boolean {
+  var j = a;
+  while (j < b) {
+    let t = tokKind(j);
+    if (t == K_SEMICOLON || (t == K_DELIM && getU8(IN_BASE + tokStart(j)) == 33)) return false;
+    if (t == K_FUNCTION || t == K_LPAREN || t == K_LBRACKET || t == K_LBRACE) {
+      j = closeOf(j, b) + 1;
+    } else {
+      j = j + 1;
+    }
+  }
+  return true;
 }
 
 // Whether function token i is attr(), ASCII case-insensitively.
@@ -230,6 +304,8 @@ function namesOk(first: i32, end: i32): boolean {
     }
     if (tokKind(i) == K_FUNCTION && isEnv(i) && !envOk(i, closeOf(i, end))) return false;
     if (tokKind(i) == K_FUNCTION && isRandomItem(i) && !randomItemOk(i, closeOf(i, end))) return false;
+    if (tokKind(i) == K_FUNCTION && isIdent(i) && !freeArgsOk(i, closeOf(i, end), true)) return false;
+    if (tokKind(i) == K_FUNCTION && dashedFunction(i) && !freeArgsOk(i, closeOf(i, end), false)) return false;
     i = i + 1;
   }
   return true;

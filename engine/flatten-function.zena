@@ -1,0 +1,452 @@
+// Slice F: @function rules (CSS Functions and Mixins, Editor's Draft, §2). engine/flatten.zena hands each top-level
+// @function rule here, and it writes a function record to R_FLAT, which the cascade offers by name and layer
+// (engine/cascade-sheets.zena) and evaluates when a <dashed-function> calls it (engine/cascade-function.zena).
+//
+// ## The prelude
+//
+//   <@function> = @function <function-token> <function-parameter>#? ,? ) [ returns <css-type> ]?
+//   <function-parameter> = <custom-property-name> <css-type>? [ : <default-value> ]?
+//   <css-type> = <syntax-component> | type( <syntax> )
+//
+// The function token's name starts with `--` (§2.1.1). A parameter's name appears once. A type is kept as its syntax
+// string: type()'s contents, or the <syntax-component> as written, which must be a single component (no `|`, not
+// `*`). type(*) is the universal syntax, kept as none. A default value is a <declaration-value>?, as a free-form
+// production in a comma-separated list (CSS Values 5 §3.1.1): {}-wrapped, or with no top-level {}-block; with a type it
+// must parse against it. Anything else makes the rule invalid, and it defines nothing.
+//
+// ## The body
+//
+// Declarations of custom properties (local variables) and the result descriptor, and the conditional group rules
+// @media, @supports and @container holding more of them (§2.1.2, §4.1). @supports is evaluated here; a false one drops
+// its contents. An !important declaration, an unknown descriptor and any other rule are dropped.
+//
+// ## Records
+//
+//   function FN_SIZE words, then FN_PARAMS parameters of FP_SIZE words and FN_ITEMS body items of FI_SIZE words
+//            FN_NEXT    the next @function record, -1 at the end
+//            FN_NAME    the function's name as an atom (exact, escapes decoded)
+//            FN_RETURN  the return type's syntax string as an atom (exact), -1 for none or type(*)
+//            FN_COND    the rule's innermost enclosing condition (engine/flatten.zena's FC_* records), -1 for none
+//            FN_LAYER   the rule's innermost enclosing layer, -1 when unlayered
+//            FN_PARAMS  the parameter count
+//            FN_ITEMS   the body item count
+//   param    FP_NAME    the parameter's name as an atom (exact)
+//            FP_TYPE    its type's syntax string as an atom, -1 for none (the universal syntax)
+//            FP_DEFAULT its default value's text as written (whitespace-trimmed, braces kept) as an atom, -1 for none
+//   item     FI_NAME    the local variable's name as an atom (exact), -1 for the result descriptor
+//            FI_VALUE   its value: compileValue's record for a custom property (V_UNPARSED text, or V_WIDE)
+//            FI_COND    the innermost condition around it in the body (FC_* records, their chain ending in the body),
+//                       -1 for none
+//
+// Items are in document order, so the last one that applies for a name wins (§4).
+import { getU8, getI32, setI32 } from './mem.zena';
+import { regBase, regLen, regPush } from './region.zena';
+import {
+  IN_BASE, R_RULE, R_FLAT, NODE_SIZE, NODE_KIND, NODE_CHILD, NODE_NEXT, NODE_NAME, NODE_FIRST, NODE_END, NODE_BLOCK,
+  NK_AT, NK_DECL, NK_NESTED_DECLS, NF_IMPORTANT, K3_TRUE,
+} from './layout.zena';
+import {
+  K_IDENT, K_DELIM, K_WHITESPACE, K_COMMA, K_COLON, K_SEMICOLON, K_BAD_STRING, K_BAD_URL, K_FUNCTION, K_LPAREN,
+  K_LBRACKET, K_LBRACE, K_RPAREN, K_RBRACKET, K_RBRACE,
+} from './tokenizer.zena';
+import { tokKind, tokStart, tokEnd, tokValAddr, tokValLen } from './tokens.zena';
+import { atom, atomTok } from './atoms.zena';
+import { compileMediaQueryList, compileContainer, evalSupports } from './conditions.zena';
+import { compileValue, P_CUSTOM } from './values.zena';
+import { valMark, valReset } from './values-core.zena';
+import { typeCheck } from './cascade-property.zena';
+
+export let FN_NEXT: i32 = 0;
+export let FN_NAME: i32 = 1;
+export let FN_RETURN: i32 = 2;
+export let FN_COND: i32 = 3;
+export let FN_LAYER: i32 = 4;
+export let FN_PARAMS: i32 = 5;
+export let FN_ITEMS: i32 = 6;
+export let FN_SIZE: i32 = 8;
+
+export let FP_NAME: i32 = 0;
+export let FP_TYPE: i32 = 1;
+export let FP_DEFAULT: i32 = 2;
+export let FP_SIZE: i32 = 4;
+
+export let FI_NAME: i32 = 0;
+export let FI_VALUE: i32 = 1;
+export let FI_COND: i32 = 2;
+export let FI_SIZE: i32 = 4;
+
+// engine/flatten.zena's condition record (FC_*), which the body's conditions use too.
+let FC_WORDS: i32 = 4;
+let FCK_MEDIA: i32 = 0;
+let FCK_CONTAINER: i32 = 1;
+
+// ---- Words and nodes ----
+
+function rd(i: i32): i32 {
+  return getI32(regBase(R_FLAT) + (i << 2));
+}
+
+function wr(i: i32, v: i32): void {
+  setI32(regBase(R_FLAT) + (i << 2), v);
+}
+
+function alloc(n: i32): i32 {
+  let i = regLen(R_FLAT) >> 2;
+  regPush(R_FLAT, n << 2);
+  return i;
+}
+
+function node(n: i32, field: i32): i32 {
+  return getI32(regBase(R_RULE) + n * NODE_SIZE + field);
+}
+
+function grown(a: FixedArray<i32>, n: i32): FixedArray<i32> {
+  if (n < a.length) return a;
+  var size = a.length * 2;
+  while (size <= n) size = size * 2;
+  let b = new FixedArray<i32>(size, 0);
+  var i = 0;
+  while (i < a.length) {
+    b[i] = a[i];
+    i = i + 1;
+  }
+  return b;
+}
+
+// ---- Tokens ----
+
+function skipSpace(i: i32, end: i32): i32 {
+  var j = i;
+  while (j < end && tokKind(j) == K_WHITESPACE) j = j + 1;
+  return j;
+}
+
+function trimEnd(first: i32, end: i32): i32 {
+  var e = end;
+  while (e > first && tokKind(e - 1) == K_WHITESPACE) e = e - 1;
+  return e;
+}
+
+function opens(k: i32): boolean {
+  return k == K_FUNCTION || k == K_LPAREN || k == K_LBRACKET || k == K_LBRACE;
+}
+
+function closes(k: i32): boolean {
+  return k == K_RPAREN || k == K_RBRACKET || k == K_RBRACE;
+}
+
+// The token closing the block opened at token i, or -1 when it isn't closed before end.
+function closeOf(i: i32, end: i32): i32 {
+  var depth = 0;
+  var j = i;
+  while (j < end) {
+    let k = tokKind(j);
+    if (opens(k)) depth = depth + 1;
+    if (closes(k)) {
+      depth = depth - 1;
+      if (depth == 0) return j;
+    }
+    j = j + 1;
+  }
+  return -1;
+}
+
+// Whether token i's value is s, ASCII case-insensitively (s is lowercase).
+function nameIs(i: i32, s: String): boolean {
+  let n = tokValLen(i);
+  if (n != s.length) return false;
+  let p = tokValAddr(i);
+  var k = 0;
+  while (k < n) {
+    var c = getU8(p + k);
+    if (c >= 65 && c <= 90) c = c + 32;
+    if (c != s.getByteAt(k)) return false;
+    k = k + 1;
+  }
+  return true;
+}
+
+// Whether token i's value starts with `--` and has at least one more code point.
+function dashed(i: i32): boolean {
+  let n = tokValLen(i);
+  let p = tokValAddr(i);
+  return n >= 3 && getU8(p) == 45 && getU8(p + 1) == 45;
+}
+
+function isBang(i: i32): boolean {
+  return tokKind(i) == K_DELIM && getU8(IN_BASE + tokStart(i)) == 33;
+}
+
+// The source text of tokens [a, b) as an atom (the empty atom when a == b).
+function textAtom(a: i32, b: i32): i32 {
+  if (b <= a) return atom(IN_BASE, 0);
+  return atom(IN_BASE + tokStart(a), tokEnd(b - 1) - tokStart(a));
+}
+
+// ---- The prelude ----
+
+// What the last functionPrelude parsed: the name, the return type (-1: universal), and the parameters' names, types
+// (-1: universal) and defaults (-1: none), with the default's value tokens for the type check.
+export var fpName: i32 = -1;
+export var fpReturn: i32 = -1;
+export var fpCount: i32 = 0;
+export var fpPName: FixedArray<i32> = new FixedArray<i32>(8, 0);
+export var fpPType: FixedArray<i32> = new FixedArray<i32>(8, 0);
+export var fpPDefault: FixedArray<i32> = new FixedArray<i32>(8, 0);
+
+// The type parsed by cssType, and the token after it.
+var typeAtom: i32 = -1;
+var typeEnd: i32 = 0;
+
+// A <css-type> starting at token i, before end (where a type stops: the parameter's `:`, `,` or the list's end).
+// Sets typeAtom (-1 for the universal type(*)) and typeEnd. False when it isn't one.
+function cssType(i: i32, end: i32): boolean {
+  if (i >= end) return false;
+  if (tokKind(i) == K_FUNCTION && nameIs(i, 'type')) {
+    let close = closeOf(i, end);
+    if (close < 0) return false;
+    let a = skipSpace(i + 1, close);
+    let b = trimEnd(a, close);
+    if (a == b) return false;
+    let t = textAtom(a, b);
+    let c = typeCheck(t, -1, -1);
+    if (c == 0) return false;
+    typeAtom = t;
+    if ((c >> 2) == 0) typeAtom = -1;
+    typeEnd = close + 1;
+    return true;
+  }
+  // A <syntax-component>: its tokens up to whitespace, `:` or `,`, holding no block.
+  var j = i;
+  while (j < end) {
+    let k = tokKind(j);
+    if (k == K_WHITESPACE || k == K_COLON || k == K_COMMA) break;
+    if (opens(k) || closes(k)) return false;
+    j = j + 1;
+  }
+  if (j == i) return false;
+  let t = textAtom(i, j);
+  if ((typeCheck(t, -1, -1) >> 2) != 1) return false;
+  typeAtom = t;
+  typeEnd = j;
+  return true;
+}
+
+// Whether tokens [a, b) are a free-form <declaration-value>? in a comma-separated list: no bad tokens, no top-level
+// `;` or `!`, and either one {}-block or no top-level {}-block. Blocks inside are matched (the list is a function's
+// contents, so they close before b).
+function defaultOk(a: i32, b: i32): boolean {
+  var i = a;
+  var depth = 0;
+  while (i < b) {
+    let k = tokKind(i);
+    if (k == K_BAD_STRING || k == K_BAD_URL) return false;
+    if (depth == 0 && (k == K_SEMICOLON || isBang(i))) return false;
+    if (depth == 0 && k == K_LBRACE && (i != a || closeOf(i, b) != b - 1)) return false;
+    if (opens(k)) depth = depth + 1;
+    if (closes(k)) depth = depth - 1;
+    i = i + 1;
+  }
+  return true;
+}
+
+// The first top-level comma in [a, b), or b.
+function commaOf(a: i32, b: i32): i32 {
+  var depth = 0;
+  var i = a;
+  while (i < b) {
+    let k = tokKind(i);
+    if (depth == 0 && k == K_COMMA) return i;
+    if (opens(k)) depth = depth + 1;
+    if (closes(k)) depth = depth - 1;
+    i = i + 1;
+  }
+  return b;
+}
+
+// Parses an @function prelude, tokens [first, end), into fp*. False when it is invalid.
+export function functionPrelude(first: i32, end: i32): boolean {
+  fpCount = 0;
+  fpReturn = -1;
+  let i = skipSpace(first, end);
+  let e = trimEnd(i, end);
+  if (i >= e || tokKind(i) != K_FUNCTION || !dashed(i)) return false;
+  fpName = atomTok(i);
+  let close = closeOf(i, e);
+  if (close < 0) return false;
+  var j = skipSpace(i + 1, close);
+  while (j < close) {
+    if (tokKind(j) != K_IDENT || !dashed(j)) return false;
+    let name = atomTok(j);
+    var k = 0;
+    while (k < fpCount) {
+      if (fpPName[k] == name) return false;
+      k = k + 1;
+    }
+    var ptype = -1;
+    j = skipSpace(j + 1, close);
+    if (j < close && tokKind(j) != K_COLON && tokKind(j) != K_COMMA) {
+      if (!cssType(j, close)) return false;
+      ptype = typeAtom;
+      j = skipSpace(typeEnd, close);
+    }
+    var def = -1;
+    if (j < close && tokKind(j) == K_COLON) {
+      let a = skipSpace(j + 1, close);
+      let c = commaOf(a, close);
+      let b = trimEnd(a, c);
+      if (!defaultOk(a, b)) return false;
+      if (ptype >= 0) {
+        var va = a;
+        var vb = b;
+        if (a < b && tokKind(a) == K_LBRACE) {
+          va = skipSpace(a + 1, b - 1);
+          vb = trimEnd(va, b - 1);
+        }
+        let mark = valMark();
+        let ok = (typeCheck(ptype, va, vb) & 2) != 0;
+        valReset(mark);
+        if (!ok) return false;
+      }
+      def = textAtom(a, b);
+      j = c;
+    }
+    fpPName = grown(fpPName, fpCount);
+    fpPType = grown(fpPType, fpCount);
+    fpPDefault = grown(fpPDefault, fpCount);
+    fpPName[fpCount] = name;
+    fpPType[fpCount] = ptype;
+    fpPDefault[fpCount] = def;
+    fpCount = fpCount + 1;
+    if (j < close) {
+      if (tokKind(j) != K_COMMA) return false;
+      // A trailing comma ends the list.
+      j = skipSpace(j + 1, close);
+    }
+  }
+  var r = skipSpace(close + 1, e);
+  if (r < e) {
+    if (tokKind(r) != K_IDENT || !nameIs(r, 'returns')) return false;
+    r = skipSpace(r + 1, e);
+    if (!cssType(r, e)) return false;
+    fpReturn = typeAtom;
+    if (skipSpace(typeEnd, e) != e) return false;
+  }
+  return true;
+}
+
+// ---- The body ----
+
+var itName: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var itValue: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var itCond: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var nItems: i32 = 0;
+
+function condRecord(kind: i32, rec: i32, parent: i32): i32 {
+  let c = alloc(FC_WORDS);
+  wr(c, kind);
+  wr(c + 1, rec);
+  wr(c + 2, parent);
+  wr(c + 3, 0);
+  return c;
+}
+
+// Collects the descriptors in the block of node n, under body condition cond.
+function body(n: i32, cond: i32): void {
+  var c = node(n, NODE_CHILD);
+  while (c >= 0) {
+    let k = node(c, NODE_KIND) & 255;
+    if (k == NK_DECL) {
+      descriptor(c, cond);
+    } else if (k == NK_NESTED_DECLS) {
+      body(c, cond);
+    } else if (k == NK_AT && node(c, NODE_BLOCK) >= 0) {
+      let name = node(c, NODE_NAME);
+      let first = node(c, NODE_FIRST);
+      let end = node(c, NODE_END);
+      if (nameIs(name, 'media')) {
+        body(c, condRecord(FCK_MEDIA, compileMediaQueryList(first, end), cond));
+      } else if (nameIs(name, 'supports')) {
+        if (evalSupports(first, end) == K3_TRUE) body(c, cond);
+      } else if (nameIs(name, 'container')) {
+        let q = compileContainer(first, end);
+        if (q >= 0) body(c, condRecord(FCK_CONTAINER, q, cond));
+      }
+    }
+    c = node(c, NODE_NEXT);
+  }
+}
+
+// Declaration node d in the body: a local variable or result, kept when its value is a <declaration-value>?.
+function descriptor(d: i32, cond: i32): void {
+  if (((node(d, NODE_KIND) >> 8) & NF_IMPORTANT) != 0) return;
+  let nameTok = node(d, NODE_NAME);
+  var name = -1;
+  if (dashed(nameTok)) {
+    name = atomTok(nameTok);
+  } else if (!nameIs(nameTok, 'result')) {
+    return;
+  }
+  let v = compileValue(P_CUSTOM, node(d, NODE_FIRST), node(d, NODE_END));
+  if (v < 0) return;
+  itName = grown(itName, nItems);
+  itValue = grown(itValue, nItems);
+  itCond = grown(itCond, nItems);
+  itName[nItems] = name;
+  itValue[nItems] = v;
+  itCond[nItems] = cond;
+  nItems = nItems + 1;
+}
+
+// @function rule n with prelude [first, end), under condition cond and in layer inLayer: writes its record and returns
+// it, or -1 when the prelude is invalid.
+export function functionRule(n: i32, first: i32, end: i32, cond: i32, inLayer: i32): i32 {
+  if (!functionPrelude(first, end)) return -1;
+  // The body's condition records go first, so the function record is contiguous.
+  nItems = 0;
+  body(n, -1);
+  let r = alloc(FN_SIZE + fpCount * FP_SIZE + nItems * FI_SIZE);
+  wr(r + FN_NEXT, -1);
+  wr(r + FN_NAME, fpName);
+  wr(r + FN_RETURN, fpReturn);
+  wr(r + FN_COND, cond);
+  wr(r + FN_LAYER, inLayer);
+  wr(r + FN_PARAMS, fpCount);
+  wr(r + FN_ITEMS, nItems);
+  wr(r + FN_SIZE - 1, 0);
+  var p = 0;
+  while (p < fpCount) {
+    let w = r + FN_SIZE + p * FP_SIZE;
+    wr(w + FP_NAME, fpPName[p]);
+    wr(w + FP_TYPE, fpPType[p]);
+    wr(w + FP_DEFAULT, fpPDefault[p]);
+    wr(w + 3, 0);
+    p = p + 1;
+  }
+  var t = 0;
+  while (t < nItems) {
+    let w = r + FN_SIZE + fpCount * FP_SIZE + t * FI_SIZE;
+    wr(w + FI_NAME, itName[t]);
+    wr(w + FI_VALUE, itValue[t]);
+    wr(w + FI_COND, itCond[t]);
+    wr(w + 3, 0);
+    t = t + 1;
+  }
+  return r;
+}
+
+// ---- Accessors ----
+
+export function fnField(f: i32, field: i32): i32 {
+  return rd(f + field);
+}
+
+// Function f's parameter p's field (FP_*).
+export function fnParam(f: i32, p: i32, field: i32): i32 {
+  return rd(f + FN_SIZE + p * FP_SIZE + field);
+}
+
+// Function f's body item t's field (FI_*).
+export function fnItem(f: i32, t: i32, field: i32): i32 {
+  return rd(f + FN_SIZE + rd(f + FN_PARAMS) * FP_SIZE + t * FI_SIZE + field);
+}

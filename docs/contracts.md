@@ -279,6 +279,11 @@ in document order, and returns the rule count. It compiles selector lists, condi
   or anonymous (new each time), numbered in creation order. Ordering layers and `@layer` statements are the cascade's.
 - An `@import` with a block is an imported sheet the host inlined ([Imported sheets](#imported-sheets)): its rules
   take its media query list and layer, and `supports()` drops it. `@namespace` rules apply within their own sheet.
+- A top-level `@function` (also inside `@media`, `@supports` and `@layer`) becomes a function record
+  (`engine/flatten-function.zena`, linked from the header's `FH_FUNCS`) when its prelude is valid: its name, return
+  type and parameters (name, type, default), its enclosing condition and layer, and its body's local variables and
+  `result` declarations in order, each with the chain of `@media` and `@container` rules around it in the body.
+  `@supports` in the body is evaluated here; `!important` declarations, unknown descriptors and other rules are dropped.
 - Every other at-rule, and every at-rule without a block, is skipped with its contents. `flattenAt` is where a later
   wave adds one.
 
@@ -409,7 +414,29 @@ elements the host should measure to `R_MOUT`.
 inclusive ancestor matching `<scope-start>` (a nested scope's roots must be in the outer scope), with the element not
 at or under a limit (an inclusive descendant of the root matching `<scope-end>`). The selector matches with `:scope`
 standing for the root. Scope proximity (generations from the root) orders candidates after specificity, the nearer
-first; unscoped rules are farthest. An implicit top-level scope is rooted at the document. Shorthands expand into longhands as `engine/cascade-expand.zena` says; the CSSOM expands
+first; unscoped rules are farthest. An implicit top-level scope is rooted at the document.
+
+**Custom functions** (CSS Functions and Mixins, `engine/cascade-function.zena`, `engine/cascade-var.zena`): each
+rebuild offers every `@function` whose `@media` conditions apply, with its sheet's tree scope, layer key and
+position. A `<dashed-function>` is an arbitrary substitution function. Its name is a tree-scoped reference: it is
+looked up in the tree of the declaration's sheet (the element's own tree for the style attribute and user-agent or
+user sheets), then each shadow host's tree out to the document's. Within a tree the stronger origin and layer wins,
+then the later rule. A missing function, more arguments than parameters, or a cycle (the function reached again
+through its own evaluation) gives the guaranteed-invalid value. Evaluation follows §3.1 in two phases: each parameter
+is first-valid(argument, default), checked against its type, and then the body's declarations whose conditions hold,
+the last per name winning, are computed, every local before the result. `var()` in a body reads the locals, then the
+calling context (outer frame, then the element), except the calling context's own property, which reads as the
+guaranteed-invalid value. On locals `initial` is the parameter's value, `inherit` the calling context's value, and
+the other CSS-wide keywords are guaranteed-invalid. On the result, keywords pass through unless there is a return
+type. Typed values compute like a registered custom property's, in the calling element's context, with `random()`
+keyed on the function and descriptor names, and an element-scoped one also on the call (its hypothetical element).
+`@container` in a body is evaluated for the calling element (`functionContainers`, after `containerFilter`); for a
+pseudo-element both start the container search at the originating element. Typed values and the font metrics they
+use make the cascade decide font-size and line-height first, as registered custom properties do, so a font-relative
+unit resolves in the calling property's context. `ident()` substitutes its argument, parses it as `<ident-arg>+` and
+serializes the concatenation as one identifier.
+
+Shorthands expand into longhands as `engine/cascade-expand.zena` says; the CSSOM expands
 through the probe's `probeExpand`, `probeLonghandCount` and `probeLonghandAt`.
 
 Gaps: `@layer` statements (wave 3); an `@layer` block inside an `@media` that doesn't apply still takes its place in
@@ -485,7 +512,8 @@ scoping root that isn't an element (a document or fragment) now matches `:root`,
 **The CSSOM** (`src/cssom/`): `CSSStyleSheet` (constructed sheets, `replace`/`replaceSync`, `insertRule`/`deleteRule`,
 `addRule`/`removeRule`), `CSSRuleList`, `CSSStyleRule` (selectorText, nested `cssRules`), `CSSNestedDeclarations`,
 `CSSMediaRule`, `CSSSupportsRule`, `CSSContainerRule`, `CSSLayerBlockRule`, `CSSLayerStatementRule`, `CSSImportRule`,
-`CSSNamespaceRule`, `MediaList`, `CSSStyleDeclaration` (with camelCase and dashed accessors from the engine's property
+`CSSNamespaceRule`, `CSSFunctionRule`, `CSSFunctionDeclarations` and `CSSFunctionDescriptors` (the prelude is checked
+by the engine's `probeFunctionPrelude`), `MediaList`, `CSSStyleDeclaration` (with camelCase and dashed accessors from the engine's property
 table), `CSS.supports` and `CSS.escape`, and a computed style over H's records. Serialization follows CSSOM from B's
 selector records, C's condition records and D's value records; media query text is serialized from tokens, since C's
 records normalize lengths.
@@ -506,7 +534,7 @@ computed value. Initial values come from `cascadeInitialProbe`, already computed
 `probePropCount`, `probePropName`, `probePropInherited`, `probeInitial`; H's `cascadeInitialProbe`; G's store through `Tree`, `probeMatches`,
 `probeClosest`, `probeQueryAll`; and H's `cascadeSheetAdd`, `cascadeSheetsClear`, `cascadeComputeProbe`,
 `cascadeResetProbe`, `cascadeRecordOf`, `cascadeRecordBody`, `cascadeRecordValue` and
-`cascadeCustomCount`/`Name`/`Value`. It adds no engine exports.
+`cascadeCustomCount`/`Name`/`Value`; and F's `probeFunctionPrelude`.
 
 **The WPT runner** (`pnpm test:wpt`) runs upstream files from `css/css-syntax`, `css/selectors`, `css/css-nesting`,
 `css/mediaqueries`, `css/css-conditional`, `css/css-cascade`, `css/css-variables`, `css/css-color` and a subset of

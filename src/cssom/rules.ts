@@ -31,6 +31,7 @@ import {
 } from './declaration.ts';
 import { MediaList } from './media.ts';
 import './rules-at.ts';
+import './function.ts';
 import { serializeUrl } from './serialize.ts';
 import { K, normalizeTokens, splitCommas, tokenize } from './syntax.ts';
 import type { RawItem, RawRule, Token } from './syntax.ts';

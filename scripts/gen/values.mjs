@@ -55,8 +55,9 @@ const LISTS = {
 	ROUNDING: 'nearest up down to-zero',
 	// values.zena's W_*: the CSS-wide keywords.
 	WIDE: 'initial inherit unset revert revert-layer revert-rule',
-	// Functions substituted at computed-value time, which leave a value unparsed until then.
-	SUBSTITUTIONS: 'var env attr inherit if random-item',
+	// Functions substituted at computed-value time, which leave a value unparsed until then. A <dashed-function>
+	// (CSS Functions and Mixins) is one too; its name is any `--` ident, so code checks for it apart from this list.
+	SUBSTITUTIONS: 'var env attr inherit if random-item ident',
 	// The substitution functions whose first argument must be a custom property name.
 	NAMED_SUBSTITUTIONS: 'var inherit',
 };

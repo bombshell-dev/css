@@ -148,6 +148,14 @@ var cSibCount: i32 = 0;
 // Set when sibling-index() or sibling-count() was resolved since the last clearTreeUse.
 export var treeUsed: boolean = false;
 
+// The element an element-scoped random() keys on when it isn't cNode: a custom function's hypothetical element
+// (CSS Functions and Mixins §3.1), -1 for none.
+var cRandomNode: i32 = -1;
+
+export function setRandomNode(node: i32): void {
+  cRandomNode = node;
+}
+
 export function setTreeContext(node: i32, index: i32, count: i32): void {
   cNode = node;
   cSibIndex = index;
@@ -1339,7 +1347,13 @@ function baseOf(key: i32): f64 {
     mixAtom(ua);
   }
   mixByte(0);
-  if ((flags & RK_ELEMENT) != 0) mixInt(cNode);
+  if ((flags & RK_ELEMENT) != 0) {
+    if (cRandomNode >= 0) {
+      mixInt(cRandomNode);
+    } else {
+      mixInt(cNode);
+    }
+  }
   // The random cache name includes the document (CSS Values 5 §9.4): the host's per-document seed stands for it.
   mixInt(seedWord(0));
   mixInt(seedWord(1));
