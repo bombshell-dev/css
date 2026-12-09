@@ -4,7 +4,8 @@
 import { inbuf as inbufImpl, inputFits } from './input.zena';
 import { fillTokens, tokCount } from './tokens.zena';
 import { regBase, regLen, statusOf, ST_INPUT } from './region.zena';
-import { ENV, IN_BASE } from './layout.zena';
+import { getF64 } from './mem.zena';
+import { ENV, IN_BASE, ENV_WIDTH, ENV_HEIGHT } from './layout.zena';
 import { loadChartable } from './chartable.zena';
 import { loadValueTables } from './values-data.zena';
 import {
@@ -14,7 +15,9 @@ import { parseStylesheet } from './parser.zena';
 import {
   compileSelectorList, compileNestedSelectorList, resolveNesting, selFirst, selNext, specificity,
 } from './selectors.zena';
-import { compileMediaQueryList, evalMedia } from './conditions.zena';
+import {
+  compileMediaQueryList, evalMedia, compileContainer, containerName, containerNext, evalContainer, evalSupports,
+} from './conditions.zena';
 import {
   propertyId, compileValue, parseNumber, declSupported, initialValue, propCount, propInherited, propName,
 } from './values.zena';
@@ -149,6 +152,56 @@ export function probeMedia(len: i32): i32 {
   };
 }
 
+// Tokenizes the input and compiles it as a <media-query-list>. Returns the list's record in R_COND.
+export function probeMediaList(len: i32): i32 {
+  if (!inputFits(len)) return -ST_INPUT;
+  return try {
+    fillTokens(len);
+    compileMediaQueryList(0, tokCount() - 1)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function probeEvalMedia(m: i32): i32 {
+  return evalMedia(m);
+}
+
+// Tokenizes the input and compiles it as an @container prelude. Returns the first condition's record or -1.
+export function probeContainer(len: i32): i32 {
+  if (!inputFits(len)) return -ST_INPUT;
+  return try {
+    fillTokens(len);
+    compileContainer(0, tokCount() - 1)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function probeContainerName(c: i32): i32 {
+  return containerName(c);
+}
+
+export function probeContainerNext(c: i32): i32 {
+  return containerNext(c);
+}
+
+// Evaluates container condition c against a container the size of the viewport in the record at env().
+export function probeEvalContainer(c: i32): i32 {
+  return evalContainer(c, getF64(ENV + ENV_WIDTH), getF64(ENV + ENV_HEIGHT));
+}
+
+// Tokenizes the input and evaluates it as a <supports-condition>.
+export function probeSupports(len: i32): i32 {
+  if (!inputFits(len)) return -ST_INPUT;
+  return try {
+    fillTokens(len);
+    evalSupports(0, tokCount() - 1)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
 // ---- Slice D: values ----
 
 // Tokenizes the input as `name: value` (an ident, a colon, then the value) and compiles the value for that property.
@@ -171,7 +224,7 @@ export function probeNumber(len: i32): f64 {
 }
 
 // Tokenizes the input as `name: value` and returns whether @supports would accept it.
-export function probeSupports(len: i32): i32 {
+export function probeDeclSupported(len: i32): i32 {
   if (!inputFits(len)) return -ST_INPUT;
   return try {
     fillTokens(len);

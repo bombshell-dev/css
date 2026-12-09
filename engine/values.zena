@@ -22,10 +22,11 @@
 //
 // A value is one record: a single component's, or a V_LIST (values-grammar.zena explains the shape).
 import { getU8 } from './mem.zena';
-import { tokKind, tokValAddr, tokValLen } from './tokens.zena';
+import { tokKind, tokStart, tokValAddr, tokValLen } from './tokens.zena';
+import { IN_BASE } from './layout.zena';
 import {
-  K_IDENT, K_FUNCTION, K_WHITESPACE, K_COMMA, K_BAD_STRING, K_BAD_URL, K_LPAREN, K_LBRACKET, K_LBRACE, K_RPAREN, K_RBRACKET,
-  K_RBRACE,
+  K_IDENT, K_FUNCTION, K_WHITESPACE, K_COMMA, K_DELIM, K_BAD_STRING, K_BAD_URL, K_LPAREN, K_LBRACKET, K_LBRACE,
+  K_RPAREN, K_RBRACKET, K_RBRACE,
 } from './tokenizer.zena';
 import { atomTok, atomTokLower, atomAddr, atomLen, atomLower } from './atoms.zena';
 import { WIDE, SUBSTITUTIONS, NAMED_SUBSTITUTIONS } from './values-data.zena';
@@ -167,14 +168,15 @@ function namesOk(first: i32, end: i32): boolean {
   return true;
 }
 
-// Whether tokens [first, end) can be a custom property's value: no bad strings or urls, and no unmatched `)`, `]`
-// or `}`.
+// Whether tokens [first, end) can be a custom property's value (CSS Syntax 3's <declaration-value>): no bad strings
+// or urls, no unmatched `)`, `]` or `}`, and no top-level `!` delimiter.
 function wellFormed(first: i32, end: i32): boolean {
   var depth = 0;
   var i = first;
   while (i < end) {
     let k = tokKind(i);
     if (k == K_BAD_STRING || k == K_BAD_URL) return false;
+    if (depth == 0 && k == K_DELIM && getU8(IN_BASE + tokStart(i)) == 33) return false;
     if (k == K_FUNCTION || k == K_LPAREN || k == K_LBRACKET || k == K_LBRACE) depth = depth + 1;
     if (k == K_RPAREN || k == K_RBRACKET || k == K_RBRACE) {
       if (depth == 0) return false;

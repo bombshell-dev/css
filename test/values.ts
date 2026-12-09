@@ -5,7 +5,7 @@ import type { Probe } from './probe.ts';
 
 export interface ValueProbe extends Probe {
 	probeNumber(len: number): number;
-	probeSupports(len: number): number;
+	probeDeclSupported(len: number): number;
 	probePropCount(): number;
 	probePropName(p: number): number;
 	probePropInherited(p: number): number;
@@ -194,8 +194,8 @@ export function compile(x: Probe, declaration: string): Value | null {
 
 /** Whether a `property: value` declaration would pass @supports. */
 export function supports(x: ValueProbe, declaration: string): boolean {
-	const r = x.probeSupports(input(x, declaration));
-	if (r < 0) throw new ProbeError('probeSupports', r);
+	const r = x.probeDeclSupported(input(x, declaration));
+	if (r < 0) throw new ProbeError('probeDeclSupported', r);
 	return r === 1;
 }
 

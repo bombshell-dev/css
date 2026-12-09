@@ -73,6 +73,10 @@ import {
 
 // ---- Record layout ----
 
+// Set while compileSupportsSelector runs: :is() and :where() parse their lists unforgivingly.
+var unforgiving: boolean = false;
+
+
 export let SL_SIZE: i32 = 4;
 export let SL_FIRST: i32 = 0;
 export let SL_COUNT: i32 = 1;
@@ -977,7 +981,7 @@ function piece(a: i32, b: i32, cx: i32, mode: i32): i32 {
   let s = skipWS(a, b);
   var e = b;
   while (e > s && tokKind(e - 1) == K_WHITESPACE) e = e - 1;
-  if (mode == LM_FORGIVING) {
+  if (mode == LM_FORGIVING && !unforgiving) {
     if (s >= e) return -1;
     return try {
       complex(s, e, cx, mode)
@@ -1082,12 +1086,23 @@ function compileTop(first: i32, end: i32, mode: i32): i32 {
 
 // Compiles tokens [first, end) as a <selector-list> and returns the list's record, or -1 when it is invalid.
 export function compileSelectorList(first: i32, end: i32): i32 {
+  unforgiving = false;
   return compileTop(first, end, LM_PLAIN);
+}
+
+// Compiles tokens [first, end) as @supports selector() does (CSS Conditional 4): like compileSelectorList, except
+// that :is() and :where() don't forgive, so an unknown selector inside them makes the whole list invalid.
+export function compileSupportsSelector(first: i32, end: i32): i32 {
+  unforgiving = true;
+  let list = compileTop(first, end, LM_PLAIN);
+  unforgiving = false;
+  return list;
 }
 
 // Compiles tokens [first, end) as the prelude of a style rule nested in another (CSS Nesting): a
 // <relative-selector-list> where a selector without `&` is relative to an implied `&`. -1 when invalid.
 export function compileNestedSelectorList(first: i32, end: i32): i32 {
+  unforgiving = false;
   return compileTop(first, end, LM_NESTED);
 }
 
