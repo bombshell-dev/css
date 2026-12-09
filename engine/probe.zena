@@ -19,13 +19,19 @@ import {
   compileMediaQueryList, evalMedia, compileContainer, containerName, containerNext, evalContainer, evalSupports,
 } from './conditions.zena';
 import {
-  storeReset, setQuirks, createElement, addAttribute, createText, createOther, insertAt, remove, setState, nodeCount,
-  parentOf, firstChild, lastChild, prevSibling, nextSibling, kindOf, qOf, stateOf, quirksMode, nameAddr, nameLen,
-  attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen, loadHtmlAtoms, htmlAtomFind,
-  htmlAtomAddr, htmlAtomLen,
+  storeReset, setQuirks, createElement, setElementNs, createText, createComment, createPI, createDoctype,
+  createFragment, templateContents, insertAt, remove, moveChildren, release, setAttribute, addAttribute,
+  setAttributeNs, removeAttribute, removeAttributeNs, setData, appendData, setState, markDirty, clearDirty,
+  storeCompact, nodeCount, liveCount, isLive, quirksMode, stringWaste, attrRecordWaste, parentOf, firstChild,
+  lastChild, prevSibling, nextSibling, kindOf, qOf, stateOf, dirtyOf, nameAddr, nameLen, dataAddr, dataLen,
+  systemAddr, systemLen, prefixOf, nsUriOf, contentOf, attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr,
+  attrValueLen, attrPrefix, attrUri,
 } from './source.zena';
+import { loadHtmlAtoms, nameSeed, nameEnd, nameFind, nameIntern, nameAddrOf, nameLenOf } from './source-names.zena';
 import { matches, closest, querySelectorAll } from './match.zena';
-import { riReset, riAdd, riCount, riComplex, riPayload, riCandidates, riMatches } from './ruleindex.zena';
+import {
+  riReset, riAdd, riCount, riComplex, riPayload, riCandidates, riMatches, riDeps, riDependsOnAttr,
+} from './ruleindex.zena';
 import {
   propertyId, compileValue, parseNumber, declSupported, initialValue, propCount, propInherited, propName,
 } from './values.zena';
@@ -273,6 +279,11 @@ export function probeInitial(p: i32): i32 {
 // ---- Slice G: tree store, matcher and rule index ----
 
 // The tree store's writers (engine/source.zena). Names, values and text are input offsets from inbuf's address.
+// Each returns a node id, 0, or 1/0 for a yes/no, or a negated status.
+export function storeSeed(a: i32, b: i32, c: i32, d: i32): i32 {
+  return if (nameSeed(a, b, c, d)) 1 else 0;
+}
+
 export function storeResetProbe(rootKind: i32): i32 {
   return try {
     storeReset(rootKind);
@@ -283,61 +294,238 @@ export function storeResetProbe(rootKind: i32): i32 {
 }
 
 export function storeQuirks(mode: i32): i32 {
-  setQuirks(mode);
-  return 0;
-}
-
-export function storeElement(ns: i32, atom: i32, nameOff: i32, nameLen: i32): i32 {
   return try {
-    createElement(ns, atom, nameOff, nameLen)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function storeAttribute(el: i32, q: i32, nameOff: i32, nameLen: i32, valueOff: i32, valueLen: i32): i32 {
-  return try {
-    addAttribute(el, q, nameOff, nameLen, valueOff, valueLen);
+    setQuirks(mode);
     0
   } catch (e) {
     -statusOf(e)
   };
 }
 
-export function storeText(dataOff: i32, dataLen: i32): i32 {
+export function storeElement(ns: i32, name: i32, nameOff: i32, nameLen: i32): i32 {
   return try {
-    createText(dataOff, dataLen)
+    createElement(ns, name, nameOff, nameLen)
   } catch (e) {
     -statusOf(e)
   };
 }
 
-export function storeOther(): i32 {
+export function storeElementNs(el: i32, prefixOff: i32, prefixLen: i32, uriOff: i32, uriLen: i32): i32 {
   return try {
-    createOther()
+    setElementNs(el, prefixOff, prefixLen, uriOff, uriLen);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeText(off: i32, len: i32): i32 {
+  return try {
+    createText(off, len)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeComment(off: i32, len: i32): i32 {
+  return try {
+    createComment(off, len)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storePI(targetOff: i32, targetLen: i32, dataOff: i32, dataLen: i32): i32 {
+  return try {
+    createPI(targetOff, targetLen, dataOff, dataLen)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeDoctype(nameOff: i32, nameLen: i32, pubOff: i32, pubLen: i32, sysOff: i32, sysLen: i32): i32 {
+  return try {
+    createDoctype(nameOff, nameLen, pubOff, pubLen, sysOff, sysLen)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeFragment(): i32 {
+  return try {
+    createFragment()
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeTemplateContents(el: i32): i32 {
+  return try {
+    templateContents(el)
   } catch (e) {
     -statusOf(e)
   };
 }
 
 export function storeInsert(child: i32, parent: i32, ref: i32): i32 {
-  insertAt(child, parent, ref);
-  return 0;
+  return try {
+    insertAt(child, parent, ref);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
 }
 
 export function storeRemove(child: i32): i32 {
-  remove(child);
-  return 0;
+  return try {
+    remove(child);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeMoveChildren(from: i32, to: i32): i32 {
+  return try {
+    moveChildren(from, to);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeRelease(node: i32): i32 {
+  return try {
+    release(node);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeSetAttribute(el: i32, q: i32, nameOff: i32, nameLen: i32, valueOff: i32, valueLen: i32): i32 {
+  return try {
+    setAttribute(el, q, nameOff, nameLen, valueOff, valueLen);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeAddAttribute(el: i32, q: i32, nameOff: i32, nameLen: i32, valueOff: i32, valueLen: i32): i32 {
+  return try {
+    if (addAttribute(el, q, nameOff, nameLen, valueOff, valueLen)) 1 else 0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeSetAttributeNs(el: i32, localOff: i32, localLen: i32, prefixOff: i32, prefixLen: i32, uriOff: i32, uriLen: i32, valueOff: i32, valueLen: i32): i32 {
+  return try {
+    setAttributeNs(el, localOff, localLen, prefixOff, prefixLen, uriOff, uriLen, valueOff, valueLen);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeRemoveAttribute(el: i32, q: i32, nameOff: i32, nameLen: i32): i32 {
+  return try {
+    if (removeAttribute(el, q, nameOff, nameLen)) 1 else 0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeRemoveAttributeNs(el: i32, localOff: i32, localLen: i32, uriOff: i32, uriLen: i32): i32 {
+  return try {
+    if (removeAttributeNs(el, localOff, localLen, uriOff, uriLen)) 1 else 0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeSetData(node: i32, off: i32, len: i32): i32 {
+  return try {
+    setData(node, off, len);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeAppendData(node: i32, off: i32, len: i32): i32 {
+  return try {
+    appendData(node, off, len);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
 }
 
 export function storeState(node: i32, bits: i32): i32 {
-  setState(node, bits);
-  return 0;
+  return try {
+    setState(node, bits);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
 }
 
-// The store's reads.
+export function storeMarkDirty(node: i32, bits: i32): i32 {
+  return try {
+    markDirty(node, bits);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeClearDirty(node: i32, bits: i32): i32 {
+  return try {
+    clearDirty(node, bits);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeCompactProbe(): i32 {
+  return try {
+    storeCompact();
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// The store's reads. Addresses are good until the next write.
 export function nodeTotal(): i32 {
   return nodeCount();
+}
+
+export function nodeLive(): i32 {
+  return liveCount();
+}
+
+export function storeQuirksMode(): i32 {
+  return quirksMode();
+}
+
+export function storeStringWaste(): i32 {
+  return stringWaste();
+}
+
+export function storeAttrWaste(): i32 {
+  return attrRecordWaste();
+}
+
+export function nameTotal(): i32 {
+  return nameEnd();
+}
+
+export function nodeIsLive(id: i32): i32 {
+  return if (isLive(id)) 1 else 0;
 }
 
 export function nodeParent(id: i32): i32 {
@@ -372,8 +560,8 @@ export function nodeState(id: i32): i32 {
   return stateOf(id);
 }
 
-export function storeQuirksMode(): i32 {
-  return quirksMode();
+export function nodeDirty(id: i32): i32 {
+  return dirtyOf(id);
 }
 
 export function nodeNameAddr(id: i32): i32 {
@@ -382,6 +570,34 @@ export function nodeNameAddr(id: i32): i32 {
 
 export function nodeNameLen(id: i32): i32 {
   return nameLen(id);
+}
+
+export function nodeDataAddr(id: i32): i32 {
+  return dataAddr(id);
+}
+
+export function nodeDataLen(id: i32): i32 {
+  return dataLen(id);
+}
+
+export function nodeSystemAddr(id: i32): i32 {
+  return systemAddr(id);
+}
+
+export function nodeSystemLen(id: i32): i32 {
+  return systemLen(id);
+}
+
+export function nodePrefix(id: i32): i32 {
+  return prefixOf(id);
+}
+
+export function nodeNsUri(id: i32): i32 {
+  return nsUriOf(id);
+}
+
+export function nodeContent(id: i32): i32 {
+  return contentOf(id);
 }
 
 export function nodeAttrCount(id: i32): i32 {
@@ -408,17 +624,34 @@ export function nodeAttrValueLen(id: i32, i: i32): i32 {
   return attrValueLen(id, i);
 }
 
-// html's atom for the n input bytes at p, exactly, or 0; and an id's text.
-export function htmlAtom(p: i32, n: i32): i32 {
-  return htmlAtomFind(IN_BASE + p, n);
+export function nodeAttrPrefix(id: i32, i: i32): i32 {
+  return attrPrefix(id, i);
 }
 
-export function htmlAtomText(id: i32): i32 {
-  return htmlAtomAddr(id);
+export function nodeAttrUri(id: i32, i: i32): i32 {
+  return attrUri(id, i);
 }
 
-export function htmlAtomTextLen(id: i32): i32 {
-  return htmlAtomLen(id);
+// Names: the id of the n input bytes at p, interned (storeName) or 0 when the store has never seen them
+// (nameLookup), and an id's text.
+export function storeName(p: i32, n: i32): i32 {
+  return try {
+    nameIntern(IN_BASE + p, n)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function nameLookup(p: i32, n: i32): i32 {
+  return nameFind(IN_BASE + p, n);
+}
+
+export function nameText(id: i32): i32 {
+  return nameAddrOf(id);
+}
+
+export function nameTextLen(id: i32): i32 {
+  return nameLenOf(id);
 }
 
 // The matcher (engine/match.zena). list is an R_SEL record, as probeSelector returns.
@@ -479,6 +712,15 @@ export function probeRiCandidates(node: i32): i32 {
   } catch (e) {
     -statusOf(e)
   };
+}
+
+// The dependency summary: DEP_* flags, and whether a selector reads the attribute named by n input bytes at p.
+export function probeRiDeps(): i32 {
+  return riDeps();
+}
+
+export function probeRiDependsOnAttr(p: i32, n: i32): i32 {
+  return if (riDependsOnAttr(IN_BASE + p, n)) 1 else 0;
 }
 
 export function probeRiMatches(node: i32, scope: i32): i32 {

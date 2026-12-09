@@ -3,3 +3,5 @@ corpus/
 
 # Vendored Web Platform Tests, kept byte-identical to upstream (test/wpt/README.md).
 test/wpt/
+# Vendored from @bomb.sh/html, kept byte-identical (test/html/README.md).
+test/html/serialize.ts

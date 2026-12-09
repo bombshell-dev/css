@@ -10,8 +10,9 @@
 // with `href`), :visited (never) and :checked (from the `checked` and `selected` attributes). Every other
 // pseudo-class, and every pseudo-element, matches nothing. :has() is correct and unoptimized.
 //
-// R_AMAP caches, per css atom, its html atom id and whether it names an attribute whose value HTML compares
-// case-insensitively, so matching interns nothing and looks each name up once.
+// R_AMAP caches, per css atom, the store's id for the same name and whether it names an attribute whose value HTML
+// compares case-insensitively, so matching interns nothing and looks each name up once. Every name in the store has an
+// id, so names compare by id; only an HTML element's name with an uppercase letter needs a byte compare.
 import { getU8, getI32, setI32 } from './mem.zena';
 import { regBase, regLen, regClear, regPush } from './region.zena';
 import { R_SEL, R_AMAP, R_MOUT } from './layout.zena';
@@ -27,9 +28,10 @@ import {
 } from './selectors.zena';
 import {
   NK_DOCUMENT, NK_ELEMENT, NK_TEXT, NS_HTML, NS_NULL, ST_HOVER, ST_ACTIVE, ST_FOCUS, ST_FOCUS_VISIBLE, ST_FOCUS_WITHIN,
-  QM_QUIRKS, htmlAtomFind, htmlAtomLower, parentOf, firstChild, prevSibling, nextSibling, kindOf, qOf, stateOf,
-  nameAddr, nameLen, attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen, quirksMode,
+  QM_QUIRKS, parentOf, firstChild, prevSibling, nextSibling, kindOf, qOf, stateOf, nameAddr, nameLen, dataLen,
+  nsUriOf, attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen, quirksMode,
 } from './source.zena';
+import { nameFind, nameHasUpper, nameEnd, namesEpoch } from './source-names.zena';
 import { HA_A, HA_AREA, HA_CLASS, HA_ID, HA_HREF, HA_TYPE, HA_CHECKED, HA_SELECTED, HA_INPUT, HA_OPTION, HA_CI }
   from './source-atoms.zena';
 
@@ -38,6 +40,9 @@ var scopeNode: i32 = -1;
 // The :has() anchor while its relative selectors match.
 var anchor: i32 = -1;
 var quirky: boolean = false;
+// The names R_AMAP's ids were looked up in: a reset or a new name makes a cached miss stale.
+var cachedEpoch: i32 = -1;
+var cachedEnd: i32 = -1;
 
 function w(i: i32): i32 {
   return getI32(regBase(R_SEL) + (i << 2));
@@ -51,7 +56,13 @@ let AM_CI: i32 = 0x10000;
 // Sizes R_AMAP for every atom, so nothing pushes while a match runs. Entry points call it first.
 function prepare(scope: i32): void {
   let n = atomCount();
-  let have = regLen(R_AMAP) >> 2;
+  var have = regLen(R_AMAP) >> 2;
+  if (namesEpoch() != cachedEpoch || nameEnd() != cachedEnd) {
+    cachedEpoch = namesEpoch();
+    cachedEnd = nameEnd();
+    have = 0;
+    regClear(R_AMAP);
+  }
   if (n > have) {
     regPush(R_AMAP, (n - have) << 2);
     let base = regBase(R_AMAP);
@@ -84,14 +95,14 @@ function info(a: i32): i32 {
   if (v == 0) {
     let p = atomAddr(a);
     let n = atomLen(a);
-    v = htmlAtomFind(p, n) | AM_DONE;
+    v = nameFind(p, n) | AM_DONE;
     if (ciName(p, n)) v = v | AM_CI;
     setI32(at, v);
   }
   return v;
 }
 
-// The html atom id spelled exactly as css atom a, or 0.
+// The store's name id spelled exactly as css atom a, or 0.
 function hid(a: i32): i32 {
   return info(a) & 0xffff;
 }
@@ -193,10 +204,7 @@ function following(n: i32, root: i32): i32 {
 
 // Whether two elements have the same namespace and local name.
 function sameType(x: i32, y: i32): boolean {
-  let q = qOf(x);
-  if (q != qOf(y)) return false;
-  if ((q & 0xffff) != 0) return true;
-  return eq(nameAddr(x), nameLen(x), nameAddr(y), nameLen(y), false);
+  return qOf(x) == qOf(y) && nsUriOf(x) == nsUriOf(y);
 }
 
 // The first attribute of el without a namespace named n (an html atom id), whose lowercase spelling is s: HTML
@@ -209,15 +217,8 @@ function findAttr(el: i32, n: i32, s: String): i32 {
     let q = attrQ(el, i);
     if ((q >> 16) == 0) {
       let a = q & 0xffff;
-      if (html) {
-        if (a != 0) {
-          if (htmlAtomLower(a) == n) return i;
-        } else if (isLiteral(attrNameAddr(el, i), attrNameLen(el, i), s)) {
-          return i;
-        }
-      } else if (a == n) {
-        return i;
-      }
+      if (a == n) return i;
+      if (html && nameHasUpper(a) && isLiteral(attrNameAddr(el, i), attrNameLen(el, i), s)) return i;
     }
     i = i + 1;
   }
@@ -239,14 +240,10 @@ function typeMatches(s: i32, el: i32): boolean {
   let ea = qOf(el) & 0xffff;
   if (isHtml(el)) {
     let la = w(s + SS_A);
-    let h = hid(la);
-    if (ea != 0) return h != 0 && h == htmlAtomLower(ea);
-    return eq(atomAddr(la), atomLen(la), nameAddr(el), nameLen(el), true);
+    if (hid(la) == ea) return true;
+    return nameHasUpper(ea) && eq(atomAddr(la), atomLen(la), nameAddr(el), nameLen(el), true);
   }
-  let xa = w(s + SS_B);
-  let h = hid(xa);
-  if (ea != 0 || h != 0) return h == ea;
-  return eq(atomAddr(xa), atomLen(xa), nameAddr(el), nameLen(el), false);
+  return hid(w(s + SS_B)) == ea;
 }
 
 // Whether attribute i of el has the selector's name: la lowercase, xa as written.
@@ -255,13 +252,10 @@ function attrNamed(el: i32, i: i32, la: i32, xa: i32, html: boolean): boolean {
   let a = q & 0xffff;
   if ((q >> 16) == 0) {
     if (html) {
-      let h = hid(la);
-      if (a != 0) return h != 0 && h == htmlAtomLower(a);
-      return eq(atomAddr(la), atomLen(la), attrNameAddr(el, i), attrNameLen(el, i), true);
+      if (hid(la) == a) return true;
+      return nameHasUpper(a) && eq(atomAddr(la), atomLen(la), attrNameAddr(el, i), attrNameLen(el, i), true);
     }
-    let h = hid(xa);
-    if (a != 0 || h != 0) return h == a;
-    return eq(atomAddr(xa), atomLen(xa), attrNameAddr(el, i), attrNameLen(el, i), false);
+    return hid(xa) == a;
   }
   // A namespaced attribute: compare its local name, after the prefix.
   var p = attrNameAddr(el, i);
@@ -395,7 +389,7 @@ function isEmpty(el: i32): boolean {
   while (c >= 0) {
     let k = kindOf(c);
     if (k == NK_ELEMENT) return false;
-    if (k == NK_TEXT && nameLen(c) > 0) return false;
+    if (k == NK_TEXT && dataLen(c) > 0) return false;
     c = nextSibling(c);
   }
   return true;

@@ -34,9 +34,9 @@ const HTML_NAMES = [
 	'section',
 ];
 const SVG_NAMES = ['svg', 'g', 'rect', 'foreignObject', 'foreignobject', 'Custom', 'a'];
-const CLASSES = ['a', 'b', 'c', 'A', 'x-y', 'é'];
-const IDS = ['one', 'two', 'One', 'x'];
-const VALUES = [
+export const CLASSES = ['a', 'b', 'c', 'A', 'x-y', 'é'];
+export const IDS = ['one', 'two', 'One', 'x'];
+export const VALUES = [
 	'',
 	'a',
 	'A',
@@ -53,7 +53,7 @@ const VALUES = [
 	'x\ty',
 	'aa',
 ];
-const ATTR_NAMES = [
+export const ATTR_NAMES = [
 	'title',
 	'lang',
 	'type',
@@ -65,7 +65,7 @@ const ATTR_NAMES = [
 	'href',
 ];
 
-function attrs(r: Rng): RefAttr[] {
+export function attrs(r: Rng): RefAttr[] {
 	const out: RefAttr[] = [];
 	if (r.chance(0.5)) {
 		const n = r.int(3) + 1;
@@ -85,7 +85,22 @@ function attrs(r: Rng): RefAttr[] {
 			name: r.pick(ATTR_NAMES),
 			value: r.pick(VALUES),
 		});
-	return out;
+	// An element has one attribute per namespace and name (the parser keeps the first).
+	return out.filter((a, i) => out.findIndex((b) => b.ns === a.ns && b.name === a.name) === i);
+}
+
+/** A random element in a random namespace, with random attributes and state, around children(). */
+export function element(r: Rng, children: () => RefNode[] = () => []): RefElement {
+	const ns = r.chance(0.8) ? 'html' : r.pick(['svg', 'svg', 'mathml', 'other', 'null'] as const);
+	const name =
+		ns === 'html'
+			? r.pick(HTML_NAMES)
+			: ns === 'svg'
+				? r.pick(SVG_NAMES)
+				: r.pick(['mi', 'Thing', 'div']);
+	const e = el(`${ns === 'html' ? '' : `${ns}:`}${name}`, attrs(r), ...children());
+	e.state = r.chance(0.2) ? r.int(32) : 0;
+	return e;
 }
 
 export function tree(r: Rng): { root: RefParent; quirks: boolean } {
@@ -96,24 +111,7 @@ export function tree(r: Rng): { root: RefParent; quirks: boolean } {
 			const k = r.int(10);
 			if (k === 0) kids.push(text(r.pick(['', ' ', 'x'])));
 			else if (k === 1) kids.push(comment());
-			else {
-				const ns = r.chance(0.8)
-					? 'html'
-					: r.pick(['svg', 'svg', 'mathml', 'other', 'null'] as const);
-				const name =
-					ns === 'html'
-						? r.pick(HTML_NAMES)
-						: ns === 'svg'
-							? r.pick(SVG_NAMES)
-							: r.pick(['mi', 'Thing', 'div']);
-				const e: RefElement = el(
-					`${ns === 'html' ? '' : `${ns}:`}${name}`,
-					attrs(r),
-					...grow(depth + 1),
-				);
-				e.state = r.chance(0.2) ? r.int(32) : 0;
-				kids.push(e);
-			}
+			else kids.push(element(r, () => grow(depth + 1)));
 		}
 		return kids;
 	};

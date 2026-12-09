@@ -1,24 +1,111 @@
-# Proposal: a tree store html and css share
+# Proposal: one tree store for html, css and ui
 
-Status: proposal to `@bomb.sh/html`, from css slice G. Nothing in html changes until html accepts it.
+Status: proposal to `@bomb.sh/html` and `@bomb.sh/ui`, from css slice G. Nothing in html or ui changes until they
+accept it.
+
+## Summary
+
+One node store in wasm linear memory holds the document:
+
+- **Writes** come through calls shaped like html's `TreeSink` (what a parse makes) plus the DOM's mutations (what
+  scripts make: `appendChild`, `setAttribute`, text edits, state).
+- **Reads** go through html's `TreeSource`, over numeric node ids, so html's serializer and any other `TreeSource`
+  consumer read the store as they read any tree.
+- **The matcher** reads the store in place, with no copy and no call back into JavaScript.
+- **Invalidation** is stored per node as the dirty bits of ui's rendering RFC (bombshell-dev/ui#168).
+
+css implements it today: `engine/source.zena` and `engine/source-names.zena` are the store, `src/tree-source.ts`'s
+`Tree` is the writer and `tree.source` the reader. ui's DOM would become a view over node ids.
 
 ## Why
 
 css matches selectors in wasm. A wasm module with no imports can't call back into JavaScript, so the matcher can't
-read a host's tree through `TreeSource`. It reads a store in its own linear memory instead, laid out like html's
-per-parse mirror (`engine/oplog.zena` there). Today a host fills that store by walking its tree once
-(`src/tree-source.ts`'s `loadTree`), so every document exists twice: once as host objects, once in css's store.
+read a host's tree through `TreeSource`; the tree has to be in its memory. Most of ui's trees are built by DOM calls,
+not parsed, so a snapshot copied from a `TreeSource` would be stale after the first mutation. The store therefore is
+the tree: the DOM writes into it, and nothing keeps a second copy.
 
-The goal is one node store that html's parser writes, css's matcher reads and `@clack/ui`'s DOM keeps, with no
-duplicated information. This page describes css's store as the candidate, and the two small `TreeSource` additions
-css needs until then.
+## The store
 
-## 1. Optional `TreeSource` additions
+### Nodes
 
-css declares its own `TreeSource<N>` (`src/tree-source.ts`), structurally compatible with html's: the same six
-required methods and the same optional `content` and `prefix`. It adds two optional methods. Following
-`docs/decisions.md`'s rule that the required methods stay minimal, both are optional, and a source without them
-behaves as before.
+Node ids are i32 values. 0 is the root (a document or a fragment) and -1 is none. An id is stable while its node
+lives. `release(node)` frees a subtree's ids onto a free list, and new nodes take freed ids first. A released id
+reads as `NK_FREE` with no links, and writers refuse it.
+
+Every node keeps all five links (parent, first and last child, previous and next sibling) through every mutation.
+Right-to-left matching walks parents and earlier siblings; `:has()` and `querySelectorAll` walk down and forward.
+
+Kinds are css's own. Only html's atom ids are pinned, and html's op log lumps comments, doctypes and processing
+instructions into one kind, which `TreeSource.type()` can't report.
+
+| Kind | Value | DOM `nodeType` |
+| --- | --- | --- |
+| `NK_DOCUMENT` | 0 | 9 |
+| `NK_FRAGMENT` | 1 | 11 |
+| `NK_ELEMENT` | 2 | 1 |
+| `NK_TEXT` | 3 | 3 |
+| `NK_COMMENT` | 4 | 8 |
+| `NK_DOCTYPE` | 5 | 10 |
+| `NK_PI` | 6 | 7 |
+| `NK_FREE` | 7 | (released) |
+
+A template's contents are a fragment the template owns. They are released with it.
+
+### Names
+
+Every element, attribute, prefix and namespace name has an id below 0x10000:
+
+- ids 1 to 559 are html's pinned atoms (vendored from html's `test/atoms.json` at `167886b`, see
+  `scripts/gen/html-atoms.md`), with an SVG or MathML spelling at its lowercase name's id + 1
+- every other name is interned in order, in a table hashed with SipHash-1-3 under a 128-bit seed the host passes in
+  (`storeSeed`), as html's `engine/names.zena` does. Custom element names, `data-*` and `aria-*` come from documents,
+  and an unseeded hash lets a document pick names that collide
+
+An element's qualified name is `name | ns << 16`, with html's `NS_HTML` 0, `NS_SVG` 1 and `NS_MATHML` 2, plus
+`NS_OTHER` 3 for any other namespace (its URI interned beside the prefix) and `NS_NULL` 4 for none. Trees built
+through `createElementNS` have both, and `|div` must tell "no namespace" apart.
+
+Names are not reclaimed when the last node using them is released. A document's names are its vocabulary, which grows
+with the kinds of markup rather than the number of nodes, and reclaiming would need a count per name and tombstones in
+the index. `storeReset` reclaims them all.
+
+### Attributes and strings
+
+An attribute record keeps html's shape but not its addressing: `name | attrNs << 16` and the value, with html's
+attribute namespaces (0 none, 1 XLink, 2 XML, 3 XMLNS) and the name keeping its prefix (`xlink:href`). An attribute in
+any other namespace (4) is named by its local name, with its prefix and URI interned beside it. html's offsets are
+relative to one parse's input; the store's point into its own arena.
+
+Each element owns a run of attribute records with room to grow. A full run moves to the end at twice the capacity.
+Values, text and the other strings live in an append-only arena. A string that fits its old place is overwritten
+there; a longer one is appended and the old bytes count as waste. When waste passes half the arena (or half the
+attribute records), the next write compacts it, keeping every id and fixing every offset.
+
+### State and quirks mode
+
+A word per node holds the user-action state bits (hover 1, active 2, focus 4, focus-visible 8, focus-within 16). The
+host sets each bit as it means it; the store derives nothing. Quirks mode is per document.
+
+## Writes: TreeSink and the DOM
+
+`Tree` (`src/tree-source.ts`) implements html's `TreeSink<number>`: `createRoot`, `createElement`, `createText`,
+`createComment`, `createDoctype`, `createProcessingInstruction`, `templateContents`, `insert`, `remove`,
+`moveChildren`, `appendText`, `addAttributes` and `setQuirksMode`. On top of that it has the DOM's mutations:
+
+- `insert` moves a node that is already attached
+- `remove` detaches a subtree, which stays alive until `release`
+- `setAttribute` replaces an existing value; `removeAttribute`
+- `setData`, `setState` and `release`
+
+Writers refuse a dead node, a cycle, a child under a text node, a document or fragment as a child, and a `ref` that
+isn't the parent's child. JavaScript strings cross once: `Tree` caches name ids, so an element's name is one integer
+after its first use.
+
+## Reads: TreeSource
+
+`tree.source` is a `TreeSource<number>` over the store, with html's six required methods and its optional `content`
+and `prefix`. `test/tree-source.test.ts` runs html's own serializer (vendored in `test/html/`) over it. It adds two
+optional methods. Both are optional, so a source without them behaves as before:
 
 ```ts
 interface TreeSource<N> {
@@ -26,58 +113,64 @@ interface TreeSource<N> {
 	/** The element's user-action state, as bits: hover 1, active 2, focus 4, focus-visible 8, focus-within 16. */
 	state?(element: N): number;
 	/** The document's quirks mode. Without it, a document is in no-quirks mode. */
-	quirksMode?(document: N): 'no-quirks' | 'limited-quirks' | 'quirks';
+	mode?(document: N): 'no-quirks' | 'limited-quirks' | 'quirks';
 }
 ```
 
-- `state` drives `:hover`, `:active`, `:focus`, `:focus-visible` and `:focus-within`. The host sets each bit as it
-  means it: the store derives nothing, so a host that wants `:focus-within` on a focused element's ancestors sets it
-  there, as `@clack/ui`'s css-select adapter computes it from the active element today.
-- `quirksMode` makes class and ID selectors ASCII case-insensitive in quirks mode. html's plain tree already keeps
-  `Document.mode`, so its source would return `n.mode`.
+`TreeSource` as it stands builds an array per `children()` call and a string per name or value. For a host that links
+nodes (the store, a DOM's `firstChild`/`nextSibling`), optional `firstChild?`/`next?` methods would avoid the arrays.
+Measure before adding them. `loadTree` copies any `TreeSource` into the store and needs only top-down order. It
+doesn't count on html's plain tree gaining parent links.
 
-## 2. The store as the shared store
+## Invalidation
 
-`engine/source.zena` keeps html's encodings, so html's ids and names would carry over unchanged:
+Each node has the three bits of bombshell-dev/ui#168:
 
-- node ids are i32 values, 0 is the root (a document or fragment) and -1 is none
-- node kinds are `NK_DOCUMENT` 0, `NK_FRAGMENT` 1, `NK_ELEMENT` 2, `NK_TEXT` 3 and `NK_OTHER` 4
-- an element's qualified atom is `atom | ns << 16`, with html's 559 pinned atom ids (vendored from `test/atoms.json` at
-  `167886b`, see `scripts/gen/html-atoms.md`)
-- an attribute record is 20 bytes: `atom | attrNs << 16`, then the name's and the value's offset and length
+- `Style` means the element needs its style recomputed
+- `ChildStyle` means a descendant has `Style`; it propagates up to the root
+- `Build` means the element's output must be rebuilt; it propagates up to the root
 
-It adds four things to html's mirror:
+Only connected nodes (under node 0) carry bits. Writers set `Style` on what they touch and `ChildStyle` up to the
+root:
 
-| Addition | Why |
+| Change | Marked `Style` |
 | --- | --- |
-| **Persistence.** The store owns copies of every name, value and text, rather than offsets into the input, and lives until reset. | Matching and the cascade run long after a parse, and against trees that never came from html. |
-| **All five links on every path.** Every node keeps parent, first and last child, and previous and next sibling. html's fast path writes a slim mirror without sibling links. | Right-to-left matching walks parents and earlier siblings; `:has()` and `querySelectorAll` walk down and forward. |
-| **State.** A word per node for the user-action pseudo-classes. | The matcher can't ask the host. |
-| **Two namespaces html never writes:** `NS_OTHER` 3 for any namespace besides HTML, SVG and MathML, and `NS_NULL` 4 for none. An attribute namespace outside html's four is 4. | Trees built through the DOM (`createElementNS`) have them; `\|div` must tell "no namespace" apart. |
+| attribute, class or id | the element |
+| state | the element, when the bits change |
+| text | the text node and its parent element (`:empty`) |
+| insert, remove, move | the parent, the siblings either side, and every node of an inserted subtree |
+| quirks mode | every node |
 
-One invariant makes names cheap: a name's atom is nonzero exactly when its bytes spell one of html's atom names.
-Writers given atom 0 look the name up, so readers compare atoms first and bytes only when both are 0.
+Removing a subtree clears its bits. `markDirty(node, bits)` sets bits with the same propagation, and `clearDirty`
+clears them on one node, so a cascade walks only `ChildStyle` branches and clears as it goes. The store only stores
+and propagates `Build`; the host or the cascade sets and clears it.
 
-The writers mirror html's op-log writers: `createElement(ns, atom, nameOff, nameLen)`, `addAttribute`, `createText`,
-`createOther`, `insertAt(child, parent, ref)`, `remove(child)`, plus `setState`, `setQuirks` and `storeReset`. html's
-tree construction could drive them directly in place of its mirror, and then the copy disappears for html-parsed
-trees.
+The rule index keeps a dependency summary of every selector added to it: the attribute names any selector reads
+(class and ID selectors count as `class` and `id`, `:link` as `href`, `:checked` as `checked`, `selected` and
+`type`), the state bits per pseudo-class, and the structural features (`:nth-*`, `:first`/`:last`/`:only`, `:empty`,
+the `+` and `~` combinators, and `:has()`). `riDeps()` returns the flags; `riDependsOnAttr(name)` answers for one
+name without interning it. That supports ui's first policy: a state, attribute or tree change marks the whole document
+`Style` dirty when any selector depends on that feature. The policy itself belongs to the cascade or the host.
+`test/match-mutation.test.ts` checks the bits against it through random mutations: every element whose match result
+changes is either marked by the store or covered by the summary.
+
+## The cheap parse path
+
+The main argument for one shared module is parsing without crossing into JavaScript per node. html's tree
+construction already writes an op log of i32s in wasm. Replaying it straight into the store, in the same module, costs
+no JS↔wasm call per node and no strings. That needs one layout generator that owns every fixed address in the
+module: html's addresses are compile-time constants from its `scripts/gen/layout.mjs`, and css's are in
+`engine/layout.zena`.
 
 ## Open questions
 
-- **Mutation.** The store supports insert, remove and adding attributes. Removing or replacing an attribute, changing
-  text, and reclaiming the bytes and records that mutation leaves behind are not designed. `@clack/ui` mutates its DOM
-  constantly, so a shared store needs a story for garbage (compaction, or free lists per record size) and for telling
-  css which nodes changed, so a cascade can be incremental.
-- **Who owns names.** html gives hosts strings (`Element.name`) and keeps atoms inside the engine; css interns its own
-  atoms for selectors and maps them to html's ids through a per-atom cache. A shared store could make html's atom ids
-  the one name space for both, but css also needs names outside html's set (custom elements, unknown attributes) to
-  compare quickly. Either the shared table grows at runtime, which reopens the SipHash question below, or byte
-  comparison stays the fallback.
-- **`children()` arrays or first/next iteration.** `TreeSource.children` returns an `ArrayLike`, which suits JS hosts
-  and costs an array per element for hosts that link nodes (the store, a DOM's `firstChild`/`nextSibling`). Optional
-  `firstChild?`/`nextSibling?` methods would let a linked host skip the arrays; the loader only needs top-down order
-  either way.
-- **Hashing.** css's own atom table hashes with unseeded FNV-1a, while html uses seeded SipHash for anything keyed by
-  untrusted input. The store's html-atom lookup is over a fixed set of 559 names, so its probe lengths are bounded at
-  build time, but a shared, growing table would need html's hardening.
+- **Keyed invalidation sets.** The summary answers "does any selector read this feature". The next step is sets keyed
+  by class, attribute, id and pseudo-class, so a change marks only the elements a selector can reach (descendants for
+  a descendant combinator, later siblings for `~`). Measure each step against the whole-document policy.
+- **Cost per call across the JS↔wasm boundary, and batching.** Each DOM mutation is one call plus string encoding. A
+  host that mutates in bursts may want a command buffer that wasm replays, like the op log.
+- **Releasing nodes JavaScript has dropped.** `release` is explicit. A `FinalizationRegistry` on ui's node wrappers
+  could call it, at the cost of nondeterministic timing and ids that stay allocated until a collection.
+- **Who owns names.** The store interns names past html's atoms at runtime. css also interns its own atoms for
+  selectors (an unseeded FNV-1a table, separate from the store's) and maps them to store ids per lookup. One table for
+  both would remove that mapping, and would need the seeded hash throughout.

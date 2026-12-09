@@ -2,8 +2,8 @@
 // Helpers for slice G's tests: the probe's tree store, matcher and rule index exports; a builder for plain trees (the
 // reference matcher's RefNode, test/reference-match.ts); and a TreeSource over them, so every engine test loads its
 // tree through src/tree-source.ts.
-import { loadTree, NodeType } from '../src/tree-source.ts';
-import type { SourceAttribute, StoreWriter, TreeSource } from '../src/tree-source.ts';
+import { loadTree, NodeType, Tree } from '../src/tree-source.ts';
+import type { SourceAttribute, StoreExports, TreeSource } from '../src/tree-source.ts';
 import { input, probe } from './probe.ts';
 import type { Probe } from './probe.ts';
 import type { RefAttr, RefElement, RefNode, RefParent } from './reference-match.ts';
@@ -14,44 +14,20 @@ import type { List } from './selectors.ts';
 export const R_NODE = 9;
 export const R_MOUT = 15;
 
-export interface MatchProbe extends Probe {
-	storeResetProbe(rootKind: number): number;
-	storeQuirks(mode: number): number;
-	storeElement(ns: number, atom: number, nameOff: number, nameLen: number): number;
-	storeAttribute(
-		el: number,
-		q: number,
-		nameOff: number,
-		nameLen: number,
-		valueOff: number,
-		valueLen: number,
-	): number;
-	storeText(dataOff: number, dataLen: number): number;
-	storeOther(): number;
-	storeInsert(child: number, parent: number, ref: number): number;
-	storeRemove(child: number): number;
-	storeState(node: number, bits: number): number;
+export interface MatchProbe extends Probe, Omit<StoreExports, 'memory'> {
+	storeSeed(a: number, b: number, c: number, d: number): number;
+	storeCompactProbe(): number;
+	storeStringWaste(): number;
+	storeAttrWaste(): number;
 	nodeTotal(): number;
-	nodeParent(id: number): number;
-	nodeFirst(id: number): number;
+	nodeLive(): number;
 	nodeLast(id: number): number;
 	nodePrev(id: number): number;
-	nodeNext(id: number): number;
-	nodeKind(id: number): number;
-	nodeQ(id: number): number;
-	nodeState(id: number): number;
-	storeQuirksMode(): number;
-	nodeNameAddr(id: number): number;
-	nodeNameLen(id: number): number;
-	nodeAttrCount(id: number): number;
-	nodeAttrQ(id: number, i: number): number;
+	nodeSystemAddr(id: number): number;
+	nodeSystemLen(id: number): number;
 	nodeAttrNameAddr(id: number, i: number): number;
 	nodeAttrNameLen(id: number, i: number): number;
-	nodeAttrValueAddr(id: number, i: number): number;
-	nodeAttrValueLen(id: number, i: number): number;
-	htmlAtom(p: number, n: number): number;
-	htmlAtomText(id: number): number;
-	htmlAtomTextLen(id: number): number;
+	nameTotal(): number;
 	probeMatches(list: number, node: number, scope: number): number;
 	probeClosest(list: number, node: number, scope: number): number;
 	probeQueryAll(list: number, root: number): number;
@@ -62,6 +38,8 @@ export interface MatchProbe extends Probe {
 	probeRiPayload(e: number): number;
 	probeRiCandidates(node: number): number;
 	probeRiMatches(node: number, scope: number): number;
+	probeRiDeps(): number;
+	probeRiDependsOnAttr(p: number, n: number): number;
 }
 
 export function matchProbe(): MatchProbe {
@@ -69,22 +47,6 @@ export function matchProbe(): MatchProbe {
 	// The regions are placed by the first inbuf.
 	input(x, ' ');
 	return x;
-}
-
-/** The probe's store writers, under the names src/tree-source.ts expects. */
-export function writer(x: MatchProbe): StoreWriter {
-	return {
-		memory: x.memory,
-		inbuf: (cap) => x.inbuf(cap),
-		reset: (kind) => x.storeResetProbe(kind),
-		quirks: (mode) => x.storeQuirks(mode),
-		element: (ns, atom, off, len) => x.storeElement(ns, atom, off, len),
-		attribute: (el, q, no, nl, vo, vl) => x.storeAttribute(el, q, no, nl, vo, vl),
-		text: (off, len) => x.storeText(off, len),
-		other: () => x.storeOther(),
-		insert: (child, parent, ref) => x.storeInsert(child, parent, ref),
-		state: (node, bits) => x.storeState(node, bits),
-	};
 }
 
 /** A test fixture that can't be set up: an invalid selector, a missing element, a failed engine call. */
@@ -160,7 +122,7 @@ export function comment(): RefNode {
 	return { kind: 'other', parent: null };
 }
 
-const NS_URI = {
+export const NS_URI = {
 	html: 'http://www.w3.org/1999/xhtml',
 	svg: 'http://www.w3.org/2000/svg',
 	mathml: 'http://www.w3.org/1998/Math/MathML',
@@ -173,6 +135,16 @@ const ATTR_URI = {
 	xml: 'http://www.w3.org/XML/1998/namespace',
 	xmlns: 'http://www.w3.org/2000/xmlns/',
 } as const;
+
+/** A plain attribute as a TreeSource reports it. */
+export function sourceAttr(a: RefAttr): SourceAttribute {
+	return {
+		namespace: ATTR_URI[a.ns],
+		prefix: a.ns === 'none' ? null : a.ns,
+		localName: a.name,
+		value: a.value,
+	};
+}
 
 /** A TreeSource over plain trees. quirks applies to documents. */
 export function refSource(quirks = false): TreeSource<RefNode> {
@@ -190,16 +162,10 @@ export function refSource(quirks = false): TreeSource<RefNode> {
 		children: (n) => (n.kind === 'text' || n.kind === 'other' ? [] : n.children),
 		name: (n) => (n as RefElement).name,
 		namespace: (n) => NS_URI[(n as RefElement).ns],
-		attributes: (n) =>
-			(n as RefElement).attrs.map((a): SourceAttribute => ({
-				namespace: ATTR_URI[a.ns],
-				prefix: a.ns === 'none' ? null : a.ns,
-				localName: a.name,
-				value: a.value,
-			})),
+		attributes: (n) => (n as RefElement).attrs.map(sourceAttr),
 		data: (n) => (n.kind === 'text' ? n.data : ''),
 		state: (n) => (n as RefElement).state,
-		quirksMode: () => (quirks ? 'quirks' : 'no-quirks'),
+		mode: () => (quirks ? 'quirks' : 'no-quirks'),
 	};
 }
 
@@ -209,7 +175,7 @@ export function load(
 	root: RefNode,
 	quirks = false,
 ): { id: Map<RefNode, number>; node: (RefNode | undefined)[] } {
-	const node = loadTree(writer(x), { source: refSource(quirks), root });
+	const node = loadTree(new Tree(x), { source: refSource(quirks), root });
 	const id = new Map<RefNode, number>();
 	node.forEach((n, i) => {
 		if (n) id.set(n, i);
@@ -229,4 +195,44 @@ export function elements(root: RefNode): RefElement[] {
 	};
 	walk(root);
 	return all;
+}
+
+/**
+ * Checks every live node's links against each other: each child's parent, prev and next agree with its parent's
+ * first and last, and a released id reads as free with no links. Throws on the first mismatch.
+ */
+export function checkLinks(x: MatchProbe): void {
+	const fail = (id: number, what: string) => {
+		throw new MatchTestError(`node ${id}: ${what}`);
+	};
+	for (let id = 0; id < x.nodeTotal(); id++) {
+		if (x.nodeIsLive(id) !== 1) {
+			if (x.nodeKind(id) !== 7) fail(id, 'released but not free');
+			const links = [
+				x.nodeParent(id),
+				x.nodeFirst(id),
+				x.nodeLast(id),
+				x.nodePrev(id),
+				x.nodeNext(id),
+			];
+			if (links.some((l) => l !== -1)) fail(id, 'released with links');
+			continue;
+		}
+		let prev = -1;
+		let count = 0;
+		for (let c = x.nodeFirst(id); c >= 0; c = x.nodeNext(c)) {
+			if (x.nodeIsLive(c) !== 1) fail(c, 'dead child');
+			if (x.nodeParent(c) !== id) fail(c, `parent ${x.nodeParent(c)}, not ${id}`);
+			if (x.nodePrev(c) !== prev) fail(c, `prev ${x.nodePrev(c)}, not ${prev}`);
+			prev = c;
+			if (++count > x.nodeTotal()) fail(id, 'child cycle');
+		}
+		if (x.nodeLast(id) !== prev) fail(id, `last ${x.nodeLast(id)}, not ${prev}`);
+		const p = x.nodeParent(id);
+		if (p >= 0) {
+			let found = false;
+			for (let c = x.nodeFirst(p); c >= 0; c = x.nodeNext(c)) if (c === id) found = true;
+			if (!found) fail(id, `not among parent ${p}'s children`);
+		}
+	}
 }

@@ -1,53 +1,67 @@
-// Slice G: the tree store, the only way the matcher touches a tree. Wasm without imports can't call back into the
-// host, so a host copies its tree in through the writers below (src/tree-source.ts walks any TreeSource top-down),
-// and matching reads it through the read functions. docs/tree-source.md proposes this store to @bomb.sh/html as the
-// node store the two engines (and @clack/ui) could share.
+// Slice G: the tree store. It is the tree: hosts build and mutate it through the writers below (TreeSink's calls and
+// the DOM's mutations, src/tree-source.ts), read it back through the reads (src/tree-source.ts's TreeSource over node
+// ids), and the matcher reads it in place. Wasm without imports can't call back into a host, so the tree lives here.
+// docs/tree-source.md proposes it to @bomb.sh/html as the node store the engines could share.
 //
-// Encodings are @bomb.sh/html's (docs/op-log.md there):
-//   - node ids are i32, 0 the root (a document or a fragment), -1 none
-//   - kinds NK_DOCUMENT 0, NK_FRAGMENT 1, NK_ELEMENT 2, NK_TEXT 3, NK_OTHER 4 (comment, doctype, processing
-//     instruction)
-//   - an element's qualified atom: atom | ns << 16, with html's pinned atom ids (engine/source-atoms.zena) and
-//     NS_HTML 0, NS_SVG 1, NS_MATHML 2. Atom 0 means the name is outside the set; its bytes are then the name.
-//     Elements in any other namespace use NS_OTHER 3, and elements without a namespace NS_NULL 4; html writes
-//     neither.
-//   - an attribute record: atom | attrNs << 16, then the name's and the value's (offset, length). attrNs is 0 for
-//     none, 1 XLink, 2 XML, 3 XMLNS, and a namespaced attribute's name keeps its prefix (`xlink:href`).
+// Node ids are i32, stable while the node lives: 0 is the root (a document or a fragment), -1 none. release() puts a
+// subtree's ids on a free list, and new nodes take freed ids first. A freed id reads as NK_FREE with no links.
 //
-// Unlike html's per-parse mirror, the store is persistent: its bytes are its own copies (R_NSTR), never offsets into
-// the input, and every node keeps all five links and a state word for the user-action pseudo-classes.
+// Kinds are css's own (only html's atom ids are pinned), finer than html's op log so TreeSource can report DOM node
+// types: NK_DOCUMENT 0 (nodeType 9), NK_FRAGMENT 1 (11), NK_ELEMENT 2 (1), NK_TEXT 3 (3), NK_COMMENT 4 (8),
+// NK_DOCTYPE 5 (10), NK_PI 6 (7).
 //
-// Writers keep one invariant: a name's atom is nonzero exactly when its bytes are one of html's atom names, so code
-// compares names by atom first and by bytes only when both atoms are 0. A writer given atom 0 looks the name up.
+// Names are ids (engine/source-names.zena): html's pinned atoms, then every other name interned in order. An element's
+// qualified name is name | ns << 16 with NS_HTML 0, NS_SVG 1, NS_MATHML 2 as html writes them, NS_OTHER 3 for any
+// other namespace (its URI interned beside the prefix) and NS_NULL 4 for none. An attribute record is (qualified
+// name, value) with html's attribute namespaces: name | attrNs << 16, attrNs 0 none, 1 XLink, 2 XML, 3 XMLNS, and the
+// name keeps its prefix (`xlink:href`); attrNs 4 is any other namespace, named by its local name, with its prefix
+// and URI interned beside it.
 //
-// Records, in R_NODE, NODE_SIZE bytes each, indexed by node id:
-//   N_PARENT N_FIRST N_LAST N_PREV N_NEXT   links, -1 for none
-//   N_KIND                                   NK_*
-//   N_Q                                      element: qualified atom; otherwise 0
-//   N_NAME N_NLEN                            element: name bytes (R_NSTR offset, length; length 0 when the atom
-//                                            names it); text: its data
-//   N_ATTR N_NATTR                           element: first attribute record (index into R_NATTR) and count
-//   N_STATE                                  ST_* bits the host sets (setState)
-// An element's attribute records are contiguous in R_NATTR. Adding one to an element whose records aren't last
-// copies them to the end first; the old copies become garbage until the next reset.
-import { getU8, setU8, getI32, setI32 } from './mem.zena';
-import { regBase, regLen, regClear, regPush } from './region.zena';
-import { IN_BASE, R_NODE, R_NATTR, R_NSTR } from './layout.zena';
-import {
-  HATOM_COUNT, HF_ADJUSTED, HA_LENS, HA_FLAGS, HA_TEXT, HA_OFFS, HA_SLOTS, HA_SLOT_MASK, loadHtmlAtomTable,
-} from './source-atoms.zena';
+// Node records, in R_NODE, NODE_SIZE bytes each, indexed by id:
+//   N_PARENT N_FIRST N_LAST N_PREV N_NEXT  links, -1 for none
+//   N_KIND                                  NK_*
+//   N_Q                                     element: qualified name; template contents: its template + 1
+//   N_DATA N_DLEN                           text, comment, PI: data; doctype: public id; element: template contents
+//                                           (N_DATA, -1 for none); free: the next free id
+//   N_STR N_SLEN                            PI: target; doctype: name; element: prefix | URI << 16 (N_STR)
+//   N_ATTR N_NATTR N_ACAP                   element: its attribute run (first record, count, capacity); doctype:
+//                                           system id (N_ATTR offset, N_ACAP length)
+//   N_STATE                                 ST_* bits the host sets
+//   N_DIRTY                                 D_* invalidation bits
+//
+// Strings (data, ids, attribute values) live in R_NSTR as (offset, length), never shared. A replaced or freed string
+// becomes waste; a string that fits its old place is overwritten there. When waste passes half the arena, the next
+// write compacts it through R_MOUT and fixes every offset. Attribute runs work the same way in R_NATTR: a run that
+// fills moves to the end at twice the capacity, and the old run becomes waste.
+//
+// Invalidation (D_* bits, per @bomb.sh/ui's style RFC): D_STYLE means the node needs its style recomputed, D_CHILD
+// that a descendant has D_STYLE, D_BUILD that its output must be rebuilt. Only connected nodes (under node 0) carry
+// bits. Writers set D_STYLE on what they touch and D_CHILD up to the root: attribute and state changes on the element,
+// text changes on the node and a text node's parent (:empty), tree changes on the parent, the siblings either side,
+// and every node of an inserted subtree. Quirks changes mark everything. Removing a subtree clears its bits. D_BUILD
+// is only stored and propagated: markDirty sets it on a node and its ancestors.
+import { getI32, setI32, memMove, divU } from './mem.zena';
+import { regBase, regLen, regClear, regPush, fail } from './region.zena';
+import { IN_BASE, R_NODE, R_NATTR, R_NSTR, R_MOUT } from './layout.zena';
+import { nameEnd, nameIntern, nameFind, nameAddrOf, nameLenOf, namesReset } from './source-names.zena';
 
 export let NK_DOCUMENT: i32 = 0;
 export let NK_FRAGMENT: i32 = 1;
 export let NK_ELEMENT: i32 = 2;
 export let NK_TEXT: i32 = 3;
-export let NK_OTHER: i32 = 4;
+export let NK_COMMENT: i32 = 4;
+export let NK_DOCTYPE: i32 = 5;
+export let NK_PI: i32 = 6;
+export let NK_FREE: i32 = 7;
 
 export let NS_HTML: i32 = 0;
 export let NS_SVG: i32 = 1;
 export let NS_MATHML: i32 = 2;
 export let NS_OTHER: i32 = 3;
 export let NS_NULL: i32 = 4;
+
+// Attribute namespaces past html's: any other URI.
+export let ANS_OTHER: i32 = 4;
 
 // State bits (N_STATE), one per user-action pseudo-class. The host sets each as it means it: the store derives
 // nothing, so a host that wants :focus-within on a focused element's ancestors sets it there.
@@ -57,12 +71,20 @@ export let ST_FOCUS: i32 = 4;
 export let ST_FOCUS_VISIBLE: i32 = 8;
 export let ST_FOCUS_WITHIN: i32 = 16;
 
+export let D_STYLE: i32 = 1;
+export let D_CHILD: i32 = 2;
+export let D_BUILD: i32 = 4;
+
 // Quirks modes, as html's op log writes them.
 export let QM_NO_QUIRKS: i32 = 0;
 export let QM_LIMITED: i32 = 1;
 export let QM_QUIRKS: i32 = 2;
 
-let NODE_SIZE: i32 = 48;
+// The status a writer fails with when given a node that isn't live, or asked for a tree the store doesn't allow (a
+// cycle, a child under a text node, a ref that isn't the parent's child).
+export let ST_NODE: i32 = 3;
+
+let NODE_SIZE: i32 = 64;
 let N_PARENT: i32 = 0;
 let N_FIRST: i32 = 4;
 let N_LAST: i32 = 8;
@@ -70,92 +92,35 @@ let N_PREV: i32 = 12;
 let N_NEXT: i32 = 16;
 let N_KIND: i32 = 20;
 let N_Q: i32 = 24;
-let N_NAME: i32 = 28;
-let N_NLEN: i32 = 32;
-let N_ATTR: i32 = 36;
-let N_NATTR: i32 = 40;
-let N_STATE: i32 = 44;
+let N_DATA: i32 = 28;
+let N_DLEN: i32 = 32;
+let N_STR: i32 = 36;
+let N_SLEN: i32 = 40;
+let N_ATTR: i32 = 44;
+let N_NATTR: i32 = 48;
+let N_ACAP: i32 = 52;
+let N_STATE: i32 = 56;
+let N_DIRTY: i32 = 60;
 
-let ATTR_SIZE: i32 = 20;
+let ATTR_SIZE: i32 = 16;
 let A_Q: i32 = 0;
-let A_NAME: i32 = 4;
-let A_NLEN: i32 = 8;
-let A_VALUE: i32 = 12;
-let A_VLEN: i32 = 16;
+let A_VALUE: i32 = 4;
+let A_VLEN: i32 = 8;
+let A_X: i32 = 12;
+
+// Waste below these never triggers a compaction.
+let STR_SLACK: i32 = 4096;
+let ATTR_SLACK: i32 = 256;
 
 var quirks: i32 = 0;
+// Node ids handed out, freed ones included.
 var nodes: i32 = 0;
-// Attribute records in R_NATTR, garbage included.
-var attrs: i32 = 0;
-
-// ---- html's atoms ----
-
-function u16(p: i32): i32 {
-  return getU8(p) | (getU8(p + 1) << 8);
-}
-
-function setU16(p: i32, v: i32): void {
-  setU8(p, v & 255);
-  setU8(p + 1, v >> 8);
-}
-
-function atomHash(p: i32, n: i32): i32 {
-  var h = 0x811c9dc5;
-  var i = 0;
-  while (i < n) {
-    h = (h ^ getU8(p + i)) * 0x01000193;
-    i = i + 1;
-  }
-  return h;
-}
-
-// Copies the atom table in and derives its offsets and hash slots. Engines that read the store call it from init().
-export function loadHtmlAtoms(): void {
-  loadHtmlAtomTable();
-  var off = 0;
-  var id = 1;
-  while (id <= HATOM_COUNT) {
-    setU16(HA_OFFS + id * 2, off);
-    let n = getU8(HA_LENS + id);
-    var s = atomHash(HA_TEXT + off, n) & HA_SLOT_MASK;
-    while (u16(HA_SLOTS + s * 2) != 0) s = (s + 1) & HA_SLOT_MASK;
-    setU16(HA_SLOTS + s * 2, id);
-    off = off + n;
-    id = id + 1;
-  }
-}
-
-export function htmlAtomAddr(id: i32): i32 {
-  return HA_TEXT + u16(HA_OFFS + id * 2);
-}
-
-export function htmlAtomLen(id: i32): i32 {
-  return getU8(HA_LENS + id);
-}
-
-// The id whose name is exactly the n bytes at p, or 0. Interns nothing.
-export function htmlAtomFind(p: i32, n: i32): i32 {
-  if (n <= 0 || n > 255) return 0;
-  var s = atomHash(p, n) & HA_SLOT_MASK;
-  while (true) {
-    let id = u16(HA_SLOTS + s * 2);
-    if (id == 0) return 0;
-    if (getU8(HA_LENS + id) == n) {
-      let t = htmlAtomAddr(id);
-      var i = 0;
-      while (i < n && getU8(t + i) == getU8(p + i)) i = i + 1;
-      if (i == n) return id;
-    }
-    s = (s + 1) & HA_SLOT_MASK;
-  }
-  return 0;
-}
-
-// The id of the lowercase spelling: id itself, or id - 1 for an SVG or MathML spelling.
-export function htmlAtomLower(id: i32): i32 {
-  if ((getU8(HA_FLAGS + id) & HF_ADJUSTED) != 0) return id - 1;
-  return id;
-}
+var live: i32 = 0;
+var freeHead: i32 = -1;
+var strWaste: i32 = 0;
+// Attribute records in R_NATTR, and how many of them belong to no run.
+var attrRecs: i32 = 0;
+var attrWaste: i32 = 0;
 
 // ---- Records ----
 
@@ -163,28 +128,294 @@ function rec(id: i32): i32 {
   return regBase(R_NODE) + id * NODE_SIZE;
 }
 
-function attrRec(node: i32, i: i32): i32 {
-  return regBase(R_NATTR) + (getI32(rec(node) + N_ATTR) + i) * ATTR_SIZE;
+function get(id: i32, f: i32): i32 {
+  return getI32(rec(id) + f);
 }
 
-// Copies n input bytes at offset off (from inbuf's address) into R_NSTR and returns their offset there.
-function keep(off: i32, n: i32): i32 {
-  let at = regLen(R_NSTR);
-  if (n <= 0) return at;
-  let dst = regPush(R_NSTR, n);
-  let src = IN_BASE + off;
-  var i = 0;
-  while (i < n) {
-    setU8(dst + i, getU8(src + i));
-    i = i + 1;
+function put(id: i32, f: i32, v: i32): void {
+  setI32(rec(id) + f, v);
+}
+
+function attrRec(el: i32, i: i32): i32 {
+  return regBase(R_NATTR) + (get(el, N_ATTR) + i) * ATTR_SIZE;
+}
+
+export function isLive(id: i32): boolean {
+  return id >= 0 && id < nodes && get(id, N_KIND) != NK_FREE;
+}
+
+function need(id: i32): void {
+  if (!isLive(id)) fail(ST_NODE);
+}
+
+function needKind(id: i32, kind: i32): void {
+  need(id);
+  if (get(id, N_KIND) != kind) fail(ST_NODE);
+}
+
+function isContainer(id: i32): boolean {
+  let k = get(id, N_KIND);
+  return k == NK_DOCUMENT || k == NK_FRAGMENT || k == NK_ELEMENT;
+}
+
+// ---- Strings ----
+
+function copyIn(dst: i32, off: i32, n: i32): void {
+  memMove(dst, IN_BASE + off, n);
+}
+
+// Moves every live string to the front of R_NSTR, in id order, through R_MOUT.
+function compactStrings(): void {
+  regClear(R_MOUT);
+  var id = 0;
+  while (id < nodes) {
+    let k = get(id, N_KIND);
+    if (k == NK_TEXT || k == NK_COMMENT || k == NK_PI || k == NK_DOCTYPE) moveString(id, N_DATA, N_DLEN);
+    if (k == NK_PI || k == NK_DOCTYPE) moveString(id, N_STR, N_SLEN);
+    if (k == NK_DOCTYPE) moveString(id, N_ATTR, N_ACAP);
+    if (k == NK_ELEMENT) {
+      let count = get(id, N_NATTR);
+      var i = 0;
+      while (i < count) {
+        let r = attrRec(id, i);
+        let n = getI32(r + A_VLEN);
+        let at = regLen(R_MOUT);
+        memMove(regPush(R_MOUT, n), regBase(R_NSTR) + getI32(r + A_VALUE), n);
+        setI32(attrRec(id, i) + A_VALUE, at);
+        i = i + 1;
+      }
+    }
+    id = id + 1;
   }
+  let total = regLen(R_MOUT);
+  regClear(R_NSTR);
+  let dst = regPush(R_NSTR, total);
+  memMove(dst, regBase(R_MOUT), total);
+  regClear(R_MOUT);
+  strWaste = 0;
+}
+
+function moveString(id: i32, fo: i32, fl: i32): void {
+  let n = get(id, fl);
+  let at = regLen(R_MOUT);
+  memMove(regPush(R_MOUT, n), regBase(R_NSTR) + get(id, fo), n);
+  put(id, fo, at);
+}
+
+function roomForString(): void {
+  if (strWaste > STR_SLACK && strWaste * 2 > regLen(R_NSTR)) compactStrings();
+}
+
+// Copies n input bytes at offset off (from inbuf's address) into R_NSTR and returns their offset there. May compact
+// first, which changes other strings' offsets but no lengths.
+function keep(off: i32, n: i32): i32 {
+  roomForString();
+  let at = regLen(R_NSTR);
+  if (n > 0) copyIn(regPush(R_NSTR, n), off, n);
   return at;
 }
 
+// Replaces the string in node id's fields fo, fl with n input bytes at off: in place when it fits.
+function replaceString(id: i32, fo: i32, fl: i32, off: i32, n: i32): void {
+  let old = get(id, fl);
+  if (n <= old) {
+    copyIn(regBase(R_NSTR) + get(id, fo), off, n);
+    strWaste = strWaste + old - n;
+  } else {
+    let at = keep(off, n);
+    put(id, fo, at);
+    strWaste = strWaste + old;
+  }
+  put(id, fl, n);
+}
+
+// ---- Attribute runs ----
+
+function compactAttrs(): void {
+  regClear(R_MOUT);
+  var id = 0;
+  while (id < nodes) {
+    if (get(id, N_KIND) == NK_ELEMENT) {
+      let cap = get(id, N_ACAP);
+      let at = divU(regLen(R_MOUT), ATTR_SIZE);
+      let dst = regPush(R_MOUT, cap * ATTR_SIZE);
+      memMove(dst, regBase(R_NATTR) + get(id, N_ATTR) * ATTR_SIZE, cap * ATTR_SIZE);
+      put(id, N_ATTR, at);
+    }
+    id = id + 1;
+  }
+  let total = regLen(R_MOUT);
+  regClear(R_NATTR);
+  memMove(regPush(R_NATTR, total), regBase(R_MOUT), total);
+  regClear(R_MOUT);
+  attrRecs = divU(total, ATTR_SIZE);
+  attrWaste = 0;
+}
+
+// Makes room in el's run for one more record.
+function growRun(el: i32): void {
+  let count = get(el, N_NATTR);
+  let cap = get(el, N_ACAP);
+  if (count < cap) return;
+  if (attrWaste > ATTR_SLACK && attrWaste * 2 > attrRecs) compactAttrs();
+  var ncap = cap * 2;
+  if (ncap < 4) ncap = 4;
+  let first = attrRecs;
+  regPush(R_NATTR, ncap * ATTR_SIZE);
+  attrRecs = attrRecs + ncap;
+  let base = regBase(R_NATTR);
+  memMove(base + first * ATTR_SIZE, base + get(el, N_ATTR) * ATTR_SIZE, count * ATTR_SIZE);
+  put(el, N_ATTR, first);
+  put(el, N_ACAP, ncap);
+  attrWaste = attrWaste + cap;
+}
+
+// The index of el's attribute with qualified name q (and, for ANS_OTHER, URI x >> 16), or -1.
+function attrIndex(el: i32, q: i32, x: i32): i32 {
+  let count = get(el, N_NATTR);
+  var i = 0;
+  while (i < count) {
+    let r = attrRec(el, i);
+    if (getI32(r + A_Q) == q && ((q >> 16) != ANS_OTHER || (getI32(r + A_X) >> 16) == (x >> 16))) return i;
+    i = i + 1;
+  }
+  return -1;
+}
+
+// Sets attribute q of el to n input bytes at off, adding it last when absent; an existing one is replaced only when
+// replace is set. Whether anything was written.
+function writeAttr(el: i32, q: i32, x: i32, off: i32, n: i32, replace: boolean): boolean {
+  let i = attrIndex(el, q, x);
+  if (i >= 0) {
+    if (!replace) return false;
+    let old = getI32(attrRec(el, i) + A_VLEN);
+    if (n <= old) {
+      copyIn(regBase(R_NSTR) + getI32(attrRec(el, i) + A_VALUE), off, n);
+      strWaste = strWaste + old - n;
+    } else {
+      let at = keep(off, n);
+      setI32(attrRec(el, i) + A_VALUE, at);
+      strWaste = strWaste + old;
+    }
+    setI32(attrRec(el, i) + A_VLEN, n);
+    setI32(attrRec(el, i) + A_X, x);
+  } else {
+    growRun(el);
+    let at = keep(off, n);
+    let count = get(el, N_NATTR);
+    let r = attrRec(el, count);
+    setI32(r + A_Q, q);
+    setI32(r + A_VALUE, at);
+    setI32(r + A_VLEN, n);
+    setI32(r + A_X, x);
+    put(el, N_NATTR, count + 1);
+  }
+  touch(el);
+  return true;
+}
+
+function dropAttr(el: i32, i: i32): void {
+  let count = get(el, N_NATTR);
+  strWaste = strWaste + getI32(attrRec(el, i) + A_VLEN);
+  memMove(attrRec(el, i), attrRec(el, i + 1), (count - i - 1) * ATTR_SIZE);
+  put(el, N_NATTR, count - 1);
+  touch(el);
+}
+
+// The name id for a writer's (id, input bytes) pair: id when it names a name, else the bytes interned.
+function nameOf(id: i32, off: i32, n: i32): i32 {
+  if (id > 0 && id < nameEnd()) return id;
+  let a = nameIntern(IN_BASE + off, n);
+  if (a == 0) fail(ST_NODE);
+  return a;
+}
+
+// Like nameOf, but 0 for a name the store has never seen. Interns nothing.
+function knownName(id: i32, off: i32, n: i32): i32 {
+  if (id > 0 && id < nameEnd()) return id;
+  return nameFind(IN_BASE + off, n);
+}
+
+function optionalName(off: i32, n: i32): i32 {
+  if (n <= 0) return 0;
+  return nameIntern(IN_BASE + off, n);
+}
+
+// ---- Invalidation ----
+
+function connected(id: i32): boolean {
+  var c = id;
+  while (true) {
+    let p = get(c, N_PARENT);
+    if (p < 0) return c == 0;
+    c = p;
+  }
+  return false;
+}
+
+function orUp(id: i32, bits: i32): void {
+  var c = id;
+  while (c >= 0) {
+    put(c, N_DIRTY, get(c, N_DIRTY) | bits);
+    c = get(c, N_PARENT);
+  }
+}
+
+function markStyle(id: i32): void {
+  put(id, N_DIRTY, get(id, N_DIRTY) | D_STYLE);
+  orUp(get(id, N_PARENT), D_CHILD);
+}
+
+// Marks a connected node D_STYLE and its ancestors D_CHILD; a disconnected node gets nothing.
+function touch(id: i32): void {
+  if (connected(id)) markStyle(id);
+}
+
+// The node after c in tree order within root's subtree, or -1.
+function nextIn(c: i32, root: i32): i32 {
+  let f = get(c, N_FIRST);
+  if (f >= 0) return f;
+  var n = c;
+  while (n != root) {
+    let s = get(n, N_NEXT);
+    if (s >= 0) return s;
+    n = get(n, N_PARENT);
+  }
+  return -1;
+}
+
+// Marks every node of the subtree D_STYLE, and those with children D_CHILD.
+function markSubtree(root: i32): void {
+  var c = root;
+  while (c >= 0) {
+    var bits = get(c, N_DIRTY) | D_STYLE;
+    if (get(c, N_FIRST) >= 0) bits = bits | D_CHILD;
+    put(c, N_DIRTY, bits);
+    c = nextIn(c, root);
+  }
+}
+
+function clearSubtree(root: i32): void {
+  var c = root;
+  while (c >= 0) {
+    put(c, N_DIRTY, 0);
+    c = nextIn(c, root);
+  }
+}
+
+// ---- Nodes ----
+
 function newNode(kind: i32): i32 {
-  let id = nodes;
-  let r = regPush(R_NODE, NODE_SIZE);
-  nodes = nodes + 1;
+  var id = freeHead;
+  if (id >= 0) {
+    freeHead = get(id, N_DATA);
+  } else {
+    id = nodes;
+    regPush(R_NODE, NODE_SIZE);
+    nodes = nodes + 1;
+  }
+  live = live + 1;
+  let r = rec(id);
   setI32(r + N_PARENT, -1);
   setI32(r + N_FIRST, -1);
   setI32(r + N_LAST, -1);
@@ -192,161 +423,408 @@ function newNode(kind: i32): i32 {
   setI32(r + N_NEXT, -1);
   setI32(r + N_KIND, kind);
   setI32(r + N_Q, 0);
-  setI32(r + N_NAME, 0);
-  setI32(r + N_NLEN, 0);
+  setI32(r + N_DATA, 0);
+  setI32(r + N_DLEN, 0);
+  setI32(r + N_STR, 0);
+  setI32(r + N_SLEN, 0);
   setI32(r + N_ATTR, 0);
   setI32(r + N_NATTR, 0);
+  setI32(r + N_ACAP, 0);
   setI32(r + N_STATE, 0);
+  setI32(r + N_DIRTY, 0);
   return id;
+}
+
+function freeNode(id: i32): void {
+  let k = get(id, N_KIND);
+  if (k == NK_TEXT || k == NK_COMMENT || k == NK_PI || k == NK_DOCTYPE) strWaste = strWaste + get(id, N_DLEN);
+  if (k == NK_PI || k == NK_DOCTYPE) strWaste = strWaste + get(id, N_SLEN);
+  if (k == NK_DOCTYPE) strWaste = strWaste + get(id, N_ACAP);
+  if (k == NK_ELEMENT) {
+    let count = get(id, N_NATTR);
+    var i = 0;
+    while (i < count) {
+      strWaste = strWaste + getI32(attrRec(id, i) + A_VLEN);
+      i = i + 1;
+    }
+    attrWaste = attrWaste + get(id, N_ACAP);
+    let content = get(id, N_DATA);
+    if (content >= 0) freeSubtree(content);
+  }
+  let r = rec(id);
+  setI32(r + N_PARENT, -1);
+  setI32(r + N_FIRST, -1);
+  setI32(r + N_LAST, -1);
+  setI32(r + N_PREV, -1);
+  setI32(r + N_NEXT, -1);
+  setI32(r + N_KIND, NK_FREE);
+  setI32(r + N_NATTR, 0);
+  setI32(r + N_DIRTY, 0);
+  setI32(r + N_DATA, freeHead);
+  freeHead = id;
+  live = live - 1;
+}
+
+// Frees a detached subtree, leaves first.
+function freeSubtree(root: i32): void {
+  var c = root;
+  while (true) {
+    while (get(c, N_FIRST) >= 0) c = get(c, N_FIRST);
+    let p = get(c, N_PARENT);
+    let next = get(c, N_NEXT);
+    freeNode(c);
+    if (c == root) return;
+    // c was p's first child.
+    put(p, N_FIRST, next);
+    if (next >= 0) {
+      put(next, N_PREV, -1);
+      c = next;
+    } else {
+      put(p, N_LAST, -1);
+      c = p;
+    }
+  }
+}
+
+function unlink(child: i32): void {
+  let parent = get(child, N_PARENT);
+  let prev = get(child, N_PREV);
+  let next = get(child, N_NEXT);
+  if (prev >= 0) {
+    put(prev, N_NEXT, next);
+  } else {
+    put(parent, N_FIRST, next);
+  }
+  if (next >= 0) {
+    put(next, N_PREV, prev);
+  } else {
+    put(parent, N_LAST, prev);
+  }
+  put(child, N_PARENT, -1);
+  put(child, N_PREV, -1);
+  put(child, N_NEXT, -1);
+}
+
+// Detaches child, marking what it leaves behind and clearing its subtree's bits.
+function detach(child: i32): void {
+  let parent = get(child, N_PARENT);
+  if (parent < 0) return;
+  if (connected(parent)) {
+    let prev = get(child, N_PREV);
+    let next = get(child, N_NEXT);
+    clearSubtree(child);
+    if (prev >= 0) markStyle(prev);
+    if (next >= 0) markStyle(next);
+    markStyle(parent);
+  }
+  unlink(child);
 }
 
 // ---- Writers ----
 
-// Empties the store and creates node 0, a document (NK_DOCUMENT) or a fragment (NK_FRAGMENT). Quirks mode resets
-// to no-quirks.
+// Empties the store, names included, and creates node 0, a document (NK_DOCUMENT) or a fragment (NK_FRAGMENT).
+// Quirks mode resets to no-quirks.
 export function storeReset(rootKind: i32): void {
   regClear(R_NODE);
   regClear(R_NATTR);
   regClear(R_NSTR);
+  namesReset();
   nodes = 0;
-  attrs = 0;
+  live = 0;
+  freeHead = -1;
+  strWaste = 0;
+  attrRecs = 0;
+  attrWaste = 0;
   quirks = QM_NO_QUIRKS;
   var k = rootKind;
   if (k != NK_FRAGMENT) k = NK_DOCUMENT;
   newNode(k);
 }
 
+// Sets the document's quirks mode (QM_*); a change marks the whole tree.
 export function setQuirks(mode: i32): void {
+  if (mode == quirks) return;
   quirks = mode;
+  markSubtree(0);
 }
 
-// A detached element in namespace ns (NS_*). atom is its html atom id or 0; the name is the nameLen input bytes at
-// nameOff. With a nonzero atom the bytes may be empty.
-export function createElement(ns: i32, atom: i32, nameOff: i32, nameLen: i32): i32 {
-  var a = atom;
-  if (a <= 0 || a > HATOM_COUNT) a = htmlAtomFind(IN_BASE + nameOff, nameLen);
+// A detached element in namespace ns (NS_*): name is a name id, or 0 to take the nameLen input bytes at nameOff.
+export function createElement(ns: i32, name: i32, nameOff: i32, nameLen: i32): i32 {
+  let a = nameOf(name, nameOff, nameLen);
   var space = ns;
   if (space < 0 || space > NS_NULL) space = NS_OTHER;
-  // Copy before creating the node: the copy can move R_NODE's records, never the input.
-  var off = 0;
-  var len = 0;
-  if (a == 0) {
-    off = keep(nameOff, nameLen);
-    len = nameLen;
-  }
   let id = newNode(NK_ELEMENT);
-  let r = rec(id);
-  setI32(r + N_Q, a | (space << 16));
-  setI32(r + N_NAME, off);
-  setI32(r + N_NLEN, len);
-  setI32(r + N_ATTR, attrs);
+  put(id, N_Q, a | (space << 16));
+  put(id, N_DATA, -1);
   return id;
 }
 
-// Adds an attribute to element el: q is atom | attrNs << 16 (atom 0 to look the name up), the name and value are
-// input bytes.
-export function addAttribute(el: i32, q: i32, nameOff: i32, nameLen: i32, valueOff: i32, valueLen: i32): void {
-  var a = q & 0xffff;
-  if (a <= 0 || a > HATOM_COUNT) a = htmlAtomFind(IN_BASE + nameOff, nameLen);
-  var noff = 0;
-  var nlen = 0;
-  if (a == 0) {
-    noff = keep(nameOff, nameLen);
-    nlen = nameLen;
-  }
-  let voff = keep(valueOff, valueLen);
-  let first = getI32(rec(el) + N_ATTR);
-  let count = getI32(rec(el) + N_NATTR);
-  let total = attrs;
-  if (count > 0 && first + count != total) {
-    // Not last: move this element's records to the end.
-    regPush(R_NATTR, count * ATTR_SIZE);
-    attrs = attrs + count;
-    let base = regBase(R_NATTR);
-    var i = 0;
-    while (i < count * ATTR_SIZE) {
-      setU8(base + total * ATTR_SIZE + i, getU8(base + first * ATTR_SIZE + i));
-      i = i + 1;
-    }
-    setI32(rec(el) + N_ATTR, total);
-  } else if (count == 0) {
-    setI32(rec(el) + N_ATTR, total);
-  }
-  let r = regPush(R_NATTR, ATTR_SIZE);
-  attrs = attrs + 1;
-  setI32(r + A_Q, a | (q & 0xffff0000));
-  setI32(r + A_NAME, noff);
-  setI32(r + A_NLEN, nlen);
-  setI32(r + A_VALUE, voff);
-  setI32(r + A_VLEN, valueLen);
-  setI32(rec(el) + N_NATTR, count + 1);
+// Sets an element's prefix and namespace URI, as input bytes (empty for none). Only NS_OTHER elements need the URI;
+// a prefix serializes only outside html's namespaces.
+export function setElementNs(el: i32, prefixOff: i32, prefixLen: i32, uriOff: i32, uriLen: i32): void {
+  needKind(el, NK_ELEMENT);
+  let p = optionalName(prefixOff, prefixLen);
+  let u = optionalName(uriOff, uriLen);
+  put(el, N_STR, p | (u << 16));
 }
 
 // A detached text node holding dataLen input bytes at dataOff.
 export function createText(dataOff: i32, dataLen: i32): i32 {
   let off = keep(dataOff, dataLen);
   let id = newNode(NK_TEXT);
-  setI32(rec(id) + N_NAME, off);
-  setI32(rec(id) + N_NLEN, dataLen);
+  put(id, N_DATA, off);
+  put(id, N_DLEN, dataLen);
   return id;
 }
 
-// A detached comment, doctype or processing instruction. The store keeps none of their data.
-export function createOther(): i32 {
-  return newNode(NK_OTHER);
+export function createComment(dataOff: i32, dataLen: i32): i32 {
+  let off = keep(dataOff, dataLen);
+  let id = newNode(NK_COMMENT);
+  put(id, N_DATA, off);
+  put(id, N_DLEN, dataLen);
+  return id;
 }
 
-// Inserts detached node child into parent before ref, or last when ref is -1. A child that has a parent is removed
-// first.
+export function createPI(targetOff: i32, targetLen: i32, dataOff: i32, dataLen: i32): i32 {
+  let t = keep(targetOff, targetLen);
+  let d = keep(dataOff, dataLen);
+  let id = newNode(NK_PI);
+  put(id, N_STR, t);
+  put(id, N_SLEN, targetLen);
+  put(id, N_DATA, d);
+  put(id, N_DLEN, dataLen);
+  return id;
+}
+
+export function createDoctype(nameOff: i32, nameLen: i32, pubOff: i32, pubLen: i32, sysOff: i32, sysLen: i32): i32 {
+  let n = keep(nameOff, nameLen);
+  let p = keep(pubOff, pubLen);
+  let s = keep(sysOff, sysLen);
+  let id = newNode(NK_DOCTYPE);
+  put(id, N_STR, n);
+  put(id, N_SLEN, nameLen);
+  put(id, N_DATA, p);
+  put(id, N_DLEN, pubLen);
+  put(id, N_ATTR, s);
+  put(id, N_ACAP, sysLen);
+  return id;
+}
+
+// A detached fragment (a DocumentFragment). The store never puts a fragment under a parent.
+export function createFragment(): i32 {
+  return newNode(NK_FRAGMENT);
+}
+
+// Element el's template contents, a fragment created on first use. It lives and dies with el.
+export function templateContents(el: i32): i32 {
+  needKind(el, NK_ELEMENT);
+  var c = get(el, N_DATA);
+  if (c < 0) {
+    c = newNode(NK_FRAGMENT);
+    put(c, N_Q, el + 1);
+    put(el, N_DATA, c);
+  }
+  return c;
+}
+
+// Inserts child into parent before ref, or last when ref is -1, moving it if it has a parent. Fails with ST_NODE
+// for a dead node, a parent that can't have children, a document or fragment child, a ref that isn't parent's
+// child, or a parent inside child.
 export function insertAt(child: i32, parent: i32, ref: i32): void {
-  if (getI32(rec(child) + N_PARENT) >= 0) remove(child);
-  var prev = getI32(rec(parent) + N_LAST);
-  if (ref >= 0) prev = getI32(rec(ref) + N_PREV);
-  setI32(rec(child) + N_PARENT, parent);
-  setI32(rec(child) + N_PREV, prev);
-  setI32(rec(child) + N_NEXT, ref);
-  if (prev >= 0) {
-    setI32(rec(prev) + N_NEXT, child);
-  } else {
-    setI32(rec(parent) + N_FIRST, child);
+  need(child);
+  need(parent);
+  if (!isContainer(parent)) fail(ST_NODE);
+  let ck = get(child, N_KIND);
+  if (ck == NK_DOCUMENT || ck == NK_FRAGMENT) fail(ST_NODE);
+  var before = ref;
+  if (before >= 0) {
+    need(before);
+    if (get(before, N_PARENT) != parent) fail(ST_NODE);
+    if (before == child) before = get(child, N_NEXT);
   }
-  if (ref >= 0) {
-    setI32(rec(ref) + N_PREV, child);
+  var c = parent;
+  while (c >= 0) {
+    if (c == child) fail(ST_NODE);
+    c = get(c, N_PARENT);
+  }
+  detach(child);
+  var prev = get(parent, N_LAST);
+  if (before >= 0) prev = get(before, N_PREV);
+  put(child, N_PARENT, parent);
+  put(child, N_PREV, prev);
+  put(child, N_NEXT, before);
+  if (prev >= 0) {
+    put(prev, N_NEXT, child);
   } else {
-    setI32(rec(parent) + N_LAST, child);
+    put(parent, N_FIRST, child);
+  }
+  if (before >= 0) {
+    put(before, N_PREV, child);
+  } else {
+    put(parent, N_LAST, child);
+  }
+  if (connected(parent)) {
+    markSubtree(child);
+    if (prev >= 0) markStyle(prev);
+    if (before >= 0) markStyle(before);
+    markStyle(parent);
+    orUp(parent, D_CHILD);
   }
 }
 
-// Detaches child from its parent.
+// Detaches child from its parent. The subtree stays alive until released.
 export function remove(child: i32): void {
-  let r = rec(child);
-  let parent = getI32(r + N_PARENT);
-  if (parent < 0) return;
-  let prev = getI32(r + N_PREV);
-  let next = getI32(r + N_NEXT);
-  if (prev >= 0) {
-    setI32(rec(prev) + N_NEXT, next);
-  } else {
-    setI32(rec(parent) + N_FIRST, next);
+  need(child);
+  detach(child);
+}
+
+// Moves every child of from, in order, to the end of to.
+export function moveChildren(from: i32, to: i32): void {
+  need(from);
+  need(to);
+  if (from == to) return;
+  var c = to;
+  while (c >= 0) {
+    if (c == from) fail(ST_NODE);
+    c = get(c, N_PARENT);
   }
-  if (next >= 0) {
-    setI32(rec(next) + N_PREV, prev);
-  } else {
-    setI32(rec(parent) + N_LAST, prev);
-  }
-  setI32(r + N_PARENT, -1);
-  setI32(r + N_PREV, -1);
-  setI32(r + N_NEXT, -1);
+  while (get(from, N_FIRST) >= 0) insertAt(get(from, N_FIRST), to, -1);
+}
+
+// Detaches node and frees its subtree's ids (and a template's contents) for reuse. Node 0 and template contents,
+// which go with their template, can't be released.
+export function release(node: i32): void {
+  need(node);
+  if (node == 0) fail(ST_NODE);
+  if (get(node, N_KIND) == NK_FRAGMENT && get(node, N_Q) != 0) fail(ST_NODE);
+  detach(node);
+  freeSubtree(node);
+}
+
+// Sets attribute q (name | attrNs << 16, attrNs 0 to 3; name 0 to take the name's input bytes) of el to the value's
+// input bytes, replacing an existing value.
+export function setAttribute(el: i32, q: i32, nameOff: i32, nameLen: i32, valueOff: i32, valueLen: i32): void {
+  needKind(el, NK_ELEMENT);
+  let ns = q >> 16;
+  if (ns < 0 || ns >= ANS_OTHER) fail(ST_NODE);
+  let a = nameOf(q & 0xffff, nameOff, nameLen);
+  writeAttr(el, a | (ns << 16), 0, valueOff, valueLen, true);
+}
+
+// Adds attribute q of el unless el has it (TreeSink's addAttributes). Whether it was added.
+export function addAttribute(el: i32, q: i32, nameOff: i32, nameLen: i32, valueOff: i32, valueLen: i32): boolean {
+  needKind(el, NK_ELEMENT);
+  let ns = q >> 16;
+  if (ns < 0 || ns >= ANS_OTHER) fail(ST_NODE);
+  let a = nameOf(q & 0xffff, nameOff, nameLen);
+  return writeAttr(el, a | (ns << 16), 0, valueOff, valueLen, false);
+}
+
+// Sets an attribute in another namespace, identified by its URI and local name; the prefix is replaced.
+export function setAttributeNs(
+  el: i32, localOff: i32, localLen: i32, prefixOff: i32, prefixLen: i32, uriOff: i32, uriLen: i32, valueOff: i32,
+  valueLen: i32,
+): void {
+  needKind(el, NK_ELEMENT);
+  let a = nameOf(0, localOff, localLen);
+  let p = optionalName(prefixOff, prefixLen);
+  let u = optionalName(uriOff, uriLen);
+  writeAttr(el, a | (ANS_OTHER << 16), p | (u << 16), valueOff, valueLen, true);
+}
+
+// Removes attribute q of el (as setAttribute names it). Whether it had one.
+export function removeAttribute(el: i32, q: i32, nameOff: i32, nameLen: i32): boolean {
+  needKind(el, NK_ELEMENT);
+  let a = knownName(q & 0xffff, nameOff, nameLen);
+  if (a == 0) return false;
+  let i = attrIndex(el, a | (q & 0xffff0000), 0);
+  if (i < 0) return false;
+  dropAttr(el, i);
+  return true;
+}
+
+export function removeAttributeNs(el: i32, localOff: i32, localLen: i32, uriOff: i32, uriLen: i32): boolean {
+  needKind(el, NK_ELEMENT);
+  let a = knownName(0, localOff, localLen);
+  let u = knownName(0, uriOff, uriLen);
+  if (a == 0 || u == 0) return false;
+  let i = attrIndex(el, a | (ANS_OTHER << 16), u << 16);
+  if (i < 0) return false;
+  dropAttr(el, i);
+  return true;
+}
+
+function needData(node: i32): void {
+  need(node);
+  let k = get(node, N_KIND);
+  if (k != NK_TEXT && k != NK_COMMENT && k != NK_PI) fail(ST_NODE);
+}
+
+function touchData(node: i32): void {
+  touch(node);
+  let p = get(node, N_PARENT);
+  if (get(node, N_KIND) == NK_TEXT && p >= 0 && get(p, N_KIND) == NK_ELEMENT) touch(p);
+}
+
+// Replaces a text, comment or PI node's data with dataLen input bytes at dataOff.
+export function setData(node: i32, dataOff: i32, dataLen: i32): void {
+  needData(node);
+  replaceString(node, N_DATA, N_DLEN, dataOff, dataLen);
+  touchData(node);
+}
+
+// Appends dataLen input bytes at dataOff to a text, comment or PI node's data.
+export function appendData(node: i32, dataOff: i32, dataLen: i32): void {
+  needData(node);
+  roomForString();
+  let old = get(node, N_DLEN);
+  let at = regLen(R_NSTR);
+  let dst = regPush(R_NSTR, old + dataLen);
+  memMove(dst, regBase(R_NSTR) + get(node, N_DATA), old);
+  copyIn(dst + old, dataOff, dataLen);
+  strWaste = strWaste + old;
+  put(node, N_DATA, at);
+  put(node, N_DLEN, old + dataLen);
+  touchData(node);
 }
 
 export function setState(node: i32, bits: i32): void {
-  setI32(rec(node) + N_STATE, bits);
+  need(node);
+  if (get(node, N_STATE) == bits) return;
+  put(node, N_STATE, bits);
+  touch(node);
+}
+
+// Sets D_* bits on a connected node: D_STYLE adds D_CHILD up the ancestors, D_CHILD and D_BUILD go up themselves.
+export function markDirty(node: i32, bits: i32): void {
+  need(node);
+  if (!connected(node)) return;
+  if ((bits & D_STYLE) != 0) markStyle(node);
+  if ((bits & D_CHILD) != 0) orUp(node, D_CHILD);
+  if ((bits & D_BUILD) != 0) orUp(node, D_BUILD);
+}
+
+// Clears D_* bits on node only.
+export function clearDirty(node: i32, bits: i32): void {
+  need(node);
+  put(node, N_DIRTY, get(node, N_DIRTY) & (bits ^ -1));
+}
+
+// Compacts the string arena and the attribute runs now.
+export function storeCompact(): void {
+  compactStrings();
+  compactAttrs();
 }
 
 // ---- Reads ----
 
+// One past the highest id handed out; freed ids below it read as NK_FREE.
 export function nodeCount(): i32 {
   return nodes;
+}
+
+export function liveCount(): i32 {
+  return live;
 }
 
 export function quirksMode(): i32 {
@@ -354,76 +832,103 @@ export function quirksMode(): i32 {
 }
 
 export function parentOf(id: i32): i32 {
-  return getI32(rec(id) + N_PARENT);
+  return get(id, N_PARENT);
 }
 
 export function firstChild(id: i32): i32 {
-  return getI32(rec(id) + N_FIRST);
+  return get(id, N_FIRST);
 }
 
 export function lastChild(id: i32): i32 {
-  return getI32(rec(id) + N_LAST);
+  return get(id, N_LAST);
 }
 
 export function prevSibling(id: i32): i32 {
-  return getI32(rec(id) + N_PREV);
+  return get(id, N_PREV);
 }
 
 export function nextSibling(id: i32): i32 {
-  return getI32(rec(id) + N_NEXT);
+  return get(id, N_NEXT);
 }
 
 export function kindOf(id: i32): i32 {
-  return getI32(rec(id) + N_KIND);
+  return get(id, N_KIND);
 }
 
-// An element's qualified atom.
+// An element's qualified name.
 export function qOf(id: i32): i32 {
-  return getI32(rec(id) + N_Q);
+  return get(id, N_Q);
 }
 
 export function stateOf(id: i32): i32 {
-  return getI32(rec(id) + N_STATE);
+  return get(id, N_STATE);
 }
 
-// An element's name, or a text node's data: its address (good until the next write) and length. An element named by
-// its atom reads as the atom's text.
+export function dirtyOf(id: i32): i32 {
+  return get(id, N_DIRTY);
+}
+
+// An element's local name, a doctype's name or a PI's target: its address (good until the next write) and length.
 export function nameAddr(id: i32): i32 {
-  let r = rec(id);
-  let a = getI32(r + N_Q) & 0xffff;
-  if (a != 0) return htmlAtomAddr(a);
-  return regBase(R_NSTR) + getI32(r + N_NAME);
+  if (get(id, N_KIND) == NK_ELEMENT) return nameAddrOf(get(id, N_Q) & 0xffff);
+  return regBase(R_NSTR) + get(id, N_STR);
 }
 
 export function nameLen(id: i32): i32 {
-  let r = rec(id);
-  let a = getI32(r + N_Q) & 0xffff;
-  if (a != 0) return htmlAtomLen(a);
-  return getI32(r + N_NLEN);
+  if (get(id, N_KIND) == NK_ELEMENT) return nameLenOf(get(id, N_Q) & 0xffff);
+  return get(id, N_SLEN);
+}
+
+// A text, comment or PI node's data, or a doctype's public id.
+export function dataAddr(id: i32): i32 {
+  return regBase(R_NSTR) + get(id, N_DATA);
+}
+
+export function dataLen(id: i32): i32 {
+  return get(id, N_DLEN);
+}
+
+// A doctype's system id.
+export function systemAddr(id: i32): i32 {
+  return regBase(R_NSTR) + get(id, N_ATTR);
+}
+
+export function systemLen(id: i32): i32 {
+  return get(id, N_ACAP);
+}
+
+// An element's prefix and namespace URI name ids, 0 for none.
+export function prefixOf(el: i32): i32 {
+  return get(el, N_STR) & 0xffff;
+}
+
+export function nsUriOf(el: i32): i32 {
+  return get(el, N_STR) >>> 16;
+}
+
+// A template's contents, or -1.
+export function contentOf(el: i32): i32 {
+  if (get(el, N_KIND) != NK_ELEMENT) return -1;
+  return get(el, N_DATA);
 }
 
 export function attrCount(id: i32): i32 {
-  return getI32(rec(id) + N_NATTR);
+  if (get(id, N_KIND) != NK_ELEMENT) return 0;
+  return get(id, N_NATTR);
 }
 
-// Attribute i of element id: atom | attrNs << 16.
+// Attribute i of element id: name | attrNs << 16.
 export function attrQ(id: i32, i: i32): i32 {
   return getI32(attrRec(id, i) + A_Q);
 }
 
-// Attribute i's qualified name (`xlink:href` keeps its prefix): address and length.
+// Attribute i's name (`xlink:href` keeps its prefix; an ANS_OTHER attribute's is its local name).
 export function attrNameAddr(id: i32, i: i32): i32 {
-  let r = attrRec(id, i);
-  let a = getI32(r + A_Q) & 0xffff;
-  if (a != 0) return htmlAtomAddr(a);
-  return regBase(R_NSTR) + getI32(r + A_NAME);
+  return nameAddrOf(attrQ(id, i) & 0xffff);
 }
 
 export function attrNameLen(id: i32, i: i32): i32 {
-  let r = attrRec(id, i);
-  let a = getI32(r + A_Q) & 0xffff;
-  if (a != 0) return htmlAtomLen(a);
-  return getI32(r + A_NLEN);
+  return nameLenOf(attrQ(id, i) & 0xffff);
 }
 
 export function attrValueAddr(id: i32, i: i32): i32 {
@@ -432,4 +937,22 @@ export function attrValueAddr(id: i32, i: i32): i32 {
 
 export function attrValueLen(id: i32, i: i32): i32 {
   return getI32(attrRec(id, i) + A_VLEN);
+}
+
+// An ANS_OTHER attribute's prefix and URI name ids.
+export function attrPrefix(id: i32, i: i32): i32 {
+  return getI32(attrRec(id, i) + A_X) & 0xffff;
+}
+
+export function attrUri(id: i32, i: i32): i32 {
+  return getI32(attrRec(id, i) + A_X) >>> 16;
+}
+
+// Bytes and attribute records no live node uses, until the next compaction.
+export function stringWaste(): i32 {
+  return strWaste;
+}
+
+export function attrRecordWaste(): i32 {
+  return attrWaste;
 }

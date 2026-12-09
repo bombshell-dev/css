@@ -11,15 +11,22 @@
 //   R_RENT   entries, ENT_SIZE bytes each, indexed in insertion order: the complex selector (an R_SEL word index),
 //            the payload, and the next entry in the same bucket (-1 at the end)
 //   R_RHASH  open-addressed buckets, BKT_SIZE bytes each: key (kind | atom << 2, -1 empty), first entry, last entry
-import { getU8, getI32, setI32 } from './mem.zena';
+import { getU8, setU8, getI32, setI32 } from './mem.zena';
 import { regBase, regLen, regClear, regPush } from './region.zena';
-import { R_SEL, R_RENT, R_RHASH, R_MOUT } from './layout.zena';
+import { R_SEL, R_RENT, R_RHASH, R_MOUT, R_RDEP } from './layout.zena';
 import { atomAddr, atomLen, atomLower, atomFind } from './atoms.zena';
 import {
-  SL_FIRST, SC_NEXT, SC_SUBJECT, SP_SIZE, SP_COUNT, SS_SIZE, SS_A, SK_TYPE, SK_CLASS, SK_ID, SK_PSEUDO_ELEMENT, NS_NONE,
+  SL_FIRST, SC_NEXT, SC_SUBJECT, SP_SIZE, SP_COUNT, SP_LEFT, SP_COMB, SS_SIZE, SS_A, SS_C, SK_TYPE, SK_CLASS, SK_ID,
+  SK_ATTR, SK_PSEUDO, SK_PSEUDO_ELEMENT, SK_IS, SK_WHERE, SK_NOT, SK_HAS, SK_NTH, SK_NEST, NS_NONE, COMB_NEXT,
+  COMB_LATER, NTH_OF_TYPE, NTH_LAST_OF_TYPE, PS_HOVER, PS_ACTIVE, PS_FOCUS, PS_FOCUS_VISIBLE, PS_FOCUS_WITHIN,
+  PS_ANY_LINK, PS_LINK, PS_CHECKED, PS_EMPTY, PS_FIRST_CHILD, PS_LAST_CHILD, PS_ONLY_CHILD, PS_FIRST_OF_TYPE,
+  PS_LAST_OF_TYPE, PS_ONLY_OF_TYPE,
 } from './selectors.zena';
+import { nameAddrOf, nameLenOf } from './source-names.zena';
+import { HA_CLASS, HA_ID, HA_HREF, HA_CHECKED, HA_SELECTED, HA_TYPE } from './source-atoms.zena';
 import {
-  NK_ELEMENT, kindOf, qOf, nameAddr, nameLen, attrValueAddr, attrValueLen, htmlAtomLower, htmlAtomAddr, htmlAtomLen,
+  NK_ELEMENT, ST_HOVER, ST_ACTIVE, ST_FOCUS, ST_FOCUS_VISIBLE, ST_FOCUS_WITHIN, kindOf, nameAddr, nameLen,
+  attrValueAddr, attrValueLen,
 } from './source.zena';
 import { matchesComplex, classAttr, idAttr } from './match.zena';
 
@@ -39,6 +46,8 @@ let KEY_CLASS: i32 = 2;
 let KEY_TAG: i32 = 3;
 
 var entries: i32 = 0;
+// The DEP_* flags of the selectors added since riReset (the dependency summary, below).
+var deps: i32 = 0;
 var buckets: i32 = 0;
 // Buckets the current lookup merges: each slot holds an entry index, the next one to take from that bucket.
 var cursors: FixedArray<i32> = new FixedArray<i32>(16, 0);
@@ -111,6 +120,8 @@ function rehash(): void {
 export function riReset(): void {
   regClear(R_RENT);
   regClear(R_RHASH);
+  regClear(R_RDEP);
+  deps = 0;
   entries = 0;
   buckets = 0;
   capacity = 0;
@@ -168,6 +179,7 @@ function addEntry(c: i32, payload: i32): void {
 export function riAdd(list: i32, payload: i32): i32 {
   let first = entries;
   if (list < 0) return first;
+  depList(list);
   var c = w(list + SL_FIRST);
   while (c >= 0) {
     addEntry(c, payload);
@@ -221,13 +233,7 @@ function isSpace(c: i32): boolean {
 function gather(el: i32): void {
   ncursors = 0;
   addCursor(KEY_UNIVERSAL);
-  let a = qOf(el) & 0xffff;
-  if (a != 0) {
-    let low = htmlAtomLower(a);
-    addCursorFor(KEY_TAG, htmlAtomAddr(low), htmlAtomLen(low));
-  } else {
-    addCursorFor(KEY_TAG, nameAddr(el), nameLen(el));
-  }
+  addCursorFor(KEY_TAG, nameAddr(el), nameLen(el));
   let id = idAttr(el);
   if (id >= 0) addCursorFor(KEY_ID, attrValueAddr(el, id), attrValueLen(el, id));
   let cl = classAttr(el);
@@ -294,4 +300,124 @@ export function riMatches(node: i32, scope: i32): i32 {
     e = take();
   }
   return count;
+}
+
+// ---- Dependency summary ----
+//
+// What any indexed selector reads, for invalidation: a host that changes something no selector reads can skip it,
+// and one that changes something a selector reads escalates as its policy says (docs/tree-source.md). DEP_* flags
+// cover the structural features and the state bits (ST_* << DEP_STATE_SHIFT); attribute names are a bitmap over css's
+// lowercase atoms in R_RDEP. Class and ID selectors count as reading the `class` and `id` attributes, :any-link and
+// :link `href`, and :checked `checked`, `selected` and `type`.
+
+export let DEP_CLASS: i32 = 1;
+export let DEP_ID: i32 = 2;
+// :nth-child() :nth-last-child() :nth-of-type() :nth-last-of-type()
+export let DEP_NTH: i32 = 4;
+// :first-child :last-child :only-child and their -of-type forms
+export let DEP_EDGE: i32 = 8;
+export let DEP_EMPTY: i32 = 16;
+// The + and ~ combinators, :has()'s relative ones included.
+export let DEP_SIBLING: i32 = 32;
+export let DEP_HAS: i32 = 64;
+export let DEP_STATE_SHIFT: i32 = 8;
+
+
+function depAttrAtom(a: i32): void {
+  let byte = a >> 3;
+  let have = regLen(R_RDEP);
+  if (byte >= have) {
+    let at = regPush(R_RDEP, byte + 1 - have);
+    var i = 0;
+    while (i < byte + 1 - have) {
+      setU8(at + i, 0);
+      i = i + 1;
+    }
+  }
+  let p = regBase(R_RDEP) + byte;
+  setU8(p, getU8(p) | (1 << (a & 7)));
+}
+
+function depName(htmlAtom: i32): void {
+  depAttrAtom(atomLower(nameAddrOf(htmlAtom), nameLenOf(htmlAtom)));
+}
+
+function depPseudo(id: i32): void {
+  if (id == PS_HOVER) deps = deps | (ST_HOVER << DEP_STATE_SHIFT);
+  if (id == PS_ACTIVE) deps = deps | (ST_ACTIVE << DEP_STATE_SHIFT);
+  if (id == PS_FOCUS) deps = deps | (ST_FOCUS << DEP_STATE_SHIFT);
+  if (id == PS_FOCUS_VISIBLE) deps = deps | (ST_FOCUS_VISIBLE << DEP_STATE_SHIFT);
+  if (id == PS_FOCUS_WITHIN) deps = deps | (ST_FOCUS_WITHIN << DEP_STATE_SHIFT);
+  if (id == PS_EMPTY) deps = deps | DEP_EMPTY;
+  if (
+    id == PS_FIRST_CHILD || id == PS_LAST_CHILD || id == PS_ONLY_CHILD || id == PS_FIRST_OF_TYPE ||
+    id == PS_LAST_OF_TYPE || id == PS_ONLY_OF_TYPE
+  ) {
+    deps = deps | DEP_EDGE;
+  }
+  if (id == PS_ANY_LINK || id == PS_LINK) depName(HA_HREF);
+  if (id == PS_CHECKED) {
+    depName(HA_CHECKED);
+    depName(HA_SELECTED);
+    depName(HA_TYPE);
+  }
+}
+
+function depCompound(p: i32): void {
+  var s = p + SP_SIZE;
+  let e = s + w(p + SP_COUNT) * SS_SIZE;
+  while (s < e) {
+    let head = w(s);
+    let kind = head & 255;
+    if (kind == SK_CLASS) {
+      deps = deps | DEP_CLASS;
+      depName(HA_CLASS);
+    } else if (kind == SK_ID) {
+      deps = deps | DEP_ID;
+      depName(HA_ID);
+    } else if (kind == SK_ATTR) {
+      depAttrAtom(w(s + SS_A));
+    } else if (kind == SK_PSEUDO) {
+      depPseudo((head >> 16) & 0xffff);
+    } else if (kind == SK_IS || kind == SK_WHERE || kind == SK_NOT) {
+      depList(w(s + SS_A));
+    } else if (kind == SK_HAS) {
+      deps = deps | DEP_HAS;
+      depList(w(s + SS_A));
+    } else if (kind == SK_NTH) {
+      deps = deps | DEP_NTH;
+      let aux = (head >> 16) & 0xffff;
+      if (aux != NTH_OF_TYPE && aux != NTH_LAST_OF_TYPE && w(s + SS_C) >= 0) depList(w(s + SS_C));
+    } else if (kind == SK_NEST && w(s + SS_A) >= 0) {
+      depList(w(s + SS_A));
+    }
+    s = s + SS_SIZE;
+  }
+}
+
+function depList(list: i32): void {
+  var c = w(list + SL_FIRST);
+  while (c >= 0) {
+    var p = w(c + SC_SUBJECT);
+    while (p >= 0) {
+      let comb = w(p + SP_COMB);
+      if (comb == COMB_NEXT || comb == COMB_LATER) deps = deps | DEP_SIBLING;
+      depCompound(p);
+      p = w(p + SP_LEFT);
+    }
+    c = w(c + SC_NEXT);
+  }
+}
+
+// The DEP_* flags of every selector added since riReset.
+export function riDeps(): i32 {
+  return deps;
+}
+
+// Whether any indexed selector reads the attribute named by the n bytes at p (compared ASCII case-insensitively).
+// Interns nothing.
+export function riDependsOnAttr(p: i32, n: i32): boolean {
+  let a = atomFind(p, n, true);
+  if (a < 0 || (a >> 3) >= regLen(R_RDEP)) return false;
+  return (getU8(regBase(R_RDEP) + (a >> 3)) & (1 << (a & 7))) != 0;
 }
