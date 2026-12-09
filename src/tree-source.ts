@@ -35,8 +35,10 @@ export type QuirksMode = 'no-quirks' | 'limited-quirks' | 'quirks';
  * Bits of `TreeSource.state` and `Tree.setState`: the element state the host owns, which pseudo-classes read. The
  * user-action ones; :target, :modal, :popover-open, :fullscreen; an open picker (:open on a select or input);
  * checkedness or selectedness when the host has set it (`CheckedSet`, then `Checked`; otherwise the `checked` or
- * `selected` attribute decides); a checkbox's :indeterminate; a custom element's definition (:defined); and user
- * interaction with a form control (:user-valid, :user-invalid).
+ * `selected` attribute decides); a checkbox's :indeterminate; a custom element's definition (:defined); user
+ * interaction with a form control (:user-valid, :user-invalid); a media element's playback state (:playing, :paused,
+ * :seeking, :buffering, :stalled, :muted, :volume-locked); an autofilled control (:autofill); and picture-in-picture
+ * (:picture-in-picture).
  */
 export const State = {
 	Hover: 1,
@@ -54,6 +56,15 @@ export const State = {
 	Indeterminate: 4096,
 	Defined: 8192,
 	UserInteracted: 16384,
+	Playing: 32768,
+	Paused: 65536,
+	Seeking: 131072,
+	Buffering: 262144,
+	Stalled: 524288,
+	Muted: 1048576,
+	VolumeLocked: 2097152,
+	Autofill: 4194304,
+	PictureInPicture: 8388608,
 } as const;
 
 /** Invalidation bits (`Tree.dirty`): style to recompute, a descendant's style to recompute, output to rebuild. */
@@ -174,6 +185,9 @@ export interface StoreExports {
 	storeState(node: number, bits: number): number;
 	storeAttachShadow(host: number): number;
 	storeSetValue(el: number, off: number, len: number): number;
+	storeCustomStates(el: number, off: number, len: number): number;
+	storeSlotAssignment(root: number, manual: number): number;
+	storeManualSlot(node: number, slot: number): number;
 	storeMarkDirty(node: number, bits: number): number;
 	storeClearDirty(node: number, bits: number): number;
 	storeQuirksMode(): number;
@@ -464,6 +478,31 @@ export class Tree implements TreeSink<number> {
 		}
 		const [o, n] = this.#put(value);
 		this.#check(this.#x.storeSetValue(element, o, n), 'set a value');
+	}
+
+	/**
+	 * Sets an element's custom states, its `CustomStateSet`, which `:state()` matches. A state with a NUL in it can't be
+	 * named by an identifier, so it is left out.
+	 */
+	setCustomStates(element: number, states: Iterable<string>): void {
+		let text = '';
+		for (const state of states) if (!state.includes('\0')) text += `${state}\0`;
+		const [o, n] = this.#put(text);
+		this.#check(this.#x.storeCustomStates(element, o, n), 'set custom states');
+	}
+
+	/** Sets a shadow root's slot assignment, `'named'` (the default) or `'manual'` (`assignSlot` decides). */
+	setSlotAssignment(root: number, mode: 'named' | 'manual'): void {
+		this.#check(this.#x.storeSlotAssignment(root, mode === 'manual' ? 1 : 0), 'set slot assignment');
+	}
+
+	/**
+	 * Assigns a slottable (an element or text node) to a slot, or to none with -1, as `slot.assign()` does: it counts
+	 * while the node is a child of a host whose shadow root's slot assignment is manual and the slot is in that shadow
+	 * tree. Release a slot only after unassigning the nodes assigned to it.
+	 */
+	assignSlot(node: number, slot: number): void {
+		this.#check(this.#x.storeManualSlot(node, slot), 'assign a slot');
 	}
 
 	/** Detaches node and frees its subtree's ids for reuse. */

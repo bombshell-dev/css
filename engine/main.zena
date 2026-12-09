@@ -19,7 +19,7 @@ import {
   isLive, quirksMode, parentOf, firstChild, nextSibling, kindOf, qOf, stateOf, dirtyOf, nameAddr, nameLen,
   dataAddr, dataLen, prefixOf, nsUriOf, contentOf, attrCount, attrQ, attrValueAddr, attrValueLen, attrPrefix,
   attrUri, NK_ELEMENT, D_BUILD, ST_NODE,
-  attachShadow, setValue, shadowRootOf, hostOf,
+  attachShadow, setValue, shadowRootOf, hostOf, setCustomStates, setSlotAssignment, setManualSlot,
 } from './source.zena';
 import { loadHtmlAtoms, nameSeed, nameFind, nameIntern, nameAddrOf, nameLenOf } from './source-names.zena';
 import { matches, closest, querySelectorAll } from './match.zena';
@@ -273,6 +273,37 @@ export function storeAttachShadow(host: i32): i32 {
 export function storeSetValue(el: i32, off: i32, len: i32): i32 {
   return try {
     setValue(el, off, len);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// Sets element el's custom states (CustomStateSet, for :state()) to len input bytes at off: each state followed by
+// a NUL.
+export function storeCustomStates(el: i32, off: i32, len: i32): i32 {
+  return try {
+    setCustomStates(el, off, len);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// Sets shadow root sr's slot assignment: manual (1) or named (0).
+export function storeSlotAssignment(sr: i32, manual: i32): i32 {
+  return try {
+    setSlotAssignment(sr, manual != 0);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// Assigns slottable node to slot (-1: none), as slot.assign() does under a shadow root with manual slot assignment.
+export function storeManualSlot(node: i32, slot: i32): i32 {
+  return try {
+    setManualSlot(node, slot);
     0
   } catch (e) {
     -statusOf(e)

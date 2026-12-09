@@ -18,7 +18,9 @@
 //   :optional, :valid, :invalid, :in-range, :out-of-range, :user-valid and :user-invalid (with the host's
 //   interaction bit), :open, :defined;
 // - :host, :host(), :host-context(), and :has-slotted().
-// The time-dimensional, media, :autofill, :state() and view transition pseudo-classes match nothing.
+// - the media pseudo-classes, :autofill and :picture-in-picture, from the host's state bits, and :state() from the
+//   element's custom states.
+// The time-dimensional and view transition pseudo-classes match nothing.
 //
 // Shadow trees (CSS Scoping §3): a selector matches in the context of a tree, the tree of the element it is matched
 // against unless the caller names one (matchesIn). In a shadow tree's context its host is featureless (Selectors 4
@@ -48,21 +50,24 @@ import {
   PS_VALID, PS_INVALID, PS_IN_RANGE, PS_OUT_OF_RANGE, PS_REQUIRED, PS_OPTIONAL, PS_USER_VALID, PS_USER_INVALID,
   PS_ROOT, PS_EMPTY, PS_FIRST_CHILD, PS_LAST_CHILD, PS_ONLY_CHILD, PS_FIRST_OF_TYPE, PS_LAST_OF_TYPE,
   PS_ONLY_OF_TYPE, PS_DEFINED, PS_HOST, PS_HOST_CONTEXT, PS_HEADING, PS_LANG, PS_DIR, PS_SLOTTED, PS_PART,
-  PS_HAS_SLOTTED,
+  PS_HAS_SLOTTED, PS_PLAYING, PS_PAUSED, PS_SEEKING, PS_BUFFERING, PS_STALLED, PS_MUTED, PS_VOLUME_LOCKED,
+  PS_AUTOFILL, PS_PICTURE_IN_PICTURE, PS_STATE,
 } from './selectors.zena';
 import {
   NK_DOCUMENT, NK_ELEMENT, NK_TEXT, NS_HTML, NS_SVG, NS_MATHML, NS_NULL, ST_HOVER, ST_ACTIVE, ST_FOCUS, ST_FOCUS_VISIBLE, ST_FOCUS_WITHIN,
   ST_TARGET, ST_MODAL, ST_POPOVER_OPEN, ST_FULLSCREEN, ST_PICKER_OPEN, ST_DEFINED, ST_USER_INTERACTED, QM_QUIRKS,
   parentOf, firstChild, prevSibling, nextSibling, kindOf, qOf, stateOf, nameAddr, nameLen, dataLen, nsUriOf,
   attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen, quirksMode, hostOf, shadowRootOf, attrUri,
+  ST_PLAYING, ST_PAUSED, ST_SEEKING, ST_BUFFERING, ST_STALLED, ST_MUTED, ST_VOLUME_LOCKED, ST_AUTOFILL,
+  ST_PICTURE_IN_PICTURE, customStatesAddr, customStatesLen,
 } from './source.zena';
 import { nameFind, nameHasUpper, nameEnd, namesEpoch } from './source-names.zena';
 import { HA_CLASS, HA_ID, HA_CI, HA_SLOT } from './source-atoms.zena';
 import {
-  lower, same, eq, isSpace, isElement, isHtml, hostParent, treeRoot, following, findAttr, findAttrNamed,
+  lower, same, eq, isSpace, isElement, isHtml, hostParent, treeRoot, following, findAttr,
   assignedSlot, firstAssigned, langOf, directionality, DIR_LTR, DIR_RTL, headingLevel, isLink, isDisabled, isEnabled,
   isReadWrite, placeholderShown, isRequired, isOptional, isChecked, isIndeterminate, isDefault, isOpen, rangeState,
-  validity, isCustomName,
+  validity, isCustomName, inPartMap,
 } from './match-dom.zena';
 
 // The node :scope stands for while a match runs, -1 for none (then :scope is :root), or NO_SCOPE: the scoping root is
@@ -501,6 +506,25 @@ function headingPseudo(s: i32, el: i32): boolean {
   return false;
 }
 
+// :state(ident): el's custom states (its CustomStateSet, each followed by a NUL) hold the ident.
+function customState(s: i32, el: i32): boolean {
+  let args = w(s + SS_B);
+  if (argCount(args) != 1) return false;
+  let a = argAt(args, 0);
+  let q = atomAddr(a);
+  let m = atomLen(a);
+  let p = customStatesAddr(el);
+  let n = customStatesLen(el);
+  var i = 0;
+  while (i < n) {
+    let start = i;
+    while (i < n && getU8(p + i) != 0) i = i + 1;
+    if (eq(p + start, i - start, q, m, false)) return true;
+    i = i + 1;
+  }
+  return false;
+}
+
 // :has-slotted(): a slot with an assigned node (matching the argument, which must be an element then).
 function hasSlotted(s: i32, el: i32): boolean {
   if (!isHtml(el) || hostOf(treeRoot(el)) < 0) return false;
@@ -561,6 +585,16 @@ function pseudoMatches(s: i32, el: i32): boolean {
   if (id == PS_IN_RANGE) return rangeState(el) == 1;
   if (id == PS_OUT_OF_RANGE) return rangeState(el) == 0;
   if (id == PS_DEFINED) return !isCustomName(el) || (st & ST_DEFINED) != 0;
+  if (id == PS_PLAYING) return (st & ST_PLAYING) != 0;
+  if (id == PS_PAUSED) return (st & ST_PAUSED) != 0;
+  if (id == PS_SEEKING) return (st & ST_SEEKING) != 0;
+  if (id == PS_BUFFERING) return (st & ST_BUFFERING) != 0;
+  if (id == PS_STALLED) return (st & ST_STALLED) != 0;
+  if (id == PS_MUTED) return (st & ST_MUTED) != 0;
+  if (id == PS_VOLUME_LOCKED) return (st & ST_VOLUME_LOCKED) != 0;
+  if (id == PS_AUTOFILL) return (st & ST_AUTOFILL) != 0;
+  if (id == PS_PICTURE_IN_PICTURE) return (st & ST_PICTURE_IN_PICTURE) != 0;
+  if (id == PS_STATE) return customState(s, el);
   if (id == PS_HAS_SLOTTED) return hasSlotted(s, el);
   // :host, :host() and :host-context() match only the featureless host (flSimple).
   return false;
@@ -949,19 +983,26 @@ function slottedMatches(p: i32, pe: i32, e: i32, el: i32): boolean {
   return simplesMatch(s, pe, slot) && leftMatches(p, slot);
 }
 
-// ::part() at simple pe of compound p, with the pseudo-classes after it up to simple e: el is in a shadow tree whose
-// host is in the context tree and matches the originating compound, and el's part attribute names every part in the
-// argument.
+// ::part() at simple pe of compound p, with the pseudo-classes after it up to simple e: a host that matches the
+// originating compound has el in its shadow root's part element map under every name of the argument (CSS Shadow
+// Parts §4), counting the names hosts in between forward through exportparts. The host is in the context tree, or is
+// the context tree's own host (:host::part()).
 function partMatches(p: i32, pe: i32, e: i32, el: i32): boolean {
-  let host = hostOf(treeRoot(el));
-  if (host < 0 || treeRoot(host) != ctxTree) return false;
-  let a = findAttrNamed(el, 'part');
-  if (a < 0) return false;
+  var host = hostOf(treeRoot(el));
+  while (host >= 0 && treeRoot(host) != ctxTree && host != ctxHost) host = hostOf(treeRoot(host));
+  if (host < 0) return false;
+  if (partOf(p, pe, e, el, host)) return true;
+  // A host in the context tree, then the next one out: the context tree's own host.
+  return host != ctxHost && ctxHost >= 0 && partOf(p, pe, e, el, ctxHost);
+}
+
+function partOf(p: i32, pe: i32, e: i32, el: i32, host: i32): boolean {
+  let sr = shadowRootOf(host);
   let args = w(pe + SS_B);
   var i = 0;
   while (i < argCount(args)) {
     let n = argAt(args, i);
-    if (!listHas(attrValueAddr(el, a), attrValueLen(el, a), atomAddr(n), atomLen(n), false)) return false;
+    if (!inPartMap(el, sr, atomAddr(n), atomLen(n))) return false;
     i = i + 1;
   }
   let s = p + SP_SIZE;

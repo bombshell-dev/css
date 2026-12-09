@@ -60,7 +60,7 @@ import {
 } from './values.zena';
 import { V_WIDE, V_UNPARSED, V_KEYWORD, valKind, valSub, valWord, valMark, valReset } from './values-core.zena';
 import {
-  NK_ELEMENT, NK_FREE, D_STYLE, D_CHILD, D_BUILD, CHG_TREE, CHG_TEXT, CHG_OVERFLOW, CHG_STATE_SHIFT, nodeCount,
+  NK_ELEMENT, NK_FREE, D_STYLE, D_CHILD, D_BUILD, CHG_TREE, CHG_TEXT, CHG_OVERFLOW, CHG_CUSTOM_STATE, stateChangesOf, nodeCount,
   kindOf, parentOf, firstChild, nextSibling, dirtyOf, markDirty, clearDirty, changesOf, changedAttrCount,
   changedAttr, freedCount, freedId, changesReset, shadowRootOf, hostOf, qOf,
 } from './source.zena';
@@ -69,8 +69,8 @@ import { assignedSlot } from './match-dom.zena';
 import { peAllows } from './match-pseudo.zena';
 import { nameAddrOf, nameLenOf } from './source-names.zena';
 import {
-  riDeps, riDependsOnAttr, DEP_NTH, DEP_EDGE, DEP_EMPTY, DEP_SIBLING, DEP_HAS, DEP_STATE_SHIFT, DEP_TREE, DEP_TEXT,
-  DEP_ATTRS,
+  riDeps, riStateDeps, riDependsOnAttr, DEP_NTH, DEP_EDGE, DEP_EMPTY, DEP_SIBLING, DEP_HAS, DEP_TREE, DEP_TEXT,
+  DEP_ATTRS, DEP_CUSTOM_STATE,
 } from './ruleindex.zena';
 import { sheetsRebuild, sheetsEnvRefresh, sheetsViewport, O_UA } from './cascade-sheets.zena';
 import {
@@ -912,7 +912,8 @@ function escalate(): void {
     allPending = true;
   }
   if ((chg & CHG_TEXT) != 0 && (deps & (DEP_HAS | DEP_TEXT)) != 0) allPending = true;
-  if (((chg >> CHG_STATE_SHIFT) & (deps >> DEP_STATE_SHIFT) & 0xffff) != 0) allPending = true;
+  if ((stateChangesOf() & riStateDeps()) != 0) allPending = true;
+  if ((chg & CHG_CUSTOM_STATE) != 0 && (deps & DEP_CUSTOM_STATE) != 0) allPending = true;
   if (changedAttrCount() > 0 && (deps & DEP_ATTRS) != 0) allPending = true;
   var a = 0;
   while (a < changedAttrCount()) {

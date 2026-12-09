@@ -9,6 +9,7 @@ import {
   NK_DOCUMENT, NK_FRAGMENT, NK_ELEMENT, NK_TEXT, NS_HTML, ST_CHECKED_SET, ST_CHECKED, ST_INDETERMINATE,
   parentOf, firstChild, nextSibling, kindOf, qOf, stateOf, dataAddr, dataLen, attrCount, attrQ, attrNameAddr,
   attrNameLen, attrValueAddr, attrValueLen, hasValue, valueAddr, valueLen, hostOf, shadowRootOf, nameAddr, nameLen,
+  isLive, manualSlots, manualSlotOf,
 } from './source.zena';
 import { nameHasUpper } from './source-names.zena';
 import {
@@ -179,12 +180,14 @@ function attrIs(el: i32, i: i32, s: String): boolean {
 // ---- Shadow trees and slots ----
 
 // The slot that slottable n (an element or text node whose parent is a shadow host) is assigned to, or -1 (DOM's
-// find a slot, named assignment): the first slot in tree order in the host's shadow tree whose name is n's slot name.
+// find a slot). Named assignment: the first slot in tree order in the host's shadow tree whose name is n's slot name.
+// Manual assignment: the slot slot.assign() gave n, while that slot is in the host's shadow tree.
 export function assignedSlot(n: i32): i32 {
   let host = parentOf(n);
   if (!isElement(host)) return -1;
   let sr = shadowRootOf(host);
   if (sr < 0) return -1;
+  if (manualSlots(sr)) return manualSlot(n, sr);
   var np = 0;
   var nn = 0;
   if (kindOf(n) == NK_ELEMENT) {
@@ -211,6 +214,99 @@ export function assignedSlot(n: i32): i32 {
     c = following(c, sr);
   }
   return -1;
+}
+
+function manualSlot(n: i32, sr: i32): i32 {
+  let k = kindOf(n);
+  if (k != NK_ELEMENT && k != NK_TEXT) return -1;
+  let slot = manualSlotOf(n);
+  if (slot < 0 || !isLive(slot) || !isElement(slot) || !isA(slot, HA_SLOT) || treeRoot(slot) != sr) return -1;
+  return slot;
+}
+
+// ---- Shadow parts (CSS Shadow Parts §4) ----
+
+// Whether the whitespace-separated list of n bytes at p holds the m bytes at q, compared exactly.
+function hasToken(p: i32, n: i32, q: i32, m: i32): boolean {
+  var i = 0;
+  while (i < n) {
+    while (i < n && isSpace(getU8(p + i))) i = i + 1;
+    let start = i;
+    while (i < n && !isSpace(getU8(p + i))) i = i + 1;
+    if (i > start && eq(p + start, i - start, q, m, false)) return true;
+  }
+  return false;
+}
+
+// Whether element el is in shadow root sr's part element map under the part name of m bytes at q: el is in sr's tree
+// and its part attribute names it, or el is in the shadow tree of a host in sr's tree (at any depth) that forwards
+// one of el's names under it through exportparts.
+export function inPartMap(el: i32, sr: i32, q: i32, m: i32): boolean {
+  let t = treeRoot(el);
+  if (t == sr) {
+    let a = findAttrNamed(el, 'part');
+    return a >= 0 && hasToken(attrValueAddr(el, a), attrValueLen(el, a), q, m);
+  }
+  var h = hostOf(t);
+  while (h >= 0 && treeRoot(h) != sr) h = hostOf(treeRoot(h));
+  if (h < 0) return false;
+  return forwards(el, h, q, m);
+}
+
+// One part mapping (CSS Shadow Parts §4.2, parsing exportparts), set by partMapping: the inner name's bytes, then
+// the outer one's.
+var mapIn: i32 = 0;
+var mapInLen: i32 = 0;
+var mapOut: i32 = 0;
+var mapOutLen: i32 = 0;
+
+function nameByte(c: i32): boolean {
+  return !isSpace(c) && c != 58;
+}
+
+// Parses the bytes [p, e) as a part mapping, `name` or `inner : outer`, into mapIn and mapOut. False for an error.
+function partMapping(p: i32, e: i32): boolean {
+  var i = p;
+  while (i < e && isSpace(getU8(i))) i = i + 1;
+  let first = i;
+  while (i < e && nameByte(getU8(i))) i = i + 1;
+  if (i == first) return false;
+  mapIn = first;
+  mapInLen = i - first;
+  mapOut = first;
+  mapOutLen = i - first;
+  while (i < e && isSpace(getU8(i))) i = i + 1;
+  if (i == e) return true;
+  if (getU8(i) != 58) return false;
+  i = i + 1;
+  while (i < e && isSpace(getU8(i))) i = i + 1;
+  let second = i;
+  while (i < e && nameByte(getU8(i))) i = i + 1;
+  if (i == second) return false;
+  mapOut = second;
+  mapOutLen = i - second;
+  while (i < e && isSpace(getU8(i))) i = i + 1;
+  return i == e;
+}
+
+// Whether host h forwards, through its exportparts attribute, a name under the outer name of m bytes at q that el
+// has in h's shadow root's part element map.
+function forwards(el: i32, h: i32, q: i32, m: i32): boolean {
+  let a = findAttrNamed(h, 'exportparts');
+  let inner = shadowRootOf(h);
+  if (a < 0 || inner < 0) return false;
+  let p = attrValueAddr(h, a);
+  let e = p + attrValueLen(h, a);
+  var i = p;
+  while (i <= e) {
+    let start = i;
+    while (i < e && getU8(i) != 44) i = i + 1;
+    if (partMapping(start, i) && eq(mapOut, mapOutLen, q, m, false) && inPartMap(el, inner, mapIn, mapInLen)) {
+      return true;
+    }
+    i = i + 1;
+  }
+  return false;
 }
 
 // The first node assigned to slot el, or -1.
