@@ -217,6 +217,10 @@ export function stackAt(i: i32): i32 {
   return stack[i];
 }
 
+export function stackSet(i: i32, off: i32): void {
+  stack[i] = off;
+}
+
 export function push(off: i32): void {
   if (sp == stack.length) {
     let bigger = new FixedArray<i32>(stack.length * 2, 0);

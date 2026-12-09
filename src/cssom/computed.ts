@@ -30,7 +30,9 @@ import {
 	serializeColor,
 	serializeValue,
 } from './values.ts';
+import { blockify, computedCanonical, displayInsides, webkitDisplay } from './canonical.ts';
 import { computedShorthand } from './shorthands.ts';
+import { canonical, computed as computedRewrite, paletteMixText } from './text-values.ts';
 import type { Box } from './transforms.ts';
 import { computedValue, originValue, resolveLength, transformMatrix } from './transforms.ts';
 
@@ -312,6 +314,15 @@ function radialSize(prelude: Value): Value {
 	};
 }
 
+/** `text-align: match-parent` (CSS Text 3): the parent's value, `start` and `end` as the parent's left or right. */
+function matchParent(parent: Value | null, direction: Value | null | undefined): Value {
+	if (parent?.kind !== 'keyword') return { kind: 'keyword', name: 'start' };
+	const rtl = direction?.kind === 'keyword' && direction.name === 'rtl';
+	if (parent.name === 'start') return { kind: 'keyword', name: rtl ? 'right' : 'left' };
+	if (parent.name === 'end') return { kind: 'keyword', name: rtl ? 'left' : 'right' };
+	return parent;
+}
+
 /** A computed value as CSSOM serializes it. */
 function computedText(v: Value, physical?: Physical): string {
 	return computedTextOf(computedImages(v, physical));
@@ -325,6 +336,7 @@ function computedTextOf(v: Value): string {
 			return v.items.map(computedTextOf).join(v.sep === ',' ? ', ' : ' ');
 		case 'func': {
 			if (GRADIENT_NAME.test(v.name)) return gradientFuncText(v, computedTextOf);
+			if (v.name === 'palette-mix') return paletteMixText(v.args, computedTextOf);
 			const [open, close] = ['()', '[]', '()', '{}'][v.form]!;
 			return `${v.name}${open}${v.args.map(computedTextOf).join(', ')}${close}`;
 		}
@@ -447,6 +459,14 @@ class Computed {
 			own[p] = true;
 			return v ?? initial[p]!;
 		});
+		// CSS Text 3's text-align: match-parent is the parent's value, with start and end as the parent's left or right.
+		// (text-align-last's computed value is as specified.)
+		const align = this.#engine.propId('text-align-all');
+		const specified = out[align];
+		if (own[align] && specified?.kind === 'keyword' && specified.name === 'match-parent') {
+			const direction = parentValues?.[this.#engine.propId('direction')];
+			out[align] = matchParent(parentValues?.[align] ?? null, direction);
+		}
 		this.#values.set(node, out);
 		// System colors and light-dark() compute to absolute colors against this element's scheme (CSS Color 4
 		// "resolving color values"), so children inherit the color, not the keyword. currentcolor stays: with no
@@ -488,8 +508,8 @@ class Computed {
 	/** The resolved value of longhand p as text, given node's computed values. */
 	#resolved(node: number, p: number): string {
 		const values = this.#valuesOf(node);
-		const v = values[p]!;
 		const name = this.#props.names[p]!;
+		const v = this.#adjusted(node, p);
 		if (name === 'color') {
 			const c = this.#colorOf(node);
 			return c ? resolvedColorText(c) : '';
@@ -513,22 +533,29 @@ class Computed {
 			return k?.kind === 'keyword' ? k.name : '';
 		};
 		const physical = physicalKeywords(keyword('writing-mode'), keyword('direction'));
-		let canonical = computedValue(name, v);
+		const mode = keyword('writing-mode');
+		const vertical = mode !== '' && mode !== 'horizontal-tb';
+		let canonicalV = computedValue(name, v);
 		if (name === 'animation-duration') {
 			// Resolved `auto` is 0s whenever the used value is (CSS Animations 2 §4.1): a time-based animation, which a
 			// lone `animation-timeline: auto` makes every one.
 			const t = values[this.#engine.propId('animation-timeline')];
-			if (t?.kind === 'keyword' && t.name === 'auto') canonical = autoToZero(canonical);
+			if (t?.kind === 'keyword' && t.name === 'auto') canonicalV = autoToZero(canonicalV);
 		}
-		if (name === 'transform-origin') return computedText(originValue(canonical, this.#box(values)));
-		if (name === 'perspective-origin' && canonical.kind === 'list') {
-			return computedText(positionOffsets(canonical, { physical, box: this.#box(values) }));
+		if (name === 'transform-origin')
+			return computedText(originValue(canonicalV, this.#box(values)));
+		if (name === 'perspective-origin' && canonicalV.kind === 'list') {
+			return computedText(positionOffsets(canonicalV, { physical, box: this.#box(values) }));
 		}
 		if (name === 'transform') {
-			const matrix = transformMatrix(canonical, this.#box(values));
+			const matrix = transformMatrix(canonicalV, this.#box(values));
 			if (matrix !== null) return matrix;
 		}
-		return computedText(resolveColors(canonical, { scheme: ctx.scheme, colorText }), physical);
+		const resolved = resolveColors(canonicalV, { scheme: ctx.scheme, colorText });
+		return computedText(
+			computedRewrite(name, canonical(name, resolved, serializeValue), vertical),
+			physical,
+		);
 	}
 
 	/**
@@ -565,6 +592,59 @@ class Computed {
 		return across === null || down === null
 			? null
 			: { width: width + across, height: height + down };
+	}
+
+	/** A computed value that the cascade alone settles after the engine's record: the rules of canonical.ts. */
+	#adjusted(node: number, p: number): Value {
+		const values = this.#valuesOf(node);
+		const name = this.#props.names[p]!;
+		const keyword = (n: string) => {
+			const k = values[this.#engine.propId(n)];
+			return k?.kind === 'keyword' ? k.name : '';
+		};
+		let v = values[p]!;
+		if (name === 'display') {
+			const text = (n: string) => {
+				const k = values[this.#engine.propId(n)];
+				return k ? serializeValue(k) : '';
+			};
+			const vertical = ['vertical', 'block-axis'].includes(keyword('-webkit-box-orient'));
+			const clamped =
+				text('max-lines') !== 'auto' ||
+				text('block-ellipsis') !== 'no-ellipsis' ||
+				!['auto', 'normal'].includes(text('continue'));
+			v = webkitDisplay(v, vertical && clamped);
+			const parent = this.#host.parent(node);
+			const container =
+				parent >= 0 && displayInsides(this.#valuesOf(parent)[this.#engine.propId('display')]!);
+			const position = keyword('position');
+			if (
+				parent < 0 ||
+				container ||
+				position === 'absolute' ||
+				position === 'fixed' ||
+				keyword('float') !== 'none'
+			)
+				v = blockify(v);
+		} else if (name === 'justify-items' && v.kind === 'keyword' && v.name === 'legacy') {
+			// CSS Box Alignment 3 §6.2: a bare `legacy` is the parent's `legacy left|right|center`, else `normal`.
+			const parent = this.#host.parent(node);
+			const inherited = parent < 0 ? null : this.#adjusted(parent, p);
+			const legacy =
+				inherited?.kind === 'list' &&
+				inherited.items.some((i) => i.kind === 'keyword' && i.name === 'legacy');
+			v = legacy ? inherited : { kind: 'keyword', name: 'normal' };
+		} else if (name === 'overflow-x' || name === 'overflow-y') {
+			// CSS Overflow 3 §3.1: `visible` beside a scrollable value computes to `auto`.
+			const other = keyword(name === 'overflow-x' ? 'overflow-y' : 'overflow-x');
+			if (
+				v.kind === 'keyword' &&
+				v.name === 'visible' &&
+				['hidden', 'scroll', 'auto'].includes(other)
+			)
+				v = { kind: 'keyword', name: 'auto' };
+		}
+		return computedCanonical(name, v);
 	}
 
 	decls(node: number): Decl[] {

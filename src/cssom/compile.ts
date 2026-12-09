@@ -11,10 +11,13 @@ import { serializeIdent, serializeUrl } from './serialize.ts';
 import { K, normalizeTokens, parseDeclList, parseSheet, splitCommas, tokenize } from './syntax.ts';
 import type { RawItem, Token } from './syntax.ts';
 import { expandShorthand, longhandsOf } from './shorthands.ts';
+import { canonical } from './text-values.ts';
+import { canonical as layoutCanonical } from './canonical.ts';
 import { hasInvalidPath } from './shapes.ts';
 import { canonicalValue, legacyPerspective } from './transforms.ts';
 import { withExactColors } from './color.ts';
 import { decodeValue, serializeValue } from './values.ts';
+import type { Value } from './values.ts';
 
 let shared: Engine | undefined;
 
@@ -82,6 +85,13 @@ export function compileSelector(
 	return scoped ? serializeScopedSelectorList(e, list, ctx) : serializeSelectorList(e, list, ctx);
 }
 
+/** A specified value as a declaration of longhand `name` keeps it. */
+export function specifiedText(name: string, v: Value): string {
+	return serializeValue(
+		canonicalValue(name, layoutCanonical(name, canonical(name, v, serializeValue))),
+	);
+}
+
 /**
  * A property name as declarations keep it: custom properties exactly, the rest ASCII-lowercased, and a legacy alias
  * (`-webkit-transform`) as the property it aliases.
@@ -120,13 +130,10 @@ export function compileDecl(rawName: string, value: string, important: boolean):
 	if (rec < 0) return null;
 	const decoded = decodeValue(e, rec);
 	if (PATH_PROPERTIES.has(name) && hasInvalidPath(decoded)) return null;
-	const canonical = canonicalValue(name, decoded);
-	const text = serializeValue(canonical);
-	const source = withExactColors(() => serializeValue(canonical));
+	const text = specifiedText(name, decoded);
+	const source = withExactColors(() => specifiedText(name, decoded));
 	return [
-		source === text
-			? { name, value: text, important }
-			: { name, value: text, important, source },
+		source === text ? { name, value: text, important } : { name, value: text, important, source },
 	];
 }
 

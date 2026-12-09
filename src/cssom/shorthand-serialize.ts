@@ -262,7 +262,9 @@ const SIDED = new Set(
 
 /** Whether a and b are the same value of longhand: as written, or with the sides that repeat others left out. */
 export function sameLonghand(longhand: string, a: string, b: string): boolean {
-	return a === b || (SIDED.has(longhand) && shortSides(a) === shortSides(b));
+	if (a === b) return true;
+	if (longhand === 'font-width') return (FONT_WIDTHS.get(a) ?? a) === (FONT_WIDTHS.get(b) ?? b);
+	return SIDED.has(longhand) && shortSides(a) === shortSides(b);
 }
 
 /** border-image and mask-border: a source, slice / width / outset, a repeat (and a mode). */
@@ -493,7 +495,9 @@ def('animation', (p) => {
 	const full: string[] = [];
 	for (let i = 0; i < n; i++) {
 		const at = (l: string) => m.get(l)![i]!;
-		const keep = (l: string) => !initialItem(p, l, at(l));
+		// A resolved `auto` duration is 0s, which is as good as the initial value.
+		const keep = (l: string) =>
+			!initialItem(p, l, at(l)) && !(p.computed && l === 'animation-duration' && at(l) === '0s');
 		const parts: string[] = [];
 		if (keep('animation-duration') || keep('animation-delay')) parts.push(at('animation-duration'));
 		for (const l of ANIMATION.slice(1)) if (keep(l)) parts.push(at(l));
@@ -602,25 +606,29 @@ const FONT_SET = [
 	'line-height',
 	'font-family',
 ];
-const FONT_WIDTHS = new Set([
-	'normal',
-	'ultra-condensed',
-	'extra-condensed',
-	'condensed',
-	'semi-condensed',
-	'semi-expanded',
-	'expanded',
-	'extra-expanded',
-	'ultra-expanded',
+// font-width's keywords, and the percentages a resolved value has them as (CSS Fonts 4).
+const FONT_WIDTHS = new Map([
+	['normal', '100%'],
+	['ultra-condensed', '50%'],
+	['extra-condensed', '62.5%'],
+	['condensed', '75%'],
+	['semi-condensed', '87.5%'],
+	['semi-expanded', '112.5%'],
+	['expanded', '125%'],
+	['extra-expanded', '150%'],
+	['ultra-expanded', '200%'],
 ]);
 
 def('font', (p, lhs) => {
 	if (lhs.some((l) => !FONT_SET.includes(l) && !p.initial(l))) return '';
 	const caps = p.v('font-variant-caps');
 	if (caps !== 'normal' && caps !== 'small-caps') return '';
-	if (!FONT_WIDTHS.has(p.v('font-width'))) return '';
+	const width = p.v('font-width');
+	const keyword = [...FONT_WIDTHS].find(([k, pct]) => k === width || pct === width)?.[0];
+	if (keyword === undefined) return '';
 	const out: string[] = [];
-	for (const l of FONT_SET.slice(0, 4)) if (!p.initial(l)) out.push(p.v(l));
+	for (const l of FONT_SET.slice(0, 4))
+		if (!p.initial(l)) out.push(l === 'font-width' ? keyword : p.v(l));
 	const size = p.v('font-size');
 	out.push(p.initial('line-height') ? size : `${size} / ${p.v('line-height')}`);
 	out.push(p.v('font-family'));
@@ -692,6 +700,12 @@ def('text-decoration-skip', (p, lhs) => {
 	return '';
 });
 
+// Text Decoration 4: a resolved text-emphasis always has its style and its color.
+def('text-emphasis', (p) => {
+	if (p.computed) return `${p.v('text-emphasis-style')} ${p.v('text-emphasis-color')}`;
+	return slots(['text-emphasis-style', 'text-emphasis-color'])(p, []);
+});
+
 def('text-spacing', (p) => {
 	const trim = p.v('text-spacing-trim');
 	const auto = p.v('text-autospace');
@@ -732,7 +746,9 @@ def('-webkit-line-clamp', (p) => {
 
 // ---- Grid ----
 
-function isIdent(s: string): boolean {
+function isIdent(text: string): boolean {
+	// An escape (`\31 `, with the space that ends it) is part of the identifier.
+	const s = text.replace(/\\[0-9a-fA-F]{1,6} ?|\\./gu, 'x');
 	return (
 		/^(-?[a-zA-Z_\u0080-\u{10ffff}\\]|--)[\w\u0080-\u{10ffff}\\-]*$/u.test(s) &&
 		s !== 'auto' &&
