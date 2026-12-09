@@ -20,7 +20,7 @@ const UNITS =
 		' ',
 	);
 const OPS =
-	'calc sum negate product invert min max clamp round mod rem abs sign sin cos tan asin acos atan atan2 pow sqrt hypot log exp'.split(
+	'calc sum negate product invert min max clamp round mod rem abs sign sin cos tan asin acos atan atan2 pow sqrt hypot log exp progress calc-mix random sibling-index sibling-count calc-size size random-key'.split(
 		' ',
 	);
 const WIDE = ['initial', 'inherit', 'unset', 'revert', 'revert-layer'];
@@ -37,6 +37,14 @@ export type Value =
 	| { kind: 'list'; sep: ' ' | ','; items: Value[]; flags?: number }
 	| { kind: 'func'; name: string; form: number; args: Value[] }
 	| { kind: 'math'; op: string; type: number; strategy: number; args: (Value | null)[] }
+	/** A random() key: its dashed ident, element-scoped, its ua ident (generated ones written out), or `fixed`. */
+	| {
+			kind: 'random-key';
+			dashed: string | null;
+			element: boolean;
+			ua: string | null;
+			fixed: Value | null;
+	  }
 	| { kind: 'delim'; char: string };
 
 /** A record the decoder doesn't know: the layout and this decoder disagree. */
@@ -59,6 +67,23 @@ export function decodeValue(engine: Engine, off: number, base?: number): Value {
 	const w = (o: number, i: number) => view.getInt32(at + o + i * 4, true);
 	const f = (o: number, b: number) => view.getFloat64(at + o + b, true);
 	const text = (o: number) => engine.text(at + o + 8, w(o, 1));
+	// engine/values-math.zena's random key: RK_ELEMENT 1, RK_FIXED 2, RK_GEN 4 (the ua ident is generated from a
+	// property name and an index); children dashed, ua, index, fixed.
+	const randomKey = (o: number, flags: number): Value => {
+		const part = (i: number) => (w(o, 2 + i) < 0 ? null : w(w(o, 2 + i), 1));
+		const ua = part(1);
+		const index = w(o, 4) < 0 ? 0 : f(w(o, 4), 8);
+		let uaText: string | null = ua === null ? null : engine.atom(ua);
+		if (flags & 4) uaText = `ua-${uaText ?? ''}${index > 0 ? `-${index}` : ''}`;
+		const dashed = part(0);
+		return {
+			kind: 'random-key',
+			dashed: dashed === null ? null : engine.atom(dashed),
+			element: (flags & 1) !== 0,
+			ua: uaText,
+			fixed: flags & 2 ? go(w(o, 5)) : null,
+		};
+	};
 	const go = (o: number): Value => {
 		const h = w(o, 0);
 		const kind = h & 0xff;
@@ -104,6 +129,7 @@ export function decodeValue(engine: Engine, off: number, base?: number): Value {
 				};
 			}
 			case 10:
+				if (sub === 32) return randomKey(o, flags);
 				return {
 					kind: 'math',
 					op: OPS[sub]!,
@@ -185,48 +211,118 @@ export function gradientFuncText(v: Extract<Value, { kind: 'func' }>, ser: Seria
 	return gradientText({ name: v.name, prelude: parts ?? null, stops: stops.map(ser), srgb });
 }
 
-const MATH_SYMBOL: Record<string, string> = { sum: ' + ', product: ' * ' };
+// CSS Values 4 §10.13: serializing a calculation tree. A sum or product is parenthesized, and a function argument or
+// a calc()'s calculation drops those outer parentheses again.
+const strip = (s: string) => (s.startsWith('(') && s.endsWith(')') ? s.slice(1, -1) : s);
 
-function mathText(v: Extract<Value, { kind: 'math' }>, top: boolean): string {
-	const args = v.args.map((a) => (a === null ? 'none' : mathArg(a)));
-	switch (v.op) {
-		case 'calc': {
-			const a = v.args[0]!;
-			const inner =
-				a.kind === 'math' ? mathText(a, true).replace(/^calc\((.*)\)$/s, '$1') : args[0]!;
-			return top ? `calc(${inner})` : `(${inner})`;
-		}
-		case 'negate':
-			return `-1 * ${args[0]}`;
-		case 'invert':
-			return `1 / ${args[0]}`;
-		case 'sum': {
-			let out = args[0]!;
-			for (let i = 1; i < v.args.length; i++) {
-				const a = v.args[i]!;
-				if (a.kind === 'math' && a.op === 'negate') out += ` - ${mathArg(a.args[0]!)}`;
-				else if (a.kind === 'num' && a.value < 0)
-					out += ` - ${serializeValue({ ...a, value: -a.value })}`;
-				else out += ` + ${args[i]}`;
-			}
-			return top ? `calc(${out})` : `(${out})`;
-		}
-		case 'product': {
-			let out = args[0]!;
-			for (let i = 1; i < v.args.length; i++) {
-				const a = v.args[i]!;
-				if (a.kind === 'math' && a.op === 'invert') out += ` / ${mathArg(a.args[0]!)}`;
-				else out += `${MATH_SYMBOL.product}${args[i]}`;
-			}
-			return top ? `calc(${out})` : out;
-		}
-	}
-	const strategy = v.op === 'round' && v.strategy ? `${ROUNDING[v.strategy]}, ` : '';
-	return `${v.op}(${strategy}${args.join(', ')})`;
+type MathValue = Extract<Value, { kind: 'math' }>;
+type NumValue = Extract<Value, { kind: 'num' }>;
+
+/** A numeric leaf: an infinite or NaN value as `infinity * 1px`. */
+function leafText(v: NumValue): string {
+	if (Number.isFinite(v.value) || v.unit === '') return `${serializeNumber(v.value)}${v.unit}`;
+	return `${serializeNumber(v.value)} * 1${v.unit}`;
 }
 
-function mathArg(v: Value): string {
-	return v.kind === 'math' ? mathText(v, false) : serializeValue(v);
+/** §10.13's sort: the number, the percentage, dimensions by unit, then everything else in order. */
+function sortTerms(nodes: Value[]): Value[] {
+	const nums = nodes.filter((v): v is NumValue => v.kind === 'num');
+	const dims = nums
+		.filter((v) => v.unit !== '' && v.unit !== '%')
+		.sort((x, y) => {
+			const a = x.unit.toLowerCase();
+			const b = y.unit.toLowerCase();
+			return a < b ? -1 : a > b ? 1 : 0;
+		});
+	return [
+		...nums.filter((v) => v.unit === ''),
+		...nums.filter((v) => v.unit === '%'),
+		...dims,
+		...nodes.filter((v) => v.kind !== 'num'),
+	];
+}
+
+function treeText(v: Value): string {
+	if (v.kind === 'num') return leafText(v);
+	if (v.kind !== 'math') return serializeValue(v);
+	const kids = v.args as Value[];
+	switch (v.op) {
+		case 'negate':
+			return `(-1 * ${treeText(kids[0]!)})`;
+		case 'invert':
+			return `(1 / ${treeText(kids[0]!)})`;
+		case 'sum': {
+			const [first, ...rest] = sortTerms(kids);
+			let out = treeText(first!);
+			for (const a of rest) {
+				if (a.kind === 'math' && a.op === 'negate') out += ` - ${treeText(a.args[0]!)}`;
+				else if (a.kind === 'num' && a.value < 0)
+					out += ` - ${leafText({ ...a, value: -a.value })}`;
+				else out += ` + ${treeText(a)}`;
+			}
+			return `(${out})`;
+		}
+		case 'product': {
+			const [first, ...rest] = sortTerms(kids);
+			let out = treeText(first!);
+			for (const a of rest) {
+				if (a.kind === 'math' && a.op === 'invert') out += ` / ${treeText(a.args[0]!)}`;
+				else out += ` * ${treeText(a)}`;
+			}
+			return `(${out})`;
+		}
+		case 'size':
+			return 'size';
+	}
+	return mathText(v);
+}
+
+function argText(a: Value | null): string {
+	return a === null ? 'none' : strip(treeText(a));
+}
+
+/** A random() key (CSS Values 5 §9.4), as engine/values-math.zena records it. */
+function randomKeyText(k: Value): string {
+	if (k.kind !== 'random-key') return serializeValue(k);
+	if (k.fixed) return `fixed ${serializeValue(k.fixed)}`;
+	return [k.dashed, k.element ? 'element-scoped' : null, k.ua].filter((p) => p !== null).join(' ');
+}
+
+/** A math function: calc() around its calculation, or the function the tree's root is. */
+function mathText(v: MathValue): string {
+	const args = v.args;
+	switch (v.op) {
+		case 'calc':
+			return `calc(${argText(args[0]!)})`;
+		case 'sibling-index':
+		case 'sibling-count':
+			return `${v.op}()`;
+		case 'round': {
+			const strategy = v.strategy ? `${ROUNDING[v.strategy]}, ` : '';
+			return `round(${strategy}${args.map(argText).join(', ')})`;
+		}
+		case 'progress':
+			return `progress(${v.strategy & 1 ? 'no-clamp ' : ''}${args.map(argText).join(', ')})`;
+		case 'calc-mix': {
+			const items: string[] = [];
+			for (let i = 0; i < args.length; i += 2) {
+				const w = args[i + 1];
+				items.push(w ? `${argText(args[i]!)} ${serializeValue(w)}` : argText(args[i]!));
+			}
+			return `calc-mix(${items.join(', ')})`;
+		}
+		case 'random': {
+			const key = randomKeyText(args[0]!);
+			return `random(${[key, ...args.slice(1).map(argText)].filter((t) => t !== '').join(', ')})`;
+		}
+		case 'calc-size': {
+			const basis = args[0]!;
+			const b =
+				basis.kind === 'math' && basis.op === 'calc-size' ? mathText(basis) : argText(basis);
+			return `calc-size(${b}, ${argText(args[1]!)})`;
+		}
+	}
+	return `${v.op}(${args.map(argText).join(', ')})`;
 }
 
 /** A value as CSSOM serializes a specified value. */
@@ -258,7 +354,9 @@ export function serializeValue(v: Value): string {
 			return `${v.name}${open}${v.args.map(serializeValue).join(', ')}${close}`;
 		}
 		case 'math':
-			return mathText(v, true);
+			return mathText(v);
+		case 'random-key':
+			return randomKeyText(v);
 		case 'delim':
 			return v.char;
 	}

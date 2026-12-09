@@ -141,8 +141,10 @@ const pct = (value: number): Num => ({
 	int: Number.isInteger(value),
 });
 
-// Flow-relative and axis keywords as physical ones, for a horizontal-tb, ltr writing mode (docs/gaps.md).
-const PHYSICAL: Record<string, string> = {
+type Physical = Record<string, string>;
+
+// Flow-relative and axis keywords as physical ones, for a horizontal-tb, ltr writing mode.
+const PHYSICAL: Physical = {
 	'x-start': 'left',
 	'x-end': 'right',
 	'y-start': 'top',
@@ -152,6 +154,21 @@ const PHYSICAL: Record<string, string> = {
 	'block-start': 'top',
 	'block-end': 'bottom',
 };
+
+/**
+ * The axis keywords as physical ones in a writing mode (CSS Values 5 §4.1, CSS Writing Modes 4): the x axis starts
+ * at the right in rtl horizontal text and in the right-to-left vertical modes; the y axis at the bottom in rtl
+ * vertical text and in ltr sideways-lr.
+ */
+export function physicalKeywords(writingMode: string, direction: string): Physical {
+	const rtl = direction === 'rtl';
+	const horizontal = writingMode === 'horizontal-tb' || writingMode === '';
+	const xRight = horizontal ? rtl : writingMode.endsWith('-rl');
+	const yBottom = !horizontal && (writingMode === 'sideways-lr' ? !rtl : rtl);
+	const x = xRight ? ['right', 'left'] : ['left', 'right'];
+	const y = yBottom ? ['bottom', 'top'] : ['top', 'bottom'];
+	return { ...PHYSICAL, 'x-start': x[0]!, 'x-end': x[1]!, 'y-start': y[0]!, 'y-end': y[1]! };
+}
 
 /** `100% - offset` for an offset from the right or bottom edge. */
 function fromFarEdge(o: Value): Value {
@@ -184,7 +201,7 @@ function fromFarEdge(o: Value): Value {
  * A <position>'s computed value (CSS Values 4 §4.4.4): a pair of offsets from the left and top edges, a keyword as
  * its percentage and an offset from the right or bottom as `100% - offset`.
  */
-function positionOffsets(v: Extract<Value, { kind: 'list' }>): Value {
+function positionOffsets(v: Extract<Value, { kind: 'list' }>, physical: Physical): Value {
 	// Axis entries in order: a keyword, an offset, or (in the three- and four-value forms) an edge and its offset.
 	const entries: { edge: string; offset: Value | null }[] = [];
 	for (const item of v.items) {
@@ -196,7 +213,7 @@ function positionOffsets(v: Extract<Value, { kind: 'list' }>): Value {
 	const edges = entries.map((e, i) => {
 		if (e.edge === 'start') return { ...e, edge: i === 0 ? 'top' : 'left' };
 		if (e.edge === 'end') return { ...e, edge: i === 0 ? 'bottom' : 'right' };
-		return { ...e, edge: PHYSICAL[e.edge] ?? e.edge };
+		return { ...e, edge: physical[e.edge] ?? e.edge };
 	});
 	if (edges[0]!.edge === 'top' || edges[0]!.edge === 'bottom') edges.reverse();
 	const items = edges.map(({ edge, offset }): Value => {
@@ -236,15 +253,16 @@ const clampNum = (v: Value, [lo, hi]: [number, number]): Value =>
  * Computed image values: <position>s as offsets, a radial gradient's size at least 0 (a calc() the range clamps) and
  * cross-fade()'s percentages within [0%, 100%].
  */
-function computedImages(v: Value): Value {
+function computedImages(v: Value, physical: Physical = PHYSICAL): Value {
 	switch (v.kind) {
 		case 'list': {
-			const items = v.items.map(computedImages);
-			if (v.flags !== undefined && v.flags & LIST_POSITION) return positionOffsets({ ...v, items });
+			const items = v.items.map((i) => computedImages(i, physical));
+			if (v.flags !== undefined && v.flags & LIST_POSITION)
+				return positionOffsets({ ...v, items }, physical);
 			return { ...v, items };
 		}
 		case 'func': {
-			let args = v.args.map(computedImages);
+			let args = v.args.map((a) => computedImages(a, physical));
 			if (v.name.endsWith('radial-gradient'))
 				args = args.map((a, i) => (i === 0 ? radialSize(a) : a));
 			if (v.name === 'cross-fade') {
@@ -272,8 +290,8 @@ function radialSize(prelude: Value): Value {
 }
 
 /** A computed value as CSSOM serializes it. */
-function computedText(v: Value): string {
-	return computedTextOf(computedImages(v));
+function computedText(v: Value, physical?: Physical): string {
+	return computedTextOf(computedImages(v, physical));
 }
 
 function computedTextOf(v: Value): string {
@@ -455,7 +473,12 @@ class Computed {
 			const r = resolveColor(this.#engine, c, ctx, serializeValue);
 			return r ? resolvedColorText(r) : null;
 		};
-		return computedText(resolveColors(v, { scheme: ctx.scheme, colorText }));
+		const keyword = (n: string) => {
+			const k = values[this.#engine.propId(n)];
+			return k?.kind === 'keyword' ? k.name : '';
+		};
+		const physical = physicalKeywords(keyword('writing-mode'), keyword('direction'));
+		return computedText(resolveColors(v, { scheme: ctx.scheme, colorText }), physical);
 	}
 
 	decls(node: number): Decl[] {

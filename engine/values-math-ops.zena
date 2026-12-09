@@ -1,0 +1,204 @@
+// Math functions' operators and types (CSS Values 4 §10.9, CSS Typed OM 1 §4.3.2), shared by the parser
+// (values-math.zena) and the simplifier (cascade-compute-calc.zena), which both read and build V_MATH trees.
+import { T_NUMBER, T_PERCENT, T_PCT, T_OTHER } from './values-core.zena';
+
+// V_MATH ops, the record's sub byte. M_CALC is calc() itself, around one child; M_SUM to M_INVERT are the
+// calc-operator nodes.
+export let M_CALC: i32 = 0;
+export let M_SUM: i32 = 1;
+export let M_NEGATE: i32 = 2;
+export let M_PRODUCT: i32 = 3;
+export let M_INVERT: i32 = 4;
+// M_MIN to M_EXP follow FNS's order from its second word (scripts/gen/values.mjs).
+export let M_MIN: i32 = 5;
+export let M_MAX: i32 = 6;
+export let M_CLAMP: i32 = 7;
+export let M_ROUND: i32 = 8;
+export let M_MOD: i32 = 9;
+export let M_REM: i32 = 10;
+export let M_ABS: i32 = 11;
+export let M_SIGN: i32 = 12;
+export let M_SIN: i32 = 13;
+export let M_COS: i32 = 14;
+export let M_TAN: i32 = 15;
+export let M_ASIN: i32 = 16;
+export let M_ACOS: i32 = 17;
+export let M_ATAN: i32 = 18;
+export let M_ATAN2: i32 = 19;
+export let M_POW: i32 = 20;
+export let M_SQRT: i32 = 21;
+export let M_HYPOT: i32 = 22;
+export let M_LOG: i32 = 23;
+export let M_EXP: i32 = 24;
+// CSS Values 5. values-math.zena documents each one's children.
+export let M_PROGRESS: i32 = 25;
+export let M_CALC_MIX: i32 = 26;
+export let M_RANDOM: i32 = 27;
+export let M_SIBLING_INDEX: i32 = 28;
+export let M_SIBLING_COUNT: i32 = 29;
+export let M_CALC_SIZE: i32 = 30;
+// calc-size()'s `size` keyword inside its calculation: a leaf.
+export let M_SIZE: i32 = 31;
+// random()'s key (values-math.zena), its first child.
+export let M_RANDOM_KEY: i32 = 32;
+
+// Flags above the type byte: round()'s strategy (0 nearest, 1 up, 2 down, 3 to-zero, ROUNDING's index), and
+// progress()'s no-clamp.
+export let MF_NO_CLAMP: i32 = 1;
+
+// ---- Types ----
+//
+// A type is Typed OM's map from base type to exponent with its percent hint, packed in an i32: seven 4-bit exponents
+// biased by 8 (length, angle, time, frequency, resolution, flex, percent, the base indices B_*), then the hint plus
+// one in bits 28 to 30 (0 for none). Exponents outside [-8, 7] fail, as does any type operation that can't be done
+// (TY_FAIL).
+export let B_LENGTH: i32 = 0;
+export let B_PERCENT: i32 = 6;
+export let TY_FAIL: i32 = -1;
+// «[ ]», a <number>.
+export let TY_NONE: i32 = 0x08888888;
+
+export function tyExp(t: i32, b: i32): i32 {
+  return ((t >> (b * 4)) & 15) - 8;
+}
+
+function tySet(t: i32, b: i32, e: i32): i32 {
+  if (t < 0 || e < -8 || e > 7) return TY_FAIL;
+  let sh = b * 4;
+  return (t & (-1 ^ (15 << sh))) | ((e + 8) << sh);
+}
+
+// The hint's base index, or -1.
+export function tyHint(t: i32): i32 {
+  return ((t >> 28) & 7) - 1;
+}
+
+function withHint(t: i32, h: i32): i32 {
+  return (t & 0x0fffffff) | ((h + 1) << 28);
+}
+
+// The type of base b with exponent 1 (T_* - 1 for T_LENGTH to T_PERCENT).
+export function tyBase(b: i32): i32 {
+  return tySet(TY_NONE, b, 1);
+}
+
+// A percentage's type where percentages resolve against base b (-1: they don't, or against a number).
+export function tyPercent(b: i32): i32 {
+  if (b < 0) return withHint(tyBase(B_PERCENT), B_PERCENT);
+  return withHint(tyBase(b), b);
+}
+
+function applyHint(t: i32, h: i32): i32 {
+  var r = withHint(t, h);
+  if (h != B_PERCENT) {
+    r = tySet(r, h, tyExp(r, h) + tyExp(r, B_PERCENT));
+    r = tySet(r, B_PERCENT, 0);
+  }
+  return r;
+}
+
+function sameExps(a: i32, b: i32): boolean {
+  return (a & 0x0fffffff) == (b & 0x0fffffff);
+}
+
+// Typed OM's "add two types".
+export function tyAdd(a: i32, b: i32): i32 {
+  if (a < 0 || b < 0) return TY_FAIL;
+  let ha = tyHint(a);
+  let hb = tyHint(b);
+  var x = a;
+  var y = b;
+  if (ha >= 0 && hb >= 0 && ha != hb) return TY_FAIL;
+  if (ha >= 0 && hb < 0) y = applyHint(y, ha);
+  if (hb >= 0 && ha < 0) x = applyHint(x, hb);
+  if (x < 0 || y < 0) return TY_FAIL;
+  if (sameExps(x, y)) return x;
+  let pct = tyExp(x, B_PERCENT) != 0 || tyExp(y, B_PERCENT) != 0;
+  var other = false;
+  var k = 0;
+  while (k < B_PERCENT) {
+    if (tyExp(x, k) != 0 || tyExp(y, k) != 0) other = true;
+    k = k + 1;
+  }
+  if (!pct || !other) return TY_FAIL;
+  var h = 0;
+  while (h < B_PERCENT) {
+    let px = applyHint(x, h);
+    let py = applyHint(y, h);
+    if (px >= 0 && py >= 0 && sameExps(px, py)) return px;
+    h = h + 1;
+  }
+  return TY_FAIL;
+}
+
+// Typed OM's "multiply two types".
+export function tyMul(a: i32, b: i32): i32 {
+  if (a < 0 || b < 0) return TY_FAIL;
+  let ha = tyHint(a);
+  let hb = tyHint(b);
+  var x = a;
+  var y = b;
+  if (ha >= 0 && hb >= 0 && ha != hb) return TY_FAIL;
+  if (ha >= 0 && hb < 0) y = applyHint(y, ha);
+  if (hb >= 0 && ha < 0) x = applyHint(x, hb);
+  var r = x;
+  var k = 0;
+  while (k <= B_PERCENT) {
+    r = tySet(r, k, tyExp(x, k) + tyExp(y, k));
+    k = k + 1;
+  }
+  return r;
+}
+
+export function tyInvert(a: i32): i32 {
+  if (a < 0) return TY_FAIL;
+  var r = a;
+  var k = 0;
+  while (k <= B_PERCENT) {
+    r = tySet(r, k, 0 - tyExp(a, k));
+    k = k + 1;
+  }
+  return r;
+}
+
+// Whether type t has no non-zero exponent (a <number>, whatever its hint).
+export function tyIsNumber(t: i32): boolean {
+  return t >= 0 && sameExps(t, TY_NONE);
+}
+
+// t made a <number>: no exponents, its hint kept ("made consistent with" the arguments' type).
+export function tyNumberOf(t: i32): i32 {
+  if (t < 0) return TY_FAIL;
+  return (t & 0x70000000) | TY_NONE;
+}
+
+// The type an angle-producing function returns, keeping t's hint.
+export function tyAngleOf(t: i32): i32 {
+  if (t < 0) return TY_FAIL;
+  return (t & 0x70000000) | tyBase(1);
+}
+
+// The category a type resolves to, as values-core.zena's T_*: the base type, plus T_PCT when its percent hint is set
+// (a percentage resolves against it); T_PERCENT for «[ "percent" → 1 ]»; T_OTHER when it matches none of them (the
+// math function is invalid at the top level).
+export function tyCode(t: i32): i32 {
+  if (t < 0) return T_OTHER;
+  var only = -1;
+  var k = 0;
+  while (k <= B_PERCENT) {
+    let e = tyExp(t, k);
+    if (e != 0) {
+      if (e != 1 || only >= 0) return T_OTHER;
+      only = k;
+    }
+    k = k + 1;
+  }
+  var hinted = 0;
+  if (tyHint(t) >= 0 && tyHint(t) != B_PERCENT) hinted = T_PCT;
+  if (only < 0) {
+    if (tyHint(t) >= 0) return T_NUMBER | T_PCT;
+    return T_NUMBER;
+  }
+  if (only == B_PERCENT) return T_PERCENT;
+  return (only + 1) | hinted;
+}

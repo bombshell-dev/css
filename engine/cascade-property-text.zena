@@ -15,8 +15,9 @@ import {
   V_NUM, V_KEYWORD, V_WIDE, V_STRING, V_URL, V_UNPARSED, V_COLOR, V_LIST, V_FUNC, V_MATH, V_MIX, V_LIGHT_DARK,
   V_DELIM, U_NONE, U_PERCENT, U_OTHER, NUMF_CONST, valKind, valSub, valFlags, valWord, valF64, valAddr,
 } from './values-core.zena';
-import { canon, computeMath } from './cascade-compute-calc.zena';
-import { M_CALC, M_SUM, M_NEGATE, M_PRODUCT, M_INVERT, M_ROUND } from './values-math.zena';
+import { computeMath } from './cascade-compute-calc.zena';
+import { canon } from './values-math-simplify.zena';
+import { M_CALC, M_SUM, M_NEGATE, M_PRODUCT, M_INVERT, M_ROUND } from './values-math-ops.zena';
 import { ffloor, isNaN, isInf } from './cascade-compute-math.zena';
 import { COLORF_LEGACY, CS_SRGB } from './values-color.zena';
 import { CS_HSL, CS_HWB, CS_LAB, CS_OKLCH } from './values-color-space.zena';
