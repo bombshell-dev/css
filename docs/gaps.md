@@ -133,11 +133,24 @@ Done: every logical property group @webref/css lists maps flow-relative longhand
 computed writing-mode, direction and text-orientation, and the two cascade as one (`engine/cascade-logical.zena`).
 SVG 1.1's writing-mode values and `text-orientation: sideways-right` compute as Writing Modes 4 says.
 
+`caption-side` takes `inline-start` and `inline-end` (CSS Logical 1 §2.1), and `text-align-all` and `text-align-last`
+compute `match-parent` (CSS Text 4 §7.1: the parent's value, `start` and `end` read against the parent's direction as
+`left` or `right`, `start` on the root; the first use makes the cascade copy both longhands into every record so a
+change above the parent restyles the element). `float`, `clear`, `resize` and `text-align` keep `inline-start`,
+`inline-end`, `block`, `inline`, `start` and `end` as their computed values: CSS Logical 1 §2 says "specified keyword",
+and the writing mode of the containing block maps them at used-value time.
+
 Left:
 
-- The root's used writing mode isn't propagated from `<body>` (Writing Modes 4 §8); that is a used value for layout.
-- Logical values of `float`, `clear`, `resize` and `caption-side` keep their keywords as computed values; mapping them
-  is used-value work.
+- The root's used writing mode and direction aren't taken from `<body>` (Writing Modes 4 §8). They are used values,
+  and the spec says the propagation leaves the root's computed values and its logical property mapping alone, so
+  nothing in `getComputedStyle` shows it: only layout, the scroll direction and the page progression do.
+- Mapping `float`, `clear`, `resize` and `caption-side`'s flow-relative values to physical sides is layout's.
+- The css-logical and css-writing-modes tests still failing need layout (resolved `width`, `height` and percentage
+  values), Web Animations or transitions, or the WPT runner's module scripts (`logical-box-*`, `logical-values-*`).
+  Two conflict with the specs: `text-combine-upright-parsing-invalid-002` expects `digits calc(...)` with an
+  out-of-range or non-integer result to be invalid, where CSS Values 4 §10.12 clamps it at computed-value time and
+  rounds it; `text-combine-upright-parsing-digits-002` repeats an id, so its `calc(4 / 2)` rule is overridden.
 
 ## 6. Substitution and registration
 
@@ -156,8 +169,9 @@ Left:
   achromatic color) still count, and `light-dark()` isn't resolved per `color-scheme`.
 - `scroll-state()` reads physical sides only: `block-start` and the other logical ones aren't mapped through the
   container's writing mode.
-- `@scope`: an implicit scope in a `<style>` element is rooted at the document, not the element's parent; `:scope`
-  against the document matches `:root`; a scoping root's attribute changes aren't in the dependency summary.
+- `@scope`: a host that doesn't call `sheetSetOwner` for a `<style>` or `<link>` sheet gets the rules of a constructed
+  stylesheet, whose implicit scope is rooted at the document (`:scope` matches no element) or the shadow host; a
+  scoping root's attribute changes aren't in the dependency summary.
 - `@import` isn't loaded, so its `layer()` and `supports()` conditions do nothing.
 
 ## 8. Other at-rules and selectors
@@ -170,4 +184,5 @@ Lower priority, because they are not properties or values:
   documents. Pseudo-elements match through `::slotted()` and `::part()` and compute on demand, but nothing renders
   them, and `::first-line` / `::first-letter` don't inherit into their text. `:dir(auto)` approximates the bidi
   algorithm with a strong-character scan. Slots assign by name only (no manual assignment).
-- `@scope` rules match in the document's context (not a shadow tree's) and never style a pseudo-element.
+- `@scope` rules with a `::slotted()` or `::part()` subject never match. A pseudo-element's scope proximity is its
+  element's (the spec doesn't say).

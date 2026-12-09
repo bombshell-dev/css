@@ -266,7 +266,9 @@ the style IR is meant to cross into tty's module, and that crossing is the case 
   `nodeContent`, `nodeAttrCount`, `nodeAttrQ`, `nodeAttrValueAddr`, `nodeAttrValueLen`, `nodeAttrPrefix`,
   `nodeAttrUri`, `nameLookup`, `nameText`, `nameTextLen`
 - selectors: `selectorMatches`, `selectorClosest`, `selectorQuery`, `selectorQueryAll`, `results`
-- sheets: `sheetAdd`, `sheetReplace`, `sheetRemove`
+- sheets: `sheetAdd`, `sheetReplace`, `sheetRemove`, `sheetSetScope` (the shadow root a sheet belongs to), `sheetSetOwner`
+  (the `<style>` or `<link>` node that owns it, which roots its implicit `@scope` at the owner's parent element; a sheet
+  without one is constructed, so its implicit scope is rooted at its shadow host or the document)
 - environment: `env`, `envSet` (env() variables), `viewportDependent`, `resolveInherited`
 - query containers: `containerSize` (a container's content box: two f64 at `inbuf`), `containerScroll` (its scroll
   state as bits), `containers` (the elements to measure, to `results()`)

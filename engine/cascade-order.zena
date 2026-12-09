@@ -32,7 +32,7 @@ import { specificity } from './selectors.zena';
 import { attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen } from './source.zena';
 import {
   entryRule, ruleFlat, ruleOn, ruleOrigin, ruleNormalFirst, ruleNormalCount, ruleImportantFirst, ruleImportantCount,
-  ruleNormalKey, ruleImportantKey, ruleOrder, ruleTreeScope, O_AUTHOR,
+  ruleNormalKey, ruleImportantKey, ruleOrder, ruleTreeScope, ruleOwner, O_AUTHOR,
 } from './cascade-sheets.zena';
 import { expandDecl, ensureInput, cdCount } from './cascade-expand.zena';
 
@@ -135,7 +135,7 @@ function pend(rule: i32, spec: i32, prox: i32, rank: i32): void {
 // finds the rules whose selectors match in their sheet's tree and whose @media conditions apply; the caller then drops
 // the ones whose per-element conditions (@container) don't (orderPendingDrop); orderFinish adds the rest and, for el
 // itself, the style attribute, and sorts. The style attribute's entries go onto R_CDECL's end. A scoped rule (@scope)
-// matches in the document's context and never matches a pseudo-element.
+// matches in its sheet's tree, a pseudo-element through its element's scopes.
 export function orderMatch(el: i32, pe: i32): void {
   np = 0;
   scopeBegin();
@@ -156,10 +156,8 @@ export function orderMatch(el: i32, pe: i32): void {
     var prox = PROX_NONE;
     var hit = false;
     if (scope >= 0) {
-      if (pe < 0) {
-        prox = scopeProximity(scope, c, el);
-        hit = prox >= 0;
-      }
+      prox = scopeProximity(scope, c, el, tree, ruleOwner(rule), pe);
+      hit = prox >= 0;
     } else if (pe < 0) {
       hit = matchesIn(c, el, -1, tree);
     } else {

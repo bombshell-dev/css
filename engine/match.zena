@@ -65,7 +65,9 @@ import {
   validity, isCustomName,
 } from './match-dom.zena';
 
-// The node :scope stands for while a match runs, -1 for none (then :scope is :root).
+// The node :scope stands for while a match runs, -1 for none (then :scope is :root), or NO_SCOPE: the scoping root is
+// not an element, so :scope matches no element (an @scope rooted at the document, CSS Cascade 6 §2.5.4).
+export let NO_SCOPE: i32 = -2;
 var scopeNode: i32 = -1;
 // The :has() anchor while its relative selectors match.
 var anchor: i32 = -1;
@@ -397,6 +399,7 @@ function isEmpty(el: i32): boolean {
 
 // A scoping root that isn't an element (a document or fragment) makes :scope mean :root (Selectors 4 §10.2).
 function isScope(el: i32): boolean {
+  if (scopeNode == NO_SCOPE) return false;
   if (scopeNode < 0 || kindOf(scopeNode) != NK_ELEMENT) return isRoot(el);
   return el == scopeNode;
 }
@@ -653,6 +656,11 @@ function flSimple(s: i32, h: i32): i32 {
       if (arg < 0 || matchOrdinary(arg, h)) return FL_YES;
       return FL_NO;
     }
+    // :scope matches the featureless host when it is the scoping root (CSS Cascade 6 §2.5.1).
+    if (id == PS_SCOPE) {
+      if (scopeNode == h) return FL_YES;
+      return FL_NO;
+    }
     if (id == PS_HOST_CONTEXT) {
       var a = h;
       while (a >= 0) {
@@ -674,7 +682,12 @@ function flSimple(s: i32, h: i32): i32 {
     if (hasMatches(w(s + SS_A), h)) return FL_YES;
     return FL_NO;
   }
-  if (kind == SK_NEST && w(s + SS_A) >= 0) return flList(w(s + SS_A), h);
+  if (kind == SK_NEST) {
+    if (w(s + SS_A) >= 0) return flList(w(s + SS_A), h);
+    // `&` in a scoped rule is :where(:scope).
+    if (scopeNode == h) return FL_YES;
+    return FL_NO;
+  }
   return FL_NA;
 }
 
@@ -770,6 +783,35 @@ function compoundMatches(p: i32, el: i32): boolean {
   return simplesMatch(s, s + w(p + SP_COUNT) * SS_SIZE, el);
 }
 
+// Whether the scoping root is the document of the tree being matched, which is no element but still a node a
+// combinator can start from.
+function scopeIsDocument(): boolean {
+  return scopeNode == NO_SCOPE && ctxTree >= 0 && kindOf(ctxTree) == NK_DOCUMENT;
+}
+
+// Whether compound p, with nothing to its left, matches the document as the scoping root: it names only :scope or `&`.
+function documentMatches(p: i32): boolean {
+  if (w(p + SP_LEFT) >= 0) return false;
+  let s0 = p + SP_SIZE;
+  let e = s0 + w(p + SP_COUNT) * SS_SIZE;
+  var s = s0;
+  var named = false;
+  while (s < e) {
+    let head = w(s);
+    let kind = head & 255;
+    if (kind == SK_PSEUDO_ELEMENT) return false;
+    if (kind == SK_NEST && w(s + SS_A) < 0) {
+      named = true;
+    } else if (kind == SK_PSEUDO && ((head >> 16) & 0xffff) == PS_SCOPE) {
+      named = true;
+    } else if (!isImplied(s)) {
+      return false;
+    }
+    s = s + SS_SIZE;
+  }
+  return named;
+}
+
 // Whether the compounds to the left of compound p match through their combinators, p matching el.
 function leftMatches(p: i32, el: i32): boolean {
   let left = w(p + SP_LEFT);
@@ -781,7 +823,8 @@ function leftMatches(p: i32, el: i32): boolean {
   }
   if (comb == COMB_CHILD) {
     let e = ctxParent(el);
-    return e >= 0 && chainMatches(left, e);
+    if (e < 0) return scopeIsDocument() && parentOf(el) == ctxTree && documentMatches(left);
+    return chainMatches(left, e);
   }
   if (comb == COMB_DESC) {
     var e = ctxParent(el);
@@ -789,7 +832,7 @@ function leftMatches(p: i32, el: i32): boolean {
       if (chainMatches(left, e)) return true;
       e = ctxParent(e);
     }
-    return false;
+    return scopeIsDocument() && treeRoot(el) == ctxTree && documentMatches(left);
   }
   if (el == ctxHost) return false;
   if (comb == COMB_NEXT) {
@@ -928,6 +971,16 @@ export function matchesComplex(c: i32, node: i32, scope: i32): boolean {
   prepare(scope);
   inTree(treeRoot(node));
   return complexMatches(c, node);
+}
+
+// Whether selector list `list` matches node in the context of tree (a root node), as matchesIn does for a complex
+// selector: node is in that tree, or is its host.
+export function matchesListIn(list: i32, node: i32, scope: i32, tree: i32): boolean {
+  if (!isElement(node)) return false;
+  prepare(scope);
+  inTree(tree);
+  if (node != ctxHost && treeRoot(node) != tree) return false;
+  return matchList(list, node);
 }
 
 // Whether complex selector c, from a stylesheet of the tree whose root is tree, applies to element node: node is in

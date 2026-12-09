@@ -188,7 +188,7 @@ box-snap;i;none;;none | block-start | block-end | center | baseline | last-basel
 break-after;-;auto;;auto | avoid | always | all | avoid-page | page | left | right | recto | verso | avoid-column | column | avoid-region | region
 break-before;-;auto;;auto | avoid | always | all | avoid-page | page | left | right | recto | verso | avoid-column | column | avoid-region | region
 break-inside;-;auto;;auto | avoid | avoid-page | avoid-column | avoid-region
-caption-side;i;top;;top | bottom
+caption-side;i;top;;top | bottom | inline-start | inline-end
 caret;i;;c caret-color caret-animation caret-shape;<'caret-color'> || <'caret-animation'> || <'caret-shape'>
 caret-animation;i;auto;;auto | manual
 caret-color;i;auto;;auto | <color> [ auto | <color> ]?

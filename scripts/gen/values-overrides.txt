@@ -220,3 +220,7 @@ text-spacing;syntax;none | auto | <spacing-trim> || [ normal | <autospace> ]
 # form for compatibility; webref names both that and Shapes 1's rect() `<rect()>`, so clip got the shape's grammar,
 # which has no commas and takes percentages.
 clip;syntax;rect( [ <length> | auto ]#{4,4} ) | rect( [ <length> | auto ]{4} ) | auto
+
+# CSS Logical 1 §2.1 adds inline-start and inline-end to caption-side (specified keyword; the caption's containing
+# block's writing mode maps them at used-value time). webref has only Tables 3's `top | bottom`.
+caption-side;syntax;top | bottom | inline-start | inline-end

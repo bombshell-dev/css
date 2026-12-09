@@ -345,18 +345,8 @@
 	"css/css-cascade/scope-hover.html": [
 		"WPT harness completion"
 	],
-	"css/css-cascade/scope-implicit-constructed-document.html": [
-		":scope in implicit @scope in a constructed stylesheet adopted by a document does not match any element",
-		"Child combinator in implicit @scope in a constructed stylesheet adopted by a document matches only the root element",
-		"Implicit @scope in a constructed stylesheet adopted by a document matches the root element",
-		"Implicit @scope in a constructed stylesheet adopted by both a document and a shadow root",
-		"Scoped declarations in implicit @scope in a constructed stylesheet adopted by a document do not match any element"
-	],
 	"css/css-cascade/scope-implicit-external.html": [
 		"WPT harness completion"
-	],
-	"css/css-cascade/scope-implicit-sibling-mutations.html": [
-		"Sibling implicit scopes update independently when sheets move or disappear"
 	],
 	"css/css-cascade/scope-implicit.html": [
 		"WPT harness completion"

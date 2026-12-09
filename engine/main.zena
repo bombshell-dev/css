@@ -25,7 +25,7 @@ import { loadHtmlAtoms, nameSeed, nameFind, nameIntern, nameAddrOf, nameLenOf } 
 import { matches, closest, querySelectorAll } from './match.zena';
 import { propCount, propInherited, propName } from './values.zena';
 import {
-  sheetAdd as sheetAddImpl, sheetReplace as sheetReplaceImpl, sheetRemove as sheetRemoveImpl, sheetScope,
+  sheetAdd as sheetAddImpl, sheetReplace as sheetReplaceImpl, sheetRemove as sheetRemoveImpl, sheetScope, sheetOwner,
 } from './cascade-sheets.zena';
 import {
   cascadeResolve, cascadeUpdate, cascadeCompute, cascadeComputePseudo, cascadeReset, cascadeViewport, recOf,
@@ -521,6 +521,13 @@ export function sheetRemove(s: i32): i32 {
 // Makes sheet s belong to the tree whose root is node root (a shadow root, or 0 for the document).
 export function sheetSetScope(s: i32, root: i32): i32 {
   sheetScope(s, root);
+  return 0;
+}
+
+// Gives sheet s the node that owns it (a <style> or <link> element), which roots its implicit @scope rules at the owner's
+// parent element. Without it (-1) the sheet is constructed: the root is its tree's shadow host, or the document.
+export function sheetSetOwner(s: i32, node: i32): i32 {
+  sheetOwner(s, node);
   return 0;
 }
 

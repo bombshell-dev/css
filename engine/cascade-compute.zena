@@ -205,6 +205,32 @@ export function styleHidesAt(a: i32): boolean {
   return false;
 }
 
+// ---- text-align-all and text-align-last: match-parent (CSS Text 4 §7.1) ----
+
+// Whether specified value v is match-parent.
+export function isMatchParent(v: i32): boolean {
+  return kwIs(v, 'match-parent');
+}
+
+// The keyword the V_KEYWORD record at address a holds, as 1 for start, 2 for end and 0 for anything else.
+export function sideKeywordAt(a: i32): i32 {
+  if ((getI32(a) & 0xff) != V_KEYWORD) return 0;
+  let atom = getI32(a + 4);
+  let n = atomLen(atom);
+  let p = atomAddr(atom);
+  if (n == 5 && getU8(p) == 115 && getU8(p + 1) == 116 && getU8(p + 2) == 97 && getU8(p + 3) == 114 &&
+    getU8(p + 4) == 116) return 1;
+  if (n == 3 && getU8(p) == 101 && getU8(p + 1) == 110 && getU8(p + 2) == 100) return 2;
+  return 0;
+}
+
+// The computed keyword record `start`, `left` or `right`: what match-parent computes to.
+export function alignKeyword(side: i32): i32 {
+  if (side == 0) return keyword('start');
+  if (side == 1) return keyword('left');
+  return keyword('right');
+}
+
 // ---- Ranges from grammars ----
 
 // Whether property p accepts the text s on its own. Overwrites the input and the token buffer.

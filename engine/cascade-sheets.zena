@@ -72,6 +72,7 @@ var shLive: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var shRuleFirst: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var shRuleCount: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var shScope: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var shOwner: FixedArray<i32> = new FixedArray<i32>(16, -1);
 var nSheets: i32 = 0;
 
 // Set when the list changes; the next pass rebuilds and restyles everything.
@@ -114,12 +115,14 @@ export function sheetAdd(len: i32, origin: i32): i32 {
     shRuleFirst = grow(shRuleFirst);
     shRuleCount = grow(shRuleCount);
     shScope = grow(shScope);
+    shOwner = grow(shOwner);
   }
   let s = nSheets;
   nSheets = nSheets + 1;
   shOrigin[s] = origin;
   shLive[s] = 1;
   shScope[s] = -1;
+  shOwner[s] = -1;
   if (origin == O_AUTHOR) shScope[s] = 0;
   load(s, len);
   return s;
@@ -144,6 +147,14 @@ export function sheetCount(): i32 {
 export function sheetScope(s: i32, root: i32): void {
   if (shScope[s] == root) return;
   shScope[s] = root;
+  changed = true;
+}
+
+// Gives sheet s the node that owns it (a <style> or <link> element); -1, the default, is a constructed stylesheet. An
+// implicit @scope is rooted at the owner's parent element (CSS Cascade 6 §2.5.4).
+export function sheetOwner(s: i32, node: i32): void {
+  if (shOwner[s] == node) return;
+  shOwner[s] = node;
   changed = true;
 }
 
@@ -211,6 +222,11 @@ export function ruleOrigin(i: i32): i32 {
 // The tree rule i's selectors match in (its sheet's scope): a root node, or -1 for the element's own tree.
 export function ruleTreeScope(i: i32): i32 {
   return shScope[rr(i, CR_SHEET)];
+}
+
+// The node that owns rule i's sheet, -1 for a constructed one.
+export function ruleOwner(i: i32): i32 {
+  return shOwner[rr(i, CR_SHEET)];
 }
 
 export function ruleNormalFirst(i: i32): i32 {
