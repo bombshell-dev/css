@@ -391,11 +391,7 @@
 		"setup"
 	],
 	"css/css-cascade/all-prop-revert-layer.html": [
-		"animation-name",
-		"border-block-end-width",
-		"border-block-start-width",
-		"border-inline-end-width",
-		"border-inline-start-width"
+		"animation-name"
 	],
 	"css/css-cascade/at-scope-parsing.html": [
 		"@scope (.a + .b) is valid",
@@ -3845,11 +3841,9 @@
 		"Logical properties are represented as physical properties in keyframes"
 	],
 	"css/css-logical/animation-004.html": [
-		"Declaration order is respected amongst logical properties within declaration blocks",
 		"Declaration order is respected on each keyframe individually",
 		"Declaration order is respected within declaration blocks",
 		"Filling transitions update when the writing-mode is changed",
-		"Logical properties are able to override physical properties in declaration blocks",
 		"Logical properties can be transitioned",
 		"Logical properties in transitions respect the direction",
 		"Logical properties in transitions respect the writing-mode",
@@ -4061,22 +4055,6 @@
 		".tablecell 6",
 		".tablecell 7",
 		".tablecell 8"
-	],
-	"css/css-logical/logicalprops-with-deferred-writing-mode.html": [
-		"Writing mode with 'inherit'",
-		"Writing mode with 'initial'",
-		"Writing mode with 'revert'",
-		"Writing mode with 'revert-layer'",
-		"Writing mode with nested variables",
-		"Writing mode with variable"
-	],
-	"css/css-logical/logicalprops-with-variables-revert.html": [
-		"margin-inline - margin-left",
-		"margin-inline - margin-right",
-		"padding-block - padding-bottom",
-		"padding-block - padding-top",
-		"padding-block-two - padding-bottom",
-		"padding-block-two - padding-top"
 	],
 	"css/css-logical/parsing/block-size-computed.html": [
 		"Property block-size value '20%'",
@@ -10877,9 +10855,6 @@
 		"200px minus 100px padding based on #child height",
 		"400px minus 100px padding based on #child height"
 	],
-	"css/css-writing-modes/text-combine-upright-parsing-digits-001.html": [
-		"Computed value for `text-combine-upright: digits` is `digits 2`"
-	],
 	"css/css-writing-modes/text-combine-upright-parsing-digits-002.html": [
 		"Computed value for `text-combine-upright: digits calc(4 / 2)` is `digits 2`"
 	],
@@ -10896,9 +10871,6 @@
 		"Computed value for `text-combine-upright: digits calc(4.0 / 2)` is `none`",
 		"Computed value for `text-combine-upright: digits calc(4e+2 / +2e2)` is `none`"
 	],
-	"css/css-writing-modes/text-orientation-parsing-sideways-right-001.html": [
-		"text-orientation: sideways-right"
-	],
 	"css/css-writing-modes/wm-propagation-body-scroll-offset-vertical-lr.html": [
 		"Check initial scroll position of viewport.",
 		"Scroll to scrollLeft = -1000 should not be possible.",
@@ -10910,10 +10882,6 @@
 		"Scroll to scrollLeft = -1000 should be possible.",
 		"Scroll to scrollLeft = 1000 should not be possible.",
 		"WPT harness completion"
-	],
-	"css/css-writing-modes/writing-mode-parsing-svg1-001.html": [
-		"writing-mode: tb",
-		"writing-mode: tb-rl"
 	],
 	"css/cssom/CSS-namespace-object-class-string.html": [
 		"@@toStringTag exists on the namespace object with the appropriate descriptor",
@@ -11121,9 +11089,6 @@
 	],
 	"css/cssom/cssstyledeclaration-mutationrecord-005.html": [
 		"WPT harness completion"
-	],
-	"css/cssom/cssstyledeclaration-setter-logical.html": [
-		"newly set declaration should be after all declarations in the same logical property group but have different logical kind"
 	],
 	"css/cssom/escape.html": [
 		"Number of arguments"
