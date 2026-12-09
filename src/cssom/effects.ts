@@ -31,8 +31,9 @@ function amount(f: Func, computed: boolean): Func {
 function dropShadow(f: Func, computed: boolean): Func {
 	const inner = f.args[0];
 	const items = inner?.kind === 'list' ? inner.items : inner ? [inner] : [];
-	const lengths = items.filter((i) => i.kind === 'num' || i.kind === 'math');
-	const color = items.find((i) => !lengths.includes(i));
+	const isLength = (i: Value) => i.kind === 'num' || i.kind === 'math';
+	const lengths = items.filter(isLength);
+	const color = items.find((i) => !isLength(i));
 	if (computed && lengths.length === 2) lengths.push(num(0, 'px'));
 	const out: Value[] = [];
 	if (color) out.push(color);

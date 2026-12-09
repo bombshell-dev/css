@@ -147,30 +147,13 @@
 	"css/css-animations/parsing/animation-computed.html": [
 		"Animation with a delay but no duration"
 	],
-	"css/css-animations/parsing/animation-delay-computed.html": [
-		"Property animation-delay value 'calc(10s + (sign(2cqw - 10px) * 5s))'"
-	],
 	"css/css-animations/parsing/animation-duration-computed.html": [
 		"Property animation-duration value 'auto'",
 		"Property animation-duration value 'auto, auto'",
-		"Property animation-duration value 'calc(10s + (sign(2cqw - 10px) * 5s))'",
 		"Resolved value of animation-duration:auto with animation-timeline:auto"
-	],
-	"css/css-animations/parsing/animation-iteration-count-computed.html": [
-		"Property animation-iteration-count value 'calc(10 + (sign(2cqw - 10px) * 5))'"
-	],
-	"css/css-animations/parsing/animation-name-computed.html": [
-		"Property animation-name value '\"---\\22---\"'",
-		"Property animation-name value '\"multi word string\"'",
-		"Property animation-name value '\"something\"'"
 	],
 	"css/css-animations/parsing/animation-name-invalid.html": [
 		"e.style['animation-name'] = \"\\\"\\\"\" should not set the property value"
-	],
-	"css/css-animations/parsing/animation-name-valid.html": [
-		"e.style['animation-name'] = \"\\\"---\\\\22---\\\"\" should set the property value",
-		"e.style['animation-name'] = \"\\\"multi word string\\\"\" should set the property value",
-		"e.style['animation-name'] = \"\\\"something\\\"\" should set the property value"
 	],
 	"css/css-animations/parsing/animation-range-end-computed.html": [
 		"Property animation-range-end value 'COVER 100%'",
@@ -4591,22 +4574,12 @@
 		"e.style['transition'] = \"-1s -2s\" should not set the property value"
 	],
 	"css/css-transitions/parsing/transition-timing-function-computed.html": [
-		"Property transition-timing-function value 'step-end'",
-		"Property transition-timing-function value 'step-start'",
-		"Property transition-timing-function value 'steps(2, end)'",
-		"Property transition-timing-function value 'steps(2, jump-end)'",
 		"Property transition-timing-function value 'steps(calc(2 * sign(1em - 1000px)), jump-none)'",
 		"Property transition-timing-function value 'steps(calc(2 * sign(1em - 1000px)), start)'",
 		"Property transition-timing-function value 'steps(sibling-index(), jump-none)'"
 	],
 	"css/css-transitions/parsing/transition-timing-function-invalid.html": [
 		"e.style['transition-timing-function'] = \"steps(1, jump-none)\" should not set the property value"
-	],
-	"css/css-transitions/parsing/transition-timing-function-valid.html": [
-		"e.style['transition-timing-function'] = \"step-end\" should set the property value",
-		"e.style['transition-timing-function'] = \"step-start\" should set the property value",
-		"e.style['transition-timing-function'] = \"steps(2, end)\" should set the property value",
-		"e.style['transition-timing-function'] = \"steps(2, jump-end)\" should set the property value"
 	],
 	"css/css-ui/parsing/canonical-order-outline-sub-properties-001.html": [
 		"testing outline: 4px",

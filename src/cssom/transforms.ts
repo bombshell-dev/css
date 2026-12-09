@@ -4,6 +4,7 @@
 // element's own width and height: origins in px and a transform list as one matrix (CSS Transforms 1 §3.2).
 import { filterValue } from './effects.ts';
 import { bgSize, clipValue, offsetRotate, repeatStyle, shapeValue, threshold } from './shapes.ts';
+import { serializeIdent } from './serialize.ts';
 import type { Value } from './values.ts';
 
 type Num = Extract<Value, { kind: 'num' }>;
@@ -11,7 +12,8 @@ type Func = Extract<Value, { kind: 'func' }>;
 
 const num = (value: number, unit: string): Num => ({ kind: 'num', value, unit, int: false });
 const itemsOf = (v: Value): Value[] => (v.kind === 'list' && v.sep === ' ' ? v.items : [v]);
-const space = (items: Value[]): Value => (items.length === 1 ? items[0]! : { kind: 'list', sep: ' ', items });
+const space = (items: Value[]): Value =>
+	items.length === 1 ? items[0]! : { kind: 'list', sep: ' ', items };
 const isNum = (v: Value | undefined, unit?: string): v is Num =>
 	v?.kind === 'num' && !v.constant && (unit === undefined || v.unit === unit);
 const isKeyword = (v: Value | undefined, ...names: string[]): boolean =>
@@ -104,7 +106,12 @@ function rotate(v: Value): Value {
 function scale(v: Value): Value {
 	const items = itemsOf(v).map(factor);
 	if (items.length === 3 && isNum(items[2], '') && items[2].value === 1) items.pop();
-	if (items.length === 2 && isNum(items[0], '') && isNum(items[1], '') && items[0].value === items[1].value)
+	if (
+		items.length === 2 &&
+		isNum(items[0], '') &&
+		isNum(items[1], '') &&
+		items[0].value === items[1].value
+	)
 		items.pop();
 	return space(items);
 }
@@ -117,9 +124,6 @@ function translate(v: Value): Value {
 	if (items.length === 2 && zero(items[1])) items.pop();
 	return space(items);
 }
-
-const X_KEYWORDS = ['left', 'center', 'right'];
-const Y_KEYWORDS = ['top', 'center', 'bottom'];
 
 /** transform-origin: horizontal then vertical (a lone vertical keyword or offset fills the other axis with center). */
 function origin(v: Value): Value {
@@ -135,12 +139,13 @@ function origin(v: Value): Value {
 }
 
 /** The canonical form of a specified or computed value of property `name`. */
-export function canonicalValue(name: string, v: Value, computed = false): Value {
-	switch (name) {
+function canonical(v: Value, on: { name: string; computed: boolean }): Value {
+	const { computed } = on;
+	switch (on.name) {
 		case 'clip-path':
 		case 'shape-outside':
 		case 'offset-path':
-			return shapeValue(name, v, computed);
+			return shapeValue(v, on);
 		case 'background-repeat':
 		case 'mask-repeat':
 			return repeatStyle(v);
@@ -168,11 +173,59 @@ export function canonicalValue(name: string, v: Value, computed = false): Value 
 		case 'transform-origin':
 		case '-webkit-transform-origin':
 			return origin(v);
+		case 'animation-name':
+			return animationName(v);
+		case 'animation-timing-function':
+		case 'transition-timing-function':
+			return easing(v);
 		case '-webkit-perspective':
 		case 'perspective':
 			return isNum(v, '') && v.value !== 0 ? num(v.value, 'px') : v;
 	}
 	return v;
+}
+
+const RESERVED_NAMES = new Set([
+	'none',
+	'initial',
+	'inherit',
+	'unset',
+	'revert',
+	'revert-layer',
+	'default',
+]);
+
+/** animation-name: a string that is a valid identifier serializes as one (CSS Animations 1 §3, <keyframes-name>). */
+function animationName(v: Value): Value {
+	if (v.kind === 'list') return { ...v, items: v.items.map(animationName) };
+	if (v.kind === 'keyword') return { ...v, name: serializeIdent(v.name) };
+	if (v.kind !== 'string' || RESERVED_NAMES.has(v.text.toLowerCase()) || v.text === '') return v;
+	return { kind: 'keyword', name: serializeIdent(v.text) };
+}
+
+/** step-start, step-end and steps(): the shortest form of steps() (CSS Easing 1 §2.3). */
+function easing(v: Value): Value {
+	if (v.kind === 'list') return { ...v, items: v.items.map(easing) };
+	if (v.kind === 'keyword' && (v.name === 'step-start' || v.name === 'step-end')) {
+		const args: Value[] = [{ kind: 'num', value: 1, unit: '', int: true }];
+		if (v.name === 'step-start') args.push({ kind: 'keyword', name: 'start' });
+		return { kind: 'func', name: 'steps', form: 0, args };
+	}
+	if (v.kind === 'func' && v.name === 'steps' && v.args[1]?.kind === 'keyword') {
+		const pos = v.args[1].name;
+		if (pos === 'end' || pos === 'jump-end') return { ...v, args: [v.args[0]!] };
+	}
+	return v;
+}
+
+/** The specified form of property `name`'s value. */
+export function canonicalValue(name: string, v: Value): Value {
+	return canonical(v, { name, computed: false });
+}
+
+/** The computed form of property `name`'s value. */
+export function computedValue(name: string, v: Value): Value {
+	return canonical(v, { name, computed: true });
 }
 
 // ---- Resolved values that need the element's size ----
@@ -235,7 +288,7 @@ const identity = (): Matrix => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
 /** a × b, in the column-major order of matrix3d(). */
 function multiply(a: Matrix, b: Matrix): Matrix {
-	const out = new Array<number>(16).fill(0);
+	const out = Array.from({ length: 16 }, () => 0);
 	for (let col = 0; col < 4; col++)
 		for (let row = 0; row < 4; row++)
 			for (let k = 0; k < 4; k++) out[col * 4 + row]! += a[k * 4 + row]! * b[col * 4 + k]!;
@@ -414,7 +467,22 @@ export function transformMatrix(v: Value, box: Box | null): string | null {
 		total[14] === 0 &&
 		total[15] === 1;
 	if (flat) {
-		const [A, B, , , C, D, , , , , , , E, F] = total as [number, number, number, number, number, number, number, number, number, number, number, number, number, number];
+		const [A, B, , , C, D, , , , , , , E, F] = total as [
+			number,
+			number,
+			number,
+			number,
+			number,
+			number,
+			number,
+			number,
+			number,
+			number,
+			number,
+			number,
+			number,
+			number,
+		];
 		return `matrix(${[A, B, C, D, E, F].map(text).join(', ')})`;
 	}
 	return `matrix3d(${total.map(text).join(', ')})`;

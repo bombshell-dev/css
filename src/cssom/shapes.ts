@@ -30,8 +30,17 @@ const BOXES = [
 	'stroke-box',
 	'view-box',
 ];
-const SHAPES = new Set(['inset', 'circle', 'ellipse', 'polygon', 'rect', 'xywh', 'path', 'shape', 'ray']);
-const RADIUS_KEYWORDS = ['closest-side', 'farthest-side'];
+const SHAPES = new Set([
+	'inset',
+	'circle',
+	'ellipse',
+	'polygon',
+	'rect',
+	'xywh',
+	'path',
+	'shape',
+	'ray',
+]);
 
 /** The geometry-box a shape is on when none is written: the one a computed value leaves out. */
 const DEFAULT_BOX: Record<string, string> = {
@@ -75,7 +84,11 @@ function lengthPercentage(v: Value | undefined): LP | null {
 	return null;
 }
 
-const add = (a: LP, b: LP): LP => ({ pct: a.pct + b.pct, px: a.px + b.px, hasPct: a.hasPct || b.hasPct });
+const add = (a: LP, b: LP): LP => ({
+	pct: a.pct + b.pct,
+	px: a.px + b.px,
+	hasPct: a.hasPct || b.hasPct,
+});
 const negate = (a: LP): LP => ({ pct: -a.pct, px: -a.px, hasPct: a.hasPct });
 const FULL: LP = { pct: 100, px: 0, hasPct: true };
 const round = (n: number): number => Number.parseFloat(n.toPrecision(12));
@@ -142,7 +155,12 @@ function toInset(f: Func): Func | null {
 		bottom = add(FULL, negate(add(y, h)));
 	}
 	const out = shortest([top, right, bottom, left].map(lpValue));
-	return { kind: 'func', name: 'inset', form: 0, args: [spaced([...out, ...dropZeroRound(radii)])] };
+	return {
+		kind: 'func',
+		name: 'inset',
+		form: 0,
+		args: [spaced([...out, ...dropZeroRound(radii)])],
+	};
 }
 
 /** Four box values as the shortest form that means the same (CSS Values 4's top, right, bottom, left shorthand). */
@@ -189,7 +207,18 @@ function polygon(f: Func): Func {
 }
 
 // SVG path data (SVG 2 §9.3): a command letter then numbers; the arc's flags are one digit each.
-const COUNTS: Record<string, number> = { m: 2, l: 2, h: 1, v: 1, c: 6, s: 4, q: 4, t: 2, a: 7, z: 0 };
+const COUNTS: Record<string, number> = {
+	m: 2,
+	l: 2,
+	h: 1,
+	v: 1,
+	c: 6,
+	s: 4,
+	q: 4,
+	t: 2,
+	a: 7,
+	z: 0,
+};
 const PATH_NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/;
 
 interface Segment {
@@ -306,7 +335,6 @@ function pathFunction(f: Func, computed: boolean): Func {
 	return { ...f, args: [...args.slice(0, -1), { kind: 'string', text: text ?? last.text }] };
 }
 
-
 /** shape(): `nonzero` is the default fill rule; an arc's `ccw`, `small` and `rotate 0deg` are its defaults. */
 function shapeFunction(f: Func): Func {
 	const args = f.args.map((a, i) => {
@@ -374,13 +402,13 @@ function shapeCanonical(f: Func, computed: boolean): Value {
 }
 
 /** clip-path, shape-outside or offset-path in its canonical form. */
-export function shapeValue(name: string, v: Value, computed: boolean): Value {
+export function shapeValue(v: Value, on: { name: string; computed: boolean }): Value {
 	const items = flat(v);
 	const shape = items.find((i): i is Func => i.kind === 'func' && SHAPES.has(i.name));
 	if (!shape) return v;
 	const box = items.find((i) => isKw(i, ...BOXES));
-	const out: Value[] = [shapeCanonical(shape, computed)];
-	if (box && !isKw(box, DEFAULT_BOX[name] ?? '')) out.push(box);
+	const out: Value[] = [shapeCanonical(shape, on.computed)];
+	if (box && !isKw(box, DEFAULT_BOX[on.name] ?? '')) out.push(box);
 	return out.length === 1 ? out[0]! : spaced(out);
 }
 
@@ -416,7 +444,8 @@ export function repeatStyle(v: Value): Value {
 export function bgSize(v: Value): Value {
 	return layers(v, (layer) => {
 		const items = flat(layer);
-		if (items.length === 1 && (isNum(layer) || layer.kind === 'math')) return spaced([layer, kw('auto')]);
+		if (items.length === 1 && (isNum(layer) || layer.kind === 'math'))
+			return spaced([layer, kw('auto')]);
 		if (items.length === 2 && isKw(items[0], 'auto') && isKw(items[1], 'auto')) return items[0]!;
 		return layer;
 	});

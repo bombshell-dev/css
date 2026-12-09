@@ -32,7 +32,7 @@ import {
 } from './values.ts';
 import { computedShorthand } from './shorthands.ts';
 import type { Box } from './transforms.ts';
-import { canonicalValue, originValue, resolveLength, transformMatrix } from './transforms.ts';
+import { computedValue, originValue, resolveLength, transformMatrix } from './transforms.ts';
 
 /** What getComputedStyle needs from the document that owns the element. */
 export interface ComputeHost {
@@ -208,8 +208,7 @@ function fromFarEdge(o: Value): Value {
  */
 function positionOffsets(
 	v: Extract<Value, { kind: 'list' }>,
-	physical: Physical,
-	box: Box | null = null,
+	{ physical, box = null }: { physical: Physical; box?: Box | null },
 ): Value {
 	// Axis entries in order: a keyword, an offset, or (in the three- and four-value forms) an edge and its offset.
 	const entries: { edge: string; offset: Value | null }[] = [];
@@ -229,7 +228,9 @@ function positionOffsets(
 	const items = edges.map(({ edge, offset }, i): Value => {
 		const far = edge === 'right' || edge === 'bottom';
 		// With a box, an offset is a length in px, from the far edge for right and bottom.
-		const px = basis ? resolveLength(offset ?? pct(far ? 0 : edge === 'center' ? 50 : 0), basis[i]!) : null;
+		const px = basis
+			? resolveLength(offset ?? pct(far ? 0 : edge === 'center' ? 50 : 0), basis[i]!)
+			: null;
 		if (px !== null && basis) {
 			const at = edge === 'center' ? basis[i]! / 2 : far ? basis[i]! - px : px;
 			return { kind: 'num', value: Math.round(at * 1e6) / 1e6, unit: 'px', int: false };
@@ -275,7 +276,7 @@ function computedImages(v: Value, physical: Physical = PHYSICAL): Value {
 		case 'list': {
 			const items = v.items.map((i) => computedImages(i, physical));
 			if (v.flags !== undefined && v.flags & LIST_POSITION)
-				return positionOffsets({ ...v, items }, physical);
+				return positionOffsets({ ...v, items }, { physical });
 			return { ...v, items };
 		}
 		case 'func': {
@@ -496,10 +497,10 @@ class Computed {
 			return k?.kind === 'keyword' ? k.name : '';
 		};
 		const physical = physicalKeywords(keyword('writing-mode'), keyword('direction'));
-		const canonical = canonicalValue(name, v, true);
+		const canonical = computedValue(name, v);
 		if (name === 'transform-origin') return computedText(originValue(canonical, this.#box(values)));
 		if (name === 'perspective-origin' && canonical.kind === 'list') {
-			return computedText(positionOffsets(canonical, physical, this.#box(values)));
+			return computedText(positionOffsets(canonical, { physical, box: this.#box(values) }));
 		}
 		if (name === 'transform') {
 			const matrix = transformMatrix(canonical, this.#box(values));
@@ -539,7 +540,9 @@ class Computed {
 			'border-right-width',
 		]);
 		const down = sum(['padding-top', 'padding-bottom', 'border-top-width', 'border-bottom-width']);
-		return across === null || down === null ? null : { width: width + across, height: height + down };
+		return across === null || down === null
+			? null
+			: { width: width + across, height: height + down };
 	}
 
 	decls(node: number): Decl[] {
