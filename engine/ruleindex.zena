@@ -31,7 +31,7 @@ import { nameAddrOf, nameLenOf } from './source-names.zena';
 import {
   HA_CLASS, HA_ID, HA_HREF, HA_CHECKED, HA_SELECTED, HA_TYPE, HA_LANG, HA_DIR, HA_DISABLED, HA_READONLY,
   HA_REQUIRED, HA_PLACEHOLDER, HA_VALUE, HA_OPEN, HA_CONTENTEDITABLE, HA_MULTIPLE, HA_MIN, HA_MAX, HA_NAME, HA_SLOT,
-  HA_FORM,
+  HA_FORM, HA_XLINK_HREF,
 } from './source-atoms.zena';
 import {
   NK_ELEMENT, ST_HOVER, ST_ACTIVE, ST_FOCUS, ST_FOCUS_VISIBLE, ST_FOCUS_WITHIN, ST_TARGET, ST_MODAL,
@@ -396,7 +396,10 @@ function depPseudo(id: i32): void {
   ) {
     deps = deps | DEP_EDGE;
   }
-  if (id == PS_ANY_LINK || id == PS_LINK) depName(HA_HREF);
+  if (id == PS_ANY_LINK || id == PS_LINK) {
+    depName(HA_HREF);
+    depName(HA_XLINK_HREF);
+  }
   if (id == PS_CHECKED) {
     depName(HA_CHECKED);
     depName(HA_SELECTED);

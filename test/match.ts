@@ -39,6 +39,7 @@ export interface MatchProbe extends Probe, Omit<StoreExports, 'memory'> {
 	probeRiCandidates(node: number): number;
 	probeRiMatches(node: number, scope: number): number;
 	probeRiDeps(): number;
+	probeRiStateDeps(): number;
 	probeRiDependsOnAttr(p: number, n: number): number;
 }
 

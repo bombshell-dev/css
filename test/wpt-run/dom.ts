@@ -3803,6 +3803,7 @@ export class HTMLMediaElement extends HTMLElement {
 	#muted = false;
 	#time = 0;
 	#seeking = false;
+	#src = '';
 	volume = 1;
 	readyState = 0;
 
@@ -3819,7 +3820,25 @@ export class HTMLMediaElement extends HTMLElement {
 		this.#load();
 	}
 
+	get currentSrc(): string {
+		return this.#src;
+	}
+
+	/** The media element load algorithm's resets: not seeking, at time 0, paused. */
 	#load(): void {
+		this.#src = this.src;
+		this.#time = 0;
+		if (this.#seeking) {
+			this.#seeking = false;
+			this._setState(State.Seeking, false);
+		}
+		if (!this.#paused) {
+			this.#paused = true;
+			this._setState(State.Playing, false);
+			this._setState(State.Paused, true);
+			setTimeout(() => this.dispatchEvent(new Event('pause')), 0);
+		}
+		if (!this.#src) return;
 		setTimeout(() => {
 			this.readyState = 4;
 			for (const type of ['loadedmetadata', 'loadeddata', 'canplay', 'canplaythrough'])
