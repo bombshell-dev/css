@@ -855,11 +855,11 @@ function buildKeyframe(raw: RawItem): CSSKeyframeRule | null {
 	return new CSSKeyframeRule(k, compileDescriptors(KEYFRAME_SET, blockDecls(raw.block)));
 }
 
-/** A keyframes rule's name as written: an identifier other than a CSS-wide keyword, `none` or `default`, or a string. */
+/** A keyframes rule's name as written: an identifier other than a CSS-wide keyword, `none` or `default`, or a non-empty string. */
 function keyframesName(prelude: Token[]): string | null {
 	const t = nonWs(prelude);
 	if (t.length !== 1) return null;
-	if (t[0]!.kind === K.String) return t[0]!.value;
+	if (t[0]!.kind === K.String) return t[0]!.value === '' ? null : t[0]!.value;
 	if (t[0]!.kind !== K.Ident) return null;
 	const v = t[0]!.value.toLowerCase();
 	return RESERVED_NAMES.has(v) ? null : t[0]!.value;

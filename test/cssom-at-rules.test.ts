@@ -2,18 +2,21 @@
 // (src/cssom/descriptors.ts), and namespaced selectors in style rules.
 import { describe, expect, it } from 'vitest';
 import {
-	CSSCounterStyleRule,
 	CSSFontFaceDescriptors,
 	CSSFontFaceRule,
-	CSSFontFeatureValuesRule,
-	CSSKeyframesRule,
-	CSSPageRule,
-	CSSPositionTryRule,
 	CSSPropertyRule,
 	CSSStartingStyleRule,
+} from '../src/cssom/rules-at.ts';
+import type {
+	CSSCounterStyleRule,
+	CSSFontFeatureValuesRule,
+	CSSKeyframeRule,
+	CSSKeyframesRule,
+	CSSMarginRule,
+	CSSPageRule,
+	CSSPositionTryRule,
 	CSSViewTransitionRule,
 } from '../src/cssom/rules-at.ts';
-import type { CSSKeyframeRule, CSSMarginRule } from '../src/cssom/rules-at.ts';
 import { CSSStyleDeclaration } from '../src/cssom/declaration.ts';
 import { createSheet, CSSStyleSheet } from '../src/cssom/rules.ts';
 import type { CSSImportRule, CSSStyleRule } from '../src/cssom/rules.ts';
@@ -159,6 +162,10 @@ describe('@keyframes', () => {
 		}).toThrow();
 		r.name = 'none';
 		expect(r.cssText.startsWith('@keyframes "none" {')).toBe(true);
+	});
+
+	it('rejects an empty string name', () => {
+		expect(sheet('@keyframes "" { }').cssRules.length).toBe(0);
 	});
 });
 
