@@ -193,7 +193,7 @@ export function tokenize(css: string): Token[] {
 	let n = 0;
 	for (let r = 0; r < (count - 1) * 6; r += 6) {
 		const kind = rec[r]! & 0xff;
-		const flag = rec[r]! >> 8 === 1;
+		const flag = ((rec[r]! >> 8) & 1) === 1;
 		const start = at(rec[r + 1]!);
 		const end = at(rec[r + 2]!);
 		switch (kind) {

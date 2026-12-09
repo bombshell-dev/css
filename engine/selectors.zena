@@ -34,8 +34,10 @@
 // nested lists and arguments follow them. Simple selectors by kind:
 //
 //   SK_TYPE        A = name (atomLower), B = name as written (atom), for elements outside the HTML namespace,
-//                  whose names match case-sensitively            flags NS_ANY (`*|x`) or NS_NONE (`|x`)
-//   SK_UNIVERSAL   -                                         flags NS_ANY or NS_NONE
+//                  whose names match case-sensitively; C = namespace URI (atom) with NS_NAMED
+//                  flags NS_ANY (`*|x`), NS_NONE (`|x`) or NS_NAMED (`ns|x`, or `x` under a default namespace)
+//   SK_UNIVERSAL   A = namespace URI (atom) with NS_NAMED     flags NS_ANY, NS_NONE or NS_NAMED; SF_IMPLIED for the
+//                  universal selector a default namespace implies in a compound without a type selector
 //   SK_CLASS       A = name (atom)
 //   SK_ID          A = name (atom)
 //   SK_ATTR        A = name (atomLower), B = value (atom, exactly as written; -1 for AO_EXISTS), C = name as
@@ -61,6 +63,10 @@
 // the originating element, those after it to the pseudo-element (user-action pseudo-classes, or anything a
 // ::part() allows).
 //
+// Namespaces (CSS Namespaces 3) come from the @namespace rules declared before the selector is compiled
+// (selNamespaceClear, selNamespaceRule). A prefix must be declared; with a default namespace, a type selector without
+// a prefix and every top-level compound without a type selector are in it.
+//
 // Specificity is computed on demand and cached per list, so call specificity() after resolveNesting(), and
 // resolve a parent's list before its children's.
 import { getU8, getI32, setI32 } from './mem.zena';
@@ -69,7 +75,7 @@ import { IN_BASE, R_SEL } from './layout.zena';
 import { tokKind, tokFlags, tokStart, tokValAddr, tokValLen, tokNumAddr, tokNumLen } from './tokens.zena';
 import { atom, atomTok, atomTokLower } from './atoms.zena';
 import {
-  K_WHITESPACE, K_IDENT, K_FUNCTION, K_HASH, K_STRING, K_BAD_STRING, K_BAD_URL, K_DELIM, K_NUMBER, K_DIMENSION,
+  K_WHITESPACE, K_IDENT, K_FUNCTION, K_HASH, K_STRING, K_BAD_STRING, K_URL, K_BAD_URL, K_DELIM, K_NUMBER, K_DIMENSION,
   K_COLON, K_COMMA, K_LBRACKET, K_RBRACKET, K_LPAREN, K_RPAREN, K_LBRACE, K_RBRACE, F_ID, F_NUMBER,
 } from './tokenizer.zena';
 
@@ -133,6 +139,7 @@ export let SK_NEST: i32 = 13;
 // Simple selector flags (SS_HEAD bits 8-15).
 export let NS_ANY: i32 = 1;
 export let NS_NONE: i32 = 2;
+export let NS_NAMED: i32 = 64;
 export let AF_I: i32 = 4;
 export let AF_S: i32 = 8;
 export let SF_FUNC: i32 = 16;
@@ -335,6 +342,87 @@ class Invalid extends Error {
   new() : super('') {}
 }
 let INVALID = new Invalid();
+
+// The declared namespaces: prefix and URI atoms, and the default namespace's URI atom (-1: none). Lists nested in a
+// selector (:is() and the rest) don't get the default namespace's implied universal selector.
+var nsPrefixes: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var nsUris: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var nsCount: i32 = 0;
+var nsDefault: i32 = -1;
+var argDepth: i32 = 0;
+
+// Forgets every declared namespace.
+export function selNamespaceClear(): void {
+  nsCount = 0;
+  nsDefault = -1;
+}
+
+// Declares the namespace of an @namespace prelude, tokens [first, end): an optional prefix, then a string or url.
+// False when the prelude is invalid. A later declaration of a prefix replaces an earlier one.
+export function selNamespaceRule(first: i32, end: i32): boolean {
+  var i = skipWS(first, end);
+  var prefix = -1;
+  if (i < end && tokKind(i) == K_IDENT) {
+    prefix = atomTok(i);
+    i = skipWS(i + 1, end);
+  }
+  if (i >= end) return false;
+  let k = tokKind(i);
+  var uri = -1;
+  if (k == K_STRING || k == K_URL) {
+    uri = atom(tokValAddr(i), tokValLen(i));
+    i = i + 1;
+  } else if (k == K_FUNCTION && valueIs(i, 'url')) {
+    let j = skipWS(i + 1, end);
+    if (j >= end || tokKind(j) != K_STRING) return false;
+    uri = atom(tokValAddr(j), tokValLen(j));
+    i = skipWS(j + 1, end);
+    if (i >= end || tokKind(i) != K_RPAREN) return false;
+    i = i + 1;
+  } else {
+    return false;
+  }
+  if (skipWS(i, end) < end) return false;
+  if (prefix < 0) {
+    nsDefault = uri;
+    return true;
+  }
+  var n = 0;
+  while (n < nsCount) {
+    if (nsPrefixes[n] == prefix) {
+      nsUris[n] = uri;
+      return true;
+    }
+    n = n + 1;
+  }
+  if (nsCount == nsPrefixes.length) {
+    let p2 = new FixedArray<i32>(nsCount * 2, 0);
+    let u2 = new FixedArray<i32>(nsCount * 2, 0);
+    var c = 0;
+    while (c < nsCount) {
+      p2[c] = nsPrefixes[c];
+      u2[c] = nsUris[c];
+      c = c + 1;
+    }
+    nsPrefixes = p2;
+    nsUris = u2;
+  }
+  nsPrefixes[nsCount] = prefix;
+  nsUris[nsCount] = uri;
+  nsCount = nsCount + 1;
+  return true;
+}
+
+// The URI atom of the prefix ident token i, or -1 when it isn't declared.
+function nsLookup(i: i32): i32 {
+  let a = atomTok(i);
+  var n = 0;
+  while (n < nsCount) {
+    if (nsPrefixes[n] == a) return nsUris[n];
+    n = n + 1;
+  }
+  return -1;
+}
 
 function bad(): void {
   throw INVALID;
@@ -656,37 +744,49 @@ function combAt(i: i32): i32 {
   return COMB_NONE;
 }
 
-// After `*|` or `|`: the type or universal selector that must follow, with namespace flag ns.
-function nsTail(ns: i32): void {
+// After `*|`, `|` or `ns|`: the type or universal selector that must follow, with namespace flag ns and, for
+// NS_NAMED, the namespace's URI atom.
+function nsTail(ns: i32, uri: i32): void {
+  var u = 0;
+  if (ns == NS_NAMED) u = uri;
   if (kindAt(pos) == K_IDENT) {
-    simple(SK_TYPE, ns, 0, atomTokLower(pos), atomTok(pos), 0);
+    simple(SK_TYPE, ns, 0, atomTokLower(pos), atomTok(pos), u);
   } else if (isDelim(pos, 42)) {
-    simple(SK_UNIVERSAL, ns, 0, 0, 0, 0);
+    simple(SK_UNIVERSAL, ns, 0, u, 0, 0);
   } else {
     bad();
   }
   pos = pos + 1;
 }
 
-// A type or universal selector at pos, if there is one.
+// A type or universal selector at pos, if there is one. Without a prefix, the default namespace applies.
 function typeSelector(): void {
   if (kindAt(pos) == K_IDENT) {
-    // A prefix needs @namespace, which no stylesheet here declares.
-    if (isDelim(pos + 1, 124)) bad();
-    simple(SK_TYPE, 0, 0, atomTokLower(pos), atomTok(pos), 0);
-    pos = pos + 1;
+    if (isDelim(pos + 1, 124)) {
+      let uri = nsLookup(pos);
+      if (uri < 0) bad();
+      pos = pos + 2;
+      nsTail(NS_NAMED, uri);
+    } else {
+      nsTail(defaultNs(), nsDefault);
+    }
   } else if (isDelim(pos, 42)) {
     if (isDelim(pos + 1, 124)) {
       pos = pos + 2;
-      nsTail(NS_ANY);
+      nsTail(NS_ANY, -1);
     } else {
-      simple(SK_UNIVERSAL, 0, 0, 0, 0, 0);
-      pos = pos + 1;
+      nsTail(defaultNs(), nsDefault);
     }
   } else if (isDelim(pos, 124)) {
     pos = pos + 1;
-    nsTail(NS_NONE);
+    nsTail(NS_NONE, -1);
   }
+}
+
+// The namespace flag of a type or universal selector written without a prefix.
+function defaultNs(): i32 {
+  if (nsDefault < 0) return 0;
+  return NS_NAMED;
 }
 
 // The two-token matchers: ~= |= ^= $= *=, as AO_*, for the delim at i followed by `=`; or -1.
@@ -842,7 +942,13 @@ function pseudo(pe: i32, cx: i32): i32 {
 function compound(left: i32, comb: i32, cx: i32): i32 {
   let h = emit4(left, comb, 0, 0);
   let start = pos;
-  if ((cx & CX_PART) == 0) typeSelector();
+  if ((cx & CX_PART) == 0) {
+    let before = top();
+    typeSelector();
+    if (top() == before && nsDefault >= 0 && argDepth == 0) {
+      simple(SK_UNIVERSAL, NS_NAMED | SF_IMPLIED, 0, nsDefault, 0, 0);
+    }
+  }
   var pe = -1;
   while (pos < lim) {
     let k = tokKind(pos);
@@ -913,6 +1019,7 @@ function isScopeIdent(i: i32): boolean {
 // Compiles the arguments a function's simple selector deferred: nested lists and argument records come after the
 // complex selector's compounds, so its compounds stay contiguous. end bounds the complex selector.
 function compileDeferred(first: i32, last: i32, cx: i32, end: i32): void {
+  argDepth = argDepth + 1;
   var p = first;
   while (p < last) {
     let n = rd(p + SP_COUNT);
@@ -949,6 +1056,7 @@ function compileDeferred(first: i32, last: i32, cx: i32, end: i32): void {
     }
     p = e;
   }
+  argDepth = argDepth - 1;
 }
 
 // Compiles tokens [a, b) as one complex selector (relative ones too, for modes LM_RELATIVE and LM_NESTED) and
@@ -1103,6 +1211,7 @@ function compileArg(id: i32, a: i32, b: i32, cx: i32): i32 {
 // ---- Entry points ----
 
 function compileTop(first: i32, end: i32, mode: i32): i32 {
+  argDepth = 0;
   return try {
     compileList(first, end, 0, mode)
   } catch (e) {

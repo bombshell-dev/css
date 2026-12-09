@@ -11,9 +11,10 @@ import { loadValueTables } from './values-data.zena';
 import {
   atom as atomImpl, atomLower as atomLowerImpl, atomTokLower, atomAddr as atomAddrImpl, atomLen as atomLenImpl,
 } from './atoms.zena';
-import { parseStylesheet } from './parser.zena';
+import { parseStylesheet, parseDeclarationList } from './parser.zena';
 import {
-  compileSelectorList, compileNestedSelectorList, resolveNesting, selFirst, selNext, specificity,
+  compileSelectorList, compileNestedSelectorList, resolveNesting, selFirst, selNext, specificity, selNamespaceClear,
+  selNamespaceRule,
 } from './selectors.zena';
 import {
   compileMediaQueryList, evalMedia, compileContainer, containerName, containerNext, evalContainer, evalSupports,
@@ -44,7 +45,7 @@ import {
 import { sheetAdd, sheetReplace, sheetRemove, sheetsClear } from './cascade-sheets.zena';
 import { containerList, containerMatches } from './cascade-container.zena';
 import { valMark, valReset } from './values-core.zena';
-import { propertyRegisterInput } from './cascade-property.zena';
+import { propertyCheck, propertyRegisterInput } from './cascade-property.zena';
 import { customsEnvSetInput } from './cascade-var.zena';
 import {
   cascadeResolve, cascadeUpdate, cascadeFull, cascadeCompute, cascadeReset, cascadeViewport, recOf, cascadeInitial,
@@ -133,6 +134,17 @@ export function probeParse(len: i32): i32 {
   };
 }
 
+// Tokenizes and parses the input as a style attribute's contents. Returns the node count; node 0 holds the declarations.
+export function probeParseDecls(len: i32): i32 {
+  if (!inputFits(len)) return -ST_INPUT;
+  return try {
+    fillTokens(len);
+    parseDeclarationList()
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
 // ---- Slice B: selectors ----
 
 // Tokenizes the input and compiles all of it as a <selector-list>. Returns the list's record or -1 when invalid.
@@ -156,6 +168,22 @@ export function probeNested(len: i32): i32 {
   return try {
     fillTokens(len);
     compileNestedSelectorList(0, tokCount() - 1)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// Forgets the declared namespaces, or declares the one of the input, an @namespace prelude (1, or 0 when invalid).
+export function probeNamespaceClear(): i32 {
+  selNamespaceClear();
+  return 0;
+}
+
+export function probeNamespace(len: i32): i32 {
+  if (!inputFits(len)) return -ST_INPUT;
+  return try {
+    fillTokens(len);
+    if (selNamespaceRule(0, tokCount() - 1)) 1 else 0
   } catch (e) {
     -statusOf(e)
   };
@@ -1139,4 +1167,18 @@ export function colorOut(i: i32): f64 {
 export function colorConvert(space: i32, c0: f64, c1: f64, c2: f64, alpha: f64, none: i32, dst: i32): i32 {
   convertOut(space, c0, c1, c2, alpha, none, dst);
   return 0;
+}
+
+// An @property rule's syntax and initial value checked (cascade-property.zena's propertyCheck): the input holds the
+// syntax's synLen bytes then the initial value's iniLen (-1: absent).
+export function probePropertyCheck(synLen: i32, iniLen: i32): i32 {
+  var n = 0;
+  if (synLen > 0) n = synLen;
+  if (iniLen > 0) n = n + iniLen;
+  if (!inputFits(n)) return -ST_INPUT;
+  return try {
+    propertyCheck(synLen, iniLen)
+  } catch (e) {
+    -statusOf(e)
+  };
 }

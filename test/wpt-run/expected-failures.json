@@ -111,6 +111,20 @@
 	"css/css-align/parsing/place-self-valid.html": [
 		"e.style['place-self'] = \"first baseline\" should set the property value"
 	],
+	"css/css-anchor-position/at-position-try-cssom.html": [
+		"CSSPositionTryDescriptors[align-content] (set)",
+		"CSSPositionTryDescriptors[align-items] (set)",
+		"CSSPositionTryDescriptors[alignContent] (get)",
+		"CSSPositionTryDescriptors[alignItems] (get)",
+		"CSSPositionTryDescriptors[background] (set)",
+		"CSSPositionTryDescriptors[color] (set)",
+		"CSSPositionTryDescriptors[direction] (set)",
+		"CSSPositionTryDescriptors[display] (set)",
+		"CSSPositionTryDescriptors[position] (set)",
+		"CSSPositionTryDescriptors[writing-mode] (set)",
+		"CSSPositionTryDescriptors[writingMode] (get)",
+		"CSSPositionTryRule.style.setProperty setting allowed and disallowed properties"
+	],
 	"css/css-anchor-position/parsing/position-try-fallbacks-computed.html": [
 		"Property position-try-fallbacks value 'flip-start --flop'",
 		"Property position-try-fallbacks value 'start start'",
@@ -224,64 +238,13 @@
 		"e.style['animation'] = \"anim paused both reverse, 4 1s -3s cubic-bezier(0, -2, 1, 3)\" should set animation-timeline"
 	],
 	"css/css-animations/parsing/keyframe-selectors.html": [
-		"'-10%' should not be a valid keyframe selector",
-		"'0%' should be a valid keyframe selector",
-		"'10%' should be a valid keyframe selector",
-		"'100%' should be a valid keyframe selector",
-		"'120%' should not be a valid keyframe selector",
 		"'calc(10% * sibling-index())' should be a valid keyframe selector",
 		"'calc(10% * sign(1em - 1px))' should be a valid keyframe selector",
 		"'calc(10%)' should be a valid keyframe selector",
 		"'entry 10%' should be a valid keyframe selector",
 		"'entry calc(10%)' should be a valid keyframe selector",
 		"'exit 60%' should be a valid keyframe selector",
-		"'exit calc(60%)' should be a valid keyframe selector",
-		"'from' should be a valid keyframe selector",
-		"'to' should be a valid keyframe selector"
-	],
-	"css/css-animations/parsing/keyframes-allowed-properties.html": [
-		"@keyframes allows all non-animation properties and animation-timing-function"
-	],
-	"css/css-animations/parsing/keyframes-name-valid.html": [
-		"valid: @keyframes   foo { }",
-		"valid: @keyframes  foo  { }",
-		"valid: @keyframes \"  foo\" { }",
-		"valid: @keyframes \" foo \" { }",
-		"valid: @keyframes \"-foo\" { }",
-		"valid: @keyframes \"EXAMPLE\" { }",
-		"valid: @keyframes \"__bar\" { }",
-		"valid: @keyframes \"__bar__\" { }",
-		"valid: @keyframes \"_bar\" { }",
-		"valid: @keyframes \"all\" { }",
-		"valid: @keyframes \"and\" { }",
-		"valid: @keyframes \"auto\" { }",
-		"valid: @keyframes \"default\" { }",
-		"valid: @keyframes \"ease-out\" { }",
-		"valid: @keyframes \"example\" { }",
-		"valid: @keyframes \"inherit\" { }",
-		"valid: @keyframes \"initial\" { }",
-		"valid: @keyframes \"none\" { }",
-		"valid: @keyframes \"normal\" { }",
-		"valid: @keyframes \"not\" { }",
-		"valid: @keyframes \"one two\" { }",
-		"valid: @keyframes \"one, two\" { }",
-		"valid: @keyframes \"or\" { }",
-		"valid: @keyframes \"revert\" { }",
-		"valid: @keyframes \"revert-layer\" { }",
-		"valid: @keyframes \"unset\" { }",
-		"valid: @keyframes -foo { }",
-		"valid: @keyframes EXAMPLE { }",
-		"valid: @keyframes __bar { }",
-		"valid: @keyframes __bar__ { }",
-		"valid: @keyframes _bar { }",
-		"valid: @keyframes all { }",
-		"valid: @keyframes and { }",
-		"valid: @keyframes auto { }",
-		"valid: @keyframes ease-out { }",
-		"valid: @keyframes example { }",
-		"valid: @keyframes normal { }",
-		"valid: @keyframes not { }",
-		"valid: @keyframes or { }"
+		"'exit calc(60%)' should be a valid keyframe selector"
 	],
 	"css/css-backgrounds/parsing/background-clip-computed.html": [
 		"Property background-clip value 'text border-area'"
@@ -401,21 +364,16 @@
 		"@page inside @scope vs. in the stylesheet parses the same declarations",
 		"@position-try cssText set in @media all / @scope (:root) / @supports (display: grid) / @layer inner",
 		"@position-try cssText set in @scope (:root)",
-		"@position-try cssText set in stylesheet",
 		"@position-try declarations inserted into @media all / @scope (:root) / @supports (display: grid) / @layer inner",
 		"@position-try declarations inserted into @scope (:root)",
-		"@position-try declarations inserted into stylesheet",
 		"@position-try declarations inserted with @media all / @scope (:root) / @supports (display: grid) / @layer inner",
 		"@position-try declarations inserted with @scope (:root)",
-		"@position-try declarations inserted with stylesheet",
 		"@position-try declarations parsed in @media all / @scope (:root) / @supports (display: grid) / @layer inner",
 		"@position-try declarations parsed in @scope (:root)",
-		"@position-try declarations parsed in stylesheet",
 		"@position-try inside @scope vs. in the stylesheet accepts the same properties set",
 		"@position-try inside @scope vs. in the stylesheet parses the same declarations",
 		"@position-try properties set in @media all / @scope (:root) / @supports (display: grid) / @layer inner",
 		"@position-try properties set in @scope (:root)",
-		"@position-try properties set in stylesheet",
 		"@scope cannot relax keyframe declaration restrictions",
 		"@scope cannot relax page declaration restrictions",
 		"Declarations after a nested @page inside @scope are not restricted"
@@ -427,36 +385,24 @@
 		"WPT harness completion"
 	],
 	"css/css-cascade/import-conditions.html": [
-		"(width >= 0px) supports(display:block) is not a valid import condition",
-		"(width >= 0px) supports(foo:bar) is not a valid import condition",
-		"WPT harness completion",
 		"layer supports(selector(a)) is a valid import condition",
 		"layer(A.B) supports(font-format(opentype)) is a valid import condition",
-		"supports(()) is not a valid import condition",
 		"supports((display:block) and (display:flex)) is a valid import condition",
-		"supports((display:block) and (foo:bar)) is not a valid import condition",
 		"supports((display:block) or (display:flex)) is a valid import condition",
 		"supports((display:block) or (foo:bar)) is a valid import condition",
 		"supports((display:flex)) is a valid import condition",
-		"supports() is not a valid import condition",
-		"supports(at-rule(@doesnotexist)) is not a valid import condition",
 		"supports(at-rule(@import)) is a valid import condition",
 		"supports(at-rule(@media) or at-rule(@doesnotexist)) is a valid import condition",
 		"supports(display: block !important) is a valid import condition",
 		"supports(display:block) (width >= 0px) is a valid import condition",
 		"supports(display:block) is a valid import condition",
-		"supports(font-format(invalid)) is not a valid import condition",
 		"supports(font-format(opentype)) is a valid import condition",
 		"supports(font-format(woff)) is a valid import condition",
 		"supports(font-tech(color-COLRv1)) is a valid import condition",
-		"supports(font-tech(invalid)) is not a valid import condition",
-		"supports(foo:bar) is not a valid import condition",
-		"supports(not (display: flex)) is not a valid import condition",
 		"supports(selector(a)) is a valid import condition",
 		"supports(selector(p + a)) is a valid import condition",
 		"supports(selector(p > a)) is a valid import condition",
-		"supports(selector(p a)) is a valid import condition",
-		"supports(supports(display:block)) is not a valid import condition"
+		"supports(selector(p a)) is a valid import condition"
 	],
 	"css/css-cascade/import-mime-type-quirks.html": [
 		"WPT harness completion"
@@ -476,18 +422,11 @@
 	],
 	"css/css-cascade/layer-import.html": [
 		"A1 Layer rules with import",
-		"A2 Layer rules with import",
 		"A3 Layer rules with import",
 		"A4 Layer rules with import",
-		"B1 Anonymous imports",
 		"B2 Anonymous imports",
-		"B3 Anonymous imports",
 		"B4 Anonymous imports",
-		"C1 Named imports",
 		"C2 Named imports",
-		"C3 Named imports",
-		"C4 Named imports",
-		"C5 Named imports",
 		"C6 Named imports",
 		"C7 Named imports",
 		"C8 Named imports",
@@ -497,9 +436,7 @@
 		"D3 Layer statement with imports",
 		"D4 Layer statement with imports",
 		"D5 Layer statement with imports",
-		"D6 Layer statement with imports",
-		"E1 Named imports establish layer even with network errors",
-		"WPT harness completion"
+		"E1 Named imports establish layer even with network errors"
 	],
 	"css/css-cascade/layer-keyframes-override.html": [
 		"@keyframes override between layers",
@@ -518,27 +455,8 @@
 		"C4 Reordering",
 		"WPT harness completion"
 	],
-	"css/css-cascade/layer-rules-cssom.html": [
-		"Import into anonymous layer",
-		"Import into named layer",
-		"Import without layer",
-		"WPT harness completion"
-	],
 	"css/css-cascade/layer-statement-before-import.html": [
-		"WPT harness completion",
-		"deleteRule after imports",
-		"deleteRule before imports",
-		"insert other rules before the first layer statement without imports",
-		"insert other rules to pre-import layer statements fails",
-		"insertRule after imports",
-		"insertRule before imports",
-		"length and item"
-	],
-	"css/css-cascade/parsing/layer-import-parsing.html": [
-		"@import url(\"nonexist.css\") layer(); should still be a valid import rule with an invalid layer declaration",
-		"@import url(\"nonexist.css\") layer(A . B); should still be a valid import rule with an invalid layer declaration",
-		"@import url(\"nonexist.css\") layer(A B); should still be a valid import rule with an invalid layer declaration",
-		"@import url(\"nonexist.css\") layer(A, B, C); should still be a valid import rule with an invalid layer declaration"
+		"insertRule before imports"
 	],
 	"css/css-cascade/parsing/supports-import-parsing.html": [
 		"@import \"nonexist.css\" supports(display:block); should be a valid supports() import rule",
@@ -1923,11 +1841,6 @@
 	"css/css-conditional/idlharness.html": [
 		"WPT harness completion"
 	],
-	"css/css-conditional/js/001.html": [
-		"@keyframes nested in @supports serialize properly",
-		"Inserting @font-face inside @supports works",
-		"The style sheet structure is properly represented"
-	],
 	"css/css-conditional/js/CSS-supports-L5.html": [
 		"font-format() function accepts a known format",
 		"font-tech() function accepts a known technology"
@@ -1936,12 +1849,6 @@
 		"selector() function accepts ::details-content followed by ::before",
 		"selector() function accepts ::details-content followed by ::first-line",
 		"selector() function accepts ::details-content followed by :lang()"
-	],
-	"css/css-conditional/js/conditional-CSSGroupingRule.html": [
-		"insertRule of valid @media rule followed by garbage into @media",
-		"insertRule of valid @media rule followed by garbage into @supports",
-		"insertRule of valid style rule followed by garbage into @media",
-		"insertRule of valid style rule followed by garbage into @supports"
 	],
 	"css/css-conditional/js/supports-at-rule.html": [
 		"@supports at-rule",
@@ -1998,10 +1905,6 @@
 		"Property content value 'counters(counter-name, \".\", dECiMaL) / \"alt text\"'",
 		"Property content value 'counters(counter-name, \".\", dECiMaL)'"
 	],
-	"css/css-content/parsing/content-invalid.html": [
-		"e.style['content'] = \"attr() / \\\"alt text\\\"\" should not set the property value",
-		"e.style['content'] = \"attr()\" should not set the property value"
-	],
 	"css/css-content/parsing/content-valid.html": [
 		"e.style['content'] = \"counter(\\\\}) / \\\"alt text\\\"\" should set the property value",
 		"e.style['content'] = \"counter(\\\\})\" should set the property value",
@@ -2017,6 +1920,9 @@
 		"e.style['content'] = \"counters(counter-name, \\\".\\\", DECIMAL)\" should set the property value",
 		"e.style['content'] = \"counters(counter-name, \\\".\\\", dECiMaL) / \\\"alt text\\\"\" should set the property value",
 		"e.style['content'] = \"counters(counter-name, \\\".\\\", dECiMaL)\" should set the property value"
+	],
+	"css/css-counter-styles/idlharness.html": [
+		"WPT harness completion"
 	],
 	"css/css-display/parsing/display-computed.html": [
 		"float left affects computed display",
@@ -2115,7 +2021,6 @@
 		"e.style['display'] = \"inline grid-lanes\" should set the property value"
 	],
 	"css/css-env/env-fallback-substitution.html": [
-		"--comment substitutes the fallback without the preceding whitespace",
 		"A bare comma substitutes an empty fallback"
 	],
 	"css/css-env/env-parsing.html": [
@@ -2151,174 +2056,16 @@
 		"Property flex value '1 1 calc(10px + (sign(20cqw - 10px) * 5px))'",
 		"Property flex value 'calc(10 + (sign(20cqw - 10px) * 5)) calc(10 + (sign(20cqw - 10px) * 5)) 1px'"
 	],
-	"css/css-fonts/parsing/font-face-metric-overrides.html": [
-		"Check that ascent-override: -1% is invalid",
-		"Check that ascent-override: 0% is valid",
-		"Check that ascent-override: 100000000000% is valid",
-		"Check that ascent-override: 10px is invalid",
-		"Check that ascent-override: 110% is valid",
-		"Check that ascent-override: 50% is valid",
-		"Check that ascent-override: normal is valid",
-		"Check that descent-override: -1% is invalid",
-		"Check that descent-override: 0% is valid",
-		"Check that descent-override: 100000000000% is valid",
-		"Check that descent-override: 10px is invalid",
-		"Check that descent-override: 110% is valid",
-		"Check that descent-override: 50% is valid",
-		"Check that descent-override: normal is valid",
-		"Check that line-gap-override: -1% is invalid",
-		"Check that line-gap-override: 0% is valid",
-		"Check that line-gap-override: 100000000000% is valid",
-		"Check that line-gap-override: 10px is invalid",
-		"Check that line-gap-override: 110% is valid",
-		"Check that line-gap-override: 50% is valid",
-		"Check that line-gap-override: normal is valid"
-	],
-	"css/css-fonts/parsing/font-face-size-adjust.html": [
-		"Check that size-adjust: -1% is invalid",
-		"Check that size-adjust: -100% is invalid",
-		"Check that size-adjust: 0% is valid",
-		"Check that size-adjust: 100% is valid",
-		"Check that size-adjust: 100000000000% is valid",
-		"Check that size-adjust: 110% is valid"
-	],
-	"css/css-fonts/parsing/font-face-src-format.html": [
-		"Check that src: url(\"foo.ttf\") dummy() format(\"woff\") is invalid",
-		"Check that src: url(\"foo.ttf\") dummy() is invalid",
-		"Check that src: url(\"foo.ttf\") dummy(xyzzy), url(\"bar.html\") is valid",
-		"Check that src: url(\"foo.ttf\") format(\"collection\") is valid",
-		"Check that src: url(\"foo.ttf\") format(\"embedded-opentype\"), url(\"bar.html\") is valid",
-		"Check that src: url(\"foo.ttf\") format(\"opentype\") is valid",
-		"Check that src: url(\"foo.ttf\") format(\"opentype\", \"truetype\") is invalid",
-		"Check that src: url(\"foo.ttf\") format(\"svg\"), url(\"bar.html\") is valid",
-		"Check that src: url(\"foo.ttf\") format(\"truetype\") is valid",
-		"Check that src: url(\"foo.ttf\") format(\"woff\") dummy() is invalid",
-		"Check that src: url(\"foo.ttf\") format(\"woff\") is valid",
-		"Check that src: url(\"foo.ttf\") format(\"woff2\") is valid",
-		"Check that src: url(\"foo.ttf\") format() is invalid",
-		"Check that src: url(\"foo.ttf\") format(), url(\"bar.html\") is valid",
-		"Check that src: url(\"foo.ttf\") format(auto) is invalid",
-		"Check that src: url(\"foo.ttf\") format(collection) is valid",
-		"Check that src: url(\"foo.ttf\") format(default) is invalid",
-		"Check that src: url(\"foo.ttf\") format(embedded-opentype), url(\"bar.html\") is valid",
-		"Check that src: url(\"foo.ttf\") format(inherit) is invalid",
-		"Check that src: url(\"foo.ttf\") format(initial) is invalid",
-		"Check that src: url(\"foo.ttf\") format(none) is invalid",
-		"Check that src: url(\"foo.ttf\") format(none), url(\"bar.html\") is valid",
-		"Check that src: url(\"foo.ttf\") format(normal) is invalid",
-		"Check that src: url(\"foo.ttf\") format(opentype truetype) is invalid",
-		"Check that src: url(\"foo.ttf\") format(opentype) is valid",
-		"Check that src: url(\"foo.ttf\") format(opentype, truetype) is invalid",
-		"Check that src: url(\"foo.ttf\") format(svg), url(\"bar.html\") is valid",
-		"Check that src: url(\"foo.ttf\") format(truetype) is valid",
-		"Check that src: url(\"foo.ttf\") format(woff) is valid",
-		"Check that src: url(\"foo.ttf\") format(woff2) is valid",
-		"Check that src: url(\"foo.ttf\") format(xyzz 200px), url(\"bar.html\") is valid",
-		"Check that src: url(\"foo.ttf\") format(xyzz), url(\"bar.html\") is valid",
-		"Check that src: url(\"foo.ttf\") format(xyzzy) is invalid",
-		"Check that src: url(\"foo.ttf\") is valid",
-		"Check that src: url(\"foo.ttf\"), url(\"bar.ttf\") is valid"
-	],
-	"css/css-fonts/parsing/font-face-src-list.html": [
-		"Check that src: /* an empty component */, url(foo.ttf) is valid",
-		"Check that src: local(\"\"), url(foo.ttf), unparseable-garbage, local(\"another font name\") is valid",
-		"Check that src: local(\"myfont\") format(opentype), url(foo.ttf) is valid",
-		"Check that src: local(\"myfont\"), local(unset) is valid",
-		"Check that src: local(\"textfont\") format(opentype), local(\"emoji\") tech(color-COLRv0) is invalid",
-		"Check that src: local(), /*empty*/, url(should be quoted.ttf), junk is invalid",
-		"Check that src: local(), local(initial) is invalid",
-		"Check that src: local(), url(foo.ttf) is valid",
-		"Check that src: local(12px monospace), url(foo.ttf) is valid",
-		"Check that src: local(inherit), url(foo.ttf) is valid",
-		"Check that src: url(foo.ttf) format(bad), url(foo.ttf) is valid",
-		"Check that src: url(foo.ttf) format(unknown), url(bar.ttf) tech(broken) is invalid",
-		"Check that src: url(foo.ttf) tech(color-COLRv0) otherfunc(othervalue), junk is invalid",
-		"Check that src: url(foo.ttf) tech(color-COLRv0) otherfunc(othervalue), url(foo.ttf) is valid",
-		"Check that src: url(foo.ttf) tech(unknown), url(foo.ttf) is valid",
-		"Check that src: url(foo.ttf), url(something.ttf) format(broken) is valid",
-		"Check that src: url(not a valid url/bar.ttf), url(foo.ttf) is valid"
-	],
-	"css/css-fonts/parsing/font-face-src-local.html": [
-		"Check that src: dummy() local(A) is invalid",
-		"Check that src: local(   A  B   ) is valid",
-		"Check that src: local(  A  ) is valid",
-		"Check that src: local(\"default\") is valid",
-		"Check that src: local(\"inherit\") is valid",
-		"Check that src: local(\"revert\") is valid",
-		"Check that src: local(\"unset\") is valid",
-		"Check that src: local(A    B) is valid",
-		"Check that src: local(A B) is valid",
-		"Check that src: local(A) dummy() is invalid",
-		"Check that src: local(default A) is valid",
-		"Check that src: local(default) is invalid",
-		"Check that src: local(inherit A) is valid",
-		"Check that src: local(inherit) is invalid",
-		"Check that src: local(revert A) is valid",
-		"Check that src: local(revert) is invalid",
-		"Check that src: local(unset A) is valid",
-		"Check that src: local(unset) is invalid"
-	],
-	"css/css-fonts/parsing/font-face-src-tech.html": [
-		"Check that src: url(\"foo.ttf\") dummy(\"opentype\") dummy(variations) is invalid",
-		"Check that src: url(\"foo.ttf\") dummy(\"opentype\") tech(variations) is invalid",
-		"Check that src: url(\"foo.ttf\") format(dummy), url(\"foo.ttf\") tech(variations) is valid",
-		"Check that src: url(\"foo.ttf\") format(opentype) tech(features-opentype) dummy(something) is invalid",
-		"Check that src: url(\"foo.ttf\") format(opentype) tech(features-opentype) is valid",
-		"Check that src: url(\"foo.ttf\") is valid",
-		"Check that src: url(\"foo.ttf\") tech(\"color-COLRv0\") is invalid",
-		"Check that src: url(\"foo.ttf\") tech(\"features-opentype\") is invalid",
-		"Check that src: url(\"foo.ttf\") tech(\"variations\") is invalid",
-		"Check that src: url(\"foo.ttf\") tech() is invalid",
-		"Check that src: url(\"foo.ttf\") tech(auto) is invalid",
-		"Check that src: url(\"foo.ttf\") tech(color), url(\"bar.html\") is valid",
-		"Check that src: url(\"foo.ttf\") tech(color-CBDT) is valid",
-		"Check that src: url(\"foo.ttf\") tech(color-COLRv0) is valid",
-		"Check that src: url(\"foo.ttf\") tech(color-COLRv1) is valid",
-		"Check that src: url(\"foo.ttf\") tech(color-SVG), url(\"bar.html\") is valid",
-		"Check that src: url(\"foo.ttf\") tech(color-SVG, features-graphite), url(\"bar.html\") is valid",
-		"Check that src: url(\"foo.ttf\") tech(color-sbix) is valid",
-		"Check that src: url(\"foo.ttf\") tech(default) is invalid",
-		"Check that src: url(\"foo.ttf\") tech(feature-aat) is invalid",
-		"Check that src: url(\"foo.ttf\") tech(feature-graphite) is invalid",
-		"Check that src: url(\"foo.ttf\") tech(feature-opentype) is invalid",
-		"Check that src: url(\"foo.ttf\") tech(features-aat) is valid",
-		"Check that src: url(\"foo.ttf\") tech(features-graphite), url(\"bar.html\") is valid",
-		"Check that src: url(\"foo.ttf\") tech(features-opentype color-COLRv0 variations palettes) is invalid",
-		"Check that src: url(\"foo.ttf\") tech(features-opentype) format(opentype) is invalid",
-		"Check that src: url(\"foo.ttf\") tech(features-opentype) is valid",
-		"Check that src: url(\"foo.ttf\") tech(features-opentype, color-COLRv0, variations, palettes) is valid",
-		"Check that src: url(\"foo.ttf\") tech(features-opentype, xyzzy) is invalid",
-		"Check that src: url(\"foo.ttf\") tech(incremental), url(\"bar.html\") is valid",
-		"Check that src: url(\"foo.ttf\") tech(incremental, color-SVG, features-graphite, features-aat), url(\"bar.html\") is valid",
-		"Check that src: url(\"foo.ttf\") tech(inherit) is invalid",
-		"Check that src: url(\"foo.ttf\") tech(initial) is invalid",
-		"Check that src: url(\"foo.ttf\") tech(none) is invalid",
-		"Check that src: url(\"foo.ttf\") tech(normal) is invalid",
-		"Check that src: url(\"foo.ttf\") tech(palettes) is valid",
-		"Check that src: url(\"foo.ttf\") tech(variations) is valid",
-		"Check that src: url(\"foo.ttf\") tech(xyzzy) is invalid",
-		"Check that src: url(\"foo.ttf\") tech(xyzzy, features-opentype) is invalid"
+	"css/css-fonts/font-face-range-order.html": [
+		"CSS Fonts Module Level 3: Order of values in @font-face range descriptors"
 	],
 	"css/css-fonts/parsing/font-face-width.html": [
-		"font-stretch: -1% is invalid",
-		"font-stretch: 125 is invalid",
-		"font-stretch: 125% is valid",
-		"font-stretch: 75% 125% is valid",
-		"font-stretch: auto is valid",
-		"font-stretch: condensed expanded normal is invalid",
-		"font-stretch: condensed is valid",
-		"font-stretch: normal is valid",
-		"font-stretch: normal, expanded is invalid",
 		"font-width and font-stretch address the same descriptor",
-		"font-width: -1% is invalid",
-		"font-width: 125 is invalid",
 		"font-width: 125% is valid",
 		"font-width: 75% 125% is valid",
 		"font-width: auto is valid",
-		"font-width: condensed expanded normal is invalid",
 		"font-width: condensed is valid",
-		"font-width: normal is valid",
-		"font-width: normal, expanded is invalid"
+		"font-width: normal is valid"
 	],
 	"css/css-fonts/parsing/font-family-computed.html": [
 		"Property font-family value '\"New Century Schoolbook\", serif'"
@@ -2338,7 +2085,6 @@
 	],
 	"css/css-fonts/parsing/font-feature-settings-computed.html": [
 		"Property font-feature-settings value '\"dlig\", \"smcp\", \"dlig\" 0'",
-		"Property font-feature-settings value '\"liga\" calc(10 + (sign(2cqw - 10px) * 5))'",
 		"Property font-feature-settings value '\"liga\" calc(10 + (sign(2cqw - 10px) * 5)), \"dlig\" calc(20 + (sign(2cqw - 10px) * 5))'",
 		"Property font-feature-settings value '\"tnum\", \"hist\"'"
 	],
@@ -2359,70 +2105,11 @@
 		"e.style['font-language-override'] = \"\\\"en  \\\"\" should set the property value"
 	],
 	"css/css-fonts/parsing/font-palette-values-invalid.html": [
-		"CSS Fonts Module Level 4: parsing @font-palette-values",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 1",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 10",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 11",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 12",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 13",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 14",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 15",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 16",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 17",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 19",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 2",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 20",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 21",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 22",
 		"CSS Fonts Module Level 4: parsing @font-palette-values 23",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 24",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 25",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 3",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 4",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 5",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 6",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 7",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 8",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 9",
 		"sibling-index() is invalid in base-palette descriptor"
 	],
 	"css/css-fonts/parsing/font-palette-values-valid.html": [
-		"CSS Fonts Module Level 4: parsing @font-palette-values",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 1",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 10",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 11",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 12",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 13",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 14",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 15",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 16",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 17",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 18",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 19",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 2",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 20",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 21",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 22",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 23",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 24",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 25",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 26",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 27",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 28",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 29",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 3",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 30",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 31",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 32",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 33",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 34",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 35",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 4",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 5",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 6",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 7",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 8",
-		"CSS Fonts Module Level 4: parsing @font-palette-values 9"
+		"CSS Fonts Module Level 4: parsing @font-palette-values 35"
 	],
 	"css/css-fonts/parsing/font-size-adjust-computed.html": [
 		"CSS Fonts Module Level 5: getComputedStyle().fontSizeAdjust"
@@ -2438,9 +2125,6 @@
 		"<font size=\"5\"> is font-size: x-large",
 		"<font size=\"6\"> is font-size: xx-large",
 		"<font size=\"7\"> is font-size: xxx-large"
-	],
-	"css/css-fonts/parsing/font-style-computed.html": [
-		"Property font-style value 'oblique calc(30deg + (sign(20cqw - 10px) * 5deg))'"
 	],
 	"css/css-fonts/parsing/font-style-valid.html": [
 		"e.style['font-style'] = \"oblique 0deg\" should set the property value"
@@ -2460,11 +2144,7 @@
 		"Property font-variation-settings value '\"wght\" 100, \"wdth\" 200, \"wght\" 300, \"wdth\" 400' duplicate values should be removed, keeping the rightmost occurrence, and sorted alphabetically by tag.",
 		"Property font-variation-settings value '\"wght\" 700, \"wght\" 500' duplicate values should be removed, keeping the rightmost occurrence."
 	],
-	"css/css-fonts/parsing/font-weight-computed.html": [
-		"Property font-weight value 'calc(100 + (sign(20cqw - 10px) * 5))'"
-	],
 	"css/css-fonts/parsing/font-width-computed.html": [
-		"Property font-stretch value 'calc(100% + (sign(20cqw - 10px) * 5%))'",
 		"Property font-stretch value 'condensed'",
 		"Property font-stretch value 'expanded'",
 		"Property font-stretch value 'extra-condensed'",
@@ -2474,7 +2154,6 @@
 		"Property font-stretch value 'semi-expanded'",
 		"Property font-stretch value 'ultra-condensed'",
 		"Property font-stretch value 'ultra-expanded'",
-		"Property font-width value 'calc(100% + (sign(20cqw - 10px) * 5%))'",
 		"Property font-width value 'condensed'",
 		"Property font-width value 'expanded'",
 		"Property font-width value 'extra-condensed'",
@@ -2587,6 +2266,14 @@
 		"e.style['font-palette'] = \"palette-mix(in xyz-d65, light 10%, dark)\" should set the property value",
 		"e.style['font-palette'] = \"palette-mix(palette-mix(in srgb, light 30%, normal) 20%, dark)\" should set the property value",
 		"e.style['font-palette'] = \"palette-mix(palette-mix(in srgb, light 30%, normal) 30%, palette-mix(in srgb, --foo 30%, dark))\" should set the property value"
+	],
+	"css/css-fonts/test_font_feature_values_parsing.html": [
+		"basic parse tests - @font-feature-values bongo { @blah } @styleset { abc: 1 2 3; } }",
+		"serialization check - @font-feature-values bongo { @styleset { blah: 1; blah: 1; } }",
+		"serialization check - @font-feature-values bongo { @styleset { blah: 1; de-blah: 1; blah: 2; } }"
+	],
+	"css/css-fonts/variations/at-font-face-descriptors.html": [
+		"font-style(valid): Simple range with former default angle for both bounds: oblique 20deg 20deg"
 	],
 	"css/css-forms/parsing/checkmark-pseudo-element.html": [
 		"\"::slotted(*)::checkmark\" should be a valid selector"
@@ -3154,7 +2841,8 @@
 		"Logical shorthand with variable references animates correctly",
 		"Physical properties and logical properties can be mixed",
 		"The number of interpolating properties can be decreased when the writing-mode is changed",
-		"The number of interpolating properties can be increased when the writing-mode is changed"
+		"The number of interpolating properties can be increased when the writing-mode is changed",
+		"WPT harness completion"
 	],
 	"css/css-logical/animation-003.tentative.html": [
 		"Logical properties are represented as physical properties in keyframes"
@@ -3505,9 +3193,6 @@
 	"css/css-multicol/parsing/column-rule-width-computed.html": [
 		"column-rule-width is as specified when column-rule-style is none or hidden"
 	],
-	"css/css-nesting/block-skipping.html": [
-		"CSS Nesting bug: Block ignored after lack of whitespace"
-	],
 	"css/css-nesting/cssom.html": [
 		"Simple CSSOM manipulation of subrules 10",
 		"Simple CSSOM manipulation of subrules 9"
@@ -3529,10 +3214,6 @@
 		"The revert-rule keyword can revert to a CSSNestedDeclarationsRule",
 		"The revert-rule keyword can revert to a nested rule",
 		"The revert-rule keyword can revert to scoped declarations"
-	],
-	"css/css-nesting/set-selector-text.html": [
-		"Outer selectorText text mutation with inner @container rule",
-		"Outer selectorText text mutation with inner @scope rule"
 	],
 	"css/css-overflow/parsing/getComputedStyle-scroll-button.html": [
 		"Writing-mode vertical-rl LTR correctly maps logical directions to physical directions",
@@ -3647,67 +3328,8 @@
 		"display: -webkit-inline-box; -webkit-box-orient: vertical; line-clamp: auto;",
 		"display: -webkit-inline-flex; -webkit-box-orient: vertical; -webkit-line-clamp: 3;"
 	],
-	"css/css-page/parsing/margin-rules-001.html": [
-		"@page { @bottom-center { } } should be a valid rule",
-		"@page { @bottom-left { } } should be a valid rule",
-		"@page { @bottom-left-corner { } } should be a valid rule",
-		"@page { @bottom-right { } } should be a valid rule",
-		"@page { @bottom-right-corner { } } should be a valid rule",
-		"@page { @left-bottom { } } should be a valid rule",
-		"@page { @left-middle { } } should be a valid rule",
-		"@page { @left-top { } } should be a valid rule",
-		"@page { @right-bottom { } } should be a valid rule",
-		"@page { @right-middle { } } should be a valid rule",
-		"@page { @right-top { } } should be a valid rule",
-		"@page { @top-center { } } should be a valid rule",
-		"@page { @top-left { } } should be a valid rule",
-		"@page { @top-left-corner { } } should be a valid rule",
-		"@page { @top-right { } } should be a valid rule",
-		"@page { @top-right-corner { } } should be a valid rule"
-	],
-	"css/css-page/parsing/margin-rules-002.html": [
-		"margin rule followed by @page properties",
-		"margin rule preceded by @page properties",
-		"margin rule without any preceding @page properties",
-		"margin rules with @page properties between"
-	],
-	"css/css-page/parsing/nested-rules-001.html": [
-		"nested-rules-001"
-	],
 	"css/css-page/parsing/page-orientation-computed.tentative.html": [
 		"page-orientation is not a property (only a descriptor)"
-	],
-	"css/css-page/parsing/page-rules-001.html": [
-		"@page a { } should be a valid rule",
-		"@page name1, name2 { } should be a valid rule",
-		"@page name1\\{\\}name2 { } should be a valid rule",
-		"@page page1 { } should be a valid rule",
-		"@page { } should be a valid rule"
-	],
-	"css/css-page/parsing/size-invalid.html": [
-		"@page { size: 10px 50% } is invalid",
-		"@page { size: 50% } is invalid",
-		"@page { size: fit-content(100px) } is invalid",
-		"@page { size: max-content } is invalid",
-		"@page { size: min-content max-content } is invalid",
-		"@page { size: min-content } is invalid"
-	],
-	"css/css-page/parsing/size-valid.html": [
-		"Test setup",
-		"size: 3in 10in",
-		"size: 640px 480px",
-		"size: 8.5in 11in",
-		"size: a3",
-		"size: a4",
-		"size: a5",
-		"size: auto",
-		"size: b4",
-		"size: b5",
-		"size: jis-b4",
-		"size: jis-b5",
-		"size: landscape",
-		"size: legal landscape",
-		"size: letter"
 	],
 	"css/css-paint-api/parsing/paint-function-valid.https.html": [
 		"WPT harness completion"
@@ -4128,39 +3750,13 @@
 		"Unregistered properties referencing animated properties update correctly."
 	],
 	"css/css-properties-values-api/at-property-cssom.html": [
-		"CSSRule.type returns 0",
-		"Rule for --escape-syntax has expected cssText",
-		"Rule for --no-initial-universal-value has expected cssText",
-		"Rule for --no-initial-universal-value returns expected value for CSSPropertyRule.inherits",
-		"Rule for --no-initial-universal-value returns expected value for CSSPropertyRule.initialValue",
-		"Rule for --no-initial-universal-value returns expected value for CSSPropertyRule.name",
-		"Rule for --no-initial-universal-value returns expected value for CSSPropertyRule.syntax",
-		"Rule for --tab\ttab has expected cssText",
-		"Rule for --vALId has expected cssText",
-		"Rule for --vALId returns expected value for CSSPropertyRule.inherits",
-		"Rule for --vALId returns expected value for CSSPropertyRule.initialValue",
-		"Rule for --vALId returns expected value for CSSPropertyRule.name",
-		"Rule for --vALId returns expected value for CSSPropertyRule.syntax",
-		"Rule for --valid has expected cssText",
-		"Rule for --valid returns expected value for CSSPropertyRule.inherits",
-		"Rule for --valid returns expected value for CSSPropertyRule.initialValue",
-		"Rule for --valid returns expected value for CSSPropertyRule.name",
-		"Rule for --valid returns expected value for CSSPropertyRule.syntax",
-		"Rule for --valid-reverse has expected cssText",
-		"Rule for --valid-reverse returns expected value for CSSPropertyRule.inherits",
-		"Rule for --valid-reverse returns expected value for CSSPropertyRule.initialValue",
-		"Rule for --valid-reverse returns expected value for CSSPropertyRule.name",
-		"Rule for --valid-reverse returns expected value for CSSPropertyRule.syntax",
-		"Rule for --valid-universal has expected cssText",
-		"Rule for --valid-universal returns expected value for CSSPropertyRule.inherits",
-		"Rule for --valid-universal returns expected value for CSSPropertyRule.initialValue",
-		"Rule for --valid-universal returns expected value for CSSPropertyRule.name",
-		"Rule for --valid-universal returns expected value for CSSPropertyRule.syntax",
-		"Rule for --valid-whitespace has expected cssText",
-		"Rule for --valid-whitespace returns expected value for CSSPropertyRule.inherits",
-		"Rule for --valid-whitespace returns expected value for CSSPropertyRule.initialValue",
-		"Rule for --valid-whitespace returns expected value for CSSPropertyRule.name",
-		"Rule for --valid-whitespace returns expected value for CSSPropertyRule.syntax"
+		"Rule for --inherits-only is invalid",
+		"Rule for --initial-value-only is invalid",
+		"Rule for --no-descriptors is invalid",
+		"Rule for --no-inherits is invalid",
+		"Rule for --no-initial-color-value is invalid",
+		"Rule for --no-syntax is invalid",
+		"Rule for --syntax-only is invalid"
 	],
 	"css/css-properties-values-api/at-property-shadow.html": [
 		"WPT harness completion"
@@ -4199,24 +3795,35 @@
 		"10vw is 40px"
 	],
 	"css/css-properties-values-api/at-property.html": [
-		"Attribute 'inherits' returns expected value for [false]",
-		"Attribute 'inherits' returns expected value for [true]",
-		"Attribute 'initial-value' returns expected value for [10px]",
+		"Attribute 'inherits' makes the @property rule invalid for [\"false\"]",
+		"Attribute 'inherits' makes the @property rule invalid for [\"true\"]",
+		"Attribute 'inherits' makes the @property rule invalid for [0]",
+		"Attribute 'inherits' makes the @property rule invalid for [1]",
+		"Attribute 'inherits' makes the @property rule invalid for [calc(0)]",
+		"Attribute 'inherits' makes the @property rule invalid for [none]",
+		"Attribute 'initial-value' makes the @property rule invalid for [3em]",
+		"Attribute 'initial-value' makes the @property rule invalid for [var(--x)]",
 		"Attribute 'initial-value' returns expected value for [foo(){}]",
-		"Attribute 'initial-value' returns expected value for [foo]",
-		"Attribute 'initial-value' returns expected value for [red]",
-		"Attribute 'initial-value' returns expected value for [rgb(1, 2, 3)]",
-		"Attribute 'syntax' returns expected value for [\"\t*\t\"]",
-		"Attribute 'syntax' returns expected value for [\" * \"]",
-		"Attribute 'syntax' returns expected value for [\"* \"]",
-		"Attribute 'syntax' returns expected value for [\"*\"]",
-		"Attribute 'syntax' returns expected value for [\"<color> | none\"]",
-		"Attribute 'syntax' returns expected value for [\"<color>\"]",
-		"Attribute 'syntax' returns expected value for [\"<color># | <image> | none\"]",
-		"Attribute 'syntax' returns expected value for [\"foo | <length>#\"]",
-		"Attribute 'syntax' returns expected value for [\"foo | bar | baz\"]",
-		"Attribute 'syntax' returns expected value for [\"notasyntax\"]",
-		"Attribute 'syntax' returns expected value for [\"red\"]",
+		"Attribute 'syntax' makes the @property rule invalid for [\"<length> <percentage>\"]",
+		"Attribute 'syntax' makes the @property rule invalid for [\"Default\"]",
+		"Attribute 'syntax' makes the @property rule invalid for [\"Foo <length>\"]",
+		"Attribute 'syntax' makes the @property rule invalid for [\"Inherit\"]",
+		"Attribute 'syntax' makes the @property rule invalid for [\"Initial\"]",
+		"Attribute 'syntax' makes the @property rule invalid for [\"Revert\"]",
+		"Attribute 'syntax' makes the @property rule invalid for [\"Revert-layer\"]",
+		"Attribute 'syntax' makes the @property rule invalid for [\"Unset\"]",
+		"Attribute 'syntax' makes the @property rule invalid for [\"default\"]",
+		"Attribute 'syntax' makes the @property rule invalid for [\"foo bar\"]",
+		"Attribute 'syntax' makes the @property rule invalid for [\"foo, bar\"]",
+		"Attribute 'syntax' makes the @property rule invalid for [\"inherit\"]",
+		"Attribute 'syntax' makes the @property rule invalid for [\"initial\"]",
+		"Attribute 'syntax' makes the @property rule invalid for [\"revert\"]",
+		"Attribute 'syntax' makes the @property rule invalid for [\"revert-layer\"]",
+		"Attribute 'syntax' makes the @property rule invalid for [\"rgb(255, 0, 0)\"]",
+		"Attribute 'syntax' makes the @property rule invalid for [\"unset\"]",
+		"Attribute 'syntax' makes the @property rule invalid for [\"|<length>\"]",
+		"Attribute 'syntax' makes the @property rule invalid for [<color>]",
+		"Attribute 'syntax' makes the @property rule invalid for [foo | bar]",
 		"Non-universal registration are invalid without an initial value",
 		"Rule applied [*, foo(){}, false]",
 		"Rule not applied [<color>, green, undefined]",
@@ -4369,7 +3976,91 @@
 		"\"::target-text:hover\" should be an invalid selector"
 	],
 	"css/css-pseudo/parsing/marker-supported-properties-in-animation.html": [
-		"WPT harness completion"
+		"Animation of color in ::marker",
+		"Animation of content in ::marker",
+		"Animation of cursor in ::marker",
+		"Animation of display in ::marker",
+		"Animation of font in ::marker",
+		"Animation of font-family in ::marker",
+		"Animation of font-feature-settings in ::marker",
+		"Animation of font-kerning in ::marker",
+		"Animation of font-size in ::marker",
+		"Animation of font-size-adjust in ::marker",
+		"Animation of font-stretch in ::marker",
+		"Animation of font-style in ::marker",
+		"Animation of font-synthesis in ::marker",
+		"Animation of font-synthesis-small-caps in ::marker",
+		"Animation of font-synthesis-style in ::marker",
+		"Animation of font-synthesis-weight in ::marker",
+		"Animation of font-variant in ::marker",
+		"Animation of font-variant-caps in ::marker",
+		"Animation of font-variant-east-asian in ::marker",
+		"Animation of font-variant-ligatures in ::marker",
+		"Animation of font-variant-numeric in ::marker",
+		"Animation of font-variant-position in ::marker",
+		"Animation of font-weight in ::marker",
+		"Animation of hyphens in ::marker",
+		"Animation of letter-spacing in ::marker",
+		"Animation of line-break in ::marker",
+		"Animation of line-height in ::marker",
+		"Animation of list-style in ::marker",
+		"Animation of overflow-wrap in ::marker",
+		"Animation of quotes in ::marker",
+		"Animation of tab-size in ::marker",
+		"Animation of text-decoration-skip-ink in ::marker",
+		"Animation of text-emphasis in ::marker",
+		"Animation of text-emphasis-color in ::marker",
+		"Animation of text-emphasis-position in ::marker",
+		"Animation of text-emphasis-style in ::marker",
+		"Animation of text-shadow in ::marker",
+		"Animation of text-transform in ::marker",
+		"Animation of white-space in ::marker",
+		"Animation of word-break in ::marker",
+		"Animation of word-spacing in ::marker",
+		"Transition of color in ::marker",
+		"Transition of content in ::marker",
+		"Transition of cursor in ::marker",
+		"Transition of direction in ::marker",
+		"Transition of display in ::marker",
+		"Transition of font in ::marker",
+		"Transition of font-family in ::marker",
+		"Transition of font-feature-settings in ::marker",
+		"Transition of font-kerning in ::marker",
+		"Transition of font-size in ::marker",
+		"Transition of font-size-adjust in ::marker",
+		"Transition of font-stretch in ::marker",
+		"Transition of font-style in ::marker",
+		"Transition of font-synthesis in ::marker",
+		"Transition of font-synthesis-small-caps in ::marker",
+		"Transition of font-synthesis-style in ::marker",
+		"Transition of font-synthesis-weight in ::marker",
+		"Transition of font-variant in ::marker",
+		"Transition of font-variant-caps in ::marker",
+		"Transition of font-variant-east-asian in ::marker",
+		"Transition of font-variant-ligatures in ::marker",
+		"Transition of font-variant-numeric in ::marker",
+		"Transition of font-variant-position in ::marker",
+		"Transition of font-weight in ::marker",
+		"Transition of hyphens in ::marker",
+		"Transition of letter-spacing in ::marker",
+		"Transition of line-break in ::marker",
+		"Transition of line-height in ::marker",
+		"Transition of list-style in ::marker",
+		"Transition of overflow-wrap in ::marker",
+		"Transition of quotes in ::marker",
+		"Transition of tab-size in ::marker",
+		"Transition of text-combine-upright in ::marker",
+		"Transition of text-decoration-skip-ink in ::marker",
+		"Transition of text-emphasis in ::marker",
+		"Transition of text-emphasis-color in ::marker",
+		"Transition of text-emphasis-position in ::marker",
+		"Transition of text-emphasis-style in ::marker",
+		"Transition of text-shadow in ::marker",
+		"Transition of text-transform in ::marker",
+		"Transition of unicode-bidi in ::marker",
+		"Transition of white-space in ::marker",
+		"Transition of word-break in ::marker",
+		"Transition of word-spacing in ::marker"
 	],
 	"css/css-pseudo/parsing/marker-supported-properties.html": [
 		"Property animation value '1s linear 2s infinite alternate forwards paused anim' in ::marker",
@@ -4502,178 +4193,8 @@
 	"css/css-size-adjust/parsing/text-size-adjust-computed.html": [
 		"Property text-size-adjust value 'none'"
 	],
-	"css/css-syntax/at-rule-in-declaration-list.html": [
-		"Allow @-rule with block inside font-face rule",
-		"Allow @-rule with block inside page rule",
-		"Allow @-rule with semi-colon inside font-face rule",
-		"Allow @-rule with semi-colon inside page rule"
-	],
-	"css/css-syntax/charset/page-windows-1251-charset-attribute-bogus.html": [
-		"CSS charset: page windows-1251, charset attribute bogus"
-	],
-	"css/css-syntax/charset/page-windows-1251-charset-attribute-empty.html": [
-		"CSS charset: page windows-1251, charset attribute empty"
-	],
-	"css/css-syntax/charset/page-windows-1251-css-at-charset-1250-charset-attribute-windows-1253.html": [
-		"CSS charset: page windows-1251, @charset windows-1250, charset attribute windows-1253"
-	],
-	"css/css-syntax/charset/page-windows-1251-css-at-charset-bogus-charset-attribute-windows-1250.html": [
-		"CSS charset: page windows-1251, CSS @charset bogus, charset attribute windows-1250"
-	],
-	"css/css-syntax/charset/page-windows-1251-css-at-charset-bogus.html": [
-		"CSS charset: page windows-1251, @charset bogus"
-	],
-	"css/css-syntax/charset/page-windows-1251-css-at-charset-utf16-ascii-only.html": [
-		"CSS charset: page windows-1251, CSS @charset utf-16 (ASCII only)"
-	],
-	"css/css-syntax/charset/page-windows-1251-css-at-charset-utf16.html": [
-		"CSS charset: page windows-1251, CSS @charset utf-16"
-	],
-	"css/css-syntax/charset/page-windows-1251-css-at-charset-utf16be.html": [
-		"CSS charset: page windows-1251, CSS @charset utf-16be"
-	],
-	"css/css-syntax/charset/page-windows-1251-css-at-charset-windows-1250-in-utf16.html": [
-		"CSS charset: page windows-1251, CSS @charset windows-1250 in utf-16"
-	],
-	"css/css-syntax/charset/page-windows-1251-css-at-charset-windows-1250-in-utf16be.html": [
-		"CSS charset: page windows-1251, CSS @charset windows-1250 in utf-16be"
-	],
-	"css/css-syntax/charset/page-windows-1251-css-http-bogus-at-charset-windows-1250.html": [
-		"CSS charset: page windows-1251, CSS HTTP bogus, @charset windows-1250"
-	],
-	"css/css-syntax/charset/page-windows-1251-css-http-bogus.html": [
-		"CSS charset: page windows-1251, CSS HTTP bogus"
-	],
-	"css/css-syntax/charset/page-windows-1251-css-http-windows-1250-at-charset-windows-1253.html": [
-		"CSS charset: page windows-1251, CSS HTTP windows-1250, @charset windows-1253"
-	],
-	"css/css-syntax/charset/page-windows-1251-css-no-decl.html": [
-		"CSS charset: page windows-1251, CSS no decl"
-	],
-	"css/css-syntax/charset/page-windows-1251-css-utf8-bom.html": [
-		"CSS charset: page windows-1251, CSS UTF-8 BOM"
-	],
-	"css/css-syntax/charset/page-windows-1252-http-windows-1251-css-utf8-bom.html": [
-		"CSS charset: page windows-1252, CSS-HTTP windows-1251, CSS UTF-8 BOM"
-	],
-	"css/css-syntax/escaped-eof.html": [
-		"Escaped EOF in a string is ignored.",
-		"Escaped EOF turns into a U+FFFD in a dimension token.",
-		"Escaped EOF turns into a U+FFFD in a url token.",
-		"Escaped EOF turns into a U+FFFD in an ident token."
-	],
 	"css/css-syntax/non-ascii-codepoints.html": [
 		"WPT harness completion"
-	],
-	"css/css-syntax/parse-invalid-input.html": [
-		"color: attr("
-	],
-	"css/css-syntax/serialize-consecutive-tokens.html": [
-		"Comments are handled correctly when computing a/* comment */var(--t1) using t1:b.",
-		"Comments are handled correctly when computing var(--t1)b using t1:\"a/* unfinished \".",
-		"Comments are handled correctly when computing var(--t1)b using t1:'a \" '/* comment */.",
-		"Comments are handled correctly when computing var(--t1)b using t1:'a/* unfinished '."
-	],
-	"css/css-syntax/unclosed-url-at-eof.html": [
-		"Unclosed empty url token at EOF is valid.",
-		"Unclosed url token at EOF is valid."
-	],
-	"css/css-syntax/urange-parsing.html": [
-		"\"()U+123\" is invalid",
-		"\"U + a b c\" is invalid",
-		"\"U+0a0\" => \"U+A0\"",
-		"\"U+ABC\" => \"U+ABC\"",
-		"\"U+abc\" => \"U+ABC\"",
-		"\"u + abc\" is invalid",
-		"\"u +abc\" is invalid",
-		"\"u+ abc\" is invalid",
-		"\"u+0\" => \"U+0\"",
-		"\"u+0+0a\" is invalid",
-		"\"u+0+1\" is invalid",
-		"\"u+0-0000001\" is invalid",
-		"\"u+0-000000a\" is invalid",
-		"\"u+0-0a\" => \"U+0-A\"",
-		"\"u+0-0a?\" is invalid",
-		"\"u+0-0aaaaaa\" is invalid",
-		"\"u+0-1\" => \"U+0-1\"",
-		"\"u+0-10ffff\" => \"U+0-10FFFF\"",
-		"\"u+0-110000\" is invalid",
-		"\"u+0-222222\" is invalid",
-		"\"u+00\" => \"U+0\"",
-		"\"u+000\" => \"U+0\"",
-		"\"u+0000\" => \"U+0\"",
-		"\"u+00000\" => \"U+0\"",
-		"\"u+000000\" => \"U+0\"",
-		"\"u+000000-000001\" => \"U+0-1\"",
-		"\"u+000000-0aaaaa\" => \"U+0-AAAAA\"",
-		"\"u+0000000\" is invalid",
-		"\"u+0000000-0a\" is invalid",
-		"\"u+0000000-1\" is invalid",
-		"\"u+000000?\" is invalid",
-		"\"u+000000a\" is invalid",
-		"\"u+00000?\" => \"U+0-F\"",
-		"\"u+00000??\" is invalid",
-		"\"u+00000a\" => \"U+A\"",
-		"\"u+00000a0\" is invalid",
-		"\"u+00000aa\" is invalid",
-		"\"u+00a????\" is invalid",
-		"\"u+0?-0a\" is invalid",
-		"\"u+0?????\" => \"U+0-FFFFF\"",
-		"\"u+0??????\" is invalid",
-		"\"u+0?a\" is invalid",
-		"\"u+0a\" => \"U+A\"",
-		"\"u+0a0000\" => \"U+A0000\"",
-		"\"u+0a00000\" is invalid",
-		"\"u+0a????\" => \"U+A0000-AFFFF\"",
-		"\"u+0a?????\" is invalid",
-		"\"u+0aaaaa\" => \"U+AAAAA\"",
-		"\"u+0aaaaa0\" is invalid",
-		"\"u+0aaaaaa\" is invalid",
-		"\"u+1e-20\" => \"U+1E-20\"",
-		"\"u+1e3\" => \"U+1E3\"",
-		"\"u+1e9a\" => \"U+1E9A\"",
-		"\"u+222222\" is invalid",
-		"\"u+222222-22222a\" is invalid",
-		"\"u+22222a\" is invalid",
-		"\"u+2?????\" is invalid",
-		"\"u+?\" => \"U+0-F\"",
-		"\"u+?????\" => \"u+0-FFFFF\"",
-		"\"u+??????\" is invalid",
-		"\"u+???????\" is invalid",
-		"\"u+?a\" is invalid",
-		"\"u+ABC\" => \"U+ABC\"",
-		"\"u+AbC\" => \"U+ABC\"",
-		"\"u+a\" => \"U+A\"",
-		"\"u+a?\" => \"U+A0-AF\"",
-		"\"u+a??\" => \"U+A00-AFF\"",
-		"\"u+a???\" => \"U+A000-AFFF\"",
-		"\"u+a????\" => \"U+A0000-AFFFF\"",
-		"\"u+a?????\" is invalid",
-		"\"u+a??????\" is invalid",
-		"\"u+a?a\" is invalid",
-		"\"u+aa\" => \"U+AA\"",
-		"\"u+aa?????\" is invalid",
-		"\"u+aaa\" => \"U+AAA\"",
-		"\"u+aaa????\" is invalid",
-		"\"u+aaaa\" => \"U+AAAA\"",
-		"\"u+aaaa???\" is invalid",
-		"\"u+aaaaa\" => \"U+AAAAA\"",
-		"\"u+aaaaa??\" is invalid",
-		"\"u+aaaaaa\" is invalid",
-		"\"u+aaaaaa?\" is invalid",
-		"\"u+aaaaaaa\" is invalid",
-		"\"u+abc\" => \"U+ABC\"",
-		"\"u+efg\" is invalid",
-		"\"u-0+1\" is invalid",
-		"\"u-0-1\" is invalid",
-		"\"u/**/+/**/?\" => \"U+0-F\"",
-		"\"u/**/+/**/a/**/?\" => \"U+A0-AF\"",
-		"\"u/**/+0/**/-0a\" => \"U+0-A\"",
-		"\"u/**/+0/**/-1\" => \"U+0-1\"",
-		"\"u/**/+0/**/?\" => \"U+0-F\"",
-		"\"u/**/+0a/**/?\" => \"U+A0-AF\"",
-		"\"u/**/0\" is invalid",
-		"u+a is a valid selector"
 	],
 	"css/css-syntax/var-with-blocks.html": [
 		"In-block var() with leading token",
@@ -5060,9 +4581,6 @@
 	"css/css-transforms/parsing/webkit-transform-valid.tentative.html": [
 		"e.style['-webkit-transform'] = \"perspective(1000)\" should set the property value",
 		"e.style['-webkit-transform'] = \"perspective(25)\" should set the property value"
-	],
-	"css/css-transitions/parsing/starting-style-parsing.html": [
-		"@starting-style is valid"
 	],
 	"css/css-transitions/parsing/transition-invalid.html": [
 		"e.style['transition'] = \"-1s -2s\" should not set the property value"
@@ -8806,7 +8324,6 @@
 	"css/css-values/random-in-descriptors.tentative.html": [
 		"element-scoped random() should not be allowed in @font-face font-stretch descriptor",
 		"random() should not be allowed in @font-face font-weight descriptor",
-		"random() should not be allowed in @font-palette-values base-palette descriptor",
 		"random() should not be allowed in @font-palette-values base-palette descriptor, check total"
 	],
 	"css/css-values/random-in-if.tentative.html": [
@@ -8991,12 +8508,10 @@
 	"css/css-values/tree-counting/sibling-function-descriptors.tentative.html": [
 		"sibling-count() should not be allowed in @counter-style descriptors",
 		"sibling-count() should not be allowed in @font-face descriptors",
-		"sibling-count() should not be allowed in @font-feature-values descriptors",
 		"sibling-count() should not be allowed in @font-palette-values descriptors",
 		"sibling-count() should not be allowed in @page properties",
 		"sibling-index() should not be allowed in @counter-style descriptors",
 		"sibling-index() should not be allowed in @font-face descriptors",
-		"sibling-index() should not be allowed in @font-feature-values descriptors",
 		"sibling-index() should not be allowed in @font-palette-values descriptors",
 		"sibling-index() should not be allowed in @page properties"
 	],
@@ -9111,17 +8626,7 @@
 		"max(1em + 2%, 110px / 10px * 1px) should be used-value-equivalent to 12px",
 		"subtraction of angle unit: deg minus turn"
 	],
-	"css/css-values/urls/empty.html": [
-		"empty URL: external-quoted",
-		"empty URL: external-unquoted"
-	],
-	"css/css-values/urls/fragment-only.html": [
-		"empty URL: external-quoted",
-		"empty URL: external-unquoted",
-		"empty URL: external-variable"
-	],
 	"css/css-values/urls/referrer-policy/no-referrer/url-import-referrer-policy.html": [
-		"WPT harness completion",
 		"referrer-policy(no-referrer) sends no referrer for @import"
 	],
 	"css/css-values/urls/resolve-relative-to-stylesheet.html": [
@@ -9131,12 +8636,10 @@
 	],
 	"css/css-values/urls/url-request-modifiers-font-face-parsing.html": [
 		"cross-origin(anonymous) in @font-face src",
-		"duplicate cross-origin in @font-face src",
 		"integrity() in @font-face src",
 		"modifiers with format() in @font-face src",
 		"multiple modifiers in @font-face src",
-		"referrer-policy(no-referrer) in @font-face src",
-		"unknown modifier in @font-face src"
+		"referrer-policy(no-referrer) in @font-face src"
 	],
 	"css/css-values/using-font-relative-units-in-font-properties.html": [
 		"Property font-feature-settings value '\"swsh\" calc(1em / 1px)'",
@@ -10203,56 +9706,8 @@
 	"css/cssom/CSS-supports.html": [
 		"CSS.supports() requires at least one argument"
 	],
-	"css/cssom/CSSImportRule-insertRule-styleSheet-parentStyleSheet.html": [
-		"insertRule @import produces a styleSheet whose parentStyleSheet is the containing sheet"
-	],
-	"css/cssom/CSSImportRule-layer-false-positive.html": [
-		"@import with bare top-level layer should still set empty layerName",
-		"@import with invalid layer() followed by compound media query should preserve both as media",
-		"@import with invalid layer() followed by media query should preserve both as media",
-		"@import with invalid layer() followed by supports() and media query drops all modifiers",
-		"@import with invalid layer(name with space) followed by media query should preserve both as media",
-		"@import with invalid layer(name with space) followed by supports() and media query drops all modifiers",
-		"@import with layer identifier inside supports declaration should not set layerName",
-		"@import with layer() inside media query should not set layerName",
-		"@import with layer() inside supports() condition should not set layerName",
-		"@import with nested layer() inside supports() function argument should not set layerName",
-		"@import with top-level layer() should still set layerName",
-		"WPT harness completion"
-	],
-	"css/cssom/CSSImportRule-layer-media.html": [
-		"@import with bare layer keyword and media query",
-		"@import with layer alone (no media query)",
-		"@import with layer and compound media query",
-		"@import with layer() alone (no media query)",
-		"@import with layer() and compound media query",
-		"@import with layer() function and media query",
-		"WPT harness completion"
-	],
-	"css/cssom/CSSImportRule-media-identity.html": [
-		"CSSImportRule's media returns the associated stylesheet's media"
-	],
-	"css/cssom/CSSNamespaceRule.html": [
-		"CSSOM - CSSNamespaceRule interface"
-	],
-	"css/cssom/CSSRule-type.html": [
-		"CSSCounterStyleRule.type is COUNTER_STYLE_RULE (11)",
-		"CSSFontFaceRule.type is FONT_FACE_RULE (5)",
-		"CSSKeyframeRule.type is KEYFRAME_RULE (8)",
-		"CSSKeyframesRule.type is KEYFRAMES_RULE (7)",
-		"CSSNamespaceRule.type is NAMESPACE_RULE (10)",
-		"CSSPageRule.type is PAGE_RULE (6)",
-		"CSSScopeRule.type is 0 (no constant defined)"
-	],
 	"css/cssom/CSSStyleDeclaration-iterator.html": [
 		"CSSStyleDeclaration should expose Symbol.iterator"
-	],
-	"css/cssom/CSSStyleRule-set-selectorText-namespace.html": [
-		"CSSStyleRule: selectorText value: | *.style1  | isMatch: false",
-		"CSSStyleRule: selectorText value: |*|*.style1  | isMatch: true",
-		"CSSStyleRule: selectorText value: |.style1| isMatch: false",
-		"CSSStyleRule: selectorText value: |p| isMatch: false",
-		"CSSStyleRule: selectorText value: |svg|*.style1  | isMatch: true"
 	],
 	"css/cssom/CSSStyleRule-set-selectorText.html": [
 		"CSSStyleRule: selectorText value: |:lang(zh)| isMatch: true",
@@ -10260,7 +9715,6 @@
 	],
 	"css/cssom/CSSStyleSheet-constructable-baseURL.html": [
 		"Constructing sheet with custom base URL ueses that URL for CSS rules",
-		"Constructing sheet with invalid base URL throws a NotAllowedError",
 		"Constructing sheet with relative URL adds to the constructor document's base URL"
 	],
 	"css/cssom/CSSStyleSheet-constructable-disabled-regular-sheet-insertion.html": [
@@ -10269,8 +9723,7 @@
 	"css/cssom/CSSStyleSheet-constructable-disallow-import.tentative.html": [
 		"@import rules are not parsed in CSSStyleSheet.replace",
 		"@import rules are not parsed in CSSStyleSheet.replaceSync",
-		"@import rules should not trigger any loads.",
-		"WPT harness completion"
+		"@import rules should not trigger any loads."
 	],
 	"css/cssom/CSSStyleSheet-constructable-duplicate.html": [
 		"Appending duplicate stylesheets yields the correct cascade position in the ShadowRoot",
@@ -10284,11 +9737,6 @@
 		"cssRules tests (sync: false)",
 		"cssRules tests (sync: true)"
 	],
-	"css/cssom/CSSStyleSheet-constructable-replace-on-regular-sheet.html": [
-		"CSSStyleSheet.replace returns a rejected promise for non-constructed sheets",
-		"CSSStyleSheet.replace returns a rejected promise for non-constructed sheets that have no associated document",
-		"CSSStyleSheet.replaceSync throws NotAllowedError for non-constructed sheets"
-	],
 	"css/cssom/CSSStyleSheet-constructable.html": [
 		"WPT harness completion"
 	],
@@ -10296,37 +9744,8 @@
 		"Modify constructed sheet from removed iframe",
 		"Modify sheet from removed iframe"
 	],
-	"css/cssom/CSSStyleSheet-replace-detach-old-rules.html": [
-		"replace() nullifies parentStyleSheet on old nested rules after replacement",
-		"replace() nullifies parentStyleSheet on old rules after replacement",
-		"replaceSync() nullifies parentStyleSheet on old nested rules",
-		"replaceSync() nullifies parentStyleSheet on old rules"
-	],
 	"css/cssom/CSSStyleSheet-template-adoption.html": [
 		"WPT harness completion"
-	],
-	"css/cssom/StyleSheet-properties.html": [
-		"<link>: cssRules is a CSSRuleList with rules",
-		"<link>: disabled is false initially",
-		"<link>: href is the resolved URL of the stylesheet",
-		"<link>: media is empty when the link element has no media attribute",
-		"<link>: media reflects the link element's media attribute",
-		"<link>: ownerNode is the link element",
-		"<link>: ownerRule is null for non-imported sheets",
-		"<link>: parentStyleSheet is null for top-level sheets",
-		"<link>: title is null when the link element has no title attribute",
-		"<link>: title reflects the link element's title attribute",
-		"<link>: type is 'text/css'",
-		"@import: imported sheet cssRules is a CSSRuleList with rules",
-		"@import: imported sheet disabled is false initially",
-		"@import: imported sheet href is the resolved URL",
-		"@import: imported sheet media is empty when @import has no media query",
-		"@import: imported sheet ownerNode is null",
-		"@import: imported sheet ownerRule is the CSSImportRule",
-		"@import: imported sheet parentStyleSheet is the importing sheet",
-		"@import: imported sheet title is null",
-		"@import: imported sheet type is 'text/css'",
-		"Removing a <link> element nulls ownerNode, parentStyleSheet, and ownerRule"
 	],
 	"css/cssom/adoptedstylesheets-cascade-order.html": [
 		"Reordering a shadowRoot.adoptedStyleSheets suffix after a replacement updates cascade order",
@@ -10359,14 +9778,8 @@
 		"relative_computed_left_and_right",
 		"relative_computed_margins"
 	],
-	"css/cssom/css-rule-selector-text.html": [
-		"Each cssRule",
-		"cssRules"
-	],
 	"css/cssom/css-style-attr-decl-block.html": [
-		"Changes to CSS declaration block after a base URL change",
-		"Changes to CSS declaration block should queue mutation record for style attribute",
-		"Removing non-existing property or setting invalid value on CSS declaration block shouldn't queue mutation record"
+		"Changes to CSS declaration block after a base URL change"
 	],
 	"css/cssom/css-style-reparse.html": [
 		"style.innerHTML modification",
@@ -10375,31 +9788,8 @@
 	"css/cssom/cssom-getPropertyValue-common-checks.html": [
 		"All properties (except 'all') can serialize their initial value (computed)"
 	],
-	"css/cssom/cssom-ruleTypeAndOrder.html": [
-		"Type of #s-3 is expected to be style rule",
-		"Type of #s-4 is expected to be @font-face rule",
-		"Type of #s-6 is expected to be page rule"
-	],
-	"css/cssom/cssstyledeclaration-cssfontrule.tentative.html": [
-		"a CSSStyleDeclaration for a CSSFontRule contains a unicode-range attribute"
-	],
 	"css/cssom/cssstyledeclaration-csstext.html": [
 		"Shorthands aren't serialized if there are other properties with different logical groups in between"
-	],
-	"css/cssom/cssstyledeclaration-mutationrecord-001.html": [
-		"WPT harness completion"
-	],
-	"css/cssom/cssstyledeclaration-mutationrecord-002.html": [
-		"WPT harness completion"
-	],
-	"css/cssom/cssstyledeclaration-mutationrecord-003.html": [
-		"WPT harness completion"
-	],
-	"css/cssom/cssstyledeclaration-mutationrecord-004.html": [
-		"WPT harness completion"
-	],
-	"css/cssom/cssstyledeclaration-mutationrecord-005.html": [
-		"WPT harness completion"
 	],
 	"css/cssom/escape.html": [
 		"Number of arguments"
@@ -10418,94 +9808,25 @@
 		"The constructor of inserted rule object must be from iframe",
 		"The constructor of inserted rule object must be from iframe for new CSSStyleSheet()"
 	],
-	"css/cssom/insertRule-charset-no-index.html": [
-		"insertRule with charset and omitted index argument",
-		"insertRule with charset and undefined index argument"
-	],
-	"css/cssom/insertRule-font-face.html": [
-		"insertRule with font-face rule should not throw"
-	],
-	"css/cssom/insertRule-namespace-after-import.html": [
-		"insertRule places an @namespace rule after a single @import rule",
-		"insertRule places an @namespace rule after two @import rules"
-	],
-	"css/cssom/insertRule-namespace-no-index.html": [
-		"insertRule with namespace and omitted index argument",
-		"insertRule with namespace and omitted index argument should insert import",
-		"insertRule with namespace and undefined index argument"
-	],
-	"css/cssom/insertRule-syntax-error-01.html": [
-		"A syntax error in insertRule should throw and not affect the style of the page"
-	],
 	"css/cssom/medialist-deletemedium-parse-and-remove-all.html": [
 		"deleteMedium removes every matching query, not only the first"
 	],
 	"css/cssom/medialist-interfaces-002.html": [
 		"deleteMedium_called_without_argument"
 	],
-	"css/cssom/medialist-mutation-after-owner-gc.html": [
-		"CSSImportRule media: appendMedium() after owner GC",
-		"CSSImportRule media: deleteMedium() after owner GC",
-		"CSSImportRule media: mediaText setter after owner GC",
-		"CSSStyleSheet media: appendMedium() after owner GC",
-		"CSSStyleSheet media: deleteMedium() after owner GC",
-		"CSSStyleSheet media: mediaText setter after owner GC",
-		"WPT harness completion"
-	],
 	"css/cssom/mediaquery-sort-dedup.html": [
 		"Media queries are not deduplicated",
 		"Media queries are not sorted lexicographically"
 	],
-	"css/cssom/rule-restrictions.html": [
-		"@keyframe",
-		"@page"
+	"css/cssom/page-descriptors.html": [
+		"CSSPageDescriptors does not expose properties that are not @page descriptors"
 	],
 	"css/cssom/selectorSerialize.html": [
-		"escaped character (*) in element prefix",
-		"escaped character (\\) in element name with any namespace with default",
 		"escaped character in attribute prefix",
 		"escaped character in both attribute prefix and name"
 	],
 	"css/cssom/serialize-media-rule.html": [
 		"type - omission of all"
-	],
-	"css/cssom/serialize-namespaced-type-selectors.html": [
-		"Type selector with any namespace",
-		"Type selector with any namespace followed by attribute selector",
-		"Type selector with any namespace followed by class",
-		"Type selector with any namespace followed by id",
-		"Type selector with any namespace followed by pseudo class",
-		"Type selector with any namespace followed by pseudo element",
-		"Type selector with namespace",
-		"Type selector with namespace equal to default namespace",
-		"Type selector with namespace equal to default namespace followed by attribute selector",
-		"Type selector with namespace equal to default namespace followed by class",
-		"Type selector with namespace equal to default namespace followed by id",
-		"Type selector with namespace equal to default namespace followed by pseudo class",
-		"Type selector with namespace equal to default namespace followed by pseudo element",
-		"Type selector with namespace followed by attribute selector",
-		"Type selector with namespace followed by class",
-		"Type selector with namespace followed by id",
-		"Type selector with namespace followed by pseudo class",
-		"Type selector with namespace followed by pseudo element",
-		"Universal selector in any namespace",
-		"Universal selector in any namespace followed by attribute selector",
-		"Universal selector in any namespace followed by class",
-		"Universal selector in any namespace followed by id",
-		"Universal selector in any namespace followed by pseudo class",
-		"Universal selector in any namespace followed by pseudo element",
-		"Universal selector with namespace",
-		"Universal selector with namespace equal to default namespace",
-		"Universal selector with namespace equal to default namespace followed by attribute selector",
-		"Universal selector with namespace equal to default namespace followed by class",
-		"Universal selector with namespace equal to default namespace followed by id",
-		"Universal selector with namespace equal to default namespace followed by pseudo class",
-		"Universal selector with namespace equal to default namespace followed by pseudo element",
-		"Universal selector with namespace followed by attribute selector",
-		"Universal selector with namespace followed by class",
-		"Universal selector with namespace followed by id",
-		"Universal selector with namespace followed by pseudo class",
-		"Universal selector with namespace followed by pseudo element"
 	],
 	"css/cssom/serialize-values.html": [
 		"clip: rect(1em, auto, 0.5px, 2000em)",
@@ -10516,29 +9837,18 @@
 	"css/cssom/style-attr-stray-braces.tentative.html": [
 		"cssText setter: {}color: red",
 		"cssText setter: {}color: red; z-index: 1",
-		"cssText setter: } color: red; z-index: 1",
-		"cssText setter: }; z-index: 1",
 		"style attribute: {}color: red",
-		"style attribute: {}color: red; z-index: 1",
-		"style attribute: } color: red; z-index: 1",
-		"style attribute: }; z-index: 1"
+		"style attribute: {}color: red; z-index: 1"
 	],
 	"css/cssom/style-attr-update-across-documents.html": [
 		"Changing the style of a node that switched documents works",
 		"WPT harness completion"
-	],
-	"css/cssom/style-cssText-mutations.html": [
-		"Reading cssText preserves style mutation records"
 	],
 	"css/cssom/style-set-cssText.html": [
 		"sets only the valid properties for partially valid cssText"
 	],
 	"css/cssom/style-set-property.html": [
 		"set Symbol for div.style[property]"
-	],
-	"css/cssom/style-sheet-interfaces-001.html": [
-		"StyleSheet_property_values",
-		"sheet_property"
 	],
 	"css/filter-effects/parsing/backdrop-filter-computed.html": [
 		"Property backdrop-filter value 'blur()'",

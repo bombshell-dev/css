@@ -370,6 +370,10 @@ const CASES: [string, string, string | null][] = [
 	['--x', '', ''],
 	['--x', '  { a: b } [1] (2) ', '{ a: b } [1] (2)'],
 	['--x', 'a)', null],
+	// A closer must match its opener: the `)` in `{)` is unmatched.
+	['--x', '{)}', null],
+	['--x', '[(])', null],
+	['color', 'env(test, {)})', null],
 	['--CaseKept', 'Foo', 'Foo'],
 	['width', '', null],
 	// Strings, urls, lists, shorthands.

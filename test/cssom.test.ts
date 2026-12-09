@@ -110,6 +110,45 @@ describe('grouping and condition rules', () => {
 	});
 });
 
+describe('EOF in a declaration', () => {
+	const custom = (css: string) =>
+		(sheet(css).cssRules[0] as CSSStyleRule).style.getPropertyValue('--foo');
+
+	it('serializes an escape at EOF as U+FFFD and closes a string or url', () => {
+		expect(custom('a { --foo: foo\\')).toBe('foo�');
+		expect(custom('a { --foo: 1foo\\')).toBe('1foo�');
+		expect(custom('a { --foo: url(foo\\')).toBe('url(foo�)');
+		expect(custom('a { --foo: url(foo')).toBe('url(foo)');
+		expect(custom('a { --foo: "foo\\')).toBe('"foo"');
+		expect(custom('a { --foo: "foo')).toBe('"foo"');
+		expect(custom('a { --foo: foo\\\\')).toBe('foo\\\\');
+		expect(custom('a { --foo: "foo" ')).toBe('"foo"');
+	});
+
+	it('closes an unclosed url in a style attribute', () => {
+		const d = new CSSStyleDeclaration();
+		d.cssText = 'background-image:url(foo';
+		expect(d.getPropertyValue('background-image')).toBe('url("foo")');
+		d.cssText = 'background-image:url(';
+		expect(d.getPropertyValue('background-image')).toBe('url("")');
+		d.cssText = 'color: attr(';
+		expect(d.cssText).toBe('');
+	});
+
+	it('drops a stray } and what follows it up to the next semicolon', () => {
+		const d = new CSSStyleDeclaration();
+		for (const [text, expected] of [
+			['}color: red', ''],
+			['} color: red; z-index: 1', 'z-index: 1;'],
+			['z-index: 1; }color: red', 'z-index: 1;'],
+			['z-index: 1; }', 'z-index: 1;'],
+		] as const) {
+			d.cssText = text;
+			expect(d.cssText).toBe(expected);
+		}
+	});
+});
+
 describe('CSSStyleDeclaration', () => {
 	it('sets, reads and removes properties', () => {
 		const d = new CSSStyleDeclaration();

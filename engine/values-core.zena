@@ -2,10 +2,11 @@
 import { getU8, setU8, getI32, setI32, setF64, getF64 } from './mem.zena';
 import { regBase, regLen, regClear, regPush } from './region.zena';
 import { R_VAL, IN_BASE } from './layout.zena';
-import { tokKind, tokStart, tokEnd, tokValAddr, tokValLen } from './tokens.zena';
+import { tokKind, tokFlags, tokStart, tokEnd, tokValAddr, tokValLen, inputLen } from './tokens.zena';
 import { UNITS } from './values-data.zena';
 import {
-  K_FUNCTION, K_LPAREN, K_RPAREN, K_LBRACKET, K_RBRACKET, K_LBRACE, K_RBRACE, K_WHITESPACE,
+  K_FUNCTION, K_LPAREN, K_RPAREN, K_LBRACKET, K_RBRACKET, K_LBRACE, K_RBRACE, K_WHITESPACE, K_STRING, F_UNCLOSED,
+  F_EOF_ESCAPE,
 } from './tokenizer.zena';
 
 // Record kinds, the low byte of a record's first word.
@@ -121,6 +122,50 @@ export function putText(kind: i32, p: i32, n: i32): i32 {
   while (i < n) {
     setU8(a + 8 + i, getU8(p + i));
     i = i + 1;
+  }
+  return off;
+}
+
+// A V_UNPARSED record of the source text of tokens [first, end), as CSS Syntax serializes the tokens at EOF: a last
+// token that ends the input (the range is not followed by whitespace) is closed as the tokenizer made it, a string
+// with its quote, a url with its `)`, and an escape at EOF is the U+FFFD it decodes to (nothing in a string).
+export function putUnparsed(first: i32, end: i32): i32 {
+  let n = srcLen(first, end);
+  let last = end - 1;
+  var fl = 0;
+  if (tokEnd(last) == inputLen()) fl = tokFlags(last) & (F_UNCLOSED | F_EOF_ESCAPE);
+  if (fl == 0) return putText(V_UNPARSED, srcAddr(first), n);
+  let str = tokKind(last) == K_STRING;
+  var body = n;
+  var tail = 0;
+  if ((fl & F_EOF_ESCAPE) != 0) {
+    body = n - 1;
+    if (!str) tail = 3;
+  }
+  if ((fl & F_UNCLOSED) != 0) tail = tail + 1;
+  let off = valNew(8 + body + tail);
+  let a = valAddr(off);
+  setI32(a, header(V_UNPARSED, 0, 0));
+  setI32(a + 4, body + tail);
+  let p = srcAddr(first);
+  var i = 0;
+  while (i < body) {
+    setU8(a + 8 + i, getU8(p + i));
+    i = i + 1;
+  }
+  var t = a + 8 + body;
+  if ((fl & F_EOF_ESCAPE) != 0 && !str) {
+    setU8(t, 0xef);
+    setU8(t + 1, 0xbf);
+    setU8(t + 2, 0xbd);
+    t = t + 3;
+  }
+  if ((fl & F_UNCLOSED) != 0) {
+    if (str) {
+      setU8(t, getU8(IN_BASE + tokStart(last)));
+    } else {
+      setU8(t, 41);
+    }
   }
   return off;
 }

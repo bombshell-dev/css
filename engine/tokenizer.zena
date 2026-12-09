@@ -38,9 +38,13 @@ export let K_RPAREN: i32 = 22;
 export let K_LBRACE: i32 = 23;
 export let K_RBRACE: i32 = 24;
 
-// tFlags: a hash whose name would start an ident (type "id"); a number or dimension that is not an integer.
+// tFlags: a hash whose name would start an ident (type "id"); a number or dimension that is not an integer; a string
+// or url that reached EOF before its closing; a token whose last code point is a backslash at EOF (an escape that
+// decodes to U+FFFD, or to nothing in a string).
 export let F_ID: i32 = 1;
 export let F_NUMBER: i32 = 1;
+export let F_UNCLOSED: i32 = 2;
+export let F_EOF_ESCAPE: i32 = 4;
 
 // The token next() consumed: kind, flags, source span [tStart, tEnd), value span (tVal, tValLen) and, for numeric
 // tokens, the number's length from tStart. Addresses are relative to the input's base.
@@ -210,6 +214,7 @@ function identEnd(p: i32): i32 {
       q = q + 1;
     } else if (c == BACKSLASH && validEscape(q)) {
       esc = true;
+      if (q + 1 >= end) tFlags = tFlags | F_EOF_ESCAPE;
       q = escEnd(q);
     } else {
       return q;
@@ -356,6 +361,7 @@ function url(p: i32): i32 {
     if (c < 0) {
       value(a, q);
       tEnd = q;
+      tFlags = tFlags | F_UNCLOSED;
       return K_URL;
     }
     if (isWS(c)) {
@@ -365,6 +371,7 @@ function url(p: i32): i32 {
         value(a, q);
         if (d < 0) {
           tEnd = r;
+          tFlags = tFlags | F_UNCLOSED;
         } else {
           tEnd = r + 1;
         }
@@ -376,6 +383,7 @@ function url(p: i32): i32 {
     if (c == BACKSLASH) {
       if (!validEscape(q)) return badUrl(q + 1);
       esc = true;
+      if (q + 1 >= end) tFlags = tFlags | F_EOF_ESCAPE;
       q = escEnd(q);
     } else {
       if (c == 0) esc = true;
@@ -421,6 +429,7 @@ function string(p: i32, quote: i32): i32 {
     if (c < 0) {
       value(p + 1, q);
       tEnd = q;
+      tFlags = tFlags | F_UNCLOSED;
       return K_STRING;
     }
     // The newline is not consumed: it starts the next token.
@@ -434,6 +443,7 @@ function string(p: i32, quote: i32): i32 {
       if (d < 0) {
         value(p + 1, q);
         tEnd = q + 1;
+        tFlags = tFlags | F_UNCLOSED | F_EOF_ESCAPE;
         return K_STRING;
       }
       esc = true;
