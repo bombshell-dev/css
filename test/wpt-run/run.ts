@@ -62,6 +62,19 @@ function harnessDir(): URL {
 	return url;
 }
 
+/** `css/<spec>/parsing` for every spec outside SUITES that has one. */
+function propertySuites(wpt: URL): string[] {
+	return readdirSync(new URL('css/', wpt), { withFileTypes: true })
+		.filter((e) => e.isDirectory() && !SUITES.includes(`css/${e.name}`))
+		.map((e) => `css/${e.name}/parsing`)
+		.filter((dir) => existsSync(new URL(`${dir}/`, wpt)));
+}
+
+/** The suite a file is counted under: one of SUITES, or `properties` for the other specs' parsing tests. */
+function suiteOf(file: string): string {
+	return SUITES.find((s) => file.startsWith(`${s}/`))?.slice(4) ?? 'properties';
+}
+
 /** Upstream testharness files in the suites, as paths from the checkout's root. */
 function select(wpt: URL): string[] {
 	const out: string[] = [];
@@ -80,6 +93,8 @@ function select(wpt: URL): string[] {
 		}
 	};
 	for (const s of SUITES) walk(s);
+	// Every other spec's per-property parsing tests (valid, invalid, computed and shorthand values).
+	for (const dir of propertySuites(wpt)) walk(dir);
 	return out.sort();
 }
 
@@ -166,7 +181,7 @@ for (const file of files) {
 	const tests = results.get(file) ?? new Map([['WPT file did not run', 'no results']]);
 	const expected = new Set(manifest[file] ?? []);
 	const failing: string[] = [];
-	const suite = SUITES.find((s) => file.startsWith(`${s}/`))!.slice(4);
+	const suite = suiteOf(file);
 	const tally = suites.get(suite) ?? { pass: 0, total: 0, files: 0 };
 	tally.files++;
 	for (const [name, error] of tests) {
