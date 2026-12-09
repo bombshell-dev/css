@@ -46,34 +46,13 @@
 		"Property padding-top value 'calc(10% - 40px)'"
 	],
 	"css/css-cascade/declaration-context.html": [
-		"@keyframes inside @scope vs. in the stylesheet accepts the same properties set",
-		"@keyframes inside @scope vs. in the stylesheet parses the same declarations",
-		"@page inside @scope accepts page declarations",
-		"@page inside @scope vs. in the stylesheet accepts the same properties set",
-		"@page inside @scope vs. in the stylesheet parses the same declarations",
-		"@position-try cssText set in @media all / @scope (:root) / @supports (display: grid) / @layer inner",
-		"@position-try cssText set in @scope (:root)",
-		"@position-try declarations inserted into @media all / @scope (:root) / @supports (display: grid) / @layer inner",
-		"@position-try declarations inserted into @scope (:root)",
-		"@position-try declarations inserted with @media all / @scope (:root) / @supports (display: grid) / @layer inner",
-		"@position-try declarations inserted with @scope (:root)",
-		"@position-try declarations parsed in @media all / @scope (:root) / @supports (display: grid) / @layer inner",
-		"@position-try declarations parsed in @scope (:root)",
-		"@position-try inside @scope vs. in the stylesheet accepts the same properties set",
-		"@position-try inside @scope vs. in the stylesheet parses the same declarations",
-		"@position-try properties set in @media all / @scope (:root) / @supports (display: grid) / @layer inner",
-		"@position-try properties set in @scope (:root)",
-		"@scope cannot relax keyframe declaration restrictions",
-		"@scope cannot relax page declaration restrictions",
-		"Declarations after a nested @page inside @scope are not restricted"
+		"@scope cannot relax page declaration restrictions"
 	],
 	"css/css-cascade/idlharness.html": [
 		"WPT harness completion"
 	],
 	"css/css-cascade/import-conditions.html": [
 		"layer(A.B) supports(font-format(opentype)) is a valid import condition",
-		"supports(at-rule(@import)) is a valid import condition",
-		"supports(at-rule(@media) or at-rule(@doesnotexist)) is a valid import condition",
 		"supports(font-format(opentype)) is a valid import condition",
 		"supports(font-format(woff)) is a valid import condition",
 		"supports(font-tech(color-COLRv1)) is a valid import condition"
@@ -1812,9 +1791,6 @@
 	],
 	"css/css-nesting/cssom.html": [
 		"Simple CSSOM manipulation of subrules 9"
-	],
-	"css/css-nesting/invalid-inner-rules.html": [
-		"Simple CSSOM manipulation of subrules 1"
 	],
 	"css/css-nesting/nested-declarations-cssom.html": [
 		"Inner rule starting with an ident",
@@ -7069,7 +7045,6 @@
 		"type - omission of all"
 	],
 	"css/cssom/serialize-values.html": [
-		"content: counter(par-num, decimal)",
 		"outline-color: invert"
 	],
 	"css/cssom/style-attr-stray-braces.tentative.html": [

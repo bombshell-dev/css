@@ -97,6 +97,10 @@ export class CSSStyleRule extends CSSGroupingRule {
 		return false;
 	}
 
+	override _inStyle(): boolean {
+		return true;
+	}
+
 	_cssText(): string {
 		let s = `${this.#selector} {`;
 		const decls = serializeDecls(declsOfBlock(this.#style));
@@ -509,7 +513,9 @@ function buildStyle(raw: RawRule, nested: boolean): CSSStyleRule | null {
 	const own = decls(raw.block);
 	// Rules nested in a style rule aren't scoped style rules, even inside @scope.
 	const outer = scoped;
+	const outerStyle = inStyle;
 	scoped = false;
+	inStyle = true;
 	const rule = new CSSStyleRule(selector, own);
 	// When the rule has no valid declarations of its own and every rule before a nested declarations rule was
 	// dropped, that rule's declarations are the rule's own (slice F's adopt).
@@ -534,6 +540,7 @@ function buildStyle(raw: RawRule, nested: boolean): CSSStyleRule | null {
 		}
 	}
 	scoped = outer;
+	inStyle = outerStyle;
 	setDeclOwner(rule.style, { rule, changed: () => rule._changed() });
 	return rule;
 }
@@ -549,11 +556,16 @@ let namespaces: readonly Namespace[] = [];
 /** Whether the rules being built are an @scope rule's: their style rules' selectors serialize relative to :scope. */
 let scoped = false;
 
+/** Whether the rules being built are a style rule's, or inside one, through group rules or not. */
+let inStyle = false;
+
 /** One raw rule as a CSSOM rule, or null when it is invalid or of a kind the CSSOM doesn't keep. */
 function buildRule(raw: RawRule, nested: boolean): CSSRule | null {
 	if (raw.type === 'qualified') return buildStyle(raw, nested);
 	const builder = atRules.get(raw.name.toLowerCase());
-	if (builder) return builder(raw, nested);
+	// A rule inside @scope is nested for its declarations and selectors, but only a style rule's descendants hold
+	// at-rules that style rules can't (@keyframes, @page, @position-try).
+	if (builder) return builder(raw, inStyle);
 	switch (raw.name.toLowerCase()) {
 		case 'media':
 			if (!raw.block) return null;
@@ -710,16 +722,20 @@ function parseOneRule(
 	nested: boolean,
 	sheet: CSSStyleSheet | null,
 	inScope = false,
+	inStyleRule = false,
 ): CSSRule {
 	const saved = namespaces;
 	const outer = scoped;
+	const outerStyle = inStyle;
 	namespaces = sheet?._namespaces() ?? [];
 	scoped = inScope;
+	inStyle = inStyleRule;
 	try {
 		return parseOne(text, nested);
 	} finally {
 		namespaces = saved;
 		scoped = outer;
+		inStyle = outerStyle;
 	}
 }
 
@@ -729,6 +745,14 @@ function parseOne(text: string, nested: boolean): CSSRule {
 	if (rules.length === 1 && items.length === 1 && oneRule(text)) {
 		const r = buildRule(rules[0]!, nested);
 		if (r) return r;
+		// A rule that parses on its own but not in a style rule isn't a syntax error: it can't go there (CSSOM's
+		// insert a CSS rule).
+		if (inStyle && rules[0]!.type === 'at') {
+			inStyle = false;
+			const alone = buildRule(rules[0]!, false);
+			inStyle = true;
+			if (alone) throw new DOMException('Not allowed in this rule', 'HierarchyRequestError');
+		}
 	}
 	if (nested && rules.length === 0) {
 		const d = parseDecls(text);

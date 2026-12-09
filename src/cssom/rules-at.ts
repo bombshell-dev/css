@@ -64,8 +64,9 @@ function dashedName(prelude: Token[]): string | null {
 
 /** A rule that isn't a group rule: allowed at the top level and in group rules, not in style rules. */
 abstract class TopLevelRule extends CSSRule {
-	override _groupable(nested: boolean): boolean {
-		return !nested;
+	override _groupable(nested: boolean, inStyle: boolean): boolean {
+		void nested;
+		return !inStyle;
 	}
 }
 
@@ -728,8 +729,9 @@ export class CSSPageRule extends CSSGroupingRule {
 		this.#style.cssText = text;
 	}
 
-	override _groupable(nested: boolean): boolean {
-		return !nested;
+	override _groupable(nested: boolean, inStyle: boolean): boolean {
+		void nested;
+		return !inStyle;
 	}
 
 	override _parseChild(text: string): CSSRule {
