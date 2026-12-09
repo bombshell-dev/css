@@ -11,9 +11,9 @@
 //   own and every rule in its block before a nested declarations rule was dropped, that rule's declarations are the
 //   style rule's own (adopt).
 // - A nested declarations rule (NK_NESTED_DECLS), and the declarations directly inside a group rule nested in a style
-//   rule. Each becomes a rule of its own (FRF_NESTED) whose list is a single implied `&` resolved against the
-//   enclosing style rule's list, so it matches and has specificity as `&` (`:is(parent)`) does. It is kept only when
-//   it holds a valid declaration. Outside a style rule (a top-level @media's declarations) these are dropped.
+//   rule. Each becomes a rule of its own (FRF_NESTED) with the enclosing style rule's list, so it matches the same
+//   elements and pseudo-elements and has the same per-selector specificity (CSS Nesting 1 §5); one directly in an
+//   @scope has a single implied `&`. It is kept only when it holds a valid declaration. Outside a style rule (a top-level @media's declarations) these are dropped.
 //
 // Group rules: @media and @container add a condition (a reference to their R_COND record, evaluated later); a flat
 // rule carries every enclosing one, as a chain from the innermost out, which is a conjunction. @supports doesn't
@@ -733,7 +733,10 @@ function rule(n: i32, owner: i32, nested: boolean): i32 {
     return -1;
   }
   wr(r + FR_COUNT, count);
-  if (nested) {
+  if (nested && cx[owner * CX + CX_LIST] >= 0) {
+    // Same elements, pseudo-elements and per-selector specificity as the style rule itself (CSS Nesting 1 §5).
+    wr(r + FR_SEL, cx[owner * CX + CX_LIST]);
+  } else if (nested) {
     wr(r + FR_SEL, nestList(owner));
   } else {
     wr(r + FR_SEL, cx[owner * CX + CX_LIST]);

@@ -67,9 +67,9 @@ describe('nesting', () => {
 		).toEqual([
 			'.a, #b /* 0,1,0 1,0,0 */ { color: red }',
 			'.c /* 1,1,0 */ { color: blue }',
-			'& /* 1,0,0 */ { margin: 0px }',
+			'& /* 0,1,0 1,0,0 */ { margin: 0px }',
 			'.d /* 1,1,0 */ { top: 0px }',
-			'& /* 1,0,0 */ { left: 0px }',
+			'& /* 0,1,0 1,0,0 */ { left: 0px }',
 		]);
 	});
 
@@ -94,11 +94,11 @@ describe('nesting', () => {
 		]);
 	});
 
-	it('leaves pseudo-elements out of &', () => {
+	it('keeps the parent’s pseudo-elements in a nested declarations rule', () => {
 		expect(lines('.p::before, .q { .r { color: red } top: 0 }', true)).toEqual([
 			'.p::before, .q /* 0,1,1 0,1,0 */ { }',
 			'.r /* 0,2,0 */ { color: red }',
-			'& /* 0,1,0 */ { top: 0px }',
+			'& /* 0,1,1 0,1,0 */ { top: 0px }',
 		]);
 	});
 
@@ -129,9 +129,9 @@ describe('conditional group rules', () => {
 			lines('.a, #b { @media print { color: red; .c { color: blue } top: 0 } }', true),
 		).toEqual([
 			'.a, #b /* 0,1,0 1,0,0 */ { }',
-			'@media print & /* 1,0,0 */ { color: red }',
+			'@media print & /* 0,1,0 1,0,0 */ { color: red }',
 			'@media print .c /* 1,1,0 */ { color: blue }',
-			'@media print & /* 1,0,0 */ { top: 0px }',
+			'@media print & /* 0,1,0 1,0,0 */ { top: 0px }',
 		]);
 	});
 

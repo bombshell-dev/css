@@ -1757,10 +1757,6 @@
 		"Inserting a CSSNestedDeclaration rule into nested group rule",
 		"Inserting a CSSNestedDeclaration rule into style rule"
 	],
-	"css/css-nesting/nested-declarations-matching.html": [
-		"Bare declartaion in nested grouping rule can match pseudo-element",
-		"Nested declarations rule has top-level specificity behavior"
-	],
 	"css/css-overflow/parsing/getComputedStyle-scroll-button.html": [
 		"Writing-mode vertical-rl LTR correctly maps logical directions to physical directions",
 		"getComputedStyle() resolves properties when pseudo-element is not created due to no content",
