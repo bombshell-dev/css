@@ -1,40 +1,1179 @@
-// Slice C: conditions. STUB: media queries never match, container conditions are invalid, @supports is false.
+// Slice C: conditions. Compiles @media and @container preludes into condition records in R_COND and evaluates them
+// with Kleene logic (layout.zena's K3_*); evaluates @supports preludes directly. Specs: Media Queries 4/5
+// (https://drafts.csswg.org/mediaqueries-5/), CSS Conditional 5 container queries
+// (https://drafts.csswg.org/css-conditional-5/#container-rule) and CSS Conditional 3/4 @supports.
 //
-// Contract (docs/contracts.md#c-conditions): compiles @media, @container and @supports preludes into condition
-// records in R_COND, per Media Queries 5, CSS Conditional 5 (container queries) and CSS Conditional 3/4 (@supports),
-// and evaluates them. Results are Kleene (layout.zena's K3_*). The record layout is this module's to define; records
-// are self-contained (atoms, not token ranges).
-import { K3_FALSE } from './layout.zena';
+// Records. A record is addressed by its byte offset in R_COND and is a run of i32 words; offsets that link records
+// are R_COND offsets, -1 for none. Records are self-contained: names are atoms and numbers are copied in, so they
+// outlive the token buffer. Lists (queries, and/or operands, container conditions) are chains of cells, so
+// evaluation recurses only as deep as the parentheses nest, which compilation caps at MAX_DEPTH.
+//
+//   cell        [node, next cell]
+//   N_LIST      [1, first cell]                       a <media-query-list>; no cells: empty, true
+//   N_QUERY     [2, flags | type << 8, atom, cond]    a <media-query>; QF_NOT, QF_ONLY; type MT_* (MT_NONE when the
+//                                                     query is a bare condition); atom: the type's name for MT_OTHER,
+//                                                     else -1; cond: its condition node or -1. An invalid query
+//                                                     compiles to `not all`: QF_NOT, MT_ALL, -1, -1.
+//   N_AND       [3, first cell]                       Kleene and of the cells' nodes
+//   N_OR        [4, first cell]                       Kleene or
+//   N_NOT       [5, node]
+//   N_UNKNOWN   [6, why]                              unknown: UK_ENCLOSED (<general-enclosed>, an unknown feature
+//                                                     or value) or UK_UNEVALUATED (a container style() or
+//                                                     scroll-state() query, which needs computed values)
+//   N_RANGE     [7, feature, op, op2, v, d, v2, d2]   feature op v/d [and feature op2 v2/d2]; op2 -1 when single.
+//                                                     v, d, v2, d2 are f64 at byte 16, 24, 32, 40. Lengths are in
+//                                                     px, resolutions in dppx; d is 1 except for ratios. Legacy
+//                                                     min-/max- and the value-first range forms normalize to this.
+//   N_BOOL      [8, feature]                          a feature in boolean context
+//   N_IDENT     [9, feature, value]                   a discrete feature: value is V_*
+//   N_CONTAINER [10, name, cond, next, flags]         one <container-condition>: name an atom or -1, cond a node or
+//                                                     -1 (a name alone, true), next the list's next condition;
+//                                                     CF_UNKNOWN when it holds an unknown feature or
+//                                                     <general-enclosed>, which selects no container: unknown
+//
+// Lengths in queries resolve em and rem at 16px. Numbers go through a minimal local reader (readNumber), not yet
+// correctly rounded, until engine/values.zena's parseNumber exists.
+import { getU8, getI32, setI32, getF64, setF64 } from './mem.zena';
+import { regBase, regLen, regPush } from './region.zena';
+import {
+  R_COND, ENV, IN_BASE, ENV_WIDTH, ENV_HEIGHT, ENV_DPPX, ENV_SCHEME, ENV_REDUCED_MOTION, ENV_MEDIA, K3_FALSE,
+  K3_TRUE, K3_UNKNOWN,
+} from './layout.zena';
+import { tokKind, tokStart, tokValAddr, tokValLen, tokNumAddr, tokNumLen } from './tokens.zena';
+import {
+  K_WHITESPACE, K_IDENT, K_FUNCTION, K_DELIM, K_NUMBER, K_DIMENSION, K_COLON, K_COMMA, K_LPAREN, K_RPAREN,
+  K_LBRACKET, K_RBRACKET, K_LBRACE, K_RBRACE, K_BAD_STRING, K_BAD_URL,
+} from './tokenizer.zena';
+import { atomTok, atomTokLower } from './atoms.zena';
+import { declSupported } from './values.zena';
+import { compileSelectorList, selFirst, selNext } from './selectors.zena';
+
+let N_LIST: i32 = 1;
+let N_QUERY: i32 = 2;
+let N_AND: i32 = 3;
+let N_OR: i32 = 4;
+let N_NOT: i32 = 5;
+let N_UNKNOWN: i32 = 6;
+let N_RANGE: i32 = 7;
+let N_BOOL: i32 = 8;
+let N_IDENT: i32 = 9;
+let N_CONTAINER: i32 = 10;
+
+let QF_NOT: i32 = 1;
+let QF_ONLY: i32 = 2;
+let MT_NONE: i32 = 0;
+let MT_ALL: i32 = 1;
+let MT_SCREEN: i32 = 2;
+let MT_PRINT: i32 = 3;
+let MT_OTHER: i32 = 4;
+
+let UK_ENCLOSED: i32 = 0;
+let UK_UNEVALUATED: i32 = 1;
+let CF_UNKNOWN: i32 = 1;
+
+let OP_EQ: i32 = 0;
+let OP_LT: i32 = 1;
+let OP_LE: i32 = 2;
+let OP_GT: i32 = 3;
+let OP_GE: i32 = 4;
+
+let F_WIDTH: i32 = 1;
+let F_HEIGHT: i32 = 2;
+let F_ASPECT: i32 = 3;
+let F_ORIENT: i32 = 4;
+let F_RES: i32 = 5;
+let F_SCHEME: i32 = 6;
+let F_MOTION: i32 = 7;
+let F_INLINE: i32 = 8;
+let F_BLOCK: i32 = 9;
+
+let V_PORTRAIT: i32 = 0;
+let V_LANDSCAPE: i32 = 1;
+let V_LIGHT: i32 = 2;
+let V_DARK: i32 = 3;
+let V_NO_PREF: i32 = 4;
+let V_REDUCE: i32 = 5;
+
+// Keywords, matched ASCII case-insensitively by kwOf; KW_* is a word's index.
+let KW =
+  'all screen print not only and or layer width height aspect-ratio orientation resolution prefers-color-scheme prefers-reduced-motion inline-size block-size portrait landscape light dark no-preference reduce infinite none selector px cm mm q in pt pc em rem dpi dpcm dppx x min- max- initial inherit unset default revert revert-layer important style scroll-state';
+let KW_ALL: i32 = 0;
+let KW_SCREEN: i32 = 1;
+let KW_PRINT: i32 = 2;
+let KW_NOT: i32 = 3;
+let KW_ONLY: i32 = 4;
+let KW_AND: i32 = 5;
+let KW_OR: i32 = 6;
+let KW_LAYER: i32 = 7;
+let KW_WIDTH: i32 = 8;
+let KW_HEIGHT: i32 = 9;
+let KW_ASPECT: i32 = 10;
+let KW_ORIENT: i32 = 11;
+let KW_RES: i32 = 12;
+let KW_SCHEME: i32 = 13;
+let KW_MOTION: i32 = 14;
+let KW_INLINE: i32 = 15;
+let KW_BLOCK: i32 = 16;
+let KW_PORTRAIT: i32 = 17;
+let KW_LANDSCAPE: i32 = 18;
+let KW_LIGHT: i32 = 19;
+let KW_DARK: i32 = 20;
+let KW_NO_PREF: i32 = 21;
+let KW_REDUCE: i32 = 22;
+let KW_INFINITE: i32 = 23;
+let KW_NONE: i32 = 24;
+let KW_SELECTOR: i32 = 25;
+let KW_PX: i32 = 26;
+let KW_CM: i32 = 27;
+let KW_MM: i32 = 28;
+let KW_Q: i32 = 29;
+let KW_IN: i32 = 30;
+let KW_PT: i32 = 31;
+let KW_PC: i32 = 32;
+let KW_EM: i32 = 33;
+let KW_REM: i32 = 34;
+let KW_DPI: i32 = 35;
+let KW_DPCM: i32 = 36;
+let KW_DPPX: i32 = 37;
+let KW_X: i32 = 38;
+let KW_MIN: i32 = 39;
+let KW_MAX: i32 = 40;
+let KW_INITIAL: i32 = 41;
+let KW_REVERT_LAYER: i32 = 46;
+let KW_IMPORTANT: i32 = 47;
+let KW_STYLE: i32 = 48;
+let KW_SCROLL_STATE: i32 = 49;
+
+// Nesting deeper than this is a syntax error, which bounds the recursion of compiling and evaluating.
+let MAX_DEPTH: i32 = 256;
+
+let MODE_MEDIA: i32 = 0;
+let MODE_CONTAINER: i32 = 1;
+
+// ---- Parser state ----
+
+// The cursor and the end of the range being parsed.
+var pos: i32 = 0;
+var lim: i32 = 0;
+var mode: i32 = 0;
+// Set by closeOf when a block isn't an <any-value>.
+var bad: boolean = false;
+var depth: i32 = 0;
+// Set when a container condition compiles an unknown feature or <general-enclosed>.
+var sawUnknown: boolean = false;
+
+// ---- Keywords and tokens ----
+
+// The KW_* of the n bytes at p, ASCII case-insensitively, or -1.
+function kwOf(p: i32, n: i32): i32 {
+  let len = KW.length;
+  var k = 0;
+  var i = 0;
+  while (i < len) {
+    var j = i;
+    while (j < len && KW.getByteAt(j) != 32) j = j + 1;
+    if (j - i == n) {
+      var m = 0;
+      while (m < n) {
+        var c = getU8(p + m);
+        if (c >= 65 && c <= 90) c = c | 32;
+        if (c != KW.getByteAt(i + m)) break;
+        m = m + 1;
+      }
+      if (m == n) return k;
+    }
+    k = k + 1;
+    i = j + 1;
+  }
+  return -1;
+}
+
+// The KW_* of ident or function token i's name, or -1.
+function kwTok(i: i32): i32 {
+  let k = tokKind(i);
+  if (k != K_IDENT && k != K_FUNCTION) return -1;
+  return kwOf(tokValAddr(i), tokValLen(i));
+}
+
+// Token i's character when it is a delim, else -1.
+function delim(i: i32): i32 {
+  if (tokKind(i) != K_DELIM) return -1;
+  return getU8(IN_BASE + tokStart(i));
+}
+
+function isOpen(k: i32): boolean {
+  return k == K_LPAREN || k == K_FUNCTION || k == K_LBRACKET || k == K_LBRACE;
+}
+
+function isClose(k: i32): boolean {
+  return k == K_RPAREN || k == K_RBRACKET || k == K_RBRACE;
+}
+
+function skipWs(): void {
+  while (pos < lim && tokKind(pos) == K_WHITESPACE) pos = pos + 1;
+}
+
+// Trims whitespace from both ends of [pos, lim).
+function trim(): void {
+  skipWs();
+  while (lim > pos && tokKind(lim - 1) == K_WHITESPACE) lim = lim - 1;
+}
+
+// The index of the token closing the block opened at i (a `(`, `[`, `{` or function token), or end when the block
+// runs to the range's end, which closes it as EOF would. Sets bad when the contents aren't an <any-value> (a bad
+// string or url, a closer that matches nothing) or nest deeper than MAX_DEPTH.
+function closeOf(i: i32, end: i32): i32 {
+  let open = tokKind(i);
+  var close = K_RPAREN;
+  if (open == K_LBRACKET) close = K_RBRACKET;
+  if (open == K_LBRACE) close = K_RBRACE;
+  if (depth >= MAX_DEPTH) return closeFlat(i, end);
+  depth = depth + 1;
+  var j = i + 1;
+  while (j < end) {
+    let k = tokKind(j);
+    if (k == close) break;
+    if (isOpen(k)) {
+      j = closeOf(j, end);
+    } else if (isClose(k) || k == K_BAD_STRING || k == K_BAD_URL) {
+      bad = true;
+    }
+    if (j < end) j = j + 1;
+  }
+  depth = depth - 1;
+  return j;
+}
+
+// closeOf past MAX_DEPTH: finds the end by counting openers and closers of any kind, without recursing, and marks the
+// block bad.
+function closeFlat(i: i32, end: i32): i32 {
+  bad = true;
+  var open = 1;
+  var j = i + 1;
+  while (j < end) {
+    let k = tokKind(j);
+    if (isOpen(k)) open = open + 1;
+    if (isClose(k)) {
+      open = open - 1;
+      if (open == 0) return j;
+    }
+    j = j + 1;
+  }
+  return end;
+}
+
+// The end of the comma-separated piece of [a, end) that starts at a: the next top-level comma, or end.
+function pieceEnd(a: i32, end: i32): i32 {
+  var j = a;
+  while (j < end) {
+    let k = tokKind(j);
+    if (k == K_COMMA) return j;
+    if (isOpen(k)) j = closeOf(j, end);
+    if (j < end) j = j + 1;
+  }
+  return end;
+}
+
+// ---- Numbers ----
+
+// Token i's number. A minimal reader, exact for integers and short decimals; engine/values.zena's parseNumber
+// replaces it once it exists.
+function readNumber(i: i32): f64 {
+  let p = tokNumAddr(i);
+  let n = tokNumLen(i);
+  var j = 0;
+  var neg = false;
+  if (n > 0 && getU8(p) == 45) {
+    neg = true;
+    j = 1;
+  } else if (n > 0 && getU8(p) == 43) {
+    j = 1;
+  }
+  var m: f64 = 0.0;
+  var e = 0;
+  while (j < n && getU8(p + j) >= 48 && getU8(p + j) <= 57) {
+    m = m * 10.0 + ((getU8(p + j) - 48) as f64);
+    j = j + 1;
+  }
+  if (j < n && getU8(p + j) == 46) {
+    j = j + 1;
+    while (j < n && getU8(p + j) >= 48 && getU8(p + j) <= 57) {
+      m = m * 10.0 + ((getU8(p + j) - 48) as f64);
+      e = e - 1;
+      j = j + 1;
+    }
+  }
+  if (j < n && (getU8(p + j) | 32) == 101) {
+    j = j + 1;
+    var sign = 1;
+    if (j < n && getU8(p + j) == 45) {
+      sign = -1;
+      j = j + 1;
+    } else if (j < n && getU8(p + j) == 43) {
+      j = j + 1;
+    }
+    var x = 0;
+    while (j < n && getU8(p + j) >= 48 && getU8(p + j) <= 57) {
+      if (x < 100000) x = x * 10 + (getU8(p + j) - 48);
+      j = j + 1;
+    }
+    e = e + sign * x;
+  }
+  var v = m;
+  if (e < 0) v = m / pow10(-e);
+  if (e > 0) v = m * pow10(e);
+  if (neg) v = -v;
+  return v;
+}
+
+function pow10(k: i32): f64 {
+  var r: f64 = 1.0;
+  var i = 0;
+  while (i < k && i < 400) {
+    r = r * 10.0;
+    i = i + 1;
+  }
+  return r;
+}
+
+// ---- Records ----
+
+function rec(off: i32): i32 {
+  return regBase(R_COND) + off;
+}
+
+// Reserves n bytes in R_COND and returns their offset.
+function alloc(n: i32): i32 {
+  let off = regLen(R_COND);
+  regPush(R_COND, n);
+  return off;
+}
+
+function node2(kind: i32, a: i32): i32 {
+  let o = alloc(8);
+  setI32(rec(o), kind);
+  setI32(rec(o) + 4, a);
+  return o;
+}
+
+function cell(node: i32): i32 {
+  let o = alloc(8);
+  setI32(rec(o), node);
+  setI32(rec(o) + 4, -1);
+  return o;
+}
+
+function unknown(why: i32): i32 {
+  if (why == UK_ENCLOSED) sawUnknown = true;
+  return node2(N_UNKNOWN, why);
+}
+
+function query(flags: i32, type: i32, name: i32, cond: i32): i32 {
+  let o = alloc(16);
+  let a = rec(o);
+  setI32(a, N_QUERY);
+  setI32(a + 4, flags | (type << 8));
+  setI32(a + 8, name);
+  setI32(a + 12, cond);
+  return o;
+}
+
+function notAll(): i32 {
+  return query(QF_NOT, MT_ALL, -1, -1);
+}
+
+// ---- Conditions (<media-condition>, <container-query>) ----
+
+// Parses a condition at pos, stopping at lim or at a token that can't continue it; the caller checks where it
+// stopped. allowOr: whether `or` may join operands (not in <media-condition-without-or>). Returns its node, or -1.
+function condition(allowOr: boolean): i32 {
+  skipWs();
+  if (pos < lim && tokKind(pos) == K_IDENT && kwTok(pos) == KW_NOT) {
+    pos = pos + 1;
+    skipWs();
+    let c = inParens();
+    if (c < 0) return -1;
+    skipWs();
+    return node2(N_NOT, c);
+  }
+  let first = inParens();
+  if (first < 0) return -1;
+  skipWs();
+  if (pos >= lim || tokKind(pos) != K_IDENT) return first;
+  let op = kwTok(pos);
+  if (op != KW_AND && (op != KW_OR || !allowOr)) return first;
+  let head = cell(first);
+  var last = head;
+  while (pos < lim && tokKind(pos) == K_IDENT && kwTok(pos) == op) {
+    pos = pos + 1;
+    skipWs();
+    let c = inParens();
+    if (c < 0) return -1;
+    let next = cell(c);
+    setI32(rec(last) + 4, next);
+    last = next;
+    skipWs();
+  }
+  if (op == KW_AND) return node2(N_AND, head);
+  return node2(N_OR, head);
+}
+
+// Parses a <media-in-parens> / <query-in-parens> at pos. Anything in parentheses or a function that is not a
+// condition or a feature this engine knows is <general-enclosed>, which is unknown. Returns -1 when pos holds no
+// block, or the block isn't an <any-value>.
+function inParens(): i32 {
+  if (pos >= lim) return -1;
+  let k = tokKind(pos);
+  if (k != K_LPAREN && k != K_FUNCTION) return -1;
+  bad = false;
+  depth = 0;
+  let close = closeOf(pos, lim);
+  if (bad) return -1;
+  var next = close;
+  if (close < lim) next = close + 1;
+  var node = -1;
+  if (k == K_LPAREN) {
+    let saveLim = lim;
+    pos = pos + 1;
+    lim = close;
+    node = parenContents();
+    lim = saveLim;
+  } else if (mode == MODE_CONTAINER) {
+    let f = kwTok(pos);
+    if (f == KW_STYLE || f == KW_SCROLL_STATE) node = unknown(UK_UNEVALUATED);
+  }
+  if (node < 0) node = unknown(UK_ENCLOSED);
+  pos = next;
+  return node;
+}
+
+// The contents of a parenthesized block, [pos, lim): a nested condition or a feature, else -1 (<general-enclosed>).
+function parenContents(): i32 {
+  trim();
+  if (pos >= lim) return -1;
+  let k = tokKind(pos);
+  if (k == K_LPAREN || k == K_FUNCTION || (k == K_IDENT && kwTok(pos) == KW_NOT)) {
+    let c = condition(true);
+    if (c >= 0 && pos == lim) return c;
+    return -1;
+  }
+  return feature();
+}
+
+// ---- Features ----
+
+// The value readValue read: VK_* and its number(s) or keyword.
+let VK_NUM: i32 = 0;
+let VK_LEN: i32 = 1;
+let VK_RES: i32 = 2;
+let VK_RATIO: i32 = 3;
+let VK_IDENT: i32 = 4;
+let VK_OTHER: i32 = 5;
+var vKind: i32 = 0;
+var vNum: f64 = 0.0;
+var vDen: f64 = 1.0;
+var vKw: i32 = -1;
+
+// Reads an <mf-value> at pos: a number, a dimension, an ident or a <ratio>. A function (calc(), say) or a unit this
+// engine doesn't resolve reads as VK_OTHER, which no feature accepts. False when pos holds no value.
+function readValue(): boolean {
+  if (pos >= lim) return false;
+  let k = tokKind(pos);
+  vDen = 1.0;
+  vKw = -1;
+  if (k == K_NUMBER) {
+    vNum = readNumber(pos);
+    vKind = VK_NUM;
+    pos = pos + 1;
+    var j = pos;
+    while (j < lim && tokKind(j) == K_WHITESPACE) j = j + 1;
+    if (j < lim && delim(j) == 47) {
+      j = j + 1;
+      while (j < lim && tokKind(j) == K_WHITESPACE) j = j + 1;
+      if (j >= lim || tokKind(j) != K_NUMBER) return false;
+      vDen = readNumber(j);
+      vKind = VK_RATIO;
+      pos = j + 1;
+    }
+    return true;
+  }
+  if (k == K_DIMENSION) {
+    let v = readNumber(pos);
+    let u = kwOf(tokValAddr(pos), tokValLen(pos));
+    pos = pos + 1;
+    vKind = VK_LEN;
+    vNum = v;
+    if (u == KW_PX) return true;
+    if (u == KW_EM || u == KW_REM) {
+      vNum = v * 16.0;
+    } else if (u == KW_CM) {
+      vNum = (v * 96.0) / 2.54;
+    } else if (u == KW_MM) {
+      vNum = (v * 96.0) / 25.4;
+    } else if (u == KW_Q) {
+      vNum = (v * 96.0) / 101.6;
+    } else if (u == KW_IN) {
+      vNum = v * 96.0;
+    } else if (u == KW_PT) {
+      vNum = (v * 4.0) / 3.0;
+    } else if (u == KW_PC) {
+      vNum = v * 16.0;
+    } else {
+      vKind = VK_RES;
+      if (u == KW_DPI) {
+        vNum = v / 96.0;
+      } else if (u == KW_DPCM) {
+        vNum = (v * 2.54) / 96.0;
+      } else if (u != KW_DPPX && u != KW_X) {
+        vKind = VK_OTHER;
+      }
+    }
+    return true;
+  }
+  if (k == K_IDENT) {
+    vKind = VK_IDENT;
+    vKw = kwTok(pos);
+    pos = pos + 1;
+    return true;
+  }
+  if (k == K_FUNCTION) {
+    vKind = VK_OTHER;
+    // inParens checked the block, so the function closes inside it.
+    pos = closeOf(pos, lim) + 1;
+    return true;
+  }
+  vKind = VK_OTHER;
+  if (k == K_LPAREN || k == K_LBRACKET || k == K_LBRACE) return false;
+  pos = pos + 1;
+  return k != K_COLON && k != K_DELIM;
+}
+
+// Reads an <mf-comparison> at pos: `<`, `<=`, `>`, `>=` or `=`, with nothing between `<` or `>` and its `=`.
+function readOp(): i32 {
+  if (pos >= lim) return -1;
+  let c = delim(pos);
+  if (c != 60 && c != 62 && c != 61) return -1;
+  pos = pos + 1;
+  if (c == 61) return OP_EQ;
+  var eq = false;
+  if (pos < lim && delim(pos) == 61) {
+    eq = true;
+    pos = pos + 1;
+  }
+  if (c == 60) {
+    if (eq) return OP_LE;
+    return OP_LT;
+  }
+  if (eq) return OP_GE;
+  return OP_GT;
+}
+
+function flip(op: i32): i32 {
+  if (op == OP_LT) return OP_GT;
+  if (op == OP_LE) return OP_GE;
+  if (op == OP_GT) return OP_LT;
+  if (op == OP_GE) return OP_LE;
+  return op;
+}
+
+// The F_* that keyword kw names in the current mode, or -1.
+function featureOf(kw: i32): i32 {
+  if (kw == KW_WIDTH) return F_WIDTH;
+  if (kw == KW_HEIGHT) return F_HEIGHT;
+  if (kw == KW_ASPECT) return F_ASPECT;
+  if (kw == KW_ORIENT) return F_ORIENT;
+  if (mode == MODE_CONTAINER) {
+    if (kw == KW_INLINE) return F_INLINE;
+    if (kw == KW_BLOCK) return F_BLOCK;
+    return -1;
+  }
+  if (kw == KW_RES) return F_RES;
+  if (kw == KW_SCHEME) return F_SCHEME;
+  if (kw == KW_MOTION) return F_MOTION;
+  return -1;
+}
+
+function isRange(f: i32): boolean {
+  return f != F_ORIENT && f != F_SCHEME && f != F_MOTION;
+}
+
+// Name token i's feature and min-/max- prefix (KW_MIN, KW_MAX or -1).
+var fPrefix: i32 = -1;
+
+function featureName(i: i32): i32 {
+  fPrefix = -1;
+  let p = tokValAddr(i);
+  let n = tokValLen(i);
+  if (n > 4) {
+    let pre = kwOf(p, 4);
+    if (pre == KW_MIN || pre == KW_MAX) {
+      fPrefix = pre;
+      return featureOf(kwOf(p + 4, n - 4));
+    }
+  }
+  return featureOf(kwOf(p, n));
+}
+
+// Whether feature f accepts the value readValue read, normalizing it into vNum / vDen.
+function accepts(f: i32): boolean {
+  if (f == F_WIDTH || f == F_HEIGHT || f == F_INLINE || f == F_BLOCK) {
+    if (vKind == VK_NUM && vNum == 0.0) return true;
+    return vKind == VK_LEN;
+  }
+  if (f == F_ASPECT) {
+    if (vKind == VK_NUM) return vNum >= 0.0;
+    if (vKind != VK_RATIO || vNum < 0.0 || vDen < 0.0) return false;
+    // 0/0 compares as 1/0, infinitely wide, as browsers and WPT's aspect-ratio tests have it.
+    if (vNum == 0.0 && vDen == 0.0) vNum = 1.0;
+    return true;
+  }
+  if (f == F_RES) {
+    if (vKind == VK_IDENT && vKw == KW_INFINITE) {
+      vNum = 1.0 / 0.0;
+      return true;
+    }
+    return vKind == VK_RES && vNum >= 0.0;
+  }
+  if (vKind != VK_IDENT) return false;
+  if (f == F_ORIENT) return vKw == KW_PORTRAIT || vKw == KW_LANDSCAPE;
+  if (f == F_SCHEME) return vKw == KW_LIGHT || vKw == KW_DARK;
+  return vKw == KW_NO_PREF || vKw == KW_REDUCE;
+}
+
+function identValue(kw: i32): i32 {
+  if (kw == KW_PORTRAIT) return V_PORTRAIT;
+  if (kw == KW_LANDSCAPE) return V_LANDSCAPE;
+  if (kw == KW_LIGHT) return V_LIGHT;
+  if (kw == KW_DARK) return V_DARK;
+  if (kw == KW_NO_PREF) return V_NO_PREF;
+  return V_REDUCE;
+}
+
+function range(f: i32, op: i32, v: f64, d: f64, op2: i32, v2: f64, d2: f64): i32 {
+  let o = alloc(48);
+  let a = rec(o);
+  setI32(a, N_RANGE);
+  setI32(a + 4, f);
+  setI32(a + 8, op);
+  setI32(a + 12, op2);
+  setF64(a + 16, v);
+  setF64(a + 24, d);
+  setF64(a + 32, v2);
+  setF64(a + 40, d2);
+  return o;
+}
+
+// Parses a <media-feature> / <size-feature> filling [pos, lim). Returns its node, or -1 when it isn't one this engine
+// knows (an unknown name, a value the feature doesn't take, or no feature syntax), which the caller makes unknown.
+function feature(): i32 {
+  let t0 = pos;
+  if (tokKind(pos) == K_IDENT) {
+    let f = featureName(t0);
+    pos = pos + 1;
+    skipWs();
+    if (pos == lim) {
+      if (f < 0 || fPrefix >= 0) return -1;
+      return node2(N_BOOL, f);
+    }
+    if (tokKind(pos) == K_COLON) {
+      pos = pos + 1;
+      skipWs();
+      if (!readValue()) return -1;
+      skipWs();
+      if (pos != lim || f < 0 || !accepts(f)) return -1;
+      if (fPrefix >= 0) {
+        if (!isRange(f)) return -1;
+        var op = OP_LE;
+        if (fPrefix == KW_MIN) op = OP_GE;
+        return range(f, op, vNum, vDen, -1, 0.0, 1.0);
+      }
+      if (!isRange(f)) {
+        let o = alloc(12);
+        setI32(rec(o), N_IDENT);
+        setI32(rec(o) + 4, f);
+        setI32(rec(o) + 8, identValue(vKw));
+        return o;
+      }
+      return range(f, OP_EQ, vNum, vDen, -1, 0.0, 1.0);
+    }
+    let op1 = readOp();
+    if (op1 < 0) return -1;
+    skipWs();
+    if (!readValue()) return -1;
+    skipWs();
+    if (pos != lim || f < 0 || fPrefix >= 0 || !isRange(f) || !accepts(f)) return -1;
+    return range(f, op1, vNum, vDen, -1, 0.0, 1.0);
+  }
+  // The value-first forms: `v op name` and `v op name op v`.
+  if (!readValue()) return -1;
+  let k1 = vKind;
+  let n1 = vNum;
+  let d1 = vDen;
+  let w1 = vKw;
+  skipWs();
+  let op1 = readOp();
+  if (op1 < 0) return -1;
+  skipWs();
+  if (pos >= lim || tokKind(pos) != K_IDENT) return -1;
+  let f = featureName(pos);
+  pos = pos + 1;
+  skipWs();
+  if (f < 0 || fPrefix >= 0 || !isRange(f)) return -1;
+  vKind = k1;
+  vNum = n1;
+  vDen = d1;
+  vKw = w1;
+  if (!accepts(f)) return -1;
+  let a = vNum;
+  let b = vDen;
+  if (pos == lim) return range(f, flip(op1), a, b, -1, 0.0, 1.0);
+  let op2 = readOp();
+  if (op2 < 0) return -1;
+  // Both comparisons point the same way, and neither is `=`.
+  let lt = (op1 == OP_LT || op1 == OP_LE) && (op2 == OP_LT || op2 == OP_LE);
+  let gt = (op1 == OP_GT || op1 == OP_GE) && (op2 == OP_GT || op2 == OP_GE);
+  if (!lt && !gt) return -1;
+  skipWs();
+  if (!readValue()) return -1;
+  skipWs();
+  if (pos != lim || !accepts(f)) return -1;
+  return range(f, flip(op1), a, b, op2, vNum, vDen);
+}
+
+// ---- Media queries ----
 
 // Compiles tokens [first, end) as a <media-query-list> and returns its record. Never -1: an invalid query becomes
 // `not all`, as the spec requires.
 export function compileMediaQueryList(first: i32, end: i32): i32 {
-  return 0;
+  mode = MODE_MEDIA;
+  pos = first;
+  lim = end;
+  trim();
+  var head = -1;
+  var last = -1;
+  if (pos < lim) {
+    let stop = lim;
+    var a = pos;
+    while (true) {
+      let b = pieceEnd(a, stop);
+      let c = cell(compileQuery(a, b));
+      if (last < 0) {
+        head = c;
+      } else {
+        setI32(rec(last) + 4, c);
+      }
+      last = c;
+      if (b >= stop) break;
+      a = b + 1;
+    }
+  }
+  return node2(N_LIST, head);
+}
+
+function mediaType(kw: i32): i32 {
+  if (kw == KW_ALL) return MT_ALL;
+  if (kw == KW_SCREEN) return MT_SCREEN;
+  if (kw == KW_PRINT) return MT_PRINT;
+  return MT_OTHER;
+}
+
+// Compiles tokens [a, b) as one <media-query>.
+function compileQuery(a: i32, b: i32): i32 {
+  pos = a;
+  lim = b;
+  trim();
+  if (pos == lim) return notAll();
+  if (tokKind(pos) == K_IDENT) {
+    let kw = kwTok(pos);
+    var t = pos;
+    var flags = 0;
+    if (kw == KW_NOT || kw == KW_ONLY) {
+      var j = pos + 1;
+      while (j < lim && tokKind(j) == K_WHITESPACE) j = j + 1;
+      if (j < lim && tokKind(j) == K_IDENT) {
+        flags = QF_ONLY;
+        if (kw == KW_NOT) flags = QF_NOT;
+        t = j;
+      } else if (kw == KW_ONLY) {
+        return notAll();
+      } else {
+        // `not (...)`: a <media-condition>.
+        t = -1;
+      }
+    }
+    if (t >= 0) {
+      let tk = kwTok(t);
+      if (tk == KW_NOT || tk == KW_ONLY || tk == KW_AND || tk == KW_OR || tk == KW_LAYER) return notAll();
+      let type = mediaType(tk);
+      var name = -1;
+      if (type == MT_OTHER) name = atomTokLower(t);
+      pos = t + 1;
+      skipWs();
+      var cond = -1;
+      if (pos < lim) {
+        if (tokKind(pos) != K_IDENT || kwTok(pos) != KW_AND) return notAll();
+        pos = pos + 1;
+        cond = condition(false);
+        if (cond < 0 || pos != lim) return notAll();
+      }
+      return query(flags, type, name, cond);
+    }
+  }
+  let c = condition(true);
+  if (c < 0 || pos != lim) return notAll();
+  return query(0, MT_NONE, -1, c);
+}
+
+// ---- Evaluation ----
+
+// The environment evaluation reads: the viewport (media) or the container (container queries).
+var evW: f64 = 0.0;
+var evH: f64 = 0.0;
+var evDppx: f64 = 0.0;
+var evScheme: i32 = 0;
+var evMotion: i32 = 0;
+var evMedia: i32 = 0;
+
+function and3(a: i32, b: i32): i32 {
+  if (a == K3_FALSE || b == K3_FALSE) return K3_FALSE;
+  if (a == K3_TRUE && b == K3_TRUE) return K3_TRUE;
+  return K3_UNKNOWN;
+}
+
+function or3(a: i32, b: i32): i32 {
+  if (a == K3_TRUE || b == K3_TRUE) return K3_TRUE;
+  if (a == K3_FALSE && b == K3_FALSE) return K3_FALSE;
+  return K3_UNKNOWN;
+}
+
+function not3(a: i32): i32 {
+  if (a == K3_TRUE) return K3_FALSE;
+  if (a == K3_FALSE) return K3_TRUE;
+  return K3_UNKNOWN;
+}
+
+function k3(b: boolean): i32 {
+  if (b) return K3_TRUE;
+  return K3_FALSE;
+}
+
+function nan(x: f64): boolean {
+  return x != x;
+}
+
+// Feature f's value as the ratio fNum / fDen (fDen 1 except for aspect-ratio). False when the environment doesn't
+// know it.
+var fNum: f64 = 0.0;
+var fDen: f64 = 1.0;
+
+function featureValue(f: i32): boolean {
+  fDen = 1.0;
+  if (f == F_WIDTH || f == F_INLINE) {
+    fNum = evW;
+  } else if (f == F_HEIGHT || f == F_BLOCK) {
+    fNum = evH;
+  } else if (f == F_ASPECT) {
+    fNum = evW;
+    fDen = evH;
+  } else {
+    fNum = evDppx;
+  }
+  return !nan(fNum) && !nan(fDen);
+}
+
+// Compares fNum / fDen with v / d by cross-multiplying, so ratios compare exactly. Every denominator is >= 0.
+function compare(op: i32, v: f64, d: f64): boolean {
+  let a = fNum * d;
+  let b = v * fDen;
+  if (op == OP_EQ) return a == b;
+  if (op == OP_LT) return a < b;
+  if (op == OP_LE) return a <= b;
+  if (op == OP_GT) return a > b;
+  return a >= b;
+}
+
+function evalNode(n: i32): i32 {
+  let a = rec(n);
+  let kind = getI32(a);
+  if (kind == N_AND || kind == N_OR) {
+    var r = K3_TRUE;
+    if (kind == N_OR) r = K3_FALSE;
+    var c = getI32(a + 4);
+    while (c >= 0) {
+      let v = evalNode(getI32(rec(c)));
+      if (kind == N_AND) {
+        r = and3(r, v);
+        if (r == K3_FALSE) return r;
+      } else {
+        r = or3(r, v);
+        if (r == K3_TRUE) return r;
+      }
+      c = getI32(rec(c) + 4);
+    }
+    return r;
+  }
+  if (kind == N_NOT) return not3(evalNode(getI32(a + 4)));
+  if (kind == N_RANGE) {
+    let f = getI32(a + 4);
+    if (!featureValue(f)) return K3_UNKNOWN;
+    var ok = compare(getI32(a + 8), getF64(a + 16), getF64(a + 24));
+    let op2 = getI32(a + 12);
+    if (op2 >= 0) ok = ok && compare(op2, getF64(a + 32), getF64(a + 40));
+    return k3(ok);
+  }
+  if (kind == N_BOOL) {
+    let f = getI32(a + 4);
+    if (f == F_SCHEME) return K3_TRUE;
+    if (f == F_MOTION) return evalIdent(f, V_REDUCE);
+    if (!featureValue(f)) return K3_UNKNOWN;
+    // orientation is never 0 or none.
+    if (f == F_ORIENT) return K3_TRUE;
+    return k3(fNum != 0.0);
+  }
+  if (kind == N_IDENT) return evalIdent(getI32(a + 4), getI32(a + 8));
+  return K3_UNKNOWN;
+}
+
+function evalIdent(f: i32, v: i32): i32 {
+  if (f == F_ORIENT) {
+    if (nan(evW) || nan(evH)) return K3_UNKNOWN;
+    return k3((v == V_PORTRAIT) == (evH >= evW));
+  }
+  if (f == F_SCHEME) {
+    if (evScheme != 0 && evScheme != 1) return K3_UNKNOWN;
+    return k3((v == V_DARK) == (evScheme == 1));
+  }
+  if (evMotion != 0 && evMotion != 1) return K3_UNKNOWN;
+  return k3((v == V_REDUCE) == (evMotion == 1));
+}
+
+function evalQuery(q: i32): i32 {
+  let a = rec(q);
+  let flags = getI32(a + 4);
+  let type = flags >> 8;
+  var r = K3_TRUE;
+  if (type == MT_SCREEN) r = k3(evMedia == 0);
+  if (type == MT_PRINT) r = k3(evMedia == 1);
+  if (type == MT_OTHER) r = K3_FALSE;
+  let cond = getI32(a + 12);
+  if (cond >= 0 && r != K3_FALSE) r = and3(r, evalNode(cond));
+  if ((flags & QF_NOT) != 0) r = not3(r);
+  return r;
 }
 
 // Evaluates media query list m against the environment record at ENV (layout.zena's ENV_*). An empty list is true.
+// The result is Kleene: a query that is unknown matches nothing, as the spec's "replace it with not all" requires,
+// so callers treat anything but K3_TRUE as no match.
 export function evalMedia(m: i32): i32 {
-  return K3_FALSE;
+  evW = getF64(ENV + ENV_WIDTH);
+  evH = getF64(ENV + ENV_HEIGHT);
+  evDppx = getF64(ENV + ENV_DPPX);
+  evScheme = getI32(ENV + ENV_SCHEME);
+  evMotion = getI32(ENV + ENV_REDUCED_MOTION);
+  evMedia = getI32(ENV + ENV_MEDIA);
+  var c = getI32(rec(m) + 4);
+  if (c < 0) return K3_TRUE;
+  var r = K3_FALSE;
+  while (c >= 0) {
+    r = or3(r, evalQuery(getI32(rec(c))));
+    if (r == K3_TRUE) return r;
+    c = getI32(rec(c) + 4);
+  }
+  return r;
 }
 
-// Compiles tokens [first, end) as an @container prelude (an optional name, then a <container-condition>) and returns
-// its record, or -1 when invalid.
+// ---- Container queries ----
+
+// Compiles tokens [first, end) as an @container prelude, a <container-query-list>: each <container-condition> is an
+// optional name, then an optional <container-query>, at least one of the two. Returns the first condition's record
+// (containerNext walks the rest), or -1 when invalid.
 export function compileContainer(first: i32, end: i32): i32 {
-  return -1;
+  mode = MODE_CONTAINER;
+  var head = -1;
+  var last = -1;
+  var a = first;
+  while (true) {
+    let b = pieceEnd(a, end);
+    let c = compileContainerCondition(a, b);
+    if (c < 0) return -1;
+    if (last < 0) {
+      head = c;
+    } else {
+      setI32(rec(last) + 12, c);
+    }
+    last = c;
+    if (b >= end) break;
+    a = b + 1;
+  }
+  return head;
 }
 
-// Container record c's name as an atom, or -1 when it names none.
+function compileContainerCondition(a: i32, b: i32): i32 {
+  pos = a;
+  lim = b;
+  trim();
+  if (pos == lim) return -1;
+  sawUnknown = false;
+  var name = -1;
+  if (tokKind(pos) == K_IDENT) {
+    let kw = kwTok(pos);
+    if (kw != KW_NOT) {
+      // <custom-ident>, minus none, and, or and the CSS-wide keywords.
+      if (kw == KW_AND || kw == KW_OR || kw == KW_NONE) return -1;
+      if (kw >= KW_INITIAL && kw <= KW_REVERT_LAYER) return -1;
+      name = atomTok(pos);
+      pos = pos + 1;
+      skipWs();
+    }
+  }
+  var cond = -1;
+  if (pos < lim) {
+    cond = condition(true);
+    if (cond < 0 || pos != lim) return -1;
+  }
+  let o = alloc(20);
+  let r = rec(o);
+  setI32(r, N_CONTAINER);
+  setI32(r + 4, name);
+  setI32(r + 8, cond);
+  setI32(r + 12, -1);
+  var flags = 0;
+  if (sawUnknown) flags = CF_UNKNOWN;
+  setI32(r + 16, flags);
+  return o;
+}
+
+// Container condition c's name as an atom, or -1 when it names none.
 export function containerName(c: i32): i32 {
-  return -1;
+  return getI32(rec(c) + 4);
 }
 
-// Evaluates container record c's size features against a container of the given size in CSS px (NaN: unknown).
-export function evalContainer(c: i32, width: f64, height: f64): i32 {
-  return K3_FALSE;
+// The condition after c in its <container-query-list>, or -1.
+export function containerNext(c: i32): i32 {
+  return getI32(rec(c) + 12);
 }
+
+// Evaluates container condition c's size features against a container of the given size in CSS px (NaN: unknown),
+// inline-size as width and block-size as height (horizontal writing mode). A condition with only a name is true; one
+// holding an unknown feature or <general-enclosed> selects no container, so it is unknown.
+export function evalContainer(c: i32, width: f64, height: f64): i32 {
+  let a = rec(c);
+  if ((getI32(a + 16) & CF_UNKNOWN) != 0) return K3_UNKNOWN;
+  let cond = getI32(a + 8);
+  if (cond < 0) return K3_TRUE;
+  evW = width;
+  evH = height;
+  evDppx = 0.0 / 0.0;
+  return evalNode(cond);
+}
+
+// ---- @supports ----
 
 // Evaluates tokens [first, end) as a <supports-condition> at compile time. Declaration tests go through
-// engine/values.zena's declSupported.
+// engine/values.zena's declSupported and selector() through engine/selectors.zena's compileSelectorList;
+// <general-enclosed> is false. A prelude that isn't a <supports-condition> makes the rule invalid: K3_UNKNOWN.
 export function evalSupports(first: i32, end: i32): i32 {
-  return K3_FALSE;
+  pos = first;
+  lim = end;
+  trim();
+  if (pos == lim) return K3_UNKNOWN;
+  let r = supCondition();
+  if (r < 0 || pos != lim) return K3_UNKNOWN;
+  return r;
+}
+
+// Like condition, but evaluating as it goes. Returns K3_TRUE / K3_FALSE, or -1 on a syntax error.
+function supCondition(): i32 {
+  skipWs();
+  if (pos < lim && tokKind(pos) == K_IDENT && kwTok(pos) == KW_NOT) {
+    pos = pos + 1;
+    skipWs();
+    let r = supInParens();
+    if (r < 0) return -1;
+    skipWs();
+    return not3(r);
+  }
+  var r = supInParens();
+  if (r < 0) return -1;
+  skipWs();
+  if (pos >= lim || tokKind(pos) != K_IDENT) return r;
+  let op = kwTok(pos);
+  if (op != KW_AND && op != KW_OR) return r;
+  while (pos < lim && tokKind(pos) == K_IDENT && kwTok(pos) == op) {
+    pos = pos + 1;
+    skipWs();
+    let s = supInParens();
+    if (s < 0) return -1;
+    if (op == KW_AND) {
+      r = and3(r, s);
+    } else {
+      r = or3(r, s);
+    }
+    skipWs();
+  }
+  return r;
+}
+
+function supInParens(): i32 {
+  if (pos >= lim) return -1;
+  let k = tokKind(pos);
+  if (k != K_LPAREN && k != K_FUNCTION) return -1;
+  bad = false;
+  depth = 0;
+  let close = closeOf(pos, lim);
+  if (bad) return -1;
+  var next = close;
+  if (close < lim) next = close + 1;
+  let fn = kwTok(pos);
+  let saveLim = lim;
+  pos = pos + 1;
+  lim = close;
+  var r = K3_FALSE;
+  if (k == K_LPAREN) {
+    r = supContents();
+  } else if (fn == KW_SELECTOR) {
+    r = supSelector();
+  }
+  lim = saveLim;
+  pos = next;
+  return r;
+}
+
+// A parenthesized block's contents: a nested condition or a declaration, else <general-enclosed> (false).
+function supContents(): i32 {
+  trim();
+  if (pos >= lim) return K3_FALSE;
+  let k = tokKind(pos);
+  if (k == K_LPAREN || k == K_FUNCTION || (k == K_IDENT && kwTok(pos) == KW_NOT)) {
+    let r = supCondition();
+    if (r >= 0 && pos == lim) return r;
+    return K3_FALSE;
+  }
+  if (k != K_IDENT) return K3_FALSE;
+  let name = pos;
+  pos = pos + 1;
+  skipWs();
+  if (pos >= lim || tokKind(pos) != K_COLON) return K3_FALSE;
+  pos = pos + 1;
+  skipWs();
+  // The value, without a trailing `!important`.
+  var end = lim;
+  if (end > pos && kwTok(end - 1) == KW_IMPORTANT && tokKind(end - 1) == K_IDENT) {
+    var j = end - 2;
+    while (j >= pos && tokKind(j) == K_WHITESPACE) j = j - 1;
+    if (j >= pos && delim(j) == 33) {
+      end = j;
+      while (end > pos && tokKind(end - 1) == K_WHITESPACE) end = end - 1;
+    }
+  }
+  return k3(declSupported(name, pos, end));
+}
+
+// selector(<complex-selector>): true when the contents compile as a selector list of exactly one selector.
+function supSelector(): i32 {
+  trim();
+  if (pos >= lim) return K3_FALSE;
+  let list = compileSelectorList(pos, lim);
+  if (list < 0) return K3_FALSE;
+  return k3(selNext(selFirst(list)) < 0);
 }

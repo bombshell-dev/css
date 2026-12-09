@@ -66,6 +66,7 @@ export let ENV_HEIGHT: i32 = 8; // f64, viewport height in CSS px
 export let ENV_DPPX: i32 = 16; // f64, resolution in dots per CSS px
 export let ENV_SCHEME: i32 = 24; // i32, 0 light, 1 dark
 export let ENV_REDUCED_MOTION: i32 = 28; // i32, 0 no-preference, 1 reduce
+export let ENV_MEDIA: i32 = 32; // i32, the media type: 0 screen, 1 print, anything else another medium
 
 // Kleene results of condition evaluation.
 export let K3_FALSE: i32 = 0;

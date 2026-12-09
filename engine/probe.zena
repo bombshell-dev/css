@@ -4,13 +4,16 @@
 import { inbuf as inbufImpl, inputFits } from './input.zena';
 import { fillTokens, tokCount } from './tokens.zena';
 import { regBase, regLen, statusOf, ST_INPUT } from './region.zena';
-import { ENV, IN_BASE } from './layout.zena';
+import { getF64 } from './mem.zena';
+import { ENV, IN_BASE, ENV_WIDTH, ENV_HEIGHT } from './layout.zena';
 import {
   atom as atomImpl, atomLower as atomLowerImpl, atomTokLower, atomAddr as atomAddrImpl, atomLen as atomLenImpl,
 } from './atoms.zena';
 import { parseStylesheet } from './parser.zena';
 import { compileSelectorList, selFirst, specificity } from './selectors.zena';
-import { compileMediaQueryList, evalMedia } from './conditions.zena';
+import {
+  compileMediaQueryList, evalMedia, compileContainer, containerName, containerNext, evalContainer, evalSupports,
+} from './conditions.zena';
 import { propertyId, compileValue } from './values.zena';
 
 // ---- Shared ----
@@ -101,6 +104,56 @@ export function probeMedia(len: i32): i32 {
   return try {
     fillTokens(len);
     evalMedia(compileMediaQueryList(0, tokCount() - 1))
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// Tokenizes the input and compiles it as a <media-query-list>. Returns the list's record in R_COND.
+export function probeMediaList(len: i32): i32 {
+  if (!inputFits(len)) return -ST_INPUT;
+  return try {
+    fillTokens(len);
+    compileMediaQueryList(0, tokCount() - 1)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function probeEvalMedia(m: i32): i32 {
+  return evalMedia(m);
+}
+
+// Tokenizes the input and compiles it as an @container prelude. Returns the first condition's record or -1.
+export function probeContainer(len: i32): i32 {
+  if (!inputFits(len)) return -ST_INPUT;
+  return try {
+    fillTokens(len);
+    compileContainer(0, tokCount() - 1)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function probeContainerName(c: i32): i32 {
+  return containerName(c);
+}
+
+export function probeContainerNext(c: i32): i32 {
+  return containerNext(c);
+}
+
+// Evaluates container condition c against a container the size of the viewport in the record at env().
+export function probeEvalContainer(c: i32): i32 {
+  return evalContainer(c, getF64(ENV + ENV_WIDTH), getF64(ENV + ENV_HEIGHT));
+}
+
+// Tokenizes the input and evaluates it as a <supports-condition>.
+export function probeSupports(len: i32): i32 {
+  if (!inputFits(len)) return -ST_INPUT;
+  return try {
+    fillTokens(len);
+    evalSupports(0, tokCount() - 1)
   } catch (e) {
     -statusOf(e)
   };
