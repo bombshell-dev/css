@@ -13,6 +13,7 @@ import type { RawItem, Token } from './syntax.ts';
 import { expandShorthand, longhandsOf } from './shorthands.ts';
 import { hasInvalidPath } from './shapes.ts';
 import { canonicalValue, legacyPerspective } from './transforms.ts';
+import { withExactColors } from './color.ts';
 import { decodeValue, serializeValue } from './values.ts';
 
 let shared: Engine | undefined;
@@ -33,6 +34,8 @@ export interface Decl {
 	value: string;
 	important: boolean;
 	pending?: string;
+	/** The value as text the engine compiles back without losing precision, when `value` rounds a nested color. */
+	source?: string;
 }
 
 /** A sheet's @namespace rule: the prefix ('' for the default namespace) and the namespace. */
@@ -117,7 +120,14 @@ export function compileDecl(rawName: string, value: string, important: boolean):
 	if (rec < 0) return null;
 	const decoded = decodeValue(e, rec);
 	if (PATH_PROPERTIES.has(name) && hasInvalidPath(decoded)) return null;
-	return [{ name, value: serializeValue(canonicalValue(name, decoded)), important }];
+	const canonical = canonicalValue(name, decoded);
+	const text = serializeValue(canonical);
+	const source = withExactColors(() => serializeValue(canonical));
+	return [
+		source === text
+			? { name, value: text, important }
+			: { name, value: text, important, source },
+	];
 }
 
 /**
