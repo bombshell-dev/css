@@ -3,9 +3,9 @@
 // returns a negative status (engine/region.zena's ST_*) on failure.
 import { inbuf as inbufImpl, inputFits } from './input.zena';
 import { fillTokens, tokCount } from './tokens.zena';
-import { regBase, regLen, statusOf, ST_INPUT } from './region.zena';
+import { regBase, regLen, regClear, statusOf, ST_INPUT } from './region.zena';
 import { getF64 } from './mem.zena';
-import { ENV, IN_BASE, ENV_WIDTH, ENV_HEIGHT } from './layout.zena';
+import { ENV, IN_BASE, ENV_WIDTH, ENV_HEIGHT, R_TOK, R_RULE } from './layout.zena';
 import { loadChartable } from './chartable.zena';
 import { loadValueTables } from './values-data.zena';
 import {
@@ -21,6 +21,7 @@ import {
 import {
   propertyId, compileValue, parseNumber, declSupported, initialValue, propCount, propInherited, propName,
 } from './values.zena';
+import { flatten } from './flatten.zena';
 
 // ---- Shared ----
 
@@ -259,4 +260,25 @@ export function probeInitial(p: i32): i32 {
   } catch (e) {
     -statusOf(e)
   };
+}
+
+// ---- Slice F: nesting expansion ----
+
+// Tokenizes, parses and flattens the input. Returns the rule count; the rules are in region R_FLAT.
+export function probeFlatten(len: i32): i32 {
+  if (!inputFits(len)) return -ST_INPUT;
+  return try {
+    fillTokens(len);
+    parseStylesheet();
+    flatten()
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// Empties the scratch regions (tokens and parsed nodes), which flat rules must not need.
+export function probeClearScratch(): i32 {
+  regClear(R_TOK);
+  regClear(R_RULE);
+  return 0;
 }

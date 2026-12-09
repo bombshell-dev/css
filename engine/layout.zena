@@ -31,7 +31,8 @@ export let R_AIDX: i32 = 4; // persistent: the atom hash index
 export let R_SEL: i32 = 5; // compiled: selectors (engine/selectors.zena)
 export let R_COND: i32 = 6; // compiled: conditions (engine/conditions.zena)
 export let R_VAL: i32 = 7; // compiled: values (engine/values.zena)
-export let R_LAST: i32 = 7;
+export let R_FLAT: i32 = 8; // compiled: flat style rules (engine/flatten.zena)
+export let R_LAST: i32 = 8;
 
 // A token record in R_TOK, 24 bytes: kind | flags << 8, then byte offsets from IN_BASE. A value at or past the input's
 // length lives in the arena. engine/tokenizer.zena's K_* and F_* name the kinds and flags.

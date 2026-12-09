@@ -183,7 +183,7 @@ const IDENTS = ['portrait', 'landscape', 'light', 'dark', 'no-preference', 'redu
 const TYPES = ['', 'all', 'screen', 'print'];
 
 /** Decodes condition records to text in the media query syntax, normalized the way the engine stores them. */
-class Decoder {
+export class Decoder {
 	private readonly x: CondProbe;
 	private readonly w: Int32Array;
 	private readonly f: DataView;
