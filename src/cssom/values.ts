@@ -6,6 +6,10 @@ import { decodeColorRecord, serializeColorRecord } from './color.ts';
 import type { Engine } from './engine.ts';
 import { R_CREC, R_VAL } from './engine.ts';
 import { serializeIdent, serializeNumber, serializeString, serializeUrl } from './serialize.ts';
+import type { PreludePart } from './image.ts';
+import { GRADIENT, gradientText } from './image.ts';
+
+export { GRADIENT as GRADIENT_NAME } from './image.ts';
 
 export type { ColorValue } from './color.ts';
 export { serializeColor } from './color.ts';
@@ -29,7 +33,8 @@ export type Value =
 	| { kind: 'wide'; name: string }
 	| { kind: 'string' | 'url' | 'unparsed'; text: string }
 	| ColorRecordValue
-	| { kind: 'list'; sep: ' ' | ','; items: Value[] }
+	/** flags: LIST_POSITION and LIST_PRELUDE (engine/values-image.zena); 0 is left out. */
+	| { kind: 'list'; sep: ' ' | ','; items: Value[]; flags?: number }
 	| { kind: 'func'; name: string; form: number; args: Value[] }
 	| { kind: 'math'; op: string; type: number; strategy: number; args: (Value | null)[] }
 	| { kind: 'delim'; char: string };
@@ -79,12 +84,16 @@ export function decodeValue(engine: Engine, off: number, base?: number): Value {
 				return { kind: 'url', text: text(o) };
 			case 6:
 				return { kind: 'unparsed', text: text(o) };
-			case 8:
-				return {
+			case 8: {
+				const v: Value = {
 					kind: 'list',
 					sep: sub === 1 ? ',' : ' ',
 					items: Array.from({ length: w(o, 1) }, (_, i) => go(w(o, 2 + i))),
 				};
+				if (flags & (LIST_POSITION | LIST_PRELUDE))
+					v.flags = flags & (LIST_POSITION | LIST_PRELUDE);
+				return v;
+			}
 			case 9: {
 				const args = go(w(o, 2));
 				return {
@@ -115,6 +124,65 @@ export function decodeValue(engine: Engine, off: number, base?: number): Value {
 		throw new RecordError(kind, o);
 	};
 	return go(off);
+}
+
+/** values-image.zena's list flags: a <position>, and a gradient's prelude. */
+export const LIST_POSITION = 2;
+export const LIST_PRELUDE = 4;
+
+type Serialize = (v: Value) => string;
+
+/** Whether a <position> list is the center: `center center` as specified, `50% 50%` as computed. */
+function isCenter(v: Value): boolean {
+	return (
+		v.kind === 'list' &&
+		v.items.length === 2 &&
+		v.items.every(
+			(i) =>
+				(i.kind === 'keyword' && i.name === 'center') ||
+				(i.kind === 'num' && i.unit === '%' && i.value === 50),
+		)
+	);
+}
+
+/**
+ * Whether a stop's color is sRGB-interpolating (CSS Color 4 §12.1): it computes to a legacy rgb() (a legacy form
+ * without missing components), or is currentcolor, transparent or a system color. A resolved computed color is text.
+ */
+function srgbInterpolating(v: Value): boolean {
+	switch (v.kind) {
+		case 'color':
+			return v.legacy && v.none === 0;
+		case 'keyword':
+			return true;
+		case 'light-dark':
+			return srgbInterpolating(v.light) && srgbInterpolating(v.dark);
+		case 'unparsed':
+			return /^(?:rgba?\(|currentcolor$|transparent$)/.test(v.text.trim());
+		default:
+			return false;
+	}
+}
+
+/** A gradient function as CSS Images 4 serializes it (image.ts), its components serialized by ser. */
+export function gradientFuncText(v: Extract<Value, { kind: 'func' }>, ser: Serialize): string {
+	const first = v.args[0];
+	const prelude =
+		first?.kind === 'list' && first.flags !== undefined && first.flags & LIST_PRELUDE
+			? first
+			: null;
+	const stops = prelude ? v.args.slice(1) : v.args;
+	const parts = prelude?.items.map((p) => {
+		const part: PreludePart = { text: ser(p) };
+		if (p.kind === 'keyword') part.keyword = p.name;
+		if (isCenter(p)) part.center = true;
+		return part;
+	});
+	const srgb = stops.every((s) => {
+		const c = s.kind === 'list' ? s.items[0]! : s;
+		return c.kind === 'num' || c.kind === 'math' || srgbInterpolating(c);
+	});
+	return gradientText({ name: v.name, prelude: parts ?? null, stops: stops.map(ser), srgb });
 }
 
 const MATH_SYMBOL: Record<string, string> = { sum: ' + ', product: ' * ' };
@@ -185,6 +253,7 @@ export function serializeValue(v: Value): string {
 		case 'list':
 			return v.items.map(serializeValue).join(v.sep === ',' ? ', ' : ' ');
 		case 'func': {
+			if (GRADIENT.test(v.name)) return gradientFuncText(v, serializeValue);
 			const [open, close] = ['()', '[]', '()', '{}'][v.form]!;
 			return `${v.name}${open}${v.args.map(serializeValue).join(', ')}${close}`;
 		}

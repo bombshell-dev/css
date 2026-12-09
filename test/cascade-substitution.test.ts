@@ -92,7 +92,7 @@ describe('attr()', () => {
 	it('makes a url built from an attribute invalid at computed-value time', () => {
 		const css = (u: string) => `p { --u: ${u}; background-image: image-set(var(--u)) }`;
 		const plain = setup(css('"a.png"'));
-		expect(plain.text(plain.p, 'background-image')).toBe('image-set("a.png")');
+		expect(plain.text(plain.p, 'background-image')).toBe('image-set(url("a.png") 1dppx)');
 		const tainted = setup(css('attr(data-u type(<string>))'), { 'data-u': '"a.png"' });
 		expect(tainted.text(tainted.p, 'background-image')).toBeNull();
 	});
