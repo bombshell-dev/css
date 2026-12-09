@@ -9,7 +9,9 @@ import {
   atom as atomImpl, atomLower as atomLowerImpl, atomTokLower, atomAddr as atomAddrImpl, atomLen as atomLenImpl,
 } from './atoms.zena';
 import { parseStylesheet } from './parser.zena';
-import { compileSelectorList, selFirst, specificity } from './selectors.zena';
+import {
+  compileSelectorList, compileNestedSelectorList, resolveNesting, selFirst, selNext, specificity,
+} from './selectors.zena';
 import { compileMediaQueryList, evalMedia } from './conditions.zena';
 import { propertyId, compileValue } from './values.zena';
 
@@ -91,6 +93,34 @@ export function probeSelector(len: i32): i32 {
 
 export function probeSpecificity(list: i32): i32 {
   return specificity(selFirst(list));
+}
+
+// Tokenizes the input and compiles all of it as a nested rule's prelude. Returns the list's record or -1.
+export function probeNested(len: i32): i32 {
+  if (!inputFits(len)) return -ST_INPUT;
+  return try {
+    fillTokens(len);
+    compileNestedSelectorList(0, tokCount() - 1)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function probeResolve(sel: i32, parent: i32): i32 {
+  resolveNesting(sel, parent);
+  return 0;
+}
+
+export function probeSelFirst(list: i32): i32 {
+  return selFirst(list);
+}
+
+export function probeSelNext(c: i32): i32 {
+  return selNext(c);
+}
+
+export function probeComplexSpecificity(c: i32): i32 {
+  return specificity(c);
 }
 
 // ---- Slice C: conditions ----
