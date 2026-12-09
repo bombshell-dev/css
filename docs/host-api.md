@@ -135,6 +135,10 @@ browser-like defaults until a host writes them through `env()`.
 Container queries need layout, which the engine doesn't do, so the host reports what layout found, the way it
 reports the viewport:
 
+- Size containment applies to neither inline boxes, `display: contents`, tables and their internal boxes, nor ruby
+  boxes, so such an element is no size query container for container query units: they skip it for the next ancestor
+  (CSS Conditional 5 §container-lengths) and use the small viewport when there is none. The host has no size to report
+  for it either.
 - `doc.containers` lists the elements whose computed `container-type` makes them size or scroll-state query
   containers, in document order, as of the last `update()`. These are the elements to measure.
 - `doc.setContainerSize(element, { width, height })` reports a container's content box in CSS px.

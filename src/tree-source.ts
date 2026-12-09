@@ -91,6 +91,8 @@ export interface TreeSource<N> {
 	state?(element: N): number;
 	/** The document's quirks mode. Without it, a document is in no-quirks mode. */
 	mode?(document: N): QuirksMode;
+	/** Whether the document is an XML document, where names and attribute values don't fold case. Without it, it is an HTML document. */
+	xml?(document: N): boolean;
 }
 
 /** What `@bomb.sh/html`'s parser drives (its `TreeSink<N>`, without the optional `setLocation`). */
@@ -119,6 +121,7 @@ export interface StoreExports {
 	inbuf(cap: number): number;
 	storeResetProbe(rootKind: number): number;
 	storeQuirks(mode: number): number;
+	storeXml(on: number): number;
 	storeName(off: number, len: number): number;
 	storeElement(ns: number, name: number, nameOff: number, nameLen: number): number;
 	storeElementNs(
@@ -191,6 +194,7 @@ export interface StoreExports {
 	storeMarkDirty(node: number, bits: number): number;
 	storeClearDirty(node: number, bits: number): number;
 	storeQuirksMode(): number;
+	storeXmlMode(): number;
 	nodeIsLive(id: number): number;
 	nodeParent(id: number): number;
 	nodeFirst(id: number): number;
@@ -393,6 +397,11 @@ export class Tree implements TreeSink<number> {
 
 	setQuirksMode(mode: QuirksMode): void {
 		this.#check(this.#x.storeQuirks(QUIRKS[mode]), 'set quirks mode');
+	}
+
+	/** Sets whether the document is an XML document (otherwise an HTML document). */
+	setXml(on: boolean): void {
+		this.#check(this.#x.storeXml(on ? 1 : 0), 'set the document type');
 	}
 
 	// ---- Mutations ----
@@ -653,6 +662,7 @@ export class Tree implements TreeSink<number> {
 			prefix: (n) => optional(x.nodePrefix(n)),
 			state: (n) => x.nodeState(n),
 			mode: () => QUIRKS_MODE[x.storeQuirksMode()]!,
+			xml: () => x.storeXmlMode() !== 0,
 		};
 	}
 }
@@ -672,7 +682,10 @@ export function loadTree<N>(
 	const rootType = source.type(root);
 	tree.createRoot(rootType !== NodeType.Document);
 	nodes[0] = rootType === NodeType.Element ? undefined : root;
-	if (rootType === NodeType.Document) tree.setQuirksMode(source.mode?.(root) ?? 'no-quirks');
+	if (rootType === NodeType.Document) {
+		tree.setQuirksMode(source.mode?.(root) ?? 'no-quirks');
+		tree.setXml(source.xml?.(root) ?? false);
+	}
 
 	const create = (node: N): number => {
 		switch (source.type(node)) {

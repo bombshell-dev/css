@@ -91,7 +91,9 @@ picture-in-picture 8388608 (`State` in `src/tree-source.ts`;
 `docs/contracts.md` says which pseudo-classes read them). The host sets each bit as it means it; the store derives
 nothing. A form control's current value is the host's too (`setValue`), and so are a custom element's states
 (`setCustomStates`, for `:state()`) and a shadow root's manual slot assignment (`setSlotAssignment`, `assignSlot`).
-Quirks mode is per document.
+Quirks mode and whether the document is an XML document (`setXml`) are per document. In an XML document no name folds
+case: type selectors, attribute names and the attribute values HTML lists as case-insensitive match exactly, even on
+elements in the HTML namespace (Selectors 4 §6.3 says the folding is for an HTML element in an HTML document).
 
 ## Writes: TreeSink and the DOM
 
@@ -122,6 +124,8 @@ interface TreeSource<N> {
 	state?(element: N): number;
 	/** The document's quirks mode. Without it, a document is in no-quirks mode. */
 	mode?(document: N): 'no-quirks' | 'limited-quirks' | 'quirks';
+	/** Whether the document is an XML document. Without it, a document is an HTML document. */
+	xml?(document: N): boolean;
 }
 ```
 

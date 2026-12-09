@@ -210,7 +210,8 @@ function matchAttr(s: Extract<Simple, { kind: 'attr' }>, el: RefElement): boolea
 	const html = el.ns === 'html';
 	return el.attrs.some((a) => {
 		if (s.ns !== 'any' && a.ns !== 'none') return false;
-		if (html ? asciiLower(a.name) !== s.name : a.name !== s.exact) return false;
+		// HTML §4.16.1: an HTML element's selector name is lowercased and compared exactly with the attribute's.
+		if (a.name !== (html ? s.name : s.exact)) return false;
 		if (s.value === null) return true;
 		const insensitive =
 			s.modifier === 'i' ||

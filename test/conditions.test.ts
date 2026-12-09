@@ -831,8 +831,8 @@ describe('@supports', () => {
 describe('@supports from WPT', () => {
 	// font-tech(), font-format() and at-rule() aren't implemented: they are <general-enclosed> here (false), so only
 	// their validity is checked.
-	// Selectors slice B rejects that browsers accept: pseudo-elements after ::details-content.
-	const gaps = new Set(['selector(input::details-content::before)']);
+	// Selectors slice B rejects that browsers accept.
+	const gaps = new Set<string>();
 	const evaluated = supportsCases.filter((c) =>
 		c.uses.every((u) => u === 'decl' || u === 'selector' || u === 'enclosed'),
 	);

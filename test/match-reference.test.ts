@@ -194,7 +194,9 @@ describe('attribute selectors', () => {
 	it('tests presence', () => {
 		expect(test(attr('data-x'), a({ 'data-x': '' }))).toBe(true);
 		expect(test(attr('data-x'), a({}))).toBe(false);
-		expect(test(attr('DATA-X'), a({ 'Data-X': '1' }))).toBe(true);
+		// The selector's name is lowercased and compared exactly (HTML §4.16.1).
+		expect(test(attr('DATA-X'), a({ 'data-x': '1' }))).toBe(true);
+		expect(test(attr('DATA-X'), a({ 'Data-X': '1' }))).toBe(false);
 	});
 
 	it('only sees namespaced attributes through the any namespace', () => {

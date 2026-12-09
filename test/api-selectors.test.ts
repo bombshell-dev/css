@@ -173,4 +173,26 @@ describe('selector API', () => {
 		expect(error).toBeInstanceOf(SelectorError);
 		expect((error as SelectorError).selector).toBe('p[');
 	});
+
+	it('folds no case in an XML document (Selectors 4 §6.3)', () => {
+		const build1 = (xml: boolean) => {
+			const d = new StyleDocument();
+			d.tree.setXml(xml);
+			const ids = build(d, [
+				'html',
+				{ id: 'html' },
+				['DIV', { id: 'upper', FOO: 'x', type: 'TEXT' }],
+			]);
+			return { d, upper: ids.get('upper')! };
+		};
+		const html = build1(false);
+		expect(html.d.matches(html.upper, 'div')).toBe(true);
+		expect(html.d.matches(html.upper, '[type=text]')).toBe(true);
+		const xml = build1(true);
+		expect(xml.d.matches(xml.upper, 'div')).toBe(false);
+		expect(xml.d.matches(xml.upper, 'DIV')).toBe(true);
+		expect(xml.d.matches(xml.upper, '[type=text]')).toBe(false);
+		expect(xml.d.matches(xml.upper, '[type=TEXT]')).toBe(true);
+		expect(xml.d.matches(xml.upper, '[FOO]')).toBe(true);
+	});
 });

@@ -230,7 +230,7 @@ Left:
 Lower priority, because they are not properties or values:
 
 - At-rules skipped today: `@starting-style`, `@font-face`, `@keyframes`, `@page`.
-- Selectors the matcher doesn't support: `::cue`, `:xr-overlay`, XML documents. `:visited` never matches, by
+- Selectors the matcher doesn't support: `::cue`, `:xr-overlay`. XML documents are the host's to flag (`setXml`, docs/tree-source.md): no name folds case in one. `:visited` never matches, by
   design. The media pseudo-classes (`:playing`, `:muted`, ...), `:autofill`, `:picture-in-picture`, `:open`,
   `:modal` and `:state()` read what the host reports (docs/host-api.md); the engine knows no media or form state.
   Pseudo-elements match through `::slotted()` and `::part()` and compute on demand, but nothing renders them, and
