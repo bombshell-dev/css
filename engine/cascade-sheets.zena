@@ -9,7 +9,11 @@
 // Any change to the list marks the sheets changed, and the next cascade pass rebuilds what spans sheets:
 // - layer order, per origin across its sheets (CSS Cascade 5 6.4): layers with the same name under the same parent
 //   are one layer, ordered by first appearance; a layer's sublayers come before its own rules, and unlayered rules
-//   after every layer. A rule's normal sort key is tier << 18 | rank, its important key reverses both (tier 5 -
+//   after every layer. Appearances are F's layer marks (@layer blocks and statements); a mark inside an @media that
+//   doesn't apply doesn't count (6.4.3), one inside an @container does (its condition is per element), so an
+//   environment change that flips a mark's condition rebuilds.
+// - the registered custom properties (engine/cascade-property.zena): every @property rule whose @media conditions
+//   apply, with its layer's sort key and position; A rule's normal sort key is tier << 18 | rank, its important key reverses both (tier 5 -
 //   origin, 0xffff - rank), so one integer compare orders origin, importance and layer.
 // - the rule index (engine/ruleindex.zena), every live rule's selector list with the flat rule as payload, and R_CENT
 //   mapping each index entry back to its rule record;
@@ -32,8 +36,10 @@ import { parseStylesheet } from './parser.zena';
 import {
   flattenAppend, flatSheetFirst, flatSheetLayers, flatNext, ruleSelectors, ruleCondition, ruleLayer, ruleDeclCount,
   ruleDecl, declProp, declValue, declName, declImportant, condKind, condRecord, condParent, layerNext, layerParent,
-  layerName, layerOrder, FCK_MEDIA,
+  layerName, layerOrder, FCK_MEDIA, flatSheetMarks, markNext, markLayer, markCondition, flatSheetProperties,
+  propertyNext, propertyField, PR_NAME, PR_SYNTAX, PR_INHERITS, PR_INITIAL, PR_COND, PR_LAYER,
 } from './flatten.zena';
+import { propertiesBegin, propertiesOffer, propertiesEnd, propertiesDirty } from './cascade-property.zena';
 import { riReset, riAdd, riCount } from './ruleindex.zena';
 import { evalMedia, mediaViewport } from './conditions.zena';
 import { expandDecl, cdCount } from './cascade-expand.zena';
@@ -238,6 +244,17 @@ var glRank: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var ng: i32 = 0;
 var rootRank: FixedArray<i32> = new FixedArray<i32>(3, 0);
 var lmap: FixedArray<i32> = new FixedArray<i32>(16, 0);
+// The sheet whose layers lmap holds, per entry: lmap[ord] is current when lgen[ord] is lstamp.
+var lgen: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var lstamp: i32 = 0;
+// The @property rules offered: record, origin, global layer (-1 unlayered), position.
+var opRec: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var opOrigin: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var opLayer: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var nop: i32 = 0;
+// Every mark's and @property rule's condition result at the last rebuild, in order across live sheets.
+var seen: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var nseen: i32 = 0;
 var counter: i32 = 0;
 
 function layerOf(origin: i32, parent: i32, name: i32): i32 {
@@ -281,27 +298,120 @@ export function sheetsChanged(): boolean {
   return changed;
 }
 
+// The global layer of the sheet's layer l (its creation order is the index), made on first use in this sheet, its
+// parent first.
+function ensureLayer(origin: i32, l: i32): i32 {
+  let ord = layerOrder(l);
+  while (ord >= lmap.length) {
+    lmap = grow(lmap);
+    lgen = grow(lgen);
+  }
+  if (lgen[ord] == lstamp) return lmap[ord];
+  var parent = -1;
+  let pl = layerParent(l);
+  if (pl >= 0) parent = ensureLayer(origin, pl);
+  let g = layerOf(origin, parent, layerName(l));
+  lmap[ord] = g;
+  lgen[ord] = lstamp;
+  return g;
+}
+
+// Whether condition chain c applies for layer order and @property: every @media is true; an @container counts.
+function condOn(c: i32): boolean {
+  var k = c;
+  while (k >= 0) {
+    if (condKind(k) == FCK_MEDIA && evalMedia(condRecord(k)) != K3_TRUE) return false;
+    k = condParent(k);
+  }
+  return true;
+}
+
+// Records every mark's and @property rule's condition result in seen; returns whether any differs from before.
+function noteConditions(): boolean {
+  var differs = false;
+  var n = 0;
+  var s = 0;
+  while (s < nSheets) {
+    if (shLive[s] != 0) {
+      var m = flatSheetMarks(shHeader[s]);
+      while (m >= 0) {
+        var on = 0;
+        if (condOn(markCondition(m))) on = 1;
+        if (n == seen.length) seen = grow(seen);
+        if (n >= nseen || seen[n] != on) differs = true;
+        seen[n] = on;
+        n = n + 1;
+        m = markNext(m);
+      }
+      var p = flatSheetProperties(shHeader[s]);
+      while (p >= 0) {
+        var on = 0;
+        if (condOn(propertyField(p, PR_COND))) on = 1;
+        if (n == seen.length) seen = grow(seen);
+        if (n >= nseen || seen[n] != on) differs = true;
+        seen[n] = on;
+        n = n + 1;
+        p = propertyNext(p);
+      }
+    }
+    s = s + 1;
+  }
+  if (n != nseen) differs = true;
+  nseen = n;
+  return differs;
+}
+
 // Rebuilds layer order, the rule index and conditions when the sheets changed. Returns whether it did.
 export function sheetsRebuild(): boolean {
-  if (!changed) return false;
+  if (!changed && !propertiesDirty()) return false;
   changed = false;
   riReset();
   regClear(R_CENT);
   ng = 0;
+  nop = 0;
+  noteConditions();
   var order = 0;
   var s = 0;
   while (s < nSheets) {
     if (shLive[s] != 0) {
       let origin = shOrigin[s];
+      lstamp = lstamp + 1;
+      var m = flatSheetMarks(shHeader[s]);
+      while (m >= 0) {
+        if (condOn(markCondition(m))) ensureLayer(origin, markLayer(m));
+        m = markNext(m);
+      }
+      // A layer without a mark that applies holds only rules whose conditions don't: it takes no place in the order.
       var l = flatSheetLayers(shHeader[s]);
       while (l >= 0) {
         let ord = layerOrder(l);
-        while (ord >= lmap.length) lmap = grow(lmap);
-        var parent = -1;
-        let pl = layerParent(l);
-        if (pl >= 0) parent = lmap[layerOrder(pl)];
-        lmap[ord] = layerOf(origin, parent, layerName(l));
+        while (ord >= lmap.length) {
+          lmap = grow(lmap);
+          lgen = grow(lgen);
+        }
+        if (lgen[ord] != lstamp) {
+          lmap[ord] = -1;
+          lgen[ord] = lstamp;
+        }
         l = layerNext(l);
+      }
+      var p = flatSheetProperties(shHeader[s]);
+      while (p >= 0) {
+        if (condOn(propertyField(p, PR_COND))) {
+          let ly = propertyField(p, PR_LAYER);
+          var g = -1;
+          if (ly >= 0) g = lmap[layerOrder(ly)];
+          if (nop == opRec.length) {
+            opRec = grow(opRec);
+            opOrigin = grow(opOrigin);
+            opLayer = grow(opLayer);
+          }
+          opRec[nop] = p;
+          opOrigin[nop] = origin;
+          opLayer[nop] = g;
+          nop = nop + 1;
+        }
+        p = propertyNext(p);
       }
       var i = shRuleFirst[s];
       let end = i + shRuleCount[s];
@@ -331,6 +441,18 @@ export function sheetsRebuild(): boolean {
     rootRank[o] = counter;
     o = o + 1;
   }
+  propertiesBegin();
+  var k = 0;
+  while (k < nop) {
+    let p = opRec[k];
+    let origin = opOrigin[k];
+    var rank = rootRank[origin];
+    if (opLayer[k] >= 0) rank = glRank[opLayer[k]];
+    propertiesOffer(propertyField(p, PR_NAME), propertyField(p, PR_SYNTAX), propertyField(p, PR_INHERITS),
+      propertyField(p, PR_INITIAL), (origin << 18) | rank, k);
+    k = k + 1;
+  }
+  propertiesEnd();
   viewport = false;
   s = 0;
   while (s < nSheets) {
@@ -408,5 +530,12 @@ export function sheetsEnvRefresh(): boolean {
     k = k + 1;
   }
   if (same) return false;
-  return evaluate();
+  let flipped = evaluate();
+  if (noteConditions()) {
+    // Layer order or the registrations depend on a condition that flipped.
+    changed = true;
+    sheetsRebuild();
+    return true;
+  }
+  return flipped;
 }

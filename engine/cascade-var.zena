@@ -1,42 +1,70 @@
-// Slice H: custom properties and substitution (CSS Variables 1, CSS Values 5's arbitrary substitution functions).
+// Slice H: custom properties and substitution (CSS Variables 1, CSS Values 5's arbitrary substitution functions, CSS
+// Properties and Values API 1's registered custom properties).
 //
 // An element's custom properties are its parent's, overridden by its own winning declarations. A custom property's
 // cascade walks the element's list (engine/cascade-order.zena) like any property's; its value is text, a V_UNPARSED
-// record. var(), env() and attr() in that text are substituted when the property is computed, which may compute
+// record. Substitution functions in that text are substituted when the property is computed, which may compute
 // other custom properties first.
 //
-// Substitution follows CSS Values 5 Appendix A: each custom property being computed is a guarded context; meeting a
-// guarded one again marks every context from it to the innermost as cyclic, and a cyclic context is the
-// guaranteed-invalid value however its fallbacks go. A computed value is kept for the rest of the element only when
-// computing it met no cycle. In a value:
+// A registered custom property (engine/cascade-property.zena) with a syntax other than `*` computes its substituted
+// text against the syntax: the computed value is that value's computed form, as text. One that doesn't match, or
+// that the substitution made invalid, is invalid at computed-value time and acts as unset. A non-inheriting one takes
+// its initial value where it isn't declared; one with an initial value has a value on every element.
+//
+// Substitution follows CSS Values 5 Appendix A: each custom property being computed is a guarded context (and so is
+// each attribute attr() type(*) substitutes); meeting a guarded one again marks every context from it to the
+// innermost as cyclic, and a cyclic context is the guaranteed-invalid value however its fallbacks go. A computed value
+// is kept for the rest of the element only when computing it met no cycle. In a value:
 // - var(--x, fallback): the first argument is substituted (CSS Variables 2: var(var(--name)) works), then must be one
 //   custom property name, escapes decoded. --x's computed value goes in when it isn't guaranteed-invalid, else the
 //   fallback (everything after the first comma, trimmed), substituted, else the whole value is invalid. A name that
 //   isn't one valid name takes the fallback the same way. A {}-block that is a whole argument stands for its contents.
 //   Once a value is invalid, later fallbacks in it aren't evaluated, so they add no references to cycles.
-// - env(name, fallback): no environment variable exists, so the fallback or invalid.
-// - attr(name, fallback): the element's attribute (no namespace, any case on an HTML element) as a quoted string, else
-//   the fallback or invalid. A type or unit makes it invalid.
-// - inherit() and if() are invalid.
+// - inherit(--x, fallback): the same, with the parent's computed value of --x.
+// - env(name indices, fallback): the host's environment variables (customsEnvSet), then the terminal's defaults:
+//   safe-area-inset-*, safe-area-max-inset-* and keyboard-inset-* are 0px, preferred-text-scale is 1. An indexed
+//   name has no value unless the host set one.
+// - attr(name type, fallback) (CSS Values 5 §7.7): the element's attribute (no namespace, or any with `*|`; any case
+//   on an HTML element). With no type or raw-string, its value as a string; with number or a unit, its value when it
+//   is one number, as that number or dimension; with type(<syntax>), its value substituted (a guarded context), when
+//   that matches the syntax. Otherwise the fallback, else an empty string when there's no type, else invalid. Text an
+//   attr() produced is attr-tainted, also through custom properties on the element: a tainted string or url token in
+//   a url, src, image or image-set function makes a property invalid at computed-value time (§7.7.3).
+// - if(condition: value; ...; else: value) (CSS Values 5 §7.3): the first branch whose condition is true, else
+//   nothing. Conditions combine media(), supports() and style() with not, and, or; style() tests the element's
+//   custom properties: `--x` that it isn't the initial value, `--x: value` that the computed values are the same
+//   (registered: both computed against the syntax; otherwise the text with whitespace collapsed); initial, inherit
+//   and unset name those values; anything else is false.
 // A result that is one CSS-wide keyword acts as that keyword (revert and revert-layer roll the cascade back).
-// Where two pieces meet and could tokenize as one, `/**/` goes between them.
+// Where two pieces meet and could tokenize as one, `/**/` goes between them (CSS Syntax 3 §9's serialization pairs).
+//
+// While the cascade decides font-size or line-height (customsGuard), a registered value that needs the metrics being
+// decided is a dependency cycle (CSS Properties and Values API 1 §2.6): that custom property is invalid at
+// computed-value time, and so is the property that referenced it.
 //
 // Text is scanned byte by byte (comments, strings, escapes and unquoted url() are skipped whole), so substitution
 // doesn't use the token buffer, and nested computations can run in the middle of one. Outputs go to R_CSCR; each
 // computed custom property's text is kept in R_CMEMO.
 import { getU8, setU8, getI32 } from './mem.zena';
-import { regBase, regLen, regClear, regPush } from './region.zena';
-import { R_VAL, R_CREC, R_CSCR, R_CMEMO, R_NSTR, IN_BASE } from './layout.zena';
+import { regBase, regLen, regClear, regPush, regTruncate } from './region.zena';
+import { R_VAL, R_CREC, R_CSCR, R_CMEMO, R_NSTR, R_COND, R_SEL, R_ASTR, IN_BASE, ENV, K3_TRUE } from './layout.zena';
 import { memMove } from './mem.zena';
-import { atomFind, atomCount } from './atoms.zena';
-import { fillTokens } from './tokens.zena';
+import { atom, atomFind, atomCount, atomAddr, atomLen } from './atoms.zena';
+import { fillTokens, tokKind, tokStart, tokEnd } from './tokens.zena';
+import { K_NUMBER, K_WHITESPACE, K_EOF } from './tokenizer.zena';
 import { P_CUSTOM, W_INITIAL, W_INHERIT, W_UNSET, W_REVERT, W_REVERT_LAYER } from './values.zena';
-import { V_WIDE, V_UNPARSED, valKind, valSub, valWord } from './values-core.zena';
+import { V_WIDE, V_UNPARSED, valKind, valSub, valWord, valMark, valReset, wordIndex } from './values-core.zena';
+import { UNITS } from './values-data.zena';
 import { attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen, qOf } from './source.zena';
 import { recCustomFind, recCustomValue, recCustomCount, recCustomName, recBody } from './cascade-record.zena';
-import { listCount, listEntry, listKey, listOrigin } from './cascade-order.zena';
+import { listCount, listEntry, listKey, listOrigin, KEY_INLINE } from './cascade-order.zena';
 import { cdProp, cdValue, cdName, ensureInput } from './cascade-expand.zena';
 import { O_UA } from './cascade-sheets.zena';
+import {
+  regOf, regInherits, regUniversal, regSortedCount, regSorted, regName, computeRegistered, computeInitial,
+  CR_CYCLE, propertyGuard, matchedUrl, syntaxMatch, numericValue, numType, numValue,
+} from './cascade-property.zena';
+import { compileMediaQueryList, evalMedia, evalSupports } from './conditions.zena';
 
 // The element being computed and its parent's record (-1 for none).
 var curEl: i32 = -1;
@@ -51,13 +79,20 @@ var sDone: FixedArray<i32> = new FixedArray<i32>(32, 0);
 var sReg: FixedArray<i32> = new FixedArray<i32>(32, 0);
 var sOff: FixedArray<i32> = new FixedArray<i32>(32, 0);
 var sLen: FixedArray<i32> = new FixedArray<i32>(32, 0);
+// The unit guard under which the slot's value was found in a dependency cycle (0: none).
+var sCyc: FixedArray<i32> = new FixedArray<i32>(32, 0);
 var ns: i32 = 0;
 
-// The guard stack: slot, and whether that context was found cyclic.
+// The guard stack: context (a slot, or -2 - i for the element's attribute i), and whether it was found cyclic.
 var gSlot: FixedArray<i32> = new FixedArray<i32>(32, 0);
 var gCyc: FixedArray<i32> = new FixedArray<i32>(32, 0);
 var ng: i32 = 0;
 var events: i32 = 0;
+
+// The unit guard (cascade-property.zena's US_*: 0 none, 1 font-size, 2 line-height), and whether a reference just
+// met a dependency cycle through it.
+var guard: i32 = 0;
+var cycHit: boolean = false;
 
 // A value: region, offset, length (-1: the guaranteed-invalid value).
 export var vReg: i32 = 0;
@@ -72,9 +107,27 @@ var pending: boolean = false;
 // Whether the value being substituted is already invalid (subst's frame).
 var dead: boolean = false;
 
-// Bytes [a, b) of reg trimmed of whitespace (trim): tA, tB.
+// Bytes [a, b) of reg trimmed of whitespace and comments (trim): tA, tB.
 var tA: i32 = 0;
 var tB: i32 = 0;
+
+// Ranges of attr()-produced text: region (R_CSCR or R_CMEMO) and byte range.
+var tkReg: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var tkA: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var tkB: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var ntk: i32 = 0;
+
+// A range style query's operand (operand) and comparison (rangeOp).
+// Whether an if() condition evaluated since ifFunction began read attr()-tainted text (its result is tainted too).
+var condTaint: boolean = false;
+var opType: i32 = 0;
+var opValue: f64 = 0.0;
+var rangeLen: i32 = 0;
+var rangeKind: i32 = 0;
+
+// Whether an if() read media() since customsEnvChanged last looked, and the environment it last saw.
+var mediaRead: boolean = false;
+var envSeen: FixedArray<i32> = new FixedArray<i32>(16, 0);
 
 function grown(a: FixedArray<i32>, n: i32): FixedArray<i32> {
   if (n < a.length) return a;
@@ -96,6 +149,10 @@ export function customsBegin(el: i32, parent: i32): void {
   stamp = stamp + 1;
   ns = 0;
   ng = 0;
+  ntk = 0;
+  guard = 0;
+  cycHit = false;
+  propertyGuard(0, false);
   regClear(R_CSCR);
   regClear(R_CMEMO);
   let atoms = atomCount();
@@ -119,13 +176,22 @@ export function customsBegin(el: i32, parent: i32): void {
         sReg = grown(sReg, ns);
         sOff = grown(sOff, ns);
         sLen = grown(sLen, ns);
+        sCyc = grown(sCyc, ns);
         sAtom[ns] = a;
         sDone[ns] = 0;
+        sCyc[ns] = 0;
         ns = ns + 1;
       }
     }
     i = i + 1;
   }
+}
+
+// Sets the unit guard while the cascade decides font-size (1) or line-height (2), 0 after; root: whether the element
+// is the root, whose root-relative units are its own.
+export function customsGuard(set: i32, root: boolean): void {
+  guard = set;
+  propertyGuard(set, root);
 }
 
 export function customSlots(): i32 {
@@ -141,10 +207,15 @@ function declared(a: i32): i32 {
   return slotOf[a];
 }
 
-// Sets v* to the parent's computed value of custom property a.
+// Sets v* to the parent's computed value of custom property a; a registered one's initial value without one.
 function inherited(a: i32): void {
   let i = recCustomFind(parentRec, a);
   if (i < 0) {
+    let r = regOf(a);
+    if (r >= 0) {
+      initialValue(r);
+      return;
+    }
     vLen = -1;
     return;
   }
@@ -152,6 +223,28 @@ function inherited(a: i32): void {
   vReg = R_CREC;
   vOff = off + 8;
   vLen = rdWord(R_CREC, off + 4);
+}
+
+// Sets v* to registration r's initial value, computed for the element, or the guaranteed-invalid value.
+function initialValue(r: i32): void {
+  let start = regLen(R_CSCR);
+  if (!computeInitial(r)) {
+    truncate(start);
+    vLen = -1;
+    return;
+  }
+  keep(start);
+}
+
+// Sets v* to custom property a's value where nothing declares it, which is also what unset gives: the parent's, or a
+// non-inheriting registered property's initial value.
+function defaultValue(a: i32): void {
+  let r = regOf(a);
+  if (r >= 0 && !regInherits(r)) {
+    initialValue(r);
+    return;
+  }
+  inherited(a);
 }
 
 function rdWord(reg: i32, off: i32): i32 {
@@ -162,10 +255,11 @@ function rdWord(reg: i32, off: i32): i32 {
 export function customValue(a: i32): void {
   let s = declared(a);
   if (s < 0) {
-    inherited(a);
+    defaultValue(a);
     return;
   }
   if (sDone[s] != 0) {
+    if (guard != 0 && sCyc[s] == guard) cycHit = true;
     vReg = sReg[s];
     vOff = sOff[s];
     vLen = sLen[s];
@@ -174,100 +268,189 @@ export function customValue(a: i32): void {
   let before = events;
   let savedFloor = floor;
   let savedPending = pending;
+  let savedHit = cycHit;
+  cycHit = false;
   computeCustom(s);
   floor = savedFloor;
   pending = savedPending;
+  if (cycHit) sCyc[s] = guard;
   if (events == before) {
     sDone[s] = 1;
     sReg[s] = vReg;
     sOff[s] = vOff;
     sLen[s] = vLen;
   }
+  cycHit = cycHit || savedHit;
+}
+
+// A revert-layer in the group of key excludes keys [revertLayerLow(key), key] and, when revertLayerLow2(key) isn't
+// -1, [revertLayerLow2(key), revertLayerHigh2(key)] (CSS Cascade 5 §7.3.5). A normal one excludes its own group. An
+// important one in a layer rolls back to below that layer's normal level: its origin's weaker important groups, then
+// its origin's normal groups from that layer's up, the style attribute's included. An important one in the style
+// attribute reverts only the style attribute.
+export function revertLayerLow(key: i32): i32 {
+  if ((key >> 18) < 3 || (key & KEY_INLINE) != 0) return key;
+  return (key >> 18) << 18;
+}
+
+export function revertLayerLow2(key: i32): i32 {
+  if ((key >> 18) < 3) return -1;
+  let origin = 5 - (key >> 18);
+  if ((key & KEY_INLINE) != 0) return (origin << 18) | KEY_INLINE;
+  return (origin << 18) | (0xffff - (key & 0xffff));
+}
+
+export function revertLayerHigh2(key: i32): i32 {
+  let origin = 5 - (key >> 18);
+  if ((key & KEY_INLINE) != 0) return (origin << 18) | KEY_INLINE;
+  return (origin << 18) | 0x3ffff;
 }
 
 // The custom property cascade: the first list entry for the name that revert and revert-layer haven't excluded.
 function computeCustom(s: i32): void {
   let a = sAtom[s];
+  let r = regOf(a);
   var revOrigin = 3;
-  var ex = new FixedArray<i32>(4, 0);
+  var exLo = new FixedArray<i32>(4, 0);
+  var exHi = new FixedArray<i32>(4, 0);
   var nex = 0;
   let n = listCount();
   var i = 0;
   while (i < n) {
     let e = listEntry(i);
-    if (cdProp(e) == P_CUSTOM && cdName(e) == a && listOrigin(i) < revOrigin && !excluded(ex, nex, listKey(i))) {
+    let key = listKey(i);
+    if (cdProp(e) == P_CUSTOM && cdName(e) == a && listOrigin(i) < revOrigin && !excluded(exLo, exHi, nex, key)) {
       let v = cdValue(e);
       var w = -1;
       if (valKind(v) == V_WIDE) {
         w = valSub(v);
       } else {
         let len = valWord(v, 1);
+        let start = regLen(R_CSCR);
         if (!hasFunctions(R_VAL, v + 8, v + 8 + len)) {
-          vReg = R_VAL;
-          vOff = v + 8;
-          vLen = len;
+          if (r < 0 || regUniversal(r)) {
+            vReg = R_VAL;
+            vOff = v + 8;
+            vLen = len;
+            return;
+          }
+          registered(a, r, R_VAL, v + 8, len, start);
           return;
         }
-        let start = regLen(R_CSCR);
         floor = start;
         pending = false;
-        let r = subst(R_VAL, v + 8, v + 8 + len, s);
-        if (r < 0) {
+        let ok = subst(R_VAL, v + 8, v + 8 + len, s);
+        if (ok < 0) {
           truncate(start);
-          vLen = -1;
+          invalidAtComputedTime(a, r);
           return;
         }
         w = wideText(start, regLen(R_CSCR));
         if (w < 0) {
-          keep(start);
+          if (r < 0 || regUniversal(r)) {
+            keep(start);
+            return;
+          }
+          registered(a, r, R_CSCR, start, regLen(R_CSCR) - start, start);
           return;
         }
         truncate(start);
       }
       if (w == W_INITIAL) {
-        vLen = -1;
+        if (r >= 0) {
+          initialValue(r);
+        } else {
+          vLen = -1;
+        }
         return;
       }
-      if (w == W_INHERIT || w == W_UNSET) {
+      if (w == W_INHERIT) {
         inherited(a);
+        return;
+      }
+      if (w == W_UNSET) {
+        defaultValue(a);
         return;
       }
       if (w == W_REVERT) {
         if (listOrigin(i) == O_UA) {
-          inherited(a);
+          defaultValue(a);
           return;
         }
         revOrigin = listOrigin(i);
       } else if (w == W_REVERT_LAYER) {
-        if (nex == ex.length) ex = grown(ex, nex);
-        ex[nex] = listKey(i);
+        if (nex + 2 > exLo.length) {
+          exLo = grown(exLo, nex + 2);
+          exHi = grown(exHi, nex + 2);
+        }
+        exLo[nex] = revertLayerLow(key);
+        exHi[nex] = key;
         nex = nex + 1;
+        let low2 = revertLayerLow2(key);
+        if (low2 >= 0) {
+          exLo[nex] = low2;
+          exHi[nex] = revertLayerHigh2(key);
+          nex = nex + 1;
+        }
       }
     }
     i = i + 1;
   }
-  inherited(a);
+  defaultValue(a);
 }
 
-function excluded(ex: FixedArray<i32>, n: i32, key: i32): boolean {
+// A custom property invalid at computed-value time: a registered one (not universal) acts as unset, any other is
+// the guaranteed-invalid value.
+function invalidAtComputedTime(a: i32, r: i32): void {
+  if (r >= 0 && !regUniversal(r)) {
+    defaultValue(a);
+    return;
+  }
+  vLen = -1;
+}
+
+// Computes registered property a's (registration r) value from the n bytes at offset off of reg, written to R_CSCR
+// from start, and sets v* to the result.
+function registered(a: i32, r: i32, reg: i32, off: i32, n: i32, start: i32): void {
+  var wasTainted = false;
+  if (reg == R_CSCR) wasTainted = tainted(R_CSCR, off, off + n);
+  var cut = -1;
+  if (reg == R_CSCR) cut = start;
+  let res = computeRegistered(r, reg, off, n, cut);
+  if (reg == R_CSCR) taintTruncate(start);
+  if (res == CR_CYCLE) {
+    truncate(start);
+    cycHit = true;
+    defaultValue(a);
+    return;
+  }
+  if (res < 0 || (wasTainted && matchedUrl())) {
+    truncate(start);
+    defaultValue(a);
+    return;
+  }
+  if (wasTainted) taint(R_CSCR, start, regLen(R_CSCR));
+  keep(start);
+}
+
+function excluded(lo: FixedArray<i32>, hi: FixedArray<i32>, n: i32, key: i32): boolean {
   var i = 0;
   while (i < n) {
-    if (ex[i] == key) return true;
+    if (key >= lo[i] && key <= hi[i]) return true;
     i = i + 1;
   }
   return false;
 }
 
-// Moves output [start, end of R_CSCR), trimmed of whitespace, into R_CMEMO and sets v* to it.
+// Moves output [start, end of R_CSCR) into R_CMEMO and sets v* to it.
 function keep(start: i32): void {
-  var a = start;
-  var b = regLen(R_CSCR);
-  while (a < b && isWS(byte(R_CSCR, a))) a = a + 1;
-  while (b > a && isWS(byte(R_CSCR, b - 1))) b = b - 1;
+  let a = start;
+  let b = regLen(R_CSCR);
   let n = b - a;
   let off = regLen(R_CMEMO);
   regPush(R_CMEMO, n);
   memMove(regBase(R_CMEMO) + off, regBase(R_CSCR) + a, n);
+  taintCopy(R_CSCR, a, b, R_CMEMO, off);
   truncate(start);
   vReg = R_CMEMO;
   vOff = off;
@@ -275,8 +458,137 @@ function keep(start: i32): void {
 }
 
 function truncate(n: i32): void {
-  regClear(R_CSCR);
-  regPush(R_CSCR, n);
+  regTruncate(R_CSCR, n);
+  taintTruncate(n);
+}
+
+// ---- attr() taint ----
+
+
+function taint(reg: i32, a: i32, b: i32): void {
+  if (b <= a) return;
+  tkReg = grown(tkReg, ntk);
+  tkA = grown(tkA, ntk);
+  tkB = grown(tkB, ntk);
+  tkReg[ntk] = reg;
+  tkA[ntk] = a;
+  tkB[ntk] = b;
+  ntk = ntk + 1;
+}
+
+// Forgets R_CSCR's taint past n.
+function taintTruncate(n: i32): void {
+  var i = 0;
+  var k = 0;
+  while (i < ntk) {
+    var keepIt = true;
+    if (tkReg[i] == R_CSCR) {
+      if (tkA[i] >= n) keepIt = false;
+      if (tkB[i] > n) tkB[i] = n;
+    }
+    if (keepIt) {
+      tkReg[k] = tkReg[i];
+      tkA[k] = tkA[i];
+      tkB[k] = tkB[i];
+      k = k + 1;
+    }
+    i = i + 1;
+  }
+  ntk = k;
+}
+
+// Copies the taint of bytes [a, b) of reg to the copy of them at d in dst.
+function taintCopy(reg: i32, a: i32, b: i32, dst: i32, d: i32): void {
+  if (reg != R_CSCR && reg != R_CMEMO) return;
+  let n = ntk;
+  var i = 0;
+  while (i < n) {
+    if (tkReg[i] == reg && tkA[i] < b && tkB[i] > a) {
+      var x = tkA[i];
+      var y = tkB[i];
+      if (x < a) x = a;
+      if (y > b) y = b;
+      taint(dst, d + x - a, d + y - a);
+    }
+    i = i + 1;
+  }
+}
+
+function tainted(reg: i32, a: i32, b: i32): boolean {
+  var i = 0;
+  while (i < ntk) {
+    if (tkReg[i] == reg && tkA[i] < b && tkB[i] > a) return true;
+    i = i + 1;
+  }
+  return false;
+}
+
+// Whether output [a, b) of R_CSCR puts attr()-tainted text in a url: an unquoted url(), or a string anywhere inside
+// url, src, image or image-set.
+function taintedUrl(a: i32, b: i32): boolean {
+  if (!tainted(R_CSCR, a, b)) return false;
+  var fnA = new FixedArray<i32>(16, 0);
+  var fnB = new FixedArray<i32>(16, 0);
+  var depth = 0;
+  var i = a;
+  while (i < b) {
+    let c = byte(R_CSCR, i);
+    if (isComment(R_CSCR, i, b)) {
+      i = skipComment(R_CSCR, i, b);
+    } else if (c == 34 || c == 39) {
+      let e = skipString(R_CSCR, i, b);
+      if (tainted(R_CSCR, i, e)) {
+        var d = 0;
+        while (d < depth && d < 16) {
+          if (urlFunction(fnA[d], fnB[d])) return true;
+          d = d + 1;
+        }
+      }
+      i = e;
+    } else if (c == 92) {
+      i = i + 2;
+    } else if (isNameChar(c)) {
+      let j = nameEnd(R_CSCR, i, b);
+      if (j < b && byte(R_CSCR, j) == 40) {
+        var unquoted = -1;
+        if (spells(R_CSCR, i, j, 'url')) {
+          var k = j + 1;
+          while (k < b && isWS(byte(R_CSCR, k))) k = k + 1;
+          if (k < b && byte(R_CSCR, k) != 34 && byte(R_CSCR, k) != 39) unquoted = closeOf(R_CSCR, k, b);
+        }
+        if (unquoted >= 0) {
+          if (tainted(R_CSCR, i, unquoted + 1)) return true;
+          i = unquoted + 1;
+        } else {
+          if (depth < 16) {
+            fnA[depth] = i;
+            fnB[depth] = j;
+          }
+          depth = depth + 1;
+          i = j + 1;
+        }
+      } else {
+        i = j;
+      }
+    } else {
+      if (c == 40 || c == 91 || c == 123) {
+        if (depth < 16) {
+          fnA[depth] = 0;
+          fnB[depth] = 0;
+        }
+        depth = depth + 1;
+      }
+      if ((c == 41 || c == 93 || c == 125) && depth > 0) depth = depth - 1;
+      i = i + 1;
+    }
+  }
+  return false;
+}
+
+function urlFunction(a: i32, b: i32): boolean {
+  if (b <= a) return false;
+  return spells(R_CSCR, a, b, 'url') || spells(R_CSCR, a, b, 'src') || spells(R_CSCR, a, b, 'image') ||
+    spells(R_CSCR, a, b, 'image-set') || spells(R_CSCR, a, b, '-webkit-image-set');
 }
 
 // ---- For properties ----
@@ -289,8 +601,10 @@ export function substituteToInput(off: i32, n: i32): i32 {
   let start = regLen(R_CSCR);
   floor = start;
   pending = false;
+  cycHit = false;
   let r = subst(R_VAL, off, off + n, -1);
-  if (r < 0) {
+  if (r < 0 || cycHit || taintedUrl(start, regLen(R_CSCR))) {
+    cycHit = false;
     truncate(start);
     return -1;
   }
@@ -528,14 +842,59 @@ function hasFunctions(reg: i32, from: i32, to: i32): boolean {
   return false;
 }
 
-// Substitution functions: 1 var, 2 env, 3 attr, 4 an unsupported one (inherit, if); 0 none.
+// Substitution functions: F_VAR, F_ENV, F_ATTR, F_INHERIT, F_IF; 0 none.
+let F_VAR: i32 = 1;
+let F_ENV: i32 = 2;
+let F_ATTR: i32 = 3;
+let F_INHERIT: i32 = 4;
+let F_IF: i32 = 5;
+
 function asf(reg: i32, a: i32, b: i32): i32 {
-  if (spells(reg, a, b, 'var')) return 1;
-  if (spells(reg, a, b, 'env')) return 2;
-  if (spells(reg, a, b, 'attr')) return 3;
-  if (spells(reg, a, b, 'inherit') || spells(reg, a, b, 'if')) return 4;
+  if (spells(reg, a, b, 'var')) return F_VAR;
+  if (spells(reg, a, b, 'env')) return F_ENV;
+  if (spells(reg, a, b, 'attr')) return F_ATTR;
+  if (spells(reg, a, b, 'inherit')) return F_INHERIT;
+  if (spells(reg, a, b, 'if')) return F_IF;
   return 0;
 }
+
+// The first byte at or after i of [.., to) that isn't whitespace or in a comment.
+function skipSpace(reg: i32, i: i32, to: i32): i32 {
+  var j = i;
+  while (j < to) {
+    if (isWS(byte(reg, j))) {
+      j = j + 1;
+    } else if (isComment(reg, j, to)) {
+      j = skipComment(reg, j, to);
+    } else {
+      return j;
+    }
+  }
+  return to;
+}
+
+// The first top-level byte c (`;` or `:`) in [a, b) of reg, or -1.
+function topLevel(reg: i32, a: i32, b: i32, want: i32): i32 {
+  var depth = 0;
+  var i = a;
+  while (i < b) {
+    let c = byte(reg, i);
+    if (isComment(reg, i, b)) {
+      i = skipComment(reg, i, b);
+    } else if (c == 34 || c == 39) {
+      i = skipString(reg, i, b);
+    } else if (c == 92) {
+      i = i + 2;
+    } else {
+      if (c == 40 || c == 91 || c == 123) depth = depth + 1;
+      if (c == 41 || c == 93 || c == 125) depth = depth - 1;
+      if (c == want && depth == 0) return i;
+      i = i + 1;
+    }
+  }
+  return -1;
+}
+
 
 // ---- Output ----
 
@@ -571,6 +930,7 @@ function outRun(reg: i32, from: i32, to: i32): void {
   let d = regLen(R_CSCR);
   regPush(R_CSCR, n);
   memMove(regBase(R_CSCR) + d, regBase(reg) + from, n);
+  taintCopy(reg, from, to, R_CSCR, d);
 }
 
 // Copies a substituted piece to the output.
@@ -581,16 +941,28 @@ function outPiece(reg: i32, from: i32, to: i32): void {
     let d = regLen(R_CSCR);
     regPush(R_CSCR, n);
     memMove(regBase(R_CSCR) + d, regBase(reg) + from, n);
+    taintCopy(reg, from, to, R_CSCR, d);
   }
   pending = true;
 }
 
+// Moves output [from, end) of R_CSCR to the output at to (to <= from), as a substituted piece.
+function outMoved(from: i32, to: i32): void {
+  let n = regLen(R_CSCR) - from;
+  let off = regLen(R_CMEMO);
+  regPush(R_CMEMO, n);
+  memMove(regBase(R_CMEMO) + off, regBase(R_CSCR) + from, n);
+  taintCopy(R_CSCR, from, from + n, R_CMEMO, off);
+  truncate(to);
+  outPiece(R_CMEMO, off, off + n);
+}
+
 // ---- Substitution ----
 
-// Substitutes bytes [from, to) of reg onto the output. ctx is the custom property slot being computed (a guarded
-// context), or -1. Returns -1 when the result is the guaranteed-invalid value.
+// Substitutes bytes [from, to) of reg onto the output. ctx is the guarded context being computed (a custom property
+// slot, or -2 - i for the element's attribute i), or -1. Returns -1 when the result is the guaranteed-invalid value.
 function subst(reg: i32, from: i32, to: i32, ctx: i32): i32 {
-  if (ctx >= 0) {
+  if (ctx != -1) {
     var at = 0;
     while (at < ng && gSlot[at] != ctx) at = at + 1;
     if (at < ng) {
@@ -655,12 +1027,30 @@ function subst(reg: i32, from: i32, to: i32, ctx: i32): i32 {
   }
   outRun(reg, run, to);
   dead = savedDead;
-  if (ctx >= 0) {
+  if (ctx != -1) {
     ng = ng - 1;
     if (gCyc[ng] != 0) return -1;
   }
   if (invalid) return -1;
   return 0;
+}
+
+// Substitutes bytes [a, b) of reg as a separate output appended at the end of R_CSCR. Returns where it starts, or -1
+// (output dropped) when it is invalid.
+function substAside(reg: i32, a: i32, b: i32, ctx: i32): i32 {
+  let t = regLen(R_CSCR);
+  let savedFloor = floor;
+  let savedPending = pending;
+  floor = t;
+  pending = false;
+  let r = subst(reg, a, b, ctx);
+  floor = savedFloor;
+  pending = savedPending;
+  if (r < 0) {
+    truncate(t);
+    return -1;
+  }
+  return t;
 }
 
 function trim(reg: i32, a: i32, b: i32): void {
@@ -674,29 +1064,12 @@ function trim(reg: i32, a: i32, b: i32): void {
 
 // The first top-level comma in bytes [a, b) of reg, or -1.
 function commaOf(reg: i32, a: i32, b: i32): i32 {
-  var depth = 0;
-  var i = a;
-  while (i < b) {
-    let c = byte(reg, i);
-    if (isComment(reg, i, b)) {
-      i = skipComment(reg, i, b);
-    } else if (c == 34 || c == 39) {
-      i = skipString(reg, i, b);
-    } else if (c == 92) {
-      i = i + 2;
-    } else {
-      if (c == 40 || c == 91 || c == 123) depth = depth + 1;
-      if (c == 41 || c == 93 || c == 125) depth = depth - 1;
-      if (c == 44 && depth == 0) return i;
-      i = i + 1;
-    }
-  }
-  return -1;
+  return topLevel(reg, a, b, 44);
 }
 
 // Substitutes function f with arguments [a, b) of reg. Returns -1 for the guaranteed-invalid value.
 function replace(f: i32, reg: i32, a: i32, b: i32): i32 {
-  if (f == 4) return -1;
+  if (f == F_IF) return ifFunction(reg, a, b);
   let comma = commaOf(reg, a, b);
   var firstEnd = b;
   if (comma >= 0) firstEnd = comma;
@@ -713,31 +1086,21 @@ function replace(f: i32, reg: i32, a: i32, b: i32): i32 {
     sa = tA;
     sb = tB;
   }
-  if (f == 2) {
-    let e = nameEnd(reg, fa, fb);
-    if (e == fa || (byte(reg, fa) >= 48 && byte(reg, fa) <= 57)) return -1;
-    var k = e;
-    while (k < fb) {
-      let c = byte(reg, k);
-      if (!isWS(c) && !(c >= 48 && c <= 57)) return -1;
-      k = k + 1;
-    }
-    return fallback(reg, sa, sb);
-  }
-  // The first argument, substituted, must be one name.
-  let t = regLen(R_CSCR);
-  let savedFloor = floor;
-  let savedPending = pending;
-  floor = t;
-  pending = false;
-  let r = subst(reg, fa, fb, -1);
-  floor = savedFloor;
-  pending = savedPending;
+  if (f == F_ENV) return envFunction(reg, fa, fb, sa, sb);
+  // The first argument, substituted.
+  let t = substAside(reg, fa, fb, -1);
   // A name that isn't one valid name takes the fallback, as a missing custom property does.
-  if (r < 0) {
-    truncate(t);
-    return fallback(reg, sa, sb);
-  }
+  if (t < 0) return fallback(reg, sa, sb);
+  if (f == F_ATTR) return attrFunction(t, reg, sa, sb);
+  // A name that came from attr() taints whatever the function substitutes (CSS Values 5 §7.7.4).
+  let nameTainted = tainted(R_CSCR, t, regLen(R_CSCR));
+  let r = named(f, reg, t, sa, sb);
+  if (nameTainted && r >= 0) taint(R_CSCR, t, regLen(R_CSCR));
+  return r;
+}
+
+// var() or inherit() with its name substituted at t of R_CSCR: the referenced value or the fallback.
+function named(f: i32, reg: i32, t: i32, sa: i32, sb: i32): i32 {
   trim(R_CSCR, t, regLen(R_CSCR));
   let na = tA;
   let nb = tB;
@@ -745,26 +1108,35 @@ function replace(f: i32, reg: i32, a: i32, b: i32): i32 {
     truncate(t);
     return fallback(reg, sa, sb);
   }
-  if (f == 3) {
-    let at = findAttr(na, nb);
-    truncate(t);
-    if (at < 0) return fallback(reg, sa, sb);
-    quoteAttr(at);
-    return 0;
+  let atom = customAtom(t, na, nb);
+  if (atom < 0) return fallback(reg, sa, sb);
+  if (f == F_INHERIT) {
+    inherited(atom);
+  } else {
+    let savedHit = cycHit;
+    cycHit = false;
+    customValue(atom);
+    let hit = cycHit;
+    cycHit = hit || savedHit;
+    // A reference into a dependency cycle through the unit guard makes the value invalid, fallback or not.
+    if (hit) return -1;
   }
+  if (vLen < 0) return fallback(reg, sa, sb);
+  outPiece(vReg, vOff, vOff + vLen);
+  return 0;
+}
+
+// The atom of the custom property named by bytes [na, nb) of R_CSCR, escapes decoded, or -1; truncates R_CSCR to t.
+function customAtom(t: i32, na: i32, nb: i32): i32 {
   let d = decodeName(na, nb);
   let dn = regLen(R_CSCR) - d;
   if (dn < 3 || byte(R_CSCR, d) != 45 || byte(R_CSCR, d + 1) != 45) {
     truncate(t);
-    return fallback(reg, sa, sb);
+    return -1;
   }
   let atom = atomFind(regBase(R_CSCR) + d, dn, false);
   truncate(t);
-  if (atom < 0) return fallback(reg, sa, sb);
-  customValue(atom);
-  if (vLen < 0) return fallback(reg, sa, sb);
-  outPiece(vReg, vOff, vOff + vLen);
-  return 0;
+  return atom;
 }
 
 // A fallback is substituted only while the value is still valid: once an earlier function made it invalid, its
@@ -777,14 +1149,311 @@ function fallback(reg: i32, a: i32, b: i32): i32 {
   return r;
 }
 
-// The index of the element's attribute named by bytes [a, b) of R_CSCR, or -1.
-function findAttr(a: i32, b: i32): i32 {
+// ---- env() ----
+
+// The host's environment variables: name and value atoms.
+var envName: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var envValue: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var nEnv: i32 = 0;
+var envDirty: boolean = false;
+
+// Sets environment variable name (an atom, with any indices as its text: `viewport-segment-width 0 1`) to the text of
+// atom value, or removes it (value -1).
+export function customsEnvSet(name: i32, value: i32): void {
+  var i = 0;
+  while (i < nEnv && envName[i] != name) i = i + 1;
+  if (value < 0) {
+    if (i == nEnv) return;
+    envName[i] = envName[nEnv - 1];
+    envValue[i] = envValue[nEnv - 1];
+    nEnv = nEnv - 1;
+    envDirty = true;
+    return;
+  }
+  if (i < nEnv && envValue[i] == value) return;
+  if (i == nEnv) {
+    envName = grown(envName, nEnv);
+    envValue = grown(envValue, nEnv);
+    nEnv = nEnv + 1;
+  }
+  envName[i] = name;
+  envValue[i] = value;
+  envDirty = true;
+}
+
+// Whether what env() or an if() media() reads changed since the last call.
+export function customsEnvChanged(): boolean {
+  var changed = envDirty;
+  envDirty = false;
+  var k = 0;
+  while (k < 16) {
+    let w = getI32(ENV + k * 4);
+    if (mediaRead && envSeen[k] != w) changed = true;
+    envSeen[k] = w;
+    k = k + 1;
+  }
+  return changed;
+}
+
+// env(name indices, fallback): bytes [fa, fb) of reg are the name and indices.
+function envFunction(reg: i32, fa: i32, fb: i32, sa: i32, sb: i32): i32 {
+  let e = nameEnd(reg, fa, fb);
+  if (e == fa || (byte(reg, fa) >= 48 && byte(reg, fa) <= 57)) return -1;
+  var k = e;
+  var indexed = false;
+  while (k < fb) {
+    let c = byte(reg, k);
+    if (isComment(reg, k, fb)) {
+      k = skipComment(reg, k, fb);
+    } else {
+      if (!isWS(c) && !(c >= 48 && c <= 57)) return -1;
+      if (!isWS(c)) indexed = true;
+      k = k + 1;
+    }
+  }
+  // The host's table, by the name and indices with whitespace collapsed.
+  var i = 0;
+  while (i < nEnv) {
+    let p = atomAddr(envName[i]);
+    let n = atomLen(envName[i]);
+    if (sameName(reg, fa, fb, p, n)) {
+      let v = envValue[i];
+      let base = regBase(R_ASTR);
+      outPiece(R_ASTR, atomAddr(v) - base, atomAddr(v) - base + atomLen(v));
+      return 0;
+    }
+    i = i + 1;
+  }
+  if (!indexed) {
+    if (spells(reg, fa, e, 'safe-area-inset-top') || spells(reg, fa, e, 'safe-area-inset-right') ||
+      spells(reg, fa, e, 'safe-area-inset-bottom') || spells(reg, fa, e, 'safe-area-inset-left') ||
+      spells(reg, fa, e, 'safe-area-max-inset-top') || spells(reg, fa, e, 'safe-area-max-inset-right') ||
+      spells(reg, fa, e, 'safe-area-max-inset-bottom') || spells(reg, fa, e, 'safe-area-max-inset-left') ||
+      spells(reg, fa, e, 'keyboard-inset-top') || spells(reg, fa, e, 'keyboard-inset-right') ||
+      spells(reg, fa, e, 'keyboard-inset-bottom') || spells(reg, fa, e, 'keyboard-inset-left') ||
+      spells(reg, fa, e, 'keyboard-inset-width') || spells(reg, fa, e, 'keyboard-inset-height')) {
+      outLiteral('0px');
+      return 0;
+    }
+    if (spells(reg, fa, e, 'preferred-text-scale')) {
+      outLiteral('1');
+      return 0;
+    }
+  }
+  return fallback(reg, sa, sb);
+}
+
+// Whether the env() name and indices in bytes [a, b) of reg (comments and whitespace between them) are the n bytes at
+// p, whose parts are separated by single spaces.
+function sameName(reg: i32, a: i32, b: i32, p: i32, n: i32): boolean {
+  var i = a;
+  var j = 0;
+  while (true) {
+    i = skipSpace(reg, i, b);
+    if (i >= b) return j == n;
+    if (j > 0) {
+      if (j >= n || getU8(p + j) != 32) return false;
+      j = j + 1;
+    }
+    while (i < b && !isWS(byte(reg, i)) && !isComment(reg, i, b)) {
+      if (j >= n || getU8(p + j) != byte(reg, i)) return false;
+      i = i + 1;
+      j = j + 1;
+    }
+  }
+  return false;
+}
+
+function outLiteral(s: String): void {
+  let t = regLen(R_CSCR);
+  var i = 0;
+  while (i < s.length) {
+    outByte(s.getByteAt(i));
+    i = i + 1;
+  }
+  outMoved(t, t);
+}
+
+// ---- attr() ----
+
+// attr()'s type: none, raw-string, number, a unit, type(<syntax>).
+let AT_NONE: i32 = 0;
+let AT_RAW: i32 = 1;
+let AT_NUMBER: i32 = 2;
+let AT_UNIT: i32 = 3;
+let AT_SYNTAX: i32 = 4;
+
+// attr() with its first argument substituted at [t, end) of R_CSCR and its fallback at [sa, sb) of reg.
+function attrFunction(t: i32, reg: i32, sa: i32, sb: i32): i32 {
+  trim(R_CSCR, t, regLen(R_CSCR));
+  var na = tA;
+  let nb = tB;
+  var anyNs = false;
+  var knownNs = true;
+  if (nb - na >= 2 && byte(R_CSCR, na) == 42 && byte(R_CSCR, na + 1) == 124) {
+    anyNs = true;
+    na = na + 2;
+  } else if (na < nb && byte(R_CSCR, na) == 124) {
+    na = na + 1;
+  } else {
+    let p = nameEnd(R_CSCR, na, nb);
+    if (p > na && p + 1 < nb && byte(R_CSCR, p) == 124 && byte(R_CSCR, p + 1) != 61) {
+      // A namespace prefix: no @namespace reaches attr(), so it names no attribute.
+      knownNs = false;
+      na = p + 1;
+    }
+  }
+  let ne = nameEnd(R_CSCR, na, nb);
+  if (ne == na) {
+    truncate(t);
+    return -1;
+  }
+  var kind = AT_NONE;
+  var xa = 0;
+  var xb = 0;
+  let q = skipSpace(R_CSCR, ne, nb);
+  if (q < nb) {
+    let qe = nameEnd(R_CSCR, q, nb);
+    if (qe > q && qe < nb && byte(R_CSCR, qe) == 40 && spells(R_CSCR, q, qe, 'type')) {
+      let close = closeOf(R_CSCR, qe + 1, nb);
+      if (close >= nb || skipSpace(R_CSCR, close + 1, nb) != nb) {
+        truncate(t);
+        return -1;
+      }
+      kind = AT_SYNTAX;
+      xa = qe + 1;
+      xb = close;
+    } else if (byte(R_CSCR, q) == 37 && skipSpace(R_CSCR, q + 1, nb) == nb) {
+      kind = AT_UNIT;
+      xa = q;
+      xb = q + 1;
+    } else if (qe > q && skipSpace(R_CSCR, qe, nb) == nb) {
+      xa = q;
+      xb = qe;
+      if (spells(R_CSCR, q, qe, 'raw-string')) {
+        kind = AT_RAW;
+      } else if (spells(R_CSCR, q, qe, 'number')) {
+        kind = AT_NUMBER;
+      } else {
+        kind = AT_UNIT;
+      }
+    } else {
+      truncate(t);
+      return -1;
+    }
+  }
+  var at = -1;
+  if (knownNs) at = findAttr(na, ne, anyNs);
+  // An attribute already being substituted (by an attr() type(*) around this one) is a cycle, whatever the type.
+  if (at >= 0 && markCycle(-2 - at)) {
+    truncate(t);
+    return -1;
+  }
+  if (at < 0) {
+    truncate(t);
+    if (sa >= 0) return fallback(reg, sa, sb);
+    if (kind != AT_NONE) return -1;
+    outLiteral('""');
+    return 0;
+  }
+  if (kind <= AT_RAW) {
+    truncate(t);
+    let d = regLen(R_CSCR);
+    quoteAttr(at);
+    taint(R_CSCR, d, regLen(R_CSCR));
+    return 0;
+  }
+  let off = attrValueAddr(curEl, at) - regBase(R_NSTR);
+  let n = attrValueLen(curEl, at);
+  if (kind == AT_SYNTAX) {
+    var v0 = -1;
+    if (closed(R_NSTR, off, off + n)) v0 = substAside(R_NSTR, off, off + n, -2 - at);
+    if (v0 >= 0) {
+      trim(R_CSCR, v0, regLen(R_CSCR));
+      let va = tA;
+      let vb = tB;
+      let m = syntaxMatch(R_CSCR, xa, xb - xa, R_CSCR, va, vb - va);
+      if (m > 0) {
+        regTruncate(R_CSCR, vb);
+        taintTruncate(vb);
+        taint(R_CSCR, va, vb);
+        outMoved(va, t);
+        return 0;
+      }
+    }
+    truncate(t);
+    return fallback(reg, sa, sb);
+  }
+  // number or a unit: the value must be one number.
+  if (kind == AT_UNIT && !(xb - xa == 1 && byte(R_CSCR, xa) == 37) &&
+    wordIndex(UNITS, regBase(R_CSCR) + xa, xb - xa) < 0) {
+    truncate(t);
+    return fallback(reg, sa, sb);
+  }
+  ensureInput(n);
+  memMove(IN_BASE, attrValueAddr(curEl, at), n);
+  let count = fillTokens(n);
+  var k = 0;
+  while (k < count && tokKind(k) == K_WHITESPACE) k = k + 1;
+  var num = -1;
+  if (k < count && tokKind(k) == K_NUMBER) {
+    num = k;
+    k = k + 1;
+    while (k < count && tokKind(k) == K_WHITESPACE) k = k + 1;
+    if (k < count && tokKind(k) != K_EOF) num = -1;
+  }
+  if (num < 0) {
+    truncate(t);
+    return fallback(reg, sa, sb);
+  }
+  let d = regLen(R_CSCR);
+  let ns0 = tokStart(num);
+  let nlen = tokEnd(num) - ns0;
+  regPush(R_CSCR, nlen);
+  memMove(regBase(R_CSCR) + d, IN_BASE + ns0, nlen);
+  if (kind == AT_UNIT) {
+    let u = regLen(R_CSCR);
+    regPush(R_CSCR, xb - xa);
+    memMove(regBase(R_CSCR) + u, regBase(R_CSCR) + xa, xb - xa);
+  }
+  taint(R_CSCR, d, regLen(R_CSCR));
+  outMoved(d, t);
+  return 0;
+}
+
+// Whether every block and function in bytes [a, b) of reg is closed (an attribute parsed against a syntax must be a
+// whole value).
+function closed(reg: i32, a: i32, b: i32): boolean {
+  var depth = 0;
+  var i = a;
+  while (i < b) {
+    let c = byte(reg, i);
+    if (isComment(reg, i, b)) {
+      i = skipComment(reg, i, b);
+    } else if (c == 34 || c == 39) {
+      let e = skipString(reg, i, b);
+      if (e >= b && (e == i + 1 || byte(reg, e - 1) != c)) return false;
+      i = e;
+    } else if (c == 92) {
+      i = i + 2;
+    } else {
+      if (c == 40 || c == 91 || c == 123) depth = depth + 1;
+      if (c == 41 || c == 93 || c == 125) depth = depth - 1;
+      if (depth < 0) return false;
+      i = i + 1;
+    }
+  }
+  return depth == 0;
+}
+
+// The index of the element's attribute named by bytes [a, b) of R_CSCR (no namespace unless anyNs), or -1.
+function findAttr(a: i32, b: i32, anyNs: boolean): i32 {
   let html = (qOf(curEl) >> 16) == 0;
   let n = attrCount(curEl);
   let len = b - a;
   var i = 0;
   while (i < n) {
-    if ((attrQ(curEl, i) >> 16) == 0 && attrNameLen(curEl, i) == len) {
+    if ((anyNs || (attrQ(curEl, i) >> 16) == 0) && attrNameLen(curEl, i) == len) {
       let p = attrNameAddr(curEl, i);
       var k = 0;
       while (k < len) {
@@ -836,6 +1505,502 @@ function hexDigit(d: i32): i32 {
   return 87 + d;
 }
 
+// ---- if() ----
+
+// if(condition: value; ...): the first branch whose condition is true, else nothing. A branch whose condition doesn't
+// parse is skipped; one without a colon makes the value invalid.
+function ifFunction(reg: i32, a: i32, b: i32): i32 {
+  let savedTaint = condTaint;
+  condTaint = false;
+  let r = ifBranches(reg, a, b);
+  condTaint = savedTaint;
+  return r;
+}
+
+function ifBranches(reg: i32, a: i32, b: i32): i32 {
+  // A top-level `!` isn't part of any <declaration-value>: the if() is invalid.
+  if (topLevel(reg, a, b, 33) >= 0) return -1;
+  var i = a;
+  while (true) {
+    let semi = topLevel(reg, i, b, 59);
+    var end = b;
+    if (semi >= 0) end = semi;
+    let x = skipSpace(reg, i, end);
+    if (x >= end) {
+      if (semi < 0 && i > a) return 0;
+      return -1;
+    }
+    let colon = topLevel(reg, x, end, 58);
+    if (colon < 0) return -1;
+    if (condition(reg, x, colon) == K3_TRUE) {
+      var y = colon + 1;
+      while (y < end && isWS(byte(reg, y))) y = y + 1;
+      pending = true;
+      let start = regLen(R_CSCR);
+      let r = subst(reg, y, end, -1);
+      pending = true;
+      if (condTaint) taint(R_CSCR, start, regLen(R_CSCR));
+      return r;
+    }
+    if (semi < 0) return 0;
+    i = semi + 1;
+  }
+  return 0;
+}
+
+// Kleene values; K_FAIL: the condition doesn't parse.
+let K_FAIL: i32 = -1;
+let KF: i32 = 0;
+let KU: i32 = 2;
+
+function and3(x: i32, y: i32): i32 {
+  if (x == KF || y == KF) return KF;
+  if (x == KU || y == KU) return KU;
+  return K3_TRUE;
+}
+
+function or3(x: i32, y: i32): i32 {
+  if (x == K3_TRUE || y == K3_TRUE) return K3_TRUE;
+  if (x == KU || y == KU) return KU;
+  return KF;
+}
+
+function not3(x: i32): i32 {
+  if (x == K3_TRUE) return KF;
+  if (x == KF) return K3_TRUE;
+  return KU;
+}
+
+// The word at i of [.., b): its end when it is an identifier, else i.
+function wordAt(reg: i32, i: i32, b: i32): i32 {
+  if (i >= b || !isNameChar(byte(reg, i))) return i;
+  return nameEnd(reg, i, b);
+}
+
+// An if() condition, bytes [a, b) of reg: `else`, or a boolean expression of media(), supports() and style() (level
+// 0); inside style(), of style features (level 1). Returns K3_*, or K_FAIL.
+function condition(reg: i32, a: i32, b: i32): i32 {
+  trimAll(reg, a, b);
+  let x = tA;
+  let y = tB;
+  if (spells(reg, x, y, 'else')) return K3_TRUE;
+  // var() in the condition: `else` is recognized after substitution.
+  if (hasFunctionsTop(reg, x, y)) {
+    let t = substAside(reg, x, y, -1);
+    if (t < 0) return K_FAIL;
+    trimAll(R_CSCR, t, regLen(R_CSCR));
+    let r = spells(R_CSCR, tA, tB, 'else');
+    truncate(t);
+    if (r) return K3_TRUE;
+    return K_FAIL;
+  }
+  return boolExpr(reg, x, y, 0);
+}
+
+// Whether bytes [a, b) of reg call a substitution function outside any other function.
+function hasFunctionsTop(reg: i32, a: i32, b: i32): boolean {
+  let i = skipSpace(reg, a, b);
+  let j = wordAt(reg, i, b);
+  return j > i && j < b && byte(reg, j) == 40 && asf(reg, i, j) > 0;
+}
+
+function trimAll(reg: i32, a: i32, b: i32): void {
+  var x = skipSpace(reg, a, b);
+  var y = b;
+  while (y > x && isWS(byte(reg, y - 1))) y = y - 1;
+  tA = x;
+  tB = y;
+}
+
+// `not <term>`, or terms joined by one of and / or.
+function boolExpr(reg: i32, a: i32, b: i32, level: i32): i32 {
+  var i = skipSpace(reg, a, b);
+  if (i >= b) return K_FAIL;
+  let w = wordAt(reg, i, b);
+  if (spells(reg, i, w, 'not') && w < b && (isWS(byte(reg, w)) || byte(reg, w) == 40)) {
+    let j = skipSpace(reg, w, b);
+    let e = termEnd(reg, j, b);
+    if (e < 0 || skipSpace(reg, e, b) != b) return K_FAIL;
+    let r = term(reg, j, e, level);
+    if (r == K_FAIL) return K_FAIL;
+    return not3(r);
+  }
+  var op = 0;
+  var result = KF;
+  var first = true;
+  while (true) {
+    let e = termEnd(reg, i, b);
+    if (e < 0) return K_FAIL;
+    let r = term(reg, i, e, level);
+    if (r == K_FAIL) return K_FAIL;
+    if (first) {
+      result = r;
+      first = false;
+    } else if (op == 1) {
+      result = and3(result, r);
+    } else {
+      result = or3(result, r);
+    }
+    i = skipSpace(reg, e, b);
+    if (i >= b) return result;
+    let ow = wordAt(reg, i, b);
+    var o = 0;
+    if (spells(reg, i, ow, 'and')) o = 1;
+    if (spells(reg, i, ow, 'or')) o = 2;
+    if (o == 0 || (op != 0 && o != op)) return K_FAIL;
+    op = o;
+    i = skipSpace(reg, ow, b);
+    if (i >= b) return K_FAIL;
+  }
+  return K_FAIL;
+}
+
+// The end of the term at i: a parenthesized group or a function call; -1 when there is none.
+function termEnd(reg: i32, i: i32, b: i32): i32 {
+  if (i >= b) return -1;
+  if (byte(reg, i) == 40) {
+    let c = closeOf(reg, i + 1, b);
+    if (c >= b) return -1;
+    return c + 1;
+  }
+  let w = wordAt(reg, i, b);
+  if (w > i && w < b && byte(reg, w) == 40) {
+    let c = closeOf(reg, w + 1, b);
+    if (c >= b) return -1;
+    return c + 1;
+  }
+  return -1;
+}
+
+// The term [a, e) of reg.
+function term(reg: i32, a: i32, e: i32, level: i32): i32 {
+  if (byte(reg, a) == 40) {
+    if (level == 1) {
+      // A style feature, or a nested condition.
+      let i = skipSpace(reg, a + 1, e - 1);
+      let w = wordAt(reg, i, e - 1);
+      if (i < e - 1 && byte(reg, i) != 40 && !spells(reg, i, w, 'not')) return styleFeature(reg, a + 1, e - 1);
+    }
+    return boolExpr(reg, a + 1, e - 1, level);
+  }
+  let w = wordAt(reg, a, e);
+  if (level == 1) return KU;
+  if (spells(reg, a, w, 'style')) return styleQuery(reg, w + 1, e - 1);
+  if (spells(reg, a, w, 'media')) return mediaTest(reg, w + 1, e - 1);
+  if (spells(reg, a, w, 'supports')) return supportsTest(reg, w + 1, e - 1);
+  return KU;
+}
+
+// style(...): a style feature, or a condition of them.
+function styleQuery(reg: i32, a: i32, b: i32): i32 {
+  let i = skipSpace(reg, a, b);
+  if (i >= b) return K_FAIL;
+  let w = wordAt(reg, i, b);
+  if (byte(reg, i) == 40 || spells(reg, i, w, 'not')) return boolExpr(reg, a, b, 1);
+  // A feature first, maybe followed by and / or.
+  let r = styleFeature(reg, a, b);
+  return r;
+}
+
+// Snapshots of the condition-time regions, restored after a test compiles throwaway records.
+function testEnd(cond: i32, sel: i32, val: i32): void {
+  regTruncate(R_COND, cond);
+  regTruncate(R_SEL, sel);
+  valReset(val);
+}
+
+// media(<media-query>).
+function mediaTest(reg: i32, a: i32, b: i32): i32 {
+  mediaRead = true;
+  let t = substAside(reg, a, b, -1);
+  if (t < 0) return K_FAIL;
+  let n = regLen(R_CSCR) - t;
+  ensureInput(n);
+  memMove(IN_BASE, regBase(R_CSCR) + t, n);
+  truncate(t);
+  let count = fillTokens(n);
+  let cond = regLen(R_COND);
+  let sel = regLen(R_SEL);
+  let val = valMark();
+  let m = compileMediaQueryList(0, count - 1);
+  let r = evalMedia(m);
+  testEnd(cond, sel, val);
+  if (r == K3_TRUE) return K3_TRUE;
+  return KF;
+}
+
+// supports(<declaration>) or supports(<supports-condition>).
+function supportsTest(reg: i32, a: i32, b: i32): i32 {
+  let t = substAside(reg, a, b, -1);
+  if (t < 0) return K_FAIL;
+  trimAll(R_CSCR, t, regLen(R_CSCR));
+  let x = tA;
+  let y = tB;
+  let w = wordAt(R_CSCR, x, y);
+  let colon = skipSpace(R_CSCR, w, y);
+  // A bare declaration goes in parentheses.
+  let decl = w > x && colon < y && byte(R_CSCR, colon) == 58 && !spells(R_CSCR, x, w, 'not');
+  var n = y - x;
+  if (decl) n = n + 2;
+  ensureInput(n);
+  var p = IN_BASE;
+  if (decl) {
+    setU8(p, 40);
+    p = p + 1;
+  }
+  memMove(p, regBase(R_CSCR) + x, y - x);
+  if (decl) setU8(p + y - x, 41);
+  truncate(t);
+  let count = fillTokens(n);
+  let cond = regLen(R_COND);
+  let sel = regLen(R_SEL);
+  let val = valMark();
+  let r = evalSupports(0, count - 1);
+  testEnd(cond, sel, val);
+  if (r == K3_TRUE) return K3_TRUE;
+  return KF;
+}
+
+// A style feature [a, b) of reg: `--x`, `--x: value`, or a range.
+function styleFeature(reg: i32, a: i32, b: i32): i32 {
+  trimAll(reg, a, b);
+  let x = tA;
+  let y = tB;
+  if (x >= y) return K_FAIL;
+  if (rangeOp(reg, x, y) >= 0) return styleRange(reg, x, y);
+  let ne = nameEnd(reg, x, y);
+  if (ne - x < 3 || byte(reg, x) != 45 || byte(reg, x + 1) != 45) return KU;
+  let after = skipSpace(reg, ne, y);
+  var hasValue = false;
+  if (after < y) {
+    if (byte(reg, after) != 58) return KU;
+    hasValue = true;
+  }
+  // The property's computed value.
+  let t0 = regLen(R_CSCR);
+  regPush(R_CSCR, ne - x);
+  memMove(regBase(R_CSCR) + t0, regBase(reg) + x, ne - x);
+  let atom = customAtom(t0, t0, t0 + ne - x);
+  if (atom >= 0 && guarded(atom)) return KF;
+  var cReg = 0;
+  var cOff = 0;
+  var cLen = -1;
+  if (atom >= 0) {
+    customValue(atom);
+    cReg = vReg;
+    cOff = vOff;
+    cLen = vLen;
+    if (cLen > 0 && tainted(cReg, cOff, cOff + cLen)) condTaint = true;
+  }
+  let r = regOf(atom);
+  if (!hasValue) {
+    // Whether it isn't the initial value.
+    if (cLen < 0) return KF;
+    if (r < 0) return K3_TRUE;
+    initialValue(r);
+    if (vLen >= 0 && sameText(cReg, cOff, cOff + cLen, vReg, vOff, vOff + vLen)) return KF;
+    return K3_TRUE;
+  }
+  let va = skipSpace(reg, after + 1, y);
+  let w = wordAt(reg, va, y);
+  if (w > va && skipSpace(reg, w, y) == y) {
+    if (spells(reg, va, w, 'revert') || spells(reg, va, w, 'revert-layer')) return KF;
+    var wide = -1;
+    if (spells(reg, va, w, 'initial')) wide = W_INITIAL;
+    if (spells(reg, va, w, 'inherit')) wide = W_INHERIT;
+    if (spells(reg, va, w, 'unset')) wide = W_UNSET;
+    if (wide >= 0) {
+      if (atom < 0) {
+        // No such property anywhere: every value it could have is the guaranteed-invalid value.
+        if (wide == W_INITIAL || wide == W_UNSET || wide == W_INHERIT) return boolK(cLen < 0);
+      }
+      if (wide == W_INITIAL) {
+        if (r >= 0) {
+          initialValue(r);
+        } else {
+          vLen = -1;
+        }
+      } else if (wide == W_INHERIT) {
+        inherited(atom);
+      } else {
+        defaultValue(atom);
+      }
+      if (cLen < 0 || vLen < 0) return boolK(cLen < 0 && vLen < 0);
+      return boolK(sameText(cReg, cOff, cOff + cLen, vReg, vOff, vOff + vLen));
+    }
+  }
+  if (cLen < 0) return KF;
+  let t = substAside(reg, va, y, -1);
+  if (t < 0) return KF;
+  if (tainted(R_CSCR, t, regLen(R_CSCR))) condTaint = true;
+  if (r >= 0 && !regUniversal(r)) {
+    let res = computeRegistered(r, R_CSCR, t, regLen(R_CSCR) - t, t);
+    taintTruncate(t);
+    if (res != 0) {
+      truncate(t);
+      return KF;
+    }
+  }
+  let same = sameText(cReg, cOff, cOff + cLen, R_CSCR, t, regLen(R_CSCR));
+  truncate(t);
+  return boolK(same);
+}
+
+function boolK(b: boolean): i32 {
+  if (b) return K3_TRUE;
+  return KF;
+}
+
+// Whether custom property a is being computed. A style() query on it evaluates to false, and guarding it marks the
+// contexts from it on as cyclic (CSS Values 5 §7.3), as substituting it would.
+function guarded(a: i32): boolean {
+  let s = declared(a);
+  if (s < 0) return false;
+  return markCycle(s);
+}
+
+// Marks the guarded contexts from ctx to the innermost as cyclic when ctx is guarded; whether it was.
+function markCycle(ctx: i32): boolean {
+  var at = 0;
+  while (at < ng && gSlot[at] != ctx) at = at + 1;
+  if (at == ng) return false;
+  events = events + 1;
+  while (at < ng) {
+    gCyc[at] = 1;
+    at = at + 1;
+  }
+  return true;
+}
+
+// Whether text [a0, a1) of ra and [b0, b1) of rb are the same, whitespace trimmed and runs of it collapsed.
+function sameText(ra: i32, a0: i32, a1: i32, rb: i32, b0: i32, b1: i32): boolean {
+  trim(ra, a0, a1);
+  var i = tA;
+  let ie = tB;
+  trim(rb, b0, b1);
+  var j = tA;
+  let je = tB;
+  while (i < ie && j < je) {
+    let x = byte(ra, i);
+    let y = byte(rb, j);
+    if (isWS(x) && isWS(y)) {
+      while (i < ie && isWS(byte(ra, i))) i = i + 1;
+      while (j < je && isWS(byte(rb, j))) j = j + 1;
+    } else {
+      if (x != y) return false;
+      i = i + 1;
+      j = j + 1;
+    }
+  }
+  return i == ie && j == je;
+}
+
+// ---- Range style queries ----
+
+// The first top-level comparison in [a, b) of reg: its byte offset, or -1. rangeLen is its length (1 or 2) and
+// rangeKind 1 <, 2 <=, 3 >, 4 >=, 5 =.
+
+function rangeOp(reg: i32, a: i32, b: i32): i32 {
+  var depth = 0;
+  var i = a;
+  while (i < b) {
+    let c = byte(reg, i);
+    if (isComment(reg, i, b)) {
+      i = skipComment(reg, i, b);
+    } else if (c == 34 || c == 39) {
+      i = skipString(reg, i, b);
+    } else if (c == 92) {
+      i = i + 2;
+    } else {
+      if (c == 40 || c == 91 || c == 123) depth = depth + 1;
+      if (c == 41 || c == 93 || c == 125) depth = depth - 1;
+      if (depth == 0 && (c == 60 || c == 62 || c == 61)) {
+        rangeLen = 1;
+        if (c == 61) {
+          rangeKind = 5;
+        } else {
+          rangeKind = 1;
+          if (c == 62) rangeKind = 3;
+          if (i + 1 < b && byte(reg, i + 1) == 61) {
+            rangeLen = 2;
+            rangeKind = rangeKind + 1;
+          }
+        }
+        return i;
+      }
+      i = i + 1;
+    }
+  }
+  return -1;
+}
+
+// `a op b` or `a op b op c`.
+function styleRange(reg: i32, a: i32, b: i32): i32 {
+  let o1 = rangeOp(reg, a, b);
+  let k1 = rangeKind;
+  let l1 = rangeLen;
+  if (!operand(reg, a, o1)) return KF;
+  let t1 = opType;
+  let v1 = opValue;
+  let rest = o1 + l1;
+  let o2 = rangeOp(reg, rest, b);
+  let k2 = rangeKind;
+  let l2 = rangeLen;
+  var end2 = b;
+  if (o2 >= 0) end2 = o2;
+  if (!operand(reg, rest, end2)) return KF;
+  let t2 = opType;
+  let v2 = opValue;
+  if (t1 != t2 || !compare(v1, k1, v2)) return KF;
+  if (o2 < 0) return K3_TRUE;
+  if (!operand(reg, o2 + l2, b) || opType != t2 || !compare(v2, k2, opValue)) return KF;
+  return K3_TRUE;
+}
+
+function compare(x: f64, kind: i32, y: f64): boolean {
+  if (kind == 1) return x < y;
+  if (kind == 2) return x <= y;
+  if (kind == 3) return x > y;
+  if (kind == 4) return x >= y;
+  return x == y;
+}
+
+
+// A range operand [a, b) of reg: a custom property's computed value, or a value. Sets opType and opValue.
+function operand(reg: i32, a: i32, b: i32): boolean {
+  trimAll(reg, a, b);
+  let x = tA;
+  let y = tB;
+  if (x >= y) return false;
+  let ne = nameEnd(reg, x, y);
+  if (ne == y && y - x >= 3 && byte(reg, x) == 45 && byte(reg, x + 1) == 45) {
+    let t0 = regLen(R_CSCR);
+    regPush(R_CSCR, y - x);
+    memMove(regBase(R_CSCR) + t0, regBase(reg) + x, y - x);
+    let atom = customAtom(t0, t0, t0 + y - x);
+    if (atom < 0 || guarded(atom)) return false;
+    customValue(atom);
+    if (vLen < 0) return false;
+    if (tainted(vReg, vOff, vOff + vLen)) condTaint = true;
+    return numeric(vReg, vOff, vLen);
+  }
+  let t = substAside(reg, x, y, -1);
+  if (t < 0) return false;
+  if (tainted(R_CSCR, t, regLen(R_CSCR))) condTaint = true;
+  let ok = numeric(R_CSCR, t, regLen(R_CSCR) - t);
+  truncate(t);
+  return ok;
+}
+
+function numeric(reg: i32, off: i32, n: i32): boolean {
+  if (!numericValue(reg, off, n)) return false;
+  opType = numType;
+  opValue = numValue;
+  return true;
+}
+
+// ---- Results ----
+
 // Whether output bytes [a, b) of R_CSCR are one CSS-wide keyword: its W_*, else -1.
 function wideText(a: i32, b: i32): i32 {
   trim(R_CSCR, a, b);
@@ -852,11 +2017,12 @@ function wideText(a: i32, b: i32): i32 {
 // ---- The element's customs, for its record ----
 
 // Visits the element's computed custom properties in atom order: call customsNext until it returns false; each one
-// sets cAtom and v*.
+// sets cAtom and v*. They are the parent's, the element's declared ones and the registered ones with an initial value.
 export var cAtom: i32 = -1;
 var pi: i32 = 0;
 var order: FixedArray<i32> = new FixedArray<i32>(32, 0);
 var oi: i32 = 0;
+var ri: i32 = 0;
 
 export function customsWalk(): void {
   // Sort the declared slots by atom.
@@ -873,26 +2039,37 @@ export function customsWalk(): void {
   }
   pi = 0;
   oi = 0;
+  ri = 0;
 }
 
 export function customsNext(): boolean {
   let pc = recCustomCount(parentRec);
-  while (pi < pc || oi < ns) {
-    var pa = 0x7fffffff;
+  let rc = regSortedCount();
+  let none = 0x7fffffff;
+  while (pi < pc || oi < ns || ri < rc) {
+    var pa = none;
     if (pi < pc) pa = recCustomName(parentRec, pi);
-    var da = 0x7fffffff;
+    var da = none;
     if (oi < ns) da = sAtom[order[oi]];
-    if (da <= pa) {
-      if (da == pa) pi = pi + 1;
-      oi = oi + 1;
-      cAtom = da;
-      customValue(da);
-    } else {
-      pi = pi + 1;
-      cAtom = pa;
-      inherited(pa);
-    }
+    var ra = none;
+    if (ri < rc) ra = regName(regSorted(ri));
+    var m = pa;
+    if (da < m) m = da;
+    if (ra < m) m = ra;
+    if (pa == m) pi = pi + 1;
+    if (da == m) oi = oi + 1;
+    if (ra == m) ri = ri + 1;
+    cAtom = m;
+    customValue(m);
     if (vLen >= 0) return true;
   }
   return false;
+}
+
+// The host's env() variable: the name's nameLen input bytes, then the value's valueLen (-1: remove the variable).
+export function customsEnvSetInput(nameLen: i32, valueLen: i32): void {
+  let name = atom(IN_BASE, nameLen);
+  var value = -1;
+  if (valueLen >= 0) value = atom(IN_BASE + nameLen, valueLen);
+  customsEnvSet(name, value);
 }

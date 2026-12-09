@@ -49,15 +49,15 @@ which depends on `writing-mode` and `direction`.
 
 ## 6. Substitution and registration
 
-- Typed `attr()`, `inherit()` and `if()` are invalid today; `env()` always takes its fallback.
-- `@property`: registered custom properties, with typed computed values and inheritance.
-- Two spec claims from slice H to check: WPT `revert-layer-005` (an important `revert-layer`), and `var()` names
-  checked at computed-value time rather than parse time.
+- Animations and transitions of registered custom properties (no animation engine).
+- `CSSPropertyRule` in the CSSOM: `@property` rules apply but aren't exposed as rule objects.
+- Registered `<url>` values aren't resolved against their sheet's URL.
+- Registered `<color>` values keep `currentcolor`, `color-mix()` and relative colors as specified instead of
+  resolving them.
+- `attr()` taint isn't tracked through animations or transitions.
 
 ## 7. Cascade
 
-- `@layer` statements.
-- An `@layer` block inside an `@media` that doesn't apply still counts in layer order (WPT `layer-media-query`).
 - Container queries never apply (they need layout feedback).
 
 ## 8. Other at-rules and selectors

@@ -53,6 +53,15 @@ export interface EngineExports extends StoreExports {
 	// H: computed initial values.
 	cascadeInitialProbe(p: number): number;
 
+	// H: CSS.registerProperty (0, 1 invalid, 2 already registered) and the host's env() variables.
+	cascadeRegisterProperty(
+		nameLen: number,
+		synLen: number,
+		inherits: number,
+		iniLen: number,
+	): number;
+	cascadeEnvSet(nameLen: number, valueLen: number): number;
+
 	// H: sheets, on-demand compute, and the records it leaves.
 	cascadeSheetAdd(len: number, origin: number): number;
 	cascadeSheetsClear(): number;
