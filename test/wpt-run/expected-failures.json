@@ -353,7 +353,8 @@
 	],
 	"css/css-color/parsing/color-computed-hsl.html": [
 		"Property color value 'hsla(calc(50deg + (sign(2cqw - 10px) * 10deg)), 100%, 37.5%, 51%)'",
-		"Property color value 'hsla(calc(50deg + (sign(2cqw - 10px) * 10deg)), 100%, 37.5%, 52%)'"
+		"Property color value 'hsla(calc(50deg + (sign(2cqw - 10px) * 10deg)), 100%, 37.5%, 52%)'",
+		"WPT harness completion"
 	],
 	"css/css-color/parsing/color-computed-hwb.html": [
 		"Property color value 'hwb(calc(110deg + (sign(2cqw - 10px) * 10deg)) 30 50 / 51%)'",
@@ -362,7 +363,6 @@
 	"css/css-color/parsing/color-computed-lab.html": [
 		"Property color value 'lab(calc(50 + (sign(2cqw - 10px) * 10)) 30 50 / 0.51)'",
 		"Property color value 'lab(calc(50 + (sign(2cqw - 10px) * 10)) 30 50 / 0.52)'",
-		"Property color value 'oklab(calc(0.5 + (sign(2cqw - 10px) * 0.1)) 0.3 0.5 / 0.51)'",
 		"Property color value 'oklab(calc(0.5 + (sign(2cqw - 10px) * 0.1)) 0.3 0.5 / 0.52)'"
 	],
 	"css/css-color/parsing/color-computed-powerless.html": [
@@ -7013,17 +7013,14 @@
 		"style.textContent modification"
 	],
 	"css/cssom/cssom-getPropertyValue-common-checks.html": [
-		"All properties (except 'all') can serialize their initial value (computed)"
+		"All properties (except 'all') can serialize their initial value (computed)",
+		"WPT harness completion"
 	],
 	"css/cssom/cssstyledeclaration-csstext.html": [
 		"Shorthands aren't serialized if there are other properties with different logical groups in between"
 	],
 	"css/cssom/getComputedStyle-calc.html": [
 		"getComputedStyle() returns computed value for calc(100% - 40px)"
-	],
-	"css/cssom/getComputedStyle-detached-subtree.html": [
-		"getComputedStyle returns no style for element in non-rendered iframe (display: none)",
-		"getComputedStyle returns no style for element in non-rendered iframe (display: none) from iframe's window"
 	],
 	"css/cssom/getComputedStyle-mutations.html": [
 		"Replacing an attribute updates the computed style"

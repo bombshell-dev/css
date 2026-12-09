@@ -49,6 +49,7 @@ export function registerProperty(engine: Engine, definition: unknown): void {
 	if (r !== 0) throw new DOMException(`The definition of ${name} is invalid`, 'SyntaxError');
 }
 
+/* oxlint-disable bombshell-dev/no-generic-error -- the CSS namespace's missing-argument TypeErrors are WebIDL's. */
 export const CSS = {
 	supports(conditionOrProperty: string, value?: string): boolean {
 		if (arguments.length === 0)

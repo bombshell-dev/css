@@ -2377,16 +2377,6 @@ export class HTMLTemplateElement extends HTMLElement {
 }
 
 /** The slot a slottable is assigned to: the first slot in its parent's shadow tree with its slot name. */
-/** Whether the node has a place in the flat tree: no ancestor shadow host leaves it unassigned to a slot. */
-function inFlatTree(n: Node): boolean {
-	for (let node: Node | null = n; node;) {
-		const parent: Node | null = node.parentNode;
-		if (parent instanceof Element && parent._shadow && !assignedSlotOf(node)) return false;
-		node = parent instanceof ShadowRoot ? parent.host : parent;
-	}
-	return true;
-}
-
 function assignedSlotOf(n: Node): HTMLSlotElement | null {
 	const host = n.parentNode;
 	if (!(host instanceof Element) || !host._shadow) return null;
@@ -3793,10 +3783,6 @@ export class Window extends EventTargetBase {
 
 	getComputedStyle(element: Element, pseudo?: string | null): CSSStyleProperties {
 		const doc = element._doc;
-		// CSSOM §getComputedStyle: an element with no box in the flat tree (detached, outside it, or in a frame that
-		// isn't rendered) has an empty declaration.
-		if (!inFlatTree(element))
-			return new CSSStyleProperties([], { computed: () => [], computedShorthand: () => '' });
 		const host: ComputeHost = {
 			engine: doc._engine,
 			flush: () => doc._flush(),
@@ -3810,7 +3796,9 @@ export class Window extends EventTargetBase {
 				const node = doc._node(id);
 				return (node && assignedSlotOf(node)?._id) ?? p;
 			},
-			connected: () => element.isConnected && inFlatTree(element),
+			// The style is live: an element with no box in the flat tree (detached, outside it, or in a frame that isn't
+			// rendered) has an empty declaration whenever it is read (CSSOM §getComputedStyle).
+			connected: () => inFlatTree(element),
 		};
 		const pe = pseudoId(pseudo);
 		if (pe !== undefined) host.pseudo = pe;
