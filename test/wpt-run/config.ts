@@ -1,0 +1,126 @@
+// The `@bomb.sh/web-platform-tests` configuration for this engine: a window over the test DOM (dom.ts), the CSSOM
+// interfaces as globals, and the upstream files test/wpt-run/run.ts selects (passed in WPT_SELECTION).
+import { readFileSync } from 'node:fs';
+import { CSSStyleDeclaration } from '../../src/cssom/declaration.ts';
+import { CSS } from '../../src/cssom/css.ts';
+import { MediaList } from '../../src/cssom/media.ts';
+import {
+	CSSConditionRule,
+	CSSContainerRule,
+	CSSGroupingRule,
+	CSSImportRule,
+	CSSLayerBlockRule,
+	CSSLayerStatementRule,
+	CSSMediaRule,
+	CSSNamespaceRule,
+	CSSNestedDeclarations,
+	CSSRule,
+	CSSRuleList,
+	CSSStyleRule,
+	CSSStyleSheet,
+	CSSSupportsRule,
+} from '../../src/cssom/rules.ts';
+import { dispatch } from './events.ts';
+import {
+	CharacterData,
+	Comment,
+	createHTMLDocument,
+	Document,
+	DocumentFragment,
+	DocumentType,
+	DOMImplementation,
+	DOMTokenList,
+	Element,
+	HTMLCollection,
+	htmlInterfaces,
+	MathMLElement,
+	Node,
+	NodeList,
+	ProcessingInstruction,
+	SVGElement,
+	Text,
+	Window,
+	XMLDocument,
+} from './dom.ts';
+
+/** The harness's WPTConfig, as much of it as this file uses. */
+interface Config {
+	createWindow(scope: object): Window;
+	dispatchEvent(
+		target: EventTarget,
+		options: { event: Event; isTrusted: boolean; target?: EventTarget },
+	): boolean;
+	globals: Record<string, unknown>;
+	include: Record<string, true>;
+	exclude: Record<string, true>;
+	timeout: number;
+}
+
+const selection = process.env.WPT_SELECTION;
+const files: string[] = selection ? (JSON.parse(readFileSync(selection, 'utf8')) as string[]) : [];
+
+function path(target: object): object[] {
+	const out: object[] = [target];
+	if (target instanceof Node) {
+		for (let p = target.parentNode; p; p = p.parentNode) out.push(p);
+		const top = out[out.length - 1];
+		if (top instanceof Document && top.defaultView) out.push(top.defaultView);
+	}
+	return out;
+}
+
+const config: Config = {
+	createWindow(scope) {
+		const win = Object.setPrototypeOf(scope, Window.prototype) as Window;
+		return Window.init(win, createHTMLDocument());
+	},
+	dispatchEvent(target, { event, isTrusted, target: legacy }) {
+		Object.defineProperty(event, 'isTrusted', { value: isTrusted, configurable: true });
+		const p = path(target);
+		return dispatch(event, p, legacy ?? target);
+	},
+	globals: {
+		...htmlInterfaces,
+		CharacterData,
+		Comment,
+		CSS,
+		CSSConditionRule,
+		CSSContainerRule,
+		CSSGroupingRule,
+		CSSImportRule,
+		CSSLayerBlockRule,
+		CSSLayerStatementRule,
+		CSSMediaRule,
+		CSSNamespaceRule,
+		CSSNestedDeclarations,
+		CSSRule,
+		CSSRuleList,
+		CSSStyleDeclaration,
+		CSSStyleRule,
+		CSSStyleSheet,
+		CSSSupportsRule,
+		Document,
+		DocumentFragment,
+		DocumentType,
+		DOMImplementation,
+		DOMTokenList,
+		Element,
+		HTMLCollection,
+		MathMLElement,
+		MediaList,
+		Node,
+		NodeList,
+		ProcessingInstruction,
+		StyleSheet: CSSStyleSheet,
+		SVGElement,
+		Text,
+		Window,
+		XMLDocument,
+	},
+	include: Object.fromEntries(files.map((f) => [f, true])),
+	exclude: { '**': true },
+	timeout: 6000,
+};
+
+// oxlint-disable-next-line import/no-default-export -- the harness loads its config as the default export.
+export default config;

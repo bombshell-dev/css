@@ -1,0 +1,172 @@
+// Hand cases for the CSSOM adapter (src/cssom/) and the test DOM it runs WPT under (test/wpt-run/dom.ts). The WPT
+// run (pnpm test:wpt) covers the same interfaces from the specs' own tests; these pin each one without the harness.
+import { describe, expect, it } from 'vitest';
+import { CSS } from '../src/cssom/css.ts';
+import { CSSStyleDeclaration } from '../src/cssom/declaration.ts';
+import {
+	CSSContainerRule,
+	CSSMediaRule,
+	CSSNestedDeclarations,
+	CSSStyleSheet,
+} from '../src/cssom/rules.ts';
+import type {
+	CSSLayerBlockRule,
+	CSSLayerStatementRule,
+	CSSStyleRule,
+	CSSSupportsRule,
+} from '../src/cssom/rules.ts';
+import { createHTMLDocument, Window } from './wpt-run/dom.ts';
+
+function sheet(text: string): CSSStyleSheet {
+	const s = new CSSStyleSheet();
+	s.replaceSync(text);
+	return s;
+}
+
+function texts(s: { cssRules: ArrayLike<{ cssText: string }> }): string[] {
+	return Array.from(s.cssRules, (r) => r.cssText);
+}
+
+describe('CSSStyleSheet', () => {
+	it('serializes rules from the engine records', () => {
+		const s = sheet(
+			'a > .b:not(.c,#d) ~ [x="y" i]::before { COLOR: #ff0 } p{margin:1px 2px!important}',
+		);
+		expect(texts(s)).toEqual([
+			'a > .b:not(.c, #d) ~ [x="y" i]::before { color: rgb(255, 255, 0); }',
+			'p { margin: 1px 2px !important; }',
+		]);
+	});
+
+	it('inserts and deletes rules', () => {
+		const s = sheet('a {}');
+		expect(s.insertRule('b { color: red }', 1)).toBe(1);
+		expect(s.insertRule('@media print { c {} }')).toBe(0);
+		expect(texts(s)).toEqual(['@media print {\n  c { }\n}', 'a { }', 'b { color: red; }']);
+		s.deleteRule(0);
+		expect(s.cssRules.length).toBe(2);
+		expect(() => s.insertRule('a {} b {}')).toThrow(
+			expect.objectContaining({ name: 'SyntaxError' }),
+		);
+		expect(() => s.insertRule('a {}', 9)).toThrow(
+			expect.objectContaining({ name: 'IndexSizeError' }),
+		);
+	});
+
+	it('keeps @import before other rules', () => {
+		const s = sheet('a {}');
+		expect(() => s.insertRule('@import url(x.css);', 1)).toThrow();
+	});
+
+	it('drops invalid rules and keeps the rest', () => {
+		expect(texts(sheet('a{} ::nope {} b{}'))).toEqual(['a { }', 'b { }']);
+	});
+});
+
+describe('CSSStyleRule', () => {
+	it('sets selectorText only to a valid selector', () => {
+		const r = sheet('a { color: red }').cssRules[0] as CSSStyleRule;
+		r.selectorText = 'b  >  c';
+		expect(r.selectorText).toBe('b > c');
+		r.selectorText = '::nope';
+		expect(r.selectorText).toBe('b > c');
+	});
+
+	it('nests rules and declarations', () => {
+		const r = sheet('.a { color: red; > .b { color: blue } top: 1px }').cssRules[0] as CSSStyleRule;
+		expect(r.cssRules.length).toBe(2);
+		expect((r.cssRules[0] as CSSStyleRule).selectorText).toBe('& > .b');
+		expect(r.cssRules[1]).toBeInstanceOf(CSSNestedDeclarations);
+		expect(r.cssText).toBe('.a {\n  color: red;\n  & > .b { color: blue; }\n  top: 1px;\n}');
+	});
+});
+
+describe('grouping and condition rules', () => {
+	it('serializes conditions', () => {
+		const s = sheet(
+			'@media (min-width:10em) AND (color), foo bar baz, SCREEN { a {} }' +
+				'@supports (color: red) or (not (foo: bar)) { b {} }' +
+				'@container card (width > 10px) { c {} }' +
+				'@layer x { d {} } @layer y, z;',
+		);
+		const [media, supports, container, layer, statement] = Array.from(s.cssRules);
+		expect(media).toBeInstanceOf(CSSMediaRule);
+		expect((media as CSSMediaRule).conditionText).toBe(
+			'(min-width: 10em) and (color), not all, screen',
+		);
+		expect((supports as CSSSupportsRule).conditionText).toBe('(color: red) or (not (foo: bar))');
+		expect(container).toBeInstanceOf(CSSContainerRule);
+		expect((container as CSSContainerRule).containerName).toBe('card');
+		expect((layer as CSSLayerBlockRule).name).toBe('x');
+		expect((statement as CSSLayerStatementRule).nameList).toEqual(['y', 'z']);
+	});
+
+	it('edits a media list', () => {
+		const m = sheet('@media screen { a {} }').cssRules[0] as CSSMediaRule;
+		m.media.appendMedium('print');
+		expect(m.media.mediaText).toBe('screen, print');
+		m.media.deleteMedium('screen');
+		expect(m.conditionText).toBe('print');
+	});
+});
+
+describe('CSSStyleDeclaration', () => {
+	it('sets, reads and removes properties', () => {
+		const d = new CSSStyleDeclaration();
+		d.setProperty('color', 'RED');
+		d.setProperty('margin-top', '1px', 'important');
+		d.setProperty('--x', ' a  b ');
+		d.setProperty('width', 'nonsense');
+		expect(d.length).toBe(3);
+		expect(d.getPropertyValue('color')).toBe('red');
+		expect(d.getPropertyPriority('margin-top')).toBe('important');
+		expect(d.getPropertyValue('--x')).toBe('a  b');
+		expect(d.cssText).toBe('color: red; margin-top: 1px !important; --x: a  b;');
+		expect(d.removeProperty('color')).toBe('red');
+		expect(d.item(0)).toBe('margin-top');
+	});
+
+	it('has camelCase and dashed accessors', () => {
+		const d = new CSSStyleDeclaration();
+		(d as unknown as Record<string, string>).backgroundColor = '#000';
+		expect((d as unknown as Record<string, string>)['background-color']).toBe('rgb(0, 0, 0)');
+	});
+});
+
+describe('CSS', () => {
+	it('answers supports() from the engine', () => {
+		expect(CSS.supports('color', 'red')).toBe(true);
+		expect(CSS.supports('color', 'nonsense')).toBe(false);
+		expect(CSS.supports('(display: grid) and (not (foo: bar))')).toBe(true);
+		expect(CSS.supports('display: grid')).toBe(true);
+		expect(CSS.supports('selector(:has(a))')).toBe(true);
+	});
+
+	it('escapes identifiers', () => {
+		expect(CSS.escape('1a b')).toBe('\\31 a\\ b');
+	});
+});
+
+describe('test DOM', () => {
+	it('feeds <style> into styleSheets and getComputedStyle', () => {
+		const doc = createHTMLDocument();
+		const win = Window.init(Object.create(Window.prototype) as Window, doc);
+		const style = doc.createElement('style');
+		style.textContent = '.a { color: green; font-size: 2em } .a > p { margin-left: 1em }';
+		doc.head!.appendChild(style);
+		const div = doc.createElement('div');
+		div.className = 'a';
+		const p = doc.createElement('p');
+		div.appendChild(p);
+		doc.body!.appendChild(div);
+		expect(doc.styleSheets.length).toBe(1);
+		const cs = win.getComputedStyle(p);
+		expect(cs.getPropertyValue('color')).toBe('rgb(0, 128, 0)');
+		expect(cs.getPropertyValue('margin-left')).toBe('32px');
+		p.style.setProperty('color', 'blue');
+		expect(p.getAttribute('style')).toBe('color: blue;');
+		expect(win.getComputedStyle(p).getPropertyValue('color')).toBe('rgb(0, 0, 255)');
+		style.remove();
+		expect(win.getComputedStyle(p).getPropertyValue('margin-left')).toBe('0px');
+	});
+});

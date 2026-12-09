@@ -44,6 +44,7 @@
 		"check:engine": "node scripts/engine.mjs --check",
 		"prepack": "test -f dist/wasm.mjs || { echo \"prepack: run pnpm build first\" >&2; exit 1; }",
 		"test": "./scripts/build.sh && vitest run test/",
+		"test:wpt": "./scripts/build.sh && node test/wpt-run/run.ts",
 		"bench": "node scripts/bench.ts",
 		"format": "bsh format",
 		"format:check": "bsh format --check",
@@ -65,6 +66,7 @@
 		}
 	},
 	"devDependencies": {
+		"@bomb.sh/html": "0.2.0",
 		"@bomb.sh/tools": "^0.8.0",
 		"@changesets/cli": "^3.0.3",
 		"@types/node": "^22.20.0",
