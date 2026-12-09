@@ -30,6 +30,10 @@ const FR_FLAGS = 4;
 const FR_COUNT = 5;
 const FR_SIZE = 6;
 const FRF_NESTED = 1;
+const FRF_SCOPE_SHIFT = 8;
+const SCR_START = 0;
+const SCR_END = 1;
+const SCR_PARENT = 2;
 const FD_PROP = 0;
 const FD_VALUE = 1;
 const FD_NAME = 2;
@@ -81,6 +85,11 @@ export interface FlatRule {
 	 */
 	layer: string | null;
 	decls: FlatDecl[];
+	/**
+	 * Enclosing @scope rules, outermost first, joined with ' / ': each `(start) to (end)`, a part left out when absent
+	 * (start printed as the enclosing style rule's selector when it is implied by one). Absent when unscoped.
+	 */
+	scope?: string;
 }
 
 /** A probe returned a negative status (engine/region.zena's ST_*). */
@@ -170,6 +179,15 @@ export function decodeFlat(x: FlattenProbe): FlatRule[] {
 				important: (at(d + FD_FLAGS) & FDF_IMPORTANT) !== 0,
 			});
 		}
+		const scopes: string[] = [];
+		for (let s = (at(r + FR_FLAGS) >> FRF_SCOPE_SHIFT) - 1; s >= 0; s = at(s + SCR_PARENT)) {
+			const start = at(s + SCR_START);
+			const end = at(s + SCR_END);
+			const parts: string[] = [];
+			if (start >= 0) parts.push(`(${serialize(decodeSelectors(x, start))})`);
+			if (end >= 0) parts.push(`to (${serialize(decodeSelectors(x, end))})`);
+			scopes.unshift(parts.join(' '));
+		}
 		rules.push({
 			selector: nested ? '&' : serialize(decodeSelectors(x, list)),
 			specificity,
@@ -177,6 +195,7 @@ export function decodeFlat(x: FlattenProbe): FlatRule[] {
 			conditions,
 			layer: layer < 0 ? null : layers.get(layer)!,
 			decls,
+			...(scopes.length > 0 ? { scope: scopes.join(' / ') } : {}),
 		});
 	}
 	if (rules.length !== at(FH_COUNT))
@@ -193,13 +212,14 @@ export function flatten(source: string, x: FlattenProbe = flattenProbe()): FlatR
 const triple = (s: number) => `${s >> 20},${(s >> 10) & 1023},${s & 1023}`;
 
 /**
- * One line per rule, for compact expectations: `@layer L @media M @container C selector { name: value; ... }`, with
- * ` /* a,b,c ... *\/` after the selector when specificity is asked for.
+ * One line per rule, for compact expectations: `@layer L @media M @container C @scope S selector { name: value; ... }`,
+ * with ` /* a,b,c ... *\/` after the selector when specificity is asked for.
  */
 export function render(r: FlatRule, o: { specificity?: boolean } = {}): string {
 	const head: string[] = [];
 	if (r.layer !== null) head.push(`@layer ${r.layer}`);
 	for (const c of r.conditions) head.push(`@${c.kind} ${c.text}`);
+	if (r.scope !== undefined) head.push(`@scope ${r.scope}`.trim());
 	head.push(r.selector);
 	if (o.specificity) head.push(`/* ${r.specificity.map(triple).join(' ')} */`);
 	const body = r.decls

@@ -5,7 +5,7 @@
 import { containerConditions } from './container.ts';
 import type { ContainerCondition } from './container.ts';
 import { Engine, R_COND } from './engine.ts';
-import { serializeSelectorList } from './selectors.ts';
+import { serializeScopedSelectorList, serializeSelectorList } from './selectors.ts';
 import { serializeIdent } from './serialize.ts';
 import { K, normalizeTokens, parseSheet, splitCommas, tokenize } from './syntax.ts';
 import type { RawItem, Token } from './syntax.ts';
@@ -40,12 +40,12 @@ export function parseRaw(text: string): RawItem[] {
 }
 
 /** A selector list serialized, or null when it is invalid (nested: as a nested style rule's prelude). */
-export function compileSelector(text: string, nested: boolean): string | null {
+export function compileSelector(text: string, nested: boolean, scoped = false): string | null {
 	const e = parser();
 	const len = e.input(text);
 	const list = e.check('compileSelector', nested ? e.x.probeNested(len) : e.x.probeSelector(len));
 	if (list < 0) return null;
-	return serializeSelectorList(e, list);
+	return scoped ? serializeScopedSelectorList(e, list) : serializeSelectorList(e, list);
 }
 
 /**

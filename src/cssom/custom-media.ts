@@ -23,7 +23,8 @@ export function parseCustomMedia(prelude: Token[]): CustomMedia | null {
 	const first = t[i];
 	if (first?.kind === K.Ident) {
 		const word = first.value.toLowerCase();
-		if (word === 'true' || word === 'false') return e === i + 1 ? { name: name.value, query: word === 'true' } : null;
+		if (word === 'true' || word === 'false')
+			return e === i + 1 ? { name: name.value, query: word === 'true' } : null;
 	}
 	return {
 		name: name.value,

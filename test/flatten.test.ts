@@ -222,7 +222,35 @@ describe('other at-rules', () => {
 			lines(
 				'@font-face { font-family: x } @keyframes k { from { color: red } } @page { margin: 0 } @property --x { syntax: "*" } @import "a.css"; @scope (.a) { b {} } @starting-style { c {} } @foo { d {} } e { @font-face { color: red } @bar { f {} } color: blue }',
 			),
-		).toEqual(['e { color: blue }']);
+		).toEqual(['@scope (.a) b { }', 'e { color: blue }']);
+	});
+});
+
+describe('@scope', () => {
+	it('keeps scoped style rules relative to :scope, with the scope on each rule', () => {
+		expect(
+			lines(
+				'@scope (.a) to (.b) { c {} > d {} :scope e {} & f {} color: red } @scope { g {} } x { @scope { y {} } }',
+				true,
+			),
+		).toEqual([
+			'@scope (.a) to (.b) c /* 0,0,1 */ { }',
+			'@scope (.a) to (.b) > d /* 0,0,1 */ { }',
+			'@scope (.a) to (.b) :scope e /* 0,1,1 */ { }',
+			'@scope (.a) to (.b) & f /* 0,0,1 */ { }',
+			'@scope (.a) to (.b) & /* 0,0,0 */ { color: red }',
+			'@scope g /* 0,0,1 */ { }',
+			'x /* 0,0,1 */ { }',
+			'@scope (x) y /* 0,0,1 */ { }',
+		]);
+	});
+
+	it('chains nested scopes and drops invalid preludes', () => {
+		expect(lines('@scope (.a) { @scope (.b) to (.c) { d {} } }')).toEqual([
+			'@scope (.a) / (.b) to (.c) d { }',
+		]);
+		for (const bad of ['()', '(.a) to ()', 'div', '(.a) from (.b)', '(div::before)', '(.a', 'to'])
+			expect(lines(`@scope ${bad} { d {} }`), bad).toEqual([]);
 	});
 });
 

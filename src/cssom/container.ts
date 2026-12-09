@@ -115,7 +115,9 @@ function serializeQuery(tokens: Token[], mode: Mode): string {
 			const c = closeOf(tokens, i);
 			const inner = tokens.slice(i + 1, c);
 			parts.push(
-				t.kind === K.LParen ? serializeParens(inner, mode) : serializeFunction(t, inner, mode),
+				t.kind === K.LParen
+					? serializeParens(inner, mode)
+					: serializeFunction({ fn: t, inner }, mode),
 			);
 			i = c;
 		} else if (t.kind === K.Ident && KEYWORDS.has(t.value.toLowerCase())) {
@@ -140,7 +142,7 @@ function serializeParens(inner: Token[], mode: Mode): string {
 	return f === null ? `(${raw(inner)})` : `(${f})`;
 }
 
-function serializeFunction(fn: Token, inner: Token[], mode: Mode): string {
+function serializeFunction({ fn, inner }: { fn: Token; inner: Token[] }, mode: Mode): string {
 	const name = fn.value.toLowerCase();
 	const sub: Mode | null =
 		mode === 'size' && name === 'style'
@@ -246,7 +248,8 @@ function serializeStyleFeature(tokens: Token[]): string | null {
 		return out.join(' ');
 	}
 	const first = tokens[0]!;
-	if (first.kind !== K.Ident || !first.value.startsWith('--') || first.value.length < 3) return null;
+	if (first.kind !== K.Ident || !first.value.startsWith('--') || first.value.length < 3)
+		return null;
 	const rest = trim(tokens.slice(1));
 	if (rest.length === 0) return first.raw;
 	if (rest[0]!.kind !== K.Colon) return null;

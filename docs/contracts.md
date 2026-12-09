@@ -28,7 +28,7 @@ slice's report so the integrator can accept it and update this page.
 
 ```
 [1024, 1536)  REG      region table (16 bytes per region)
-[1536, 1600)  ENV      environment record (host writes)
+[1536, 1704)  ENV      environment record (host writes)
 [2048, 4096)  T_TOKENIZER  slice E's static tables (engine/chartable.zena)
 [4096, 118784)   T_VALUES     slice D's static tables (engine/values-data.zena)
 [118784, 131072) T_ATOMS      slice G's copy of html's atom names (engine/source-atoms.zena)
@@ -176,8 +176,25 @@ environment record at `ENV`:
 | `ENV_DPPX` | f64 | resolution |
 | `ENV_SCHEME` | i32 | 0 light, 1 dark |
 | `ENV_REDUCED_MOTION` | i32 | 0 no-preference, 1 reduce |
+| `ENV_MEDIA` | i32 | the media type: 0 screen, 1 print |
+| `ENV_CONTRAST` .. `ENV_RESIZABLE` | i32 | one per Media Queries 5 feature, offsets 36 to 148 (`engine/layout.zena`) |
+| `ENV_DEVICE_WIDTH`, `ENV_DEVICE_HEIGHT` | f64 | the output device, NaN: the viewport's |
 
-C may add fields after these. Report each addition.
+`ENV_SIZE` is 168. `envDefaults` writes the non-zero defaults (NaN sizes, resolution 1, 8 bits of color, a fine
+pointer present, one viewport segment, resizable) when an instance starts. C may add fields after these. Report each
+addition.
+
+Every Media Queries 5 feature parses and evaluates: range features as ranges, discrete ones by keyword, and the legacy
+device features. Lengths keep their units in the compiled record and resolve when evaluated: `em` and `rem` at
+16px for media queries, and against the container's font metrics for container queries. `@custom-media`
+(`compileCustomMedia`, `customMediaSet`, `customMediaClear`) defines `(--name)` references; an undefined name is
+unknown, and a cycle is false.
+
+Container queries (`compileContainer`) compile a list of `<container-condition>`s, each a name and a condition of
+size features, `style()` queries and `scroll-state()` queries. `containerNeeds` gives the axes and kinds a condition
+reads (`NEED_*`), from which the cascade picks each condition's container. `containerContext` and `containerUnits` set
+the container's size, writing mode, scroll state and font metrics before `evalContainer`; a `style()` query's result
+is set by the cascade (`containerStyleFirst/Next/Result`) before evaluation.
 
 Length units in queries resolve against fixed values until computed values exist: `em` and `rem` at 16px. Range
 syntax, `not`, `and`, `or`, `only` and the legacy `min-`/`max-` forms are in scope. `@supports` uses
@@ -323,13 +340,33 @@ order from F's layer tree by first appearance (sublayers before their layer, unl
 of appearance. `initial`, `inherit`, `unset`, `revert`, `revert-layer`; `all` (except `direction` and
 `unicode-bidi`); `color: currentcolor` inherits. Custom properties with `var()` (fallbacks, cycles, names that are
 themselves substitutions, escapes), `env()` (always its fallback) and `attr()` (as a string). A value with `var()` is
-substituted when it wins and recompiled with `compileValue`. `@media` conditions are evaluated against `ENV`;
-`@container` conditions are unknown, so their rules never apply. Candidates come from the rule index (payload: the flat
-rule) and `riMatches`. Shorthands expand into longhands as `engine/cascade-expand.zena` says; the CSSOM expands
+substituted when it wins and recompiled with `compileValue`. `@media` conditions are evaluated against `ENV`, with
+`@custom-media` names defined from every live sheet in order (a later definition wins). Candidates come from the rule
+index (payload: the flat rule) and `riCandidates`, confirmed with `matchesComplex`.
+
+**Container queries** (`engine/cascade-container.zena`): a rule inside `@container` holds for an element when each
+enclosing `@container` has a condition that holds. Each condition picks its container: the nearest ancestor with a
+matching `container-name` whose `container-type` supports what the condition reads (`size` both axes, `inline-size` the
+inline axis by the container's writing mode, `scroll-state` scroll-state queries; any element for `style()` alone).
+Size and scroll state come from the host: `cascadeContainerSize(n, w, h)` and `cascadeContainerScroll(n, bits)` store
+them per node (NaN and 0 until reported) and mark the elements that read that container for restyle (`F_READS_ANC`).
+An unknown size makes a size feature unknown, so the rule doesn't apply. `style()` queries evaluate through
+`engine/cascade-var.zena`'s `styleQueryOn`, against the container's computed custom properties and registrations, with
+the guaranteed-invalid value matching an absent property. Container units read the nearest container per axis
+(`size` for both, `inline-size` for the inline one) and fall back to small viewport units. `containerList()` writes the
+elements the host should measure to `R_MOUT`.
+
+**@scope** (`engine/cascade-scope.zena`): a scoped rule matches an element through its nearest scoping root: an
+inclusive ancestor matching `<scope-start>` (a nested scope's roots must be in the outer scope), with the element not
+at or under a limit (an inclusive descendant of the root matching `<scope-end>`). The selector matches with `:scope`
+standing for the root. Scope proximity (generations from the root) orders candidates after specificity, the nearer
+first; unscoped rules are farthest. An implicit top-level scope is rooted at the document. Shorthands expand into longhands as `engine/cascade-expand.zena` says; the CSSOM expands
 through the probe's `probeExpand`, `probeLonghandCount` and `probeLonghandAt`.
 
 Gaps: `@layer` statements (wave 3); an `@layer` block inside an `@media` that doesn't apply still takes its place in
-layer order; logical and physical properties are separate; typed
+layer order; an implicit `@scope` in a `<style>` element is rooted at the document, not the element's parent (the
+engine doesn't know a sheet's owner), and `:scope` against a document root matches `:root` (CSS Cascade 6 says it
+matches nothing); a scoping root's attributes aren't in the rule index's dependency summary; logical and physical properties are separate; typed
 `attr()`, `inherit()` and `if()` are invalid. Values are computed values (`engine/cascade-compute.zena`): lengths in px
 against the element's font size, line height and the root's (each node keeps them in `R_CNODE`) and the viewport
 (`ENV`), math simplified by CSS Values 4 §10.10 with percentages kept, integers rounded and values clamped to the

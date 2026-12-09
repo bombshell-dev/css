@@ -26,6 +26,11 @@
 // by their first mark whose condition applies (an @container condition counts as true: it can evaluate differently
 // per element).
 //
+// @scope (CSS Cascade 6 §2.5) writes a scope record, and every rule inside carries it (FR_FLAGS): the cascade finds
+// each element's scoping roots and limits from it. The @scope rule is an owner, as a style rule is, with `&` standing
+// for :where(:scope), so its style rules compile as nested ones: relative to an implied `&` unless they hold `&` or
+// :scope, with the specificity CSS Cascade 6 gives them.
+//
 // @property (CSS Properties and Values API 1) writes a registration record: its name and descriptors as written,
 // checked and compiled by the cascade (engine/cascade-property.zena). Any other at-rule, and any other at-rule
 // without a block, is skipped with its contents: flattenAt is where a later wave adds one.
@@ -52,7 +57,8 @@
 //            FR_SEL          its selector list (an R_SEL word index), already resolved
 //            FR_COND         the innermost enclosing condition, -1 when unconditional
 //            FR_LAYER        the innermost enclosing layer, -1 when unlayered
-//            FR_FLAGS        FRF_NESTED: made from a nested declarations rule or a group rule's own declarations
+//            FR_FLAGS        FRF_NESTED: made from a nested declarations rule or a group rule's own declarations;
+//                            from bit FRF_SCOPE_SHIFT, the innermost enclosing scope plus one (0: unscoped)
 //            FR_COUNT        the number of declarations
 //   decl     FD_SIZE words
 //            FD_PROP         the property id (engine/values.zena; every custom property is P_CUSTOM)
@@ -82,6 +88,11 @@
 //                            a <declaration-value>
 //            PR_COND         the innermost enclosing condition, -1 when unconditional
 //            PR_LAYER        the innermost enclosing layer, -1 when unlayered
+//   scope    SCR_SIZE words, one per valid @scope rule
+//            SCR_START       the <scope-start> list (R_SEL), -1 when the roots are implicit: the enclosing scope's
+//                            roots, or the document when there is none
+//            SCR_END         the <scope-end> list, relative to :scope, -1 for none
+//            SCR_PARENT      the enclosing scope, -1 for none
 //   custom   CM_SIZE words, one per valid @custom-media rule outside a style rule, in document order
 //            CM_NEXT         the next one, -1 at the end
 //            CM_NAME         the <extension-name>'s atom (exact)
@@ -100,12 +111,12 @@ import {
 } from './layout.zena';
 import {
   K_IDENT, K_DELIM, K_WHITESPACE, K_COMMA, K_STRING, K_SEMICOLON, K_BAD_STRING, K_BAD_URL, K_FUNCTION, K_LPAREN,
-  K_LBRACKET, K_LBRACE, K_RPAREN, K_RBRACKET, K_RBRACE,
+  K_LBRACKET, K_LBRACE, K_RPAREN, K_RBRACKET, K_RBRACE, K_COLON,
 } from './tokenizer.zena';
 import { tokKind, tokStart, tokValAddr, tokValLen } from './tokens.zena';
 import { atom, atomTok, atomTokLower } from './atoms.zena';
 import {
-  compileSelectorList, compileNestedSelectorList, resolveNesting, SL_SIZE, SL_FIRST, SL_COUNT, SL_SPEC, SL_MODE,
+  compileSelectorList, compileNestedSelectorList, resolveNesting, setScopeAnchors, SL_SIZE, SL_FIRST, SL_COUNT, SL_SPEC, SL_MODE,
   SC_SIZE, SC_NEXT, SC_SUBJECT, SC_COUNT, SC_FLAGS, SP_SIZE, SP_LEFT, SP_COMB, SP_COUNT, SP_FLAGS, SS_A, SS_B, SS_C,
   LM_NESTED, COMB_NONE, SK_NEST, SF_IMPLIED,
 } from './selectors.zena';
@@ -167,6 +178,14 @@ export let PR_COND: i32 = 5;
 export let PR_LAYER: i32 = 6;
 export let PR_SIZE: i32 = 8;
 
+export let SCR_START: i32 = 0;
+export let SCR_END: i32 = 1;
+export let SCR_PARENT: i32 = 2;
+export let SCR_SIZE: i32 = 4;
+
+// FR_FLAGS holds the rule's scope, plus one, from this bit up (0: unscoped).
+export let FRF_SCOPE_SHIFT: i32 = 8;
+
 export let CM_NEXT: i32 = 0;
 export let CM_NAME: i32 = 1;
 export let CM_VALUE: i32 = 2;
@@ -213,13 +232,16 @@ function kindOf(n: i32): i32 {
 // none; DROPPED: the node and everything inside it are dropped), and the innermost condition and layer. A style
 // rule's own slots also hold its resolved list, once a nested rule needs it its `&` list, and its own flat rule
 // while that rule can still take the declarations of a later nested declarations rule (see adopt), else -1.
-let CX: i32 = 6;
+//
+// An @scope rule is an owner too: its list is -1, so `&` in it, implied or written, is :where(:scope).
+let CX: i32 = 7;
 let CX_OWNER: i32 = 0;
 let CX_COND: i32 = 1;
 let CX_LAYER: i32 = 2;
 let CX_LIST: i32 = 3;
 let CX_NEST: i32 = 4;
 let CX_OWN: i32 = 5;
+let CX_SCOPE: i32 = 6;
 let DROPPED: i32 = -2;
 
 var cx: FixedArray<i32> = new FixedArray<i32>(256, 0);
@@ -266,6 +288,7 @@ function run(): i32 {
   cx[CX_OWNER] = -1;
   cx[CX_COND] = -1;
   cx[CX_LAYER] = -1;
+  cx[CX_SCOPE] = -1;
   var n = 1;
   while (n < count) {
     let p = node(n, NODE_PARENT) * CX;
@@ -274,6 +297,7 @@ function run(): i32 {
     cx[o + CX_OWNER] = owner;
     cx[o + CX_COND] = cx[p + CX_COND];
     cx[o + CX_LAYER] = cx[p + CX_LAYER];
+    cx[o + CX_SCOPE] = cx[p + CX_SCOPE];
     if (owner != DROPPED) {
       let k = kindOf(n);
       if (k == NK_QUALIFIED) {
@@ -303,7 +327,10 @@ function flattenStyle(n: i32, owner: i32): void {
     list = compileSelectorList(node(n, NODE_FIRST), node(n, NODE_END));
     if (list >= 0) resolveNesting(list, -1);
   } else {
+    // A scoped style rule's selector is relative to :scope unless it holds `&` or :scope (CSS Cascade 6 §2.5.2).
+    setScopeAnchors(kindOf(owner) == NK_AT);
     list = compileNestedSelectorList(node(n, NODE_FIRST), node(n, NODE_END));
+    setScopeAnchors(false);
     if (list >= 0) resolveNesting(list, cx[owner * CX + CX_LIST]);
   }
   if (list < 0) {
@@ -351,6 +378,7 @@ function flattenAt(n: i32, owner: i32): void {
   let end = node(n, NODE_END);
   let name = node(n, NODE_NAME);
   var keep = node(n, NODE_BLOCK) >= 0;
+  var scoped = false;
   if (!keep) {
     // A statement: `@layer a, b;` declares layers; `@import ...;` and the rest are skipped.
     if (nameIs(name, 'layer') && owner < 0) layerStatement(first, end, cx[o + CX_LAYER], cx[o + CX_COND]);
@@ -366,6 +394,14 @@ function flattenAt(n: i32, owner: i32): void {
     }
   } else if (nameIs(name, 'supports')) {
     keep = evalSupports(first, end) == K3_TRUE;
+  } else if (nameIs(name, 'scope')) {
+    let sc = scopeRecord(first, end, owner, cx[o + CX_SCOPE]);
+    if (sc == DROPPED) {
+      keep = false;
+    } else {
+      cx[o + CX_SCOPE] = sc;
+      scoped = true;
+    }
   } else if (nameIs(name, 'layer')) {
     let l = layerBlock(first, end, cx[o + CX_LAYER]);
     if (l == DROPPED) {
@@ -375,7 +411,7 @@ function flattenAt(n: i32, owner: i32): void {
       mark(l, cx[o + CX_COND]);
     }
   } else {
-    // @property is read here and keeps nothing; @font-face, @keyframes, @page, @scope, @starting-style and unknown
+    // @property is read here and keeps nothing; @font-face, @keyframes, @page, @starting-style and unknown
     // at-rules are skipped with their contents.
     if (nameIs(name, 'property') && owner < 0) property(n, first, end, cx[o + CX_COND], cx[o + CX_LAYER]);
     keep = false;
@@ -385,7 +421,99 @@ function flattenAt(n: i32, owner: i32): void {
     return;
   }
   kept(n, owner);
-  if (owner >= 0) rule(n, owner, true);
+  if (scoped) {
+    // The rules inside are scoped style rules; its own declarations apply to :where(:scope).
+    cx[o + CX_OWNER] = n;
+    cx[o + CX_LIST] = -1;
+    cx[o + CX_NEST] = -1;
+    cx[o + CX_OWN] = -1;
+    rule(n, n, true);
+  } else if (owner >= 0) {
+    rule(n, owner, true);
+  }
+}
+
+// ---- @scope ----
+
+// An @scope prelude, tokens [first, end): `[(<scope-start>)]? [to (<scope-end>)]?` (CSS Cascade 6 §2.5). Writes a
+// scope record and returns it, or DROPPED when the prelude is invalid. owner is the enclosing style rule or @scope
+// (-1: none), whose list `&` in <scope-start> stands for; parent the enclosing scope. Without a <scope-start>, a
+// scope nested in a style rule is rooted at the elements the rule matches, and one nested in another scope at that
+// scope's roots.
+function scopeRecord(first: i32, end: i32, owner: i32, parent: i32): i32 {
+  var outer = -1;
+  if (owner >= 0) outer = cx[owner * CX + CX_LIST];
+  var i = skipSpace(first, end);
+  var start = -1;
+  var limit = -1;
+  if (i < end && tokKind(i) == K_LPAREN) {
+    let close = closeOf(i, end);
+    if (close < 0) return DROPPED;
+    start = scopeSelectors(i + 1, close, false, outer);
+    if (start < 0) return DROPPED;
+    i = skipSpace(close + 1, end);
+  } else if (outer >= 0) {
+    start = outer;
+  }
+  if (i < end) {
+    if (tokKind(i) != K_IDENT || !nameIs(i, 'to')) return DROPPED;
+    i = skipSpace(i + 1, end);
+    if (i >= end || tokKind(i) != K_LPAREN) return DROPPED;
+    let close = closeOf(i, end);
+    if (close < 0) return DROPPED;
+    limit = scopeSelectors(i + 1, close, true, outer);
+    if (limit < 0) return DROPPED;
+    if (skipSpace(close + 1, end) < end) return DROPPED;
+  }
+  let r = alloc(SCR_SIZE);
+  wr(r + SCR_START, start);
+  wr(r + SCR_END, limit);
+  wr(r + SCR_PARENT, parent);
+  wr(r + SCR_SIZE - 1, 0);
+  return r;
+}
+
+// Tokens [a, b) as a scope's <selector-list> (start) or <relative-selector-list> relative to :scope (limit); -1
+// when invalid. A pseudo-element can't be a scoping root or limit.
+function scopeSelectors(a: i32, b: i32, relative: boolean, outer: i32): i32 {
+  if (skipSpace(a, b) >= b) return -1;
+  var i = a;
+  while (i + 1 < b) {
+    if (tokKind(i) == K_COLON && tokKind(i + 1) == K_COLON) return -1;
+    i = i + 1;
+  }
+  if (!relative) {
+    let list = compileSelectorList(a, b);
+    if (list >= 0) resolveNesting(list, outer);
+    return list;
+  }
+  setScopeAnchors(true);
+  let list = compileNestedSelectorList(a, b);
+  setScopeAnchors(false);
+  if (list >= 0) resolveNesting(list, -1);
+  return list;
+}
+
+function skipSpace(i: i32, end: i32): i32 {
+  var j = i;
+  while (j < end && tokKind(j) == K_WHITESPACE) j = j + 1;
+  return j;
+}
+
+// The token closing the block opened at token i, or -1 when it isn't closed before end.
+function closeOf(i: i32, end: i32): i32 {
+  var depth = 0;
+  var j = i;
+  while (j < end) {
+    let k = tokKind(j);
+    if (k == K_LPAREN || k == K_FUNCTION || k == K_LBRACKET || k == K_LBRACE) depth = depth + 1;
+    if (k == K_RPAREN || k == K_RBRACKET || k == K_RBRACE) {
+      depth = depth - 1;
+      if (depth == 0) return j;
+    }
+    j = j + 1;
+  }
+  return -1;
 }
 
 // Whether at-keyword token i's name is s, ASCII case-insensitively (s is lowercase).
@@ -415,8 +543,8 @@ function rule(n: i32, owner: i32, nested: boolean): i32 {
   wr(r + FR_SEL, -1);
   wr(r + FR_COND, cx[o + CX_COND]);
   wr(r + FR_LAYER, cx[o + CX_LAYER]);
-  var flags = 0;
-  if (nested) flags = FRF_NESTED;
+  var flags = (cx[o + CX_SCOPE] + 1) << FRF_SCOPE_SHIFT;
+  if (nested) flags = flags | FRF_NESTED;
   wr(r + FR_FLAGS, flags);
   var count = 0;
   var c = node(n, NODE_CHILD);
@@ -717,6 +845,16 @@ export function ruleSelectors(r: i32): i32 {
 
 export function ruleCondition(r: i32): i32 {
   return rd(r + FR_COND);
+}
+
+// Rule r's innermost scope record, -1 when unscoped; a scope's field (SCR_START, SCR_END: R_SEL lists, -1 for
+// none; SCR_PARENT: the enclosing scope, -1 for none).
+export function ruleScope(r: i32): i32 {
+  return (rd(r + FR_FLAGS) >> FRF_SCOPE_SHIFT) - 1;
+}
+
+export function scopeField(s: i32, f: i32): i32 {
+  return rd(s + f);
 }
 
 export function ruleLayer(r: i32): i32 {

@@ -31,6 +31,9 @@ export interface Exports extends Omit<StoreExports, 'storeResetProbe'> {
 	env(): number;
 	viewportDependent(): number;
 	resolveInherited(prop: number, on: number): number;
+	containerSize(node: number): number;
+	containerScroll(node: number, bits: number): number;
+	containers(): number;
 	update(): number;
 	compute(node: number): number;
 	recordOf(node: number): number;

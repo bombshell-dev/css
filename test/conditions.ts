@@ -135,13 +135,14 @@ export interface ContainerCondition {
 export interface Size {
 	w: number;
 	h: number;
+	/** The container's scroll state bits (engine/conditions.zena's containerContext). */
+	scroll?: number;
 }
 
 /** @container prelude compiled and evaluated against a container of the given size, or null when it is invalid. */
 export function container(
 	prelude: string,
-	{ w, h }: Size = { w: NaN, h: NaN },
-	scroll = 0,
+	{ w, h, scroll = 0 }: Size = { w: NaN, h: NaN },
 ): ContainerCondition[] | null {
 	const x = engine();
 	let c = x.probeContainer(input(x, prelude));
@@ -163,8 +164,8 @@ export function container(
 }
 
 /** A container query list's result: true when any condition is, false when all are, else unknown. */
-export function containerResult(prelude: string, size: Size, scroll = 0): K3 | null {
-	const list = container(prelude, size, scroll);
+export function containerResult(prelude: string, size: Size): K3 | null {
+	const list = container(prelude, size);
 	if (list === null) return null;
 	if (list.some((c) => c.result === true)) return true;
 	if (list.every((c) => c.result === false)) return false;
@@ -215,7 +216,10 @@ const VALUES: Record<string, string> = {
 	resizable: 'false true',
 };
 const SCROLL = ['', 'stuck', 'snapped', 'scrollable', 'scrolled'];
-const EDGES = 'none top right bottom left block-start inline-start block-end inline-end x y block inline'.split(' ');
+const EDGES =
+	'none top right bottom left block-start inline-start block-end inline-end x y block inline'.split(
+		' ',
+	);
 const SNAPS = 'none x y block inline both'.split(' ');
 const OPS = ['=', '<', '<=', '>', '>='];
 const FLIPPED = ['=', '>', '>=', '<', '<='];
@@ -271,7 +275,7 @@ export class Decoder {
 		return parts.join(' ');
 	}
 
-	private value(feature: number, off: number, r: number): string {
+	private value(feature: number, { off, r }: { off: number; r: number }): string {
 		if (r >= 0) return css(decode(this.x, r));
 		const v = this.f.getFloat64(off, true);
 		const d = this.f.getFloat64(off + 8, true);
@@ -301,9 +305,9 @@ export class Decoder {
 				const name = FEATURES[f]!;
 				const op = this.at(n, 2);
 				const op2 = this.at(n, 3);
-				const v = this.value(f, n + 16, this.at(n, 12));
+				const v = this.value(f, { off: n + 16, r: this.at(n, 12) });
 				if (op2 < 0) return `(${name} ${OPS[op]} ${v})`;
-				return `(${v} ${FLIPPED[op]} ${name} ${OPS[op2]} ${this.value(f, n + 32, this.at(n, 13))})`;
+				return `(${v} ${FLIPPED[op]} ${name} ${OPS[op2]} ${this.value(f, { off: n + 32, r: this.at(n, 13) })})`;
 			}
 			case 8:
 				return `(${FEATURES[this.at(n, 1)]})`;

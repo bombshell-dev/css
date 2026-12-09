@@ -26,6 +26,14 @@ export interface Environment {
 	readonly colorScheme: 'light' | 'dark';
 	/** `prefers-reduced-motion`. Defaults to `no-preference`. */
 	readonly reducedMotion: 'no-preference' | 'reduce';
+	/** `prefers-contrast`. Defaults to `no-preference`. */
+	readonly contrast: 'no-preference' | 'more' | 'less' | 'custom';
+	/** `prefers-reduced-transparency`. Defaults to `no-preference`. */
+	readonly reducedTransparency: 'no-preference' | 'reduce';
+	/** `prefers-reduced-data`. Defaults to `no-preference`. */
+	readonly reducedData: 'no-preference' | 'reduce';
+	/** `forced-colors`. Defaults to `none`. */
+	readonly forcedColors: 'none' | 'active';
 	/** The media type. Defaults to `screen`. */
 	readonly media: 'screen' | 'print';
 	/**
@@ -35,6 +43,23 @@ export interface Environment {
 	 */
 	readonly inherited: readonly string[];
 }
+
+type Side = 'top' | 'right' | 'bottom' | 'left';
+
+/** A scroll container's state, as `StyleDocument.setContainerScroll` reports it. Sides and axes are physical. */
+export interface ScrollState {
+	/** The sides a sticky-positioned container is stuck to (`scroll-state(stuck)`). */
+	readonly stuck?: readonly Side[];
+	/** The axes on which it is snapped to its snap container (`scroll-state(snapped)`). */
+	readonly snapped?: readonly ('x' | 'y')[];
+	/** The sides it can scroll toward (`scroll-state(scrollable)`). */
+	readonly scrollable?: readonly Side[];
+	/** The sides it last scrolled toward (`scroll-state(scrolled)`). */
+	readonly scrolled?: readonly Side[];
+}
+
+const SIDES: readonly Side[] = ['top', 'right', 'bottom', 'left'];
+const CONTRAST: readonly Environment['contrast'][] = ['no-preference', 'more', 'less', 'custom'];
 
 export interface StyleDocumentOptions {
 	/** The starting environment; anything left out takes its default. */
@@ -57,6 +82,10 @@ const DEFAULT_ENVIRONMENT: Environment = {
 	resolution: 1,
 	colorScheme: 'light',
 	reducedMotion: 'no-preference',
+	contrast: 'no-preference',
+	reducedTransparency: 'no-preference',
+	reducedData: 'no-preference',
+	forcedColors: 'none',
 	media: 'screen',
 	inherited: [],
 };
@@ -190,7 +219,53 @@ export class StyleDocument {
 		v.setInt32(24, env.colorScheme === 'dark' ? 1 : 0, true);
 		v.setInt32(28, env.reducedMotion === 'reduce' ? 1 : 0, true);
 		v.setInt32(32, env.media === 'print' ? 1 : 0, true);
+		const prefs = new DataView(this.#x.memory.buffer, this.#x.env() + 36, 16);
+		prefs.setInt32(0, CONTRAST.indexOf(env.contrast), true);
+		prefs.setInt32(4, env.reducedTransparency === 'reduce' ? 1 : 0, true);
+		prefs.setInt32(8, env.reducedData === 'reduce' ? 1 : 0, true);
+		prefs.setInt32(12, env.forcedColors === 'active' ? 1 : 0, true);
 		this.#env = { ...env, inherited: [...env.inherited] };
+	}
+
+	// ---- Query containers ----
+
+	/**
+	 * The elements whose computed `container-type` makes them size or scroll-state query containers, in document
+	 * order, as of the last `update`: the ones whose size and scroll state the host reports.
+	 */
+	get containers(): number[] {
+		return this.#results(this.#check(this.#x.containers(), { what: 'list query containers' }));
+	}
+
+	/**
+	 * Reports a query container's content box in CSS px, after layout. Size queries and container query units read
+	 * it; until a container's first report, its size is unknown, so size queries on it match nothing and its units fall
+	 * back to small viewport units. A change restyles, on the next `update`, the elements that read it.
+	 */
+	setContainerSize(element: number, { width, height }: { width: number; height: number }): void {
+		const x = this.#x;
+		const ptr = x.inbuf(16);
+		if (ptr === 0) throw new InputSizeError(16);
+		const v = new DataView(x.memory.buffer, ptr, 16);
+		v.setFloat64(0, width, true);
+		v.setFloat64(8, height, true);
+		this.#check(x.containerSize(element), { what: `report the size of node ${element}` });
+	}
+
+	/**
+	 * Reports a scroll container's scroll state, for `scroll-state()` queries: the sides it is stuck to, the axes it
+	 * snaps on, and the sides it can scroll toward and last scrolled toward (all physical). Until the first report,
+	 * none of them. A change restyles the elements that read it on the next `update`.
+	 */
+	setContainerScroll(element: number, state: ScrollState): void {
+		let bits = 0;
+		for (const s of state.stuck ?? []) bits |= 1 << SIDES.indexOf(s);
+		for (const a of state.snapped ?? []) bits |= a === 'x' ? 16 : 32;
+		for (const s of state.scrollable ?? []) bits |= 1 << (8 + SIDES.indexOf(s));
+		for (const s of state.scrolled ?? []) bits |= 1 << (12 + SIDES.indexOf(s));
+		this.#check(this.#x.containerScroll(element, bits), {
+			what: `report the scroll state of node ${element}`,
+		});
 	}
 
 	#resolve(names: readonly string[]): void {

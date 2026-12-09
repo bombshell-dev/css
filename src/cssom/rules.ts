@@ -6,6 +6,7 @@
 // serialization of its rules.
 import { conditionsText } from './container.ts';
 import { parseCustomMedia } from './custom-media.ts';
+import { parseScope } from './scope.ts';
 import type { ContainerCondition } from './container.ts';
 import {
 	compileContainer,
@@ -43,6 +44,9 @@ interface Parent {
 }
 
 const lists = new WeakMap<object, CSSRule[]>();
+
+/** Whether the rules being built are an @scope rule's: their style rules' selectors serialize relative to :scope. */
+let scoped = false;
 
 /** WebIDL's check that a call passed its required arguments. */
 function arity(args: unknown[], n: number, name: string): void {
@@ -151,13 +155,26 @@ export abstract class CSSGroupingRule extends CSSRule {
 		return this._parent.nested();
 	}
 
+	/** @internal Whether this rule's style rule children are scoped ones (CSSScopeRule's, through group rules). */
+	_scopedChildren(): boolean {
+		const p = this.parentRule;
+		return p instanceof CSSGroupingRule ? p._scopedChildren() : false;
+	}
+
 	insertRule(...args: [rule: string, index?: number]): number {
 		arity(args, 1, 'insertRule');
 		const [rule, index = 0] = args;
 		const i = index >>> 0;
 		if (i > this._rules.length) throw new DOMException('Index out of range', 'IndexSizeError');
 		const nested = this._nestedChildren();
-		const r = parseOneRule(String(rule), nested);
+		const outer = scoped;
+		scoped = this._scopedChildren();
+		let r: CSSRule;
+		try {
+			r = parseOneRule(String(rule), nested);
+		} finally {
+			scoped = outer;
+		}
 		if (r instanceof CSSImportRule || r instanceof CSSNamespaceRule)
 			throw new DOMException('Not allowed in a grouping rule', 'HierarchyRequestError');
 		if (r instanceof CSSNestedDeclarations && !nested)
@@ -217,7 +234,9 @@ export class CSSStyleRule extends CSSGroupingRule {
 	}
 
 	set selectorText(text: string) {
-		const s = compileSelector(String(text), this._parent.nested());
+		const p = this.parentRule;
+		const inScope = p instanceof CSSGroupingRule && p._scopedChildren();
+		const s = compileSelector(String(text), this._parent.nested(), inScope);
 		if (s === null) return;
 		this.#selector = s;
 		this._changed();
@@ -233,6 +252,10 @@ export class CSSStyleRule extends CSSGroupingRule {
 
 	override _nestedChildren(): boolean {
 		return true;
+	}
+
+	override _scopedChildren(): boolean {
+		return false;
 	}
 
 	_cssText(): string {
@@ -372,6 +395,44 @@ export class CSSContainerRule extends CSSConditionRule {
 
 	_cssText(): string {
 		return `@container ${this.conditionText}${this._block()}`;
+	}
+}
+
+export class CSSScopeRule extends CSSGroupingRule {
+	readonly #start: string | null;
+	readonly #end: string | null;
+
+	/** @internal */
+	constructor(start: string | null, end: string | null) {
+		super();
+		this.#start = start;
+		this.#end = end;
+	}
+
+	get type(): number {
+		return 0;
+	}
+
+	get start(): string | null {
+		return this.#start;
+	}
+
+	override _nestedChildren(): boolean {
+		return true;
+	}
+
+	override _scopedChildren(): boolean {
+		return true;
+	}
+
+	get end(): string | null {
+		return this.#end;
+	}
+
+	_cssText(): string {
+		const start = this.#start === null ? '' : ` (${this.#start})`;
+		const end = this.#end === null ? '' : ` to (${this.#end})`;
+		return `@scope${start}${end}${this._block()}`;
 	}
 }
 
@@ -568,9 +629,12 @@ function childRules(block: RawItem[], nested: boolean, group: boolean): CSSRule[
 
 function buildStyle(raw: RawRule, nested: boolean): CSSStyleRule | null {
 	if (!raw.block) return null;
-	const selector = compileSelector(raw.preludeText, nested);
+	const selector = compileSelector(raw.preludeText, nested, scoped);
 	if (selector === null) return null;
 	const own = decls(raw.block);
+	// Rules nested in a style rule aren't scoped style rules, even inside @scope.
+	const outer = scoped;
+	scoped = false;
 	const rule = new CSSStyleRule(selector, own);
 	// When the rule has no valid declarations of its own and every rule before a nested declarations rule was
 	// dropped, that rule's declarations are the rule's own (slice F's adopt).
@@ -594,6 +658,7 @@ function buildStyle(raw: RawRule, nested: boolean): CSSStyleRule | null {
 			adopted = true;
 		}
 	}
+	scoped = outer;
 	setDeclOwner(rule.style, { rule, changed: () => rule._changed() });
 	return rule;
 }
@@ -631,6 +696,17 @@ function buildRule(raw: RawRule, nested: boolean): CSSRule | null {
 			const names = splitCommas(raw.prelude).map(layerName);
 			if (names.length === 0 || names.some((n) => n === null)) return null;
 			return new CSSLayerStatementRule(names as string[]);
+		}
+		case 'scope': {
+			const s = raw.block ? parseScope(raw.prelude) : null;
+			if (!s) return null;
+			const rule = new CSSScopeRule(s.start, s.end);
+			// Its style rules are scoped ones, relative as nested rules are; its own declarations apply to :scope.
+			const outer = scoped;
+			scoped = true;
+			rule._rules = childRules(raw.block!, true, true);
+			scoped = outer;
+			return rule;
 		}
 		case 'custom-media': {
 			const c = nested || raw.block ? null : parseCustomMedia(raw.prelude);

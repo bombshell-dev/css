@@ -293,7 +293,7 @@ describe('invalidation', () => {
 
 describe('container queries', () => {
 	/** Reports node n's content box to the engine, as a host would. */
-	function size(e: CascadeEngine, n: number, w: number, h: number) {
+	function size(e: CascadeEngine, { n, w, h }: { n: number; w: number; h: number }) {
 		const v = new DataView(e.x.memory.buffer, e.x.inbuf(16), 16);
 		v.setFloat64(0, w, true);
 		v.setFloat64(8, h, true);
@@ -308,12 +308,12 @@ describe('container queries', () => {
 		`);
 		expect(text(p, 'color')).toBe(null);
 		expect(e.x.cascadeContainersProbe()).toBe(1);
-		size(e, id.get(d)!, 200, 50);
+		size(e, { n: id.get(d)!, w: 200, h: 50 });
 		e.update();
 		expect(text(p, 'color')).toBe('green');
 		// An inline-size container can't answer a block-axis query.
 		expect(text(p, 'width')).toBe(null);
-		size(e, id.get(d)!, 50, 50);
+		size(e, { n: id.get(d)!, w: 50, h: 50 });
 		e.update();
 		expect(text(p, 'color')).toBe(null);
 	});
@@ -326,7 +326,7 @@ describe('container queries', () => {
 		e.env({ width: 800, height: 600 });
 		e.update();
 		expect(text(p, 'width')).toBe('80px');
-		size(e, id.get(d)!, 200, 100);
+		size(e, { n: id.get(d)!, w: 200, h: 100 });
 		e.update();
 		expect(text(p, 'width')).toBe('20px');
 		expect(text(p, 'height')).toBe('50px');
@@ -350,8 +350,8 @@ describe('container queries', () => {
 			#d { container: inner / size }
 			@container outer (width > 300px) { p { color: green } }
 		`);
-		size(e, id.get(body)!, 400, 400);
-		size(e, id.get(d)!, 100, 100);
+		size(e, { n: id.get(body)!, w: 400, h: 400 });
+		size(e, { n: id.get(d)!, w: 100, h: 100 });
 		e.update();
 		expect(text(p, 'color')).toBe('green');
 	});
@@ -375,5 +375,52 @@ describe('@custom-media', () => {
 		e.env({ width: 400 });
 		e.update();
 		expect(text(p, 'color')).toBe(null);
+	});
+});
+
+describe('@scope', () => {
+	it('matches inside the scoping root and stops at the limit', () => {
+		const { p, span, d, text } = setup(
+			`
+			@scope (#d) to (span) {
+				p { color: green }
+				span { width: 1px }
+				:scope { height: 1px }
+			}
+			@scope (.missing) { p { margin-top: 1px } }
+		`,
+		);
+		expect(text(p, 'color')).toBe('green');
+		expect(text(span, 'width')).toBe(null);
+		expect(text(d, 'height')).toBe('1px');
+		expect(text(p, 'margin-top')).toBe(null);
+	});
+
+	it('gives & and the implied :scope no specificity, and :scope a pseudo-class', () => {
+		const { p, text } = setup(`
+			@scope (#d) { & p { color: green } }
+			div p { color: red }
+			@scope (#d) { :scope p { width: 2px } }
+			div p { width: 1px }
+		`);
+		expect(text(p, 'color')).toBe('red');
+		expect(text(p, 'width')).toBe('2px');
+	});
+
+	it('prefers the nearer scoping root at equal specificity', () => {
+		const { p, text } = setup(`
+			@scope (#d) { p { color: green } }
+			@scope (body) { p { color: red } }
+		`);
+		expect(text(p, 'color')).toBe('green');
+	});
+
+	it('scopes nested @scope rules by the outer scope', () => {
+		const { p, text } = setup(`
+			@scope (body) { @scope (div) { p { color: green } } }
+			@scope (p) { @scope (div) { p { width: 1px } } }
+		`);
+		expect(text(p, 'color')).toBe('green');
+		expect(text(p, 'width')).toBe(null);
 	});
 });

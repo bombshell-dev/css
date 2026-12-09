@@ -710,9 +710,10 @@ describe('container queries', () => {
 		],
 		['(resolution > 1x)', [[null, '<unknown>']]],
 		['style(--a: b)', [[null, 'style(--a: b)']]],
-		['scroll-state(stuck: top) or scroll-state((scrollable) and (not (snapped: x)))', [
-			[null, '(stuck: top) or ((scrollable) and (not (snapped: x)))'],
-		]],
+		[
+			'scroll-state(stuck: top) or scroll-state((scrollable) and (not (snapped: x)))',
+			[[null, '(stuck: top) or ((scrollable) and (not (snapped: x)))']],
+		],
 	] as const)('%j compiles', (prelude, want) => {
 		const got = container(prelude);
 		expect(got?.map((c) => [c.name, c.text])).toEqual(want);
@@ -921,7 +922,7 @@ describe('scroll-state() container queries', () => {
 		['scroll-state(not (scrollable))', 0, true],
 		['scroll-state(width)', 0, 'unknown'],
 	] as const)('%j with bits %s is %j', (prelude, bits, want) => {
-		expect(containerResult(prelude, { w: 100, h: 100 }, bits)).toBe(want);
+		expect(containerResult(prelude, { w: 100, h: 100, scroll: bits })).toBe(want);
 	});
 
 	it.each([
@@ -932,7 +933,10 @@ describe('scroll-state() container queries', () => {
 		['style(--a)', 0],
 		['(foo)', -1],
 	] as const)('%j needs %s', (prelude, needs) => {
-		const x = probe() as unknown as { probeContainer(n: number): number; probeContainerNeeds(c: number): number };
+		const x = probe() as unknown as {
+			probeContainer(n: number): number;
+			probeContainerNeeds(c: number): number;
+		};
 		const c = x.probeContainer(input(x as never, prelude));
 		expect(x.probeContainerNeeds(c)).toBe(needs);
 	});

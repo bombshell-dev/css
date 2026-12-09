@@ -11,13 +11,21 @@ const FIELDS = {
 		values: ['no-preference', 'more', 'less', 'custom'],
 		valid: ['no-preference', 'more', 'less'],
 	},
-	reducedMotion: { offset: 28, values: ['no-preference', 'reduce'], valid: ['no-preference', 'reduce'] },
+	reducedMotion: {
+		offset: 28,
+		values: ['no-preference', 'reduce'],
+		valid: ['no-preference', 'reduce'],
+	},
 	reducedTransparency: {
 		offset: 40,
 		values: ['no-preference', 'reduce'],
 		valid: ['no-preference', 'reduce'],
 	},
-	reducedData: { offset: 44, values: ['no-preference', 'reduce'], valid: ['no-preference', 'reduce'] },
+	reducedData: {
+		offset: 44,
+		values: ['no-preference', 'reduce'],
+		valid: ['no-preference', 'reduce'],
+	},
 } as const;
 
 type Name = keyof typeof FIELDS;
