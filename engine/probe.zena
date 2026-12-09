@@ -28,6 +28,7 @@ import {
   lastChild, prevSibling, nextSibling, kindOf, qOf, stateOf, dirtyOf, nameAddr, nameLen, dataAddr, dataLen,
   systemAddr, systemLen, prefixOf, nsUriOf, contentOf, attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr,
   attrValueLen, attrPrefix, attrUri,
+  attachShadow, setValue, shadowRootOf, hostOf,
 } from './source.zena';
 import { loadHtmlAtoms, nameSeed, nameEnd, nameFind, nameIntern, nameAddrOf, nameLenOf } from './source-names.zena';
 import { matches, closest, querySelectorAll } from './match.zena';
@@ -42,14 +43,14 @@ import { flatten } from './flatten.zena';
 import {
   setCurrent, clearCurrent, setContext, resolveColor, outPart, convertOut,
 } from './values-color-compute.zena';
-import { sheetAdd, sheetReplace, sheetRemove, sheetsClear } from './cascade-sheets.zena';
+import { sheetAdd, sheetReplace, sheetRemove, sheetsClear, sheetScope } from './cascade-sheets.zena';
 import { containerList, containerMatches } from './cascade-container.zena';
 import { valMark, valReset } from './values-core.zena';
 import { propertyCheck, propertyRegisterInput } from './cascade-property.zena';
 import { customsEnvSetInput } from './cascade-var.zena';
 import {
-  cascadeResolve, cascadeUpdate, cascadeFull, cascadeCompute, cascadeReset, cascadeViewport, recOf, cascadeInitial,
-  cascadeContainerSize, cascadeContainerScroll,
+  cascadeResolve, cascadeUpdate, cascadeFull, cascadeCompute, cascadeComputePseudo, cascadeReset, cascadeViewport,
+  recOf, cascadeInitial, cascadeContainerSize, cascadeContainerScroll,
 } from './cascade.zena';
 import { expandInit, expandOut, isShorthand, longhandCount, longhandAt } from './cascade-expand.zena';
 import {
@@ -570,6 +571,26 @@ export function storeState(node: i32, bits: i32): i32 {
   };
 }
 
+// Attaches a shadow root to element host; returns its id. Fails on a host that has one.
+export function storeAttachShadow(host: i32): i32 {
+  return try {
+    attachShadow(host)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// Sets form control el's value to len input bytes at off (the host's, which :placeholder-shown, :dir() and validity
+// read); len -1 removes it, so the control's default value applies.
+export function storeSetValue(el: i32, off: i32, len: i32): i32 {
+  return try {
+    setValue(el, off, len);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
 export function storeMarkDirty(node: i32, bits: i32): i32 {
   return try {
     markDirty(node, bits);
@@ -696,6 +717,16 @@ export function nodeNsUri(id: i32): i32 {
 
 export function nodeContent(id: i32): i32 {
   return contentOf(id);
+}
+
+// An element's shadow root, or -1.
+export function nodeShadowRoot(id: i32): i32 {
+  return shadowRootOf(id);
+}
+
+// A shadow root's host, or -1.
+export function nodeHost(id: i32): i32 {
+  return hostOf(id);
 }
 
 export function nodeAttrCount(id: i32): i32 {
@@ -856,6 +887,12 @@ export function cascadeSheetRemove(s: i32): i32 {
   return 0;
 }
 
+// Makes sheet s belong to the tree whose root is node root (a shadow root, or 0 for the document).
+export function cascadeSheetScope(s: i32, root: i32): i32 {
+  sheetScope(s, root);
+  return 0;
+}
+
 export function cascadeSheetsClear(): i32 {
   sheetsClear();
   return 0;
@@ -964,6 +1001,15 @@ export function cascadeFullProbe(): i32 {
 export function cascadeComputeProbe(node: i32): i32 {
   return try {
     cascadeCompute(node)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// Computes element node's pseudo-element pe (a PS_* id) and returns its record, which lives until the next call.
+export function cascadeComputePseudoProbe(node: i32, pe: i32): i32 {
+  return try {
+    cascadeComputePseudo(node, pe)
   } catch (e) {
     -statusOf(e)
   };

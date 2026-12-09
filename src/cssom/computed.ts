@@ -41,7 +41,12 @@ export interface ComputeHost {
 	parent(node: number): number;
 	/** Whether the element is in the document; a shorthand of one that isn't reads as ''. */
 	connected?(node: number): boolean;
+	/** The element's pseudo-element to read instead (engine/selectors.zena's PS_* id). */
+	pseudo?: number;
 }
+
+/** The id the pseudo-element's record stands under: its parent is the element. */
+const PSEUDO_NODE = 0x3fffffff;
 
 interface Props {
 	names: string[];
@@ -320,6 +325,9 @@ class Computed {
 	readonly #color = new Map<number, ResolvedColor | null>();
 	readonly #scheme = new Map<number, number>();
 	readonly #values = new Map<number, (Value | null)[]>();
+	/** The pseudo-element's record and its element, once decls computed it. */
+	#pseudoRec = -1;
+	#origin = -1;
 
 	constructor(host: ComputeHost) {
 		this.#engine = host.engine;
@@ -328,10 +336,18 @@ class Computed {
 		this.#props = props.get(host.engine)!;
 	}
 
+	#record(node: number): number {
+		return node === PSEUDO_NODE ? this.#pseudoRec : this.#engine.x.cascadeRecordOf(node);
+	}
+
+	#parent(node: number): number {
+		return node === PSEUDO_NODE ? this.#origin : this.#host.parent(node);
+	}
+
 	/** The value of property p in node's record, or null when it's absent (inherited or initial). */
 	#own(node: number, p: number): Value | null {
 		const x = this.#engine.x;
-		const rec = x.cascadeRecordOf(node);
+		const rec = this.#record(node);
 		if (rec < 0) return null;
 		const off = x.cascadeRecordValue(rec, p);
 		return off < 0
@@ -348,7 +364,7 @@ class Computed {
 
 	#root(node: number): number {
 		let n = node;
-		for (let p = this.#host.parent(n); p >= 0; p = this.#host.parent(n)) n = p;
+		for (let p = this.#parent(n); p >= 0; p = this.#parent(n)) n = p;
 		return n;
 	}
 
@@ -367,7 +383,7 @@ class Computed {
 		const known = this.#color.get(node);
 		if (known !== undefined) return known;
 		const p = this.#engine.propId('color');
-		const parent = this.#host.parent(node);
+		const parent = this.#parent(node);
 		const parentColor = parent < 0 ? null : this.#colorOf(parent);
 		const v = this.#own(node, p) ?? (parent < 0 ? (this.#props.initial[p] ?? null) : null);
 		const color =
@@ -385,7 +401,7 @@ class Computed {
 	#schemeOf(node: number): number {
 		const known = this.#scheme.get(node);
 		if (known !== undefined) return known;
-		const parent = this.#host.parent(node);
+		const parent = this.#parent(node);
 		const v = this.#own(node, this.#engine.propId('color-scheme'));
 		let scheme = 0;
 		if (v === null) {
@@ -406,7 +422,7 @@ class Computed {
 		const known = this.#values.get(node);
 		if (known) return known;
 		const { names, inherited, initial } = this.#props;
-		const parent = this.#host.parent(node);
+		const parent = this.#parent(node);
 		const parentValues = parent < 0 ? null : this.#valuesOf(parent);
 		const own: boolean[] = [];
 		const out = names.map((_, p) => {
@@ -439,8 +455,8 @@ class Computed {
 	#key(node: number): Uint8Array[] {
 		const x = this.#engine.x;
 		const key: Uint8Array[] = [new Uint8Array(x.memory.buffer, x.env(), ENV_SIZE)];
-		for (let n = node; n >= 0; n = this.#host.parent(n)) {
-			const rec = x.cascadeRecordOf(n);
+		for (let n = node; n >= 0; n = this.#parent(n)) {
+			const rec = this.#record(n);
 			if (rec < 0) key.push(new Uint8Array(0));
 			else
 				key.push(
@@ -488,6 +504,15 @@ class Computed {
 	decls(node: number): Decl[] {
 		const x = this.#engine.x;
 		this.#host.flush();
+		const pe = this.#host.pseudo;
+		if (pe !== undefined) {
+			this.#pseudoRec = this.#engine.check(
+				'cascadeComputePseudo',
+				x.cascadeComputePseudoProbe(node, pe),
+			);
+			this.#origin = node;
+			return this.#decls(PSEUDO_NODE);
+		}
 		this.#engine.check('cascadeCompute', x.cascadeComputeProbe(node));
 		let byNode = memo.get(this.#engine);
 		if (!byNode) memo.set(this.#engine, (byNode = new Map()));
@@ -502,7 +527,7 @@ class Computed {
 	/** Shorthand name's resolved value, from node's longhands: '' when they can't be expressed as it. */
 	shorthand(node: number, name: string): string {
 		const byName = new Map(this.decls(node).map((d) => [d.name, d.value]));
-		const values = this.#valuesOf(node);
+		const values = this.#valuesOf(this.#host.pseudo === undefined ? node : PSEUDO_NODE);
 		const { initial } = this.#props;
 		return computedShorthand(name, {
 			v: (l) => byName.get(l) ?? '',
@@ -530,7 +555,7 @@ class Computed {
 			const value = values[p] ? this.#resolved(node, p) : '';
 			if (value) out.push({ name: names[p]!, value, important: false });
 		}
-		const rec = x.cascadeRecordOf(node);
+		const rec = this.#record(node);
 		if (rec >= 0) {
 			const base = x.region(R_CREC) + x.cascadeRecordBody(rec);
 			const n = x.cascadeCustomCount(rec);

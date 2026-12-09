@@ -19,14 +19,17 @@ import {
   isLive, quirksMode, parentOf, firstChild, nextSibling, kindOf, qOf, stateOf, dirtyOf, nameAddr, nameLen,
   dataAddr, dataLen, prefixOf, nsUriOf, contentOf, attrCount, attrQ, attrValueAddr, attrValueLen, attrPrefix,
   attrUri, NK_ELEMENT, D_BUILD, ST_NODE,
+  attachShadow, setValue, shadowRootOf, hostOf,
 } from './source.zena';
 import { loadHtmlAtoms, nameSeed, nameFind, nameIntern, nameAddrOf, nameLenOf } from './source-names.zena';
 import { matches, closest, querySelectorAll } from './match.zena';
 import { propCount, propInherited, propName } from './values.zena';
-import { sheetAdd as sheetAddImpl, sheetReplace as sheetReplaceImpl, sheetRemove as sheetRemoveImpl } from './cascade-sheets.zena';
 import {
-  cascadeResolve, cascadeUpdate, cascadeCompute, cascadeReset, cascadeViewport, recOf, cascadeInitial,
-  cascadeContainerSize, cascadeContainerScroll,
+  sheetAdd as sheetAddImpl, sheetReplace as sheetReplaceImpl, sheetRemove as sheetRemoveImpl, sheetScope,
+} from './cascade-sheets.zena';
+import {
+  cascadeResolve, cascadeUpdate, cascadeCompute, cascadeComputePseudo, cascadeReset, cascadeViewport, recOf,
+  cascadeInitial, cascadeContainerSize, cascadeContainerScroll,
 } from './cascade.zena';
 import { containerList } from './cascade-container.zena';
 import { recBody, recSize } from './cascade-record.zena';
@@ -256,6 +259,26 @@ export function storeState(node: i32, bits: i32): i32 {
   };
 }
 
+// Attaches a shadow root to element host; returns its id. Fails on a host that has one.
+export function storeAttachShadow(host: i32): i32 {
+  return try {
+    attachShadow(host)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// Sets form control el's value to len input bytes at off (the host's, which :placeholder-shown, :dir() and validity
+// read); len -1 removes it, so the control's default value applies.
+export function storeSetValue(el: i32, off: i32, len: i32): i32 {
+  return try {
+    setValue(el, off, len);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
 export function storeMarkDirty(node: i32, bits: i32): i32 {
   return try {
     markDirty(node, bits);
@@ -337,6 +360,16 @@ export function nodeNsUri(id: i32): i32 {
 
 export function nodeContent(id: i32): i32 {
   return contentOf(id);
+}
+
+// An element's shadow root, or -1.
+export function nodeShadowRoot(id: i32): i32 {
+  return shadowRootOf(id);
+}
+
+// A shadow root's host, or -1.
+export function nodeHost(id: i32): i32 {
+  return hostOf(id);
 }
 
 export function nodeAttrCount(id: i32): i32 {
@@ -485,6 +518,12 @@ export function sheetRemove(s: i32): i32 {
   return 0;
 }
 
+// Makes sheet s belong to the tree whose root is node root (a shadow root, or 0 for the document).
+export function sheetSetScope(s: i32, root: i32): i32 {
+  sheetScope(s, root);
+  return 0;
+}
+
 // ---- The environment ----
 
 // The environment record's address (layout.zena's ENV_*). The host writes it; the next update reads it.
@@ -615,6 +654,17 @@ export function compute(node: i32): i32 {
   if (!isLive(node) || kindOf(node) != NK_ELEMENT) return -ST_NODE;
   return try {
     cascadeCompute(node)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// Computes element node's pseudo-element pe (a PS_* id from engine/selectors.zena) and returns its record, which
+// lives until the next call.
+export function computePseudo(node: i32, pe: i32): i32 {
+  if (!isLive(node) || kindOf(node) != NK_ELEMENT) return -ST_NODE;
+  return try {
+    cascadeComputePseudo(node, pe)
   } catch (e) {
     -statusOf(e)
   };

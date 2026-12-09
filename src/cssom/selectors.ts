@@ -18,6 +18,7 @@ const SK_NOT = 10;
 const SK_HAS = 11;
 const SK_NTH = 12;
 const SK_NEST = 13;
+const SK_RAW = 14;
 const NS_ANY = 1;
 const NS_NONE = 2;
 const AF_I = 4;
@@ -25,6 +26,7 @@ const AF_S = 8;
 const SF_FUNC = 16;
 const SF_IMPLIED = 32;
 const NS_NAMED = 64;
+const SF_PREFIX = 128;
 const AO = ['', '=', '~=', '|=', '^=', '$=', '*='] as const;
 const NTH = ['nth-child', 'nth-last-child', 'nth-of-type', 'nth-last-of-type'] as const;
 // Pseudo ids whose argument is a selector list, and the one whose arguments are integers.
@@ -33,7 +35,12 @@ const PS_HOST_CONTEXT = 64;
 const PS_HEADING = 65;
 const PS_CUE = 87;
 const PS_SLOTTED = 89;
-const LIST_ARG = new Set([PS_HOST, PS_HOST_CONTEXT, PS_CUE, PS_SLOTTED]);
+const PS_VIEW_TRANSITION_GROUP = 91;
+const PS_VIEW_TRANSITION_NEW = 94;
+const PS_SCROLL_BUTTON = 97;
+const PS_HAS_SLOTTED = 98;
+const PS_PART = 88;
+const LIST_ARG = new Set([PS_HOST, PS_HOST_CONTEXT, PS_CUE, PS_SLOTTED, PS_HAS_SLOTTED]);
 
 function anb(a: number, b: number): string {
 	if (a === 0) return String(b);
@@ -109,7 +116,7 @@ function serializeList(
 				return prefix !== '' || alone ? `${prefix}*` : '';
 			}
 			case SK_CLASS:
-				return `.${serializeIdent(text(a))}`;
+				return `.${serializeIdent(text(a))}${flags & SF_PREFIX ? '*' : ''}`;
 			case SK_ID:
 				return `#${serializeIdent(text(a))}`;
 			case SK_ATTR: {
@@ -124,14 +131,20 @@ function serializeList(
 				let out = (kind === SK_PSEUDO ? ':' : '::') + serializeIdent(text(a));
 				if (flags & SF_FUNC) {
 					let inner: string;
+					const n = LIST_ARG.has(aux) ? 0 : w[b]!;
+					const items = Array.from({ length: n }, (_, k) => w[b + 1 + k]!);
 					if (LIST_ARG.has(aux)) inner = listText(b);
+					else if (aux >= PS_VIEW_TRANSITION_GROUP && aux <= PS_VIEW_TRANSITION_NEW) {
+						// The name (-1 `*`, -2 none), then classes.
+						const [name, ...classes] = items as [number, ...number[]];
+						inner = name === -1 ? '*' : name === -2 ? '' : serializeIdent(text(name));
+						for (const c of classes) inner += `.${serializeIdent(text(c))}`;
+					} else if (aux === PS_SCROLL_BUTTON) inner = items[0] === -1 ? '*' : text(items[0]!);
 					else {
-						const n = w[b]!;
-						const items = Array.from({ length: n }, (_, k) => w[b + 1 + k]!);
 						const parts = items.map((v) =>
-							aux === PS_HEADING ? String(v) : text(v) === '*' ? '*' : serializeIdent(text(v)),
+							aux === PS_HEADING ? String(v) : serializeIdent(text(v)),
 						);
-						inner = parts.join(text(a) === 'part' ? ' ' : ', ');
+						inner = parts.join(aux === PS_PART ? ' ' : ', ');
 					}
 					out += `(${inner})`;
 				}
@@ -149,6 +162,8 @@ function serializeList(
 				return `:${NTH[aux]}(${anb(a, b)}${c >= 0 ? ` of ${listText(c)}` : ''})`;
 			case SK_NEST:
 				return flags & SF_IMPLIED ? '' : '&';
+			case SK_RAW:
+				return text(a);
 		}
 		return '';
 	}

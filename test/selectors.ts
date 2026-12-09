@@ -28,6 +28,7 @@ const SK_NOT = 10;
 const SK_HAS = 11;
 const SK_NTH = 12;
 const SK_NEST = 13;
+const SK_RAW = 14;
 
 const NS_ANY = 1;
 const NS_NONE = 2;
@@ -35,6 +36,7 @@ const AF_I = 4;
 const AF_S = 8;
 const SF_FUNC = 16;
 const SF_IMPLIED = 32;
+const SF_PREFIX = 128;
 
 const AO = ['', '=', '~=', '|=', '^=', '$=', '*='] as const;
 const NTH = ['nth-child', 'nth-last-child', 'nth-of-type', 'nth-last-of-type'] as const;
@@ -50,15 +52,21 @@ const PS_HOST_CONTEXT = 64;
 const PS_HEADING = 65;
 const PS_CUE = 87;
 const PS_SLOTTED = 89;
-const LIST_ARG = new Set([PS_HOST, PS_HOST_CONTEXT, PS_CUE, PS_SLOTTED]);
+const PS_VIEW_TRANSITION_GROUP = 91;
+const PS_VIEW_TRANSITION_NEW = 94;
+const PS_HAS_SLOTTED = 98;
+const LIST_ARG = new Set([PS_HOST, PS_HOST_CONTEXT, PS_CUE, PS_SLOTTED, PS_HAS_SLOTTED]);
+// View transition pseudo-elements: the name (-1 `*`, -2 none), then classes.
+const isPtName = (id: number) => id >= PS_VIEW_TRANSITION_GROUP && id <= PS_VIEW_TRANSITION_NEW;
 
 export type Ns = 'default' | 'any' | 'none';
 
 export type Simple =
 	| { kind: 'type'; name: string; exact: string; ns: Ns }
 	| { kind: 'universal'; ns: Ns }
-	| { kind: 'class'; name: string }
+	| { kind: 'class'; name: string; prefix?: true }
 	| { kind: 'id'; name: string }
+	| { kind: 'raw'; text: string }
 	| {
 			kind: 'attr';
 			name: string;
@@ -125,7 +133,9 @@ export function decode(x: Probe, list: number): List {
 	function args(i: number, id: number): string[] | number[] {
 		const n = at(i);
 		const out = Array.from({ length: n }, (_, k) => at(i + 1 + k));
-		return id === PS_HEADING ? out : out.map(text);
+		if (id === PS_HEADING) return out;
+		// `*` is -1, a view transition pseudo-element without a name -2.
+		return out.map((v) => (v === -1 ? '*' : v === -2 ? '' : text(v)));
 	}
 
 	function simple(s: number): Simple {
@@ -142,7 +152,11 @@ export function decode(x: Probe, list: number): List {
 			case SK_UNIVERSAL:
 				return { kind: 'universal', ns: ns(flags) };
 			case SK_CLASS:
-				return { kind: 'class', name: text(a) };
+				return flags & SF_PREFIX
+					? { kind: 'class', name: text(a), prefix: true }
+					: { kind: 'class', name: text(a) };
+			case SK_RAW:
+				return { kind: 'raw', text: text(a) };
 			case SK_ID:
 				return { kind: 'id', name: text(a) };
 			case SK_ATTR:
@@ -278,7 +292,9 @@ function simpleText(s: Simple, o: Options & { alone: boolean }): string {
 			if (s.ns === 'none') return '|*';
 			return o.alone ? '*' : '';
 		case 'class':
-			return `.${ident(s.name)}`;
+			return `.${ident(s.name)}${s.prefix ? '*' : ''}`;
+		case 'raw':
+			return s.text;
 		case 'id':
 			return `#${ident(s.name)}`;
 		case 'attr': {
@@ -292,7 +308,12 @@ function simpleText(s: Simple, o: Options & { alone: boolean }): string {
 			let out = (s.kind === 'pseudo' ? ':' : '::') + ident(s.name);
 			if (s.arg !== null) {
 				let inner: string;
-				if (Array.isArray(s.arg)) {
+				if (Array.isArray(s.arg) && isPtName(s.id)) {
+					const [name, ...classes] = s.arg as string[];
+					inner =
+						(name === '*' || name === '' ? name! : ident(name!)) +
+						classes.map((c) => `.${ident(c)}`).join('');
+				} else if (Array.isArray(s.arg)) {
 					const items = (s.arg as (string | number)[]).map((v) =>
 						typeof v === 'number' ? String(v) : v === '*' ? '*' : ident(v),
 					);

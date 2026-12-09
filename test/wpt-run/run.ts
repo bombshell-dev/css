@@ -25,6 +25,7 @@ const SUITES = [
 	'css/css-values',
 	'css/css-properties-values-api',
 	'css/css-env',
+	'css/css-shadow',
 	'css/css-logical',
 	'css/css-writing-modes',
 	'css/css-fonts',

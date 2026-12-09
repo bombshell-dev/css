@@ -83,8 +83,11 @@ attribute records), the next write compacts it, keeping every id and fixing ever
 
 ### State and quirks mode
 
-A word per node holds the user-action state bits (hover 1, active 2, focus 4, focus-visible 8, focus-within 16). The
-host sets each bit as it means it; the store derives nothing. Quirks mode is per document.
+A word per node holds the state bits the host owns: the user-action ones (hover 1, active 2, focus 4, focus-visible 8,
+focus-within 16), then target 32, modal 64, popover-open 128, fullscreen 256, picker-open 512, checked-set 1024,
+checked 2048, indeterminate 4096, defined 8192 and user-interacted 16384 (`State` in `src/tree-source.ts`;
+`docs/contracts.md` says which pseudo-classes read them). The host sets each bit as it means it; the store derives
+nothing. A form control's current value is the host's too (`setValue`). Quirks mode is per document.
 
 ## Writes: TreeSink and the DOM
 
@@ -95,7 +98,8 @@ host sets each bit as it means it; the store derives nothing. Quirks mode is per
 - `insert` moves a node that is already attached
 - `remove` detaches a subtree, which stays alive until `release`
 - `setAttribute` replaces an existing value; `removeAttribute`
-- `setData`, `setState` and `release`
+- `setData`, `setState`, `setValue` and `release`
+- `attachShadow` hangs a shadow root (a fragment) off an element; `shadowRoot` and `host` link the two
 
 Writers refuse a dead node, a cycle, a child under a text node, a document or fragment as a child, and a `ref` that
 isn't the parent's child. JavaScript strings cross once: `Tree` caches name ids, so an element's name is one integer
@@ -147,8 +151,10 @@ and propagates `Build`; the host or the cascade sets and clears it.
 
 The rule index keeps a dependency summary of every selector added to it: the attribute names any selector reads
 (class and ID selectors count as `class` and `id`, `:link` as `href`, `:checked` as `checked`, `selected` and
-`type`), the state bits per pseudo-class, and the structural features (`:nth-*`, `:first`/`:last`/`:only`, `:empty`,
-the `+` and `~` combinators, and `:has()`). `riDeps()` returns the flags; `riDependsOnAttr(name)` answers for one
+`type`, the form pseudo-classes as the attributes they read), the state bits per pseudo-class, and the structural
+features (`:nth-*`, `:first`/`:last`/`:only`, `:empty`, the `+` and `~` combinators, and `:has()`). Pseudo-classes
+that read other elements (`:lang()`, `:dir()`, the form ones) add `DEP_TREE`, those that read text or a value
+`DEP_TEXT`, and those that read attributes the summary can't name (`:heading()`, `::part()`) `DEP_ATTRS`. `riDeps()` returns the flags; `riDependsOnAttr(name)` answers for one
 name without interning it. That supports ui's first policy: a state, attribute or tree change marks the whole document
 `Style` dirty when any selector depends on that feature. The policy itself belongs to the cascade or the host.
 `test/match-mutation.test.ts` checks the bits against it through random mutations: every element whose match result

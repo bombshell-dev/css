@@ -407,9 +407,6 @@
 	"css/css-cascade/import-mime-type-quirks.html": [
 		"WPT harness completion"
 	],
-	"css/css-cascade/layer-cssom-insert-after-style.html": [
-		"Inserting a layer block in a shadow tree reorders existing layers"
-	],
 	"css/css-cascade/layer-cssom-order-reverse.html": [
 		"Delete layer invalidates @font-face",
 		"Insert layer invalidates @font-face"
@@ -513,7 +510,16 @@
 		"Combination revert-rule/revert-rule/revert-layer"
 	],
 	"css/css-cascade/revert-rule-shadow.html": [
-		"WPT harness completion"
+		"revert-rule chain across document rule and :host rule",
+		"revert-rule in ::part() rule falls back to earlier ::part() rule",
+		"revert-rule in document rule falls back to ::slotted rule",
+		"revert-rule in document rule falls back to :host rule",
+		"revert-rule in document rule falls back to the winning :host rule",
+		"revert-rule in higher-specificity ::part() rule falls back to lower-specificity ::part() rule",
+		"revert-rule in shadow-internal rule has no effect when ::part() rule wins",
+		"revert-rule in third ::part() rule falls back to second ::part() rule",
+		"revert-rule on host and ::part() rule on part are independent",
+		"revert-rule with no shadow fallback falls through to unset (inherited)"
 	],
 	"css/css-cascade/revert-val-003.html": [
 		"revert works with transitions"
@@ -552,7 +558,6 @@
 	"css/css-cascade/scope-implicit-constructed-document.html": [
 		":scope in implicit @scope in a constructed stylesheet adopted by a document does not match any element",
 		"Child combinator in implicit @scope in a constructed stylesheet adopted by a document matches only the root element",
-		"Implicit @scope in a constructed stylesheet adopted by a document does not match in shadow trees",
 		"Implicit @scope in a constructed stylesheet adopted by a document matches the root element",
 		"Implicit @scope in a constructed stylesheet adopted by both a document and a shadow root",
 		"Scoped declarations in implicit @scope in a constructed stylesheet adopted by a document do not match any element"
@@ -1189,18 +1194,39 @@
 		"System color doesn't compute to itself on outline-color"
 	],
 	"css/css-color/system-color-consistency.html": [
-		"Property color value 'ButtonBorder' resolves to the same color as the border-color of a undefined (dark)",
-		"Property color value 'ButtonBorder' resolves to the same color as the border-color of a undefined (light)",
-		"Property color value 'ButtonFace' resolves to the same color as the background-color of a undefined (dark)",
-		"Property color value 'ButtonFace' resolves to the same color as the background-color of a undefined (light)",
-		"Property color value 'Field' resolves to the same color as the background-color of a undefined (dark)",
-		"Property color value 'Field' resolves to the same color as the background-color of a undefined (light)",
+		"Property color value 'ButtonBorder' resolves to the same color as the border-color of a button (dark)",
+		"Property color value 'ButtonBorder' resolves to the same color as the border-color of a button (light)",
+		"Property color value 'ButtonBorder' resolves to the same color as the border-color of a color picker (dark)",
+		"Property color value 'ButtonBorder' resolves to the same color as the border-color of a color picker (light)",
+		"Property color value 'ButtonBorder' resolves to the same color as the border-color of a reset button (dark)",
+		"Property color value 'ButtonBorder' resolves to the same color as the border-color of a reset button (light)",
+		"Property color value 'ButtonBorder' resolves to the same color as the border-color of a submit button (dark)",
+		"Property color value 'ButtonBorder' resolves to the same color as the border-color of a submit button (light)",
+		"Property color value 'ButtonFace' resolves to the same color as the background-color of a button (dark)",
+		"Property color value 'ButtonFace' resolves to the same color as the background-color of a button (light)",
+		"Property color value 'ButtonFace' resolves to the same color as the background-color of a color picker (dark)",
+		"Property color value 'ButtonFace' resolves to the same color as the background-color of a color picker (light)",
+		"Property color value 'ButtonFace' resolves to the same color as the background-color of a reset button (dark)",
+		"Property color value 'ButtonFace' resolves to the same color as the background-color of a reset button (light)",
+		"Property color value 'ButtonFace' resolves to the same color as the background-color of a submit button (dark)",
+		"Property color value 'ButtonFace' resolves to the same color as the background-color of a submit button (light)",
+		"Property color value 'Field' resolves to the same color as the background-color of a date field (dark)",
+		"Property color value 'Field' resolves to the same color as the background-color of a date field (light)",
+		"Property color value 'Field' resolves to the same color as the background-color of a email field (dark)",
+		"Property color value 'Field' resolves to the same color as the background-color of a email field (light)",
+		"Property color value 'Field' resolves to the same color as the background-color of a number field (dark)",
+		"Property color value 'Field' resolves to the same color as the background-color of a number field (light)",
+		"Property color value 'Field' resolves to the same color as the background-color of a password field (dark)",
+		"Property color value 'Field' resolves to the same color as the background-color of a password field (light)",
+		"Property color value 'Field' resolves to the same color as the background-color of a text area (dark)",
+		"Property color value 'Field' resolves to the same color as the background-color of a text area (light)",
+		"Property color value 'Field' resolves to the same color as the background-color of a text field (dark)",
+		"Property color value 'Field' resolves to the same color as the background-color of a text field (light)",
 		"Property color value 'LinkText' has the same color as the color of an anchor element (dark)",
 		"Property color value 'LinkText' has the same color as the color of an anchor element (light)",
 		"Property color value 'Mark' has the same color as the background-color of a mark element (dark)",
 		"Property color value 'Mark' has the same color as the background-color of a mark element (light)",
-		"Property color value 'MarkText' has the same color as the color of a mark element (dark)",
-		"WPT harness completion"
+		"Property color value 'MarkText' has the same color as the color of a mark element (dark)"
 	],
 	"css/css-conditional/at-media-matches-001.html": [
 		"\"@media not all\" never matches"
@@ -1228,18 +1254,8 @@
 	"css/css-conditional/container-queries/animation-nested-transition.html": [
 		"Animated container size triggers transition"
 	],
-	"css/css-conditional/container-queries/auto-scrollbars.html": [
-		"Initial layout - expecting a scrollbar without overflowing content instead of overflowing content without a scrollbar",
-		"Same result after a reflow"
-	],
 	"css/css-conditional/container-queries/backdrop-invalidation.html": [
 		"Pseudo-element ::backdrop responds to container size changes"
-	],
-	"css/css-conditional/container-queries/canvas-as-container-005.html": [
-		"Focusable after container size change"
-	],
-	"css/css-conditional/container-queries/canvas-as-container-006.html": [
-		"Focusable after container size change"
 	],
 	"css/css-conditional/container-queries/column-spanner-in-container.html": [
 		"#spanner matching container with column-width 300px, getting column-span:all",
@@ -1276,6 +1292,9 @@
 	],
 	"css/css-conditional/container-queries/container-size-shadow-invalidation.html": [
 		"WPT harness completion"
+	],
+	"css/css-conditional/container-queries/container-type-containment.html": [
+		"container-type:inline-size turns on layout containment"
 	],
 	"css/css-conditional/container-queries/container-type-layout-invalidation.html": [
 		"Changing container-type invalidates layout"
@@ -1374,11 +1393,7 @@
 		"Test that all container widths match"
 	],
 	"css/css-conditional/container-queries/display-none.html": [
-		"getComputedStyle on ::before when ancestor element is display:none",
-		"getComputedStyle on ::before when container is display:none",
-		"getComputedStyle when ::before is display:none",
-		"getComputedStyle when in display:none with layout dirty outer element",
-		"getComputedStyle when originating element is display:none"
+		"getComputedStyle when in display:none with layout dirty outer element"
 	],
 	"css/css-conditional/container-queries/font-relative-units-dynamic.html": [
 		"WPT harness completion"
@@ -1454,6 +1469,7 @@
 		"WPT harness completion"
 	],
 	"css/css-conditional/container-queries/orthogonal-wm-container-query.html": [
+		"Initial non-orthogonal width",
 		"Orthogonal width"
 	],
 	"css/css-conditional/container-queries/percentage-padding-orthogonal.html": [
@@ -1465,7 +1481,6 @@
 		"#container width 400px after padding is applied. #second is removed from the rendering"
 	],
 	"css/css-conditional/container-queries/pseudo-elements-001.html": [
-		"Pseudo-element ::marker responds to container size changes",
 		"Pseudo-elements ::before and ::after respond to container size changes"
 	],
 	"css/css-conditional/container-queries/pseudo-elements-003.html": [
@@ -1485,17 +1500,10 @@
 		"Color for ::before depending on container",
 		"Color for ::first-letter depending on container",
 		"Color for ::first-line depending on container",
-		"Color for ::marker depending on container",
-		"Initial color for ::after",
-		"Initial color for ::backdrop",
-		"Initial color for ::before",
-		"Initial color for ::first-letter",
-		"Initial color for ::first-line",
-		"Initial color for ::marker"
+		"Color for ::marker depending on container"
 	],
 	"css/css-conditional/container-queries/pseudo-elements-005.html": [
 		"::before pseudo element matching style() query after class change",
-		"::before pseudo element not matching style()",
 		"::before pseudo element querying style() of originating element"
 	],
 	"css/css-conditional/container-queries/pseudo-elements-006.html": [
@@ -1510,12 +1518,6 @@
 		"WPT harness completion"
 	],
 	"css/css-conditional/container-queries/pseudo-elements-007.html": [
-		"Initial font-size for ::after",
-		"Initial font-size for ::backdrop",
-		"Initial font-size for ::before",
-		"Initial font-size for ::first-letter",
-		"Initial font-size for ::first-line",
-		"Initial font-size for ::marker",
 		"font-size for ::after depending on container",
 		"font-size for ::backdrop depending on container",
 		"font-size for ::before depending on container",
@@ -2275,12 +2277,6 @@
 	"css/css-fonts/variations/at-font-face-descriptors.html": [
 		"font-style(valid): Simple range with former default angle for both bounds: oblique 20deg 20deg"
 	],
-	"css/css-forms/parsing/checkmark-pseudo-element.html": [
-		"\"::slotted(*)::checkmark\" should be a valid selector"
-	],
-	"css/css-forms/parsing/picker-icon-pseudo-element.html": [
-		"\"::slotted(*)::picker-icon\" should be a valid selector"
-	],
 	"css/css-forms/parsing/picker-select-pseudo-element.html": [
 		"\"::picker(SELECT)\" should be a valid selector",
 		"\"::picker(foo)\" should be an invalid selector",
@@ -2288,8 +2284,7 @@
 		"\"::picker(select)::before\" should be a valid selector",
 		"\"::picker(select)::marker\" should be a valid selector",
 		"\"::picker(select)::picker(select)\" should be a valid selector",
-		"\"::picker(select)::placeholder\" should be a valid selector",
-		"\"::slotted(*)::picker(select)\" should be a valid selector"
+		"\"::picker(select)::placeholder\" should be a valid selector"
 	],
 	"css/css-gaps/parsing/gap-decorations-col-rule-width.html": [
 		"`column-rule-width` should be as specified regardless of `column-rule-style` with multiple (repeat) values",
@@ -3025,42 +3020,25 @@
 	],
 	"css/css-logical/logicalprops-block-size-vlr.html": [
 		".block 1",
-		".block 2",
-		".block 3",
-		".override 4",
-		".override 5",
-		".tablecell 6",
-		".tablecell 7",
-		".tablecell 8"
+		".block 3"
 	],
 	"css/css-logical/logicalprops-block-size.html": [
 		".block 1",
 		".block 2",
 		".block 3",
 		".override 4",
-		".override 5",
-		".tablecell 6",
-		".tablecell 7",
-		".tablecell 8"
+		".override 5"
 	],
 	"css/css-logical/logicalprops-inline-size-vlr.html": [
 		".block 1",
-		".block 2",
 		".block 3",
-		".override 4",
-		".override 5",
 		".tablecell 6",
-		".tablecell 7",
 		".tablecell 8"
 	],
 	"css/css-logical/logicalprops-inline-size.html": [
 		".block 1",
-		".block 2",
 		".block 3",
-		".override 4",
-		".override 5",
 		".tablecell 6",
-		".tablecell 7",
 		".tablecell 8"
 	],
 	"css/css-logical/parsing/block-size-computed.html": [
@@ -3194,7 +3172,6 @@
 		"column-rule-width is as specified when column-rule-style is none or hidden"
 	],
 	"css/css-nesting/cssom.html": [
-		"Simple CSSOM manipulation of subrules 10",
 		"Simple CSSOM manipulation of subrules 9"
 	],
 	"css/css-nesting/invalid-inner-rules.html": [
@@ -3267,43 +3244,22 @@
 		"Property overflow value 'visible scroll'"
 	],
 	"css/css-overflow/parsing/scroll-buttons-valid.html": [
-		"\"::scroll-button( *)\" should be a valid selector",
-		"\"::scroll-button( up)\" should be a valid selector",
-		"\"::scroll-button(* )\" should be a valid selector",
-		"\"::scroll-button(*)\" should be a valid selector",
-		"\"::scroll-button(block-end)\" should be a valid selector",
 		"\"::scroll-button(block-end):disabled\" should be a valid selector",
 		"\"::scroll-button(block-end):enabled\" should be a valid selector",
-		"\"::scroll-button(block-end):focus\" should be a valid selector",
-		"\"::scroll-button(block-start)\" should be a valid selector",
 		"\"::scroll-button(block-start):disabled\" should be a valid selector",
 		"\"::scroll-button(block-start):enabled\" should be a valid selector",
-		"\"::scroll-button(block-start):focus\" should be a valid selector",
-		"\"::scroll-button(down)\" should be a valid selector",
 		"\"::scroll-button(down):disabled\" should be a valid selector",
 		"\"::scroll-button(down):enabled\" should be a valid selector",
-		"\"::scroll-button(down):focus\" should be a valid selector",
-		"\"::scroll-button(inline-end)\" should be a valid selector",
 		"\"::scroll-button(inline-end):disabled\" should be a valid selector",
 		"\"::scroll-button(inline-end):enabled\" should be a valid selector",
-		"\"::scroll-button(inline-end):focus\" should be a valid selector",
-		"\"::scroll-button(inline-start)\" should be a valid selector",
 		"\"::scroll-button(inline-start):disabled\" should be a valid selector",
 		"\"::scroll-button(inline-start):enabled\" should be a valid selector",
-		"\"::scroll-button(inline-start):focus\" should be a valid selector",
-		"\"::scroll-button(left)\" should be a valid selector",
 		"\"::scroll-button(left):disabled\" should be a valid selector",
 		"\"::scroll-button(left):enabled\" should be a valid selector",
-		"\"::scroll-button(left):focus\" should be a valid selector",
-		"\"::scroll-button(right)\" should be a valid selector",
 		"\"::scroll-button(right):disabled\" should be a valid selector",
 		"\"::scroll-button(right):enabled\" should be a valid selector",
-		"\"::scroll-button(right):focus\" should be a valid selector",
-		"\"::scroll-button(up )\" should be a valid selector",
-		"\"::scroll-button(up)\" should be a valid selector",
 		"\"::scroll-button(up):disabled\" should be a valid selector",
-		"\"::scroll-button(up):enabled\" should be a valid selector",
-		"\"::scroll-button(up):focus\" should be a valid selector"
+		"\"::scroll-button(up):enabled\" should be a valid selector"
 	],
 	"css/css-overflow/parsing/scroll-markers-computed.html": [
 		"Property scroll-marker-group value 'after'",
@@ -3955,31 +3911,10 @@
 	"css/css-properties-values-api/var-reference-registered-properties.html": [
 		"Invalid values for registered properties are serialized as the empty string"
 	],
-	"css/css-pseudo/parsing/highlight-pseudos-search-text.tentative.html": [
-		"\".a::search-text\" should be a valid selector",
-		"\".a::search-text:current\" should be a valid selector",
-		"\".a::search-text:not(:current)\" should be a valid selector",
-		"\"::part(my-part)::search-text\" should be a valid selector",
-		"\"::part(my-part)::search-text:current\" should be a valid selector",
-		"\"::part(my-part)::search-text:not(:current)\" should be a valid selector",
-		"\"::search-text\" should be a valid selector",
-		"\"::search-text:current\" should be a valid selector",
-		"\"::search-text:not(:current)\" should be a valid selector",
-		"\"div ::search-text\" should be a valid selector",
-		"\"div ::search-text:current\" should be a valid selector",
-		"\"div ::search-text:not(:current)\" should be a valid selector"
-	],
-	"css/css-pseudo/parsing/highlight-pseudos.html": [
-		"\"::grammar-error:hover\" should be an invalid selector",
-		"\"::selection:hover\" should be an invalid selector",
-		"\"::spelling-error:hover\" should be an invalid selector",
-		"\"::target-text:hover\" should be an invalid selector"
-	],
 	"css/css-pseudo/parsing/marker-supported-properties-in-animation.html": [
 		"Animation of color in ::marker",
 		"Animation of content in ::marker",
 		"Animation of cursor in ::marker",
-		"Animation of display in ::marker",
 		"Animation of font in ::marker",
 		"Animation of font-family in ::marker",
 		"Animation of font-feature-settings in ::marker",
@@ -4018,117 +3953,23 @@
 		"Animation of word-break in ::marker",
 		"Animation of word-spacing in ::marker",
 		"Transition of color in ::marker",
-		"Transition of content in ::marker",
-		"Transition of cursor in ::marker",
-		"Transition of direction in ::marker",
-		"Transition of display in ::marker",
 		"Transition of font in ::marker",
-		"Transition of font-family in ::marker",
-		"Transition of font-feature-settings in ::marker",
-		"Transition of font-kerning in ::marker",
 		"Transition of font-size in ::marker",
 		"Transition of font-size-adjust in ::marker",
 		"Transition of font-stretch in ::marker",
-		"Transition of font-style in ::marker",
-		"Transition of font-synthesis in ::marker",
-		"Transition of font-synthesis-small-caps in ::marker",
-		"Transition of font-synthesis-style in ::marker",
-		"Transition of font-synthesis-weight in ::marker",
-		"Transition of font-variant in ::marker",
-		"Transition of font-variant-caps in ::marker",
-		"Transition of font-variant-east-asian in ::marker",
-		"Transition of font-variant-ligatures in ::marker",
-		"Transition of font-variant-numeric in ::marker",
-		"Transition of font-variant-position in ::marker",
 		"Transition of font-weight in ::marker",
-		"Transition of hyphens in ::marker",
 		"Transition of letter-spacing in ::marker",
-		"Transition of line-break in ::marker",
 		"Transition of line-height in ::marker",
 		"Transition of list-style in ::marker",
-		"Transition of overflow-wrap in ::marker",
-		"Transition of quotes in ::marker",
 		"Transition of tab-size in ::marker",
-		"Transition of text-combine-upright in ::marker",
-		"Transition of text-decoration-skip-ink in ::marker",
 		"Transition of text-emphasis in ::marker",
 		"Transition of text-emphasis-color in ::marker",
-		"Transition of text-emphasis-position in ::marker",
 		"Transition of text-emphasis-style in ::marker",
 		"Transition of text-shadow in ::marker",
-		"Transition of text-transform in ::marker",
-		"Transition of unicode-bidi in ::marker",
-		"Transition of white-space in ::marker",
-		"Transition of word-break in ::marker",
 		"Transition of word-spacing in ::marker"
 	],
 	"css/css-pseudo/parsing/marker-supported-properties.html": [
-		"Property animation value '1s linear 2s infinite alternate forwards paused anim' in ::marker",
-		"Property animation-composition value 'add' in ::marker",
-		"Property animation-delay value '1s' in ::marker",
-		"Property animation-direction value 'alternate' in ::marker",
-		"Property animation-duration value '2s' in ::marker",
-		"Property animation-fill-mode value 'forwards' in ::marker",
-		"Property animation-iteration-count value 'infinite' in ::marker",
-		"Property animation-name value 'anim' in ::marker",
-		"Property animation-play-state value 'paused' in ::marker",
-		"Property animation-range value 'contain 10px cover 20px' in ::marker",
-		"Property animation-range-end value 'cover 20px' in ::marker",
-		"Property animation-range-start value 'contain 10px' in ::marker",
-		"Property animation-timeline value 'scroll()' in ::marker",
-		"Property animation-timing-function value 'linear' in ::marker",
-		"Property color value 'rgb(0, 100, 200)' in ::marker",
-		"Property content value '\"foo\"' in ::marker",
-		"Property cursor value 'move' in ::marker",
-		"Property direction value 'rtl' in ::marker",
-		"Property display value 'none' in ::marker",
-		"Property font value 'italic small-caps 900 expanded 25px / 50px Ahem' in ::marker",
-		"Property font-family value 'Ahem' in ::marker",
-		"Property font-feature-settings value '\"smcp\"' in ::marker",
-		"Property font-kerning value 'none' in ::marker",
-		"Property font-size value '25px' in ::marker",
-		"Property font-size-adjust value '1' in ::marker",
-		"Property font-stretch value 'expanded' in ::marker",
-		"Property font-style value 'italic' in ::marker",
-		"Property font-synthesis value 'none' in ::marker",
-		"Property font-synthesis-small-caps value 'none' in ::marker",
-		"Property font-synthesis-style value 'none' in ::marker",
-		"Property font-synthesis-weight value 'none' in ::marker",
-		"Property font-variant value 'small-caps' in ::marker",
-		"Property font-variant-caps value 'small-caps' in ::marker",
-		"Property font-variant-east-asian value 'full-width' in ::marker",
-		"Property font-variant-ligatures value 'historical-ligatures' in ::marker",
-		"Property font-variant-numeric value 'slashed-zero' in ::marker",
-		"Property font-variant-position value 'sub' in ::marker",
-		"Property font-weight value '900' in ::marker",
-		"Property hyphens value 'none' in ::marker",
-		"Property letter-spacing value '10px' in ::marker",
-		"Property line-break value 'anywhere' in ::marker",
-		"Property line-height value '50px' in ::marker",
-		"Property list-style value 'inside url('foo') decimal' in ::marker",
-		"Property overflow-wrap value 'anywhere' in ::marker",
-		"Property quotes value '\"«\" \"»\"' in ::marker",
-		"Property tab-size value '10px' in ::marker",
-		"Property text-combine-upright value 'all' in ::marker",
-		"Property text-decoration-skip-ink value 'none' in ::marker",
-		"Property text-emphasis value 'dot rgb(0, 255, 0)' in ::marker",
-		"Property text-emphasis-color value 'rgb(0, 255, 0)' in ::marker",
-		"Property text-emphasis-position value 'under left' in ::marker",
-		"Property text-emphasis-style value 'dot' in ::marker",
-		"Property text-shadow value 'rgb(0, 255, 0) 1px 2px 3px' in ::marker",
-		"Property text-transform value 'uppercase' in ::marker",
-		"Property transition value 'display 1s linear 2s' in ::marker",
-		"Property transition-delay value '1s' in ::marker",
-		"Property transition-duration value '2s' in ::marker",
-		"Property transition-property value 'display' in ::marker",
-		"Property transition-timing-function value 'linear' in ::marker",
-		"Property unicode-bidi value 'plaintext' in ::marker",
-		"Property white-space value 'nowrap' in ::marker",
-		"Property word-break value 'break-word' in ::marker",
-		"Property word-spacing value '10px' in ::marker"
-	],
-	"css/css-pseudo/parsing/tree-abiding-pseudo-elements.html": [
-		"\"::file-selector-button:is(:hover)\" should be a valid selector"
+		"Property list-style value 'inside url('foo') decimal' in ::marker"
 	],
 	"css/css-ruby/parsing/ruby-overhang-valid.html": [
 		"e.style['ruby-overhang'] = \"none\" should set the property value"
@@ -4151,6 +3992,229 @@
 	"css/css-scroll-snap/parsing/scroll-snap-type-valid.html": [
 		"e.style['scroll-snap-type'] = \"inline proximity\" should set the property value",
 		"e.style['scroll-snap-type'] = \"x proximity\" should set the property value"
+	],
+	"css/css-shadow/font-face-001.html": [
+		"@font-face applies in the shadow tree"
+	],
+	"css/css-shadow/font-face-002.html": [
+		"@font-face from the document applies in the shadow tree"
+	],
+	"css/css-shadow/font-face-003.html": [
+		"@font-face from document applies to :host"
+	],
+	"css/css-shadow/font-face-004.html": [
+		"@font-face from document applies to a slotted element"
+	],
+	"css/css-shadow/font-face-005.html": [
+		"@font-face should not leak out of shadow tree."
+	],
+	"css/css-shadow/font-face-006.html": [
+		"@font-face from document applies to to :host::before/::after."
+	],
+	"css/css-shadow/font-face-007.html": [
+		"@font-face from shadow applies to :host"
+	],
+	"css/css-shadow/font-face-008.html": [
+		"@font-face from shadow applies to a slotted element"
+	],
+	"css/css-shadow/font-face-009.html": [
+		"@font-face from shadow applies to to :host::before/::after."
+	],
+	"css/css-shadow/has-slotted-changing-001.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/has-slotted-changing-002.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/has-slotted-functional-changing-001.tentative.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/has-slotted-functional-changing-002.tentative.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/has-slotted-functional-changing-003.tentative.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/has-slotted-functional-changing-004.tentative.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/has-slotted-manual-assignment.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/has-slotted-query-selector.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/host-in-host-context-selector.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/host-in-host-selector.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/host-is-featureless.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/hover-invalidates-slotted-descendant.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/idlharness.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/keyframes-001.html": [
+		"@keyframes applies in the shadow tree"
+	],
+	"css/css-shadow/keyframes-002.html": [
+		"@keyframes from the document should apply in the shadow tree"
+	],
+	"css/css-shadow/keyframes-003.html": [
+		"@keyframes applies to the shadow host"
+	],
+	"css/css-shadow/keyframes-004.html": [
+		"@keyframes in shadow tree applies to the slotted element"
+	],
+	"css/css-shadow/keyframes-005.html": [
+		"@keyframes should not leak out of the shadow tree."
+	],
+	"css/css-shadow/keyframes-006.html": [
+		"@keyframes applies to the shadow host"
+	],
+	"css/css-shadow/part/all-hosts.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/both-part-and-exportparts.html": [
+		"::part() rules match elements having both @part and @exportparts"
+	],
+	"css/css-shadow/part/chaining-invalid-selector.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/complex-matching.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/complex-non-matching.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/different-host.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/double-forward.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/exportparts-multiple.html": [
+		"Forwarding part under multiple names should work"
+	],
+	"css/css-shadow/part/grouping-with-checked.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/grouping-with-disabled.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/host-part-001.html": [
+		":host::part works"
+	],
+	"css/css-shadow/part/host-part-002.html": [
+		":host::part has correct cascading behavior"
+	],
+	"css/css-shadow/part/host-part-003.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/host-part-nesting.html": [
+		":host::part works in nesting"
+	],
+	"css/css-shadow/part/host-stylesheet.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/inner-host.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/interaction-with-pseudo-elements.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/invalidation-change-exportparts-forward.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/invalidation-change-part-name-forward.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/invalidation-change-part-name-idl-domtokenlist.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/invalidation-change-part-name-idl-setter.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/invalidation-change-part-name.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/invalidation-complex-selector-forward.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/invalidation-complex-selector.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/invalidation-part-pseudo.html": [
+		"Invalidation of nested part on hover",
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/multiple-parts.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/multiple-scopes.html": [
+		"exported part selector matches from outer scope"
+	],
+	"css/css-shadow/part/part-mutation-pseudo.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/precedence-part-vs-part.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/pseudo-classes-after-part.html": [
+		"\"::part(mypart):xr-overlay\" should be a valid selector"
+	],
+	"css/css-shadow/part/pseudo-elements-after-part.html": [
+		"::part styles with ::part(mypart) {\n                  font: 20px/1 Ahem;\n                }\n                ::part(mypart)::first-letter {\n                  font-size: 86px;\n                } and <div part=mypart>X<br>X</div>",
+		"::part styles with ::part(mypart) {\n                  font: 20px/1 Ahem;\n                }\n                ::part(mypart)::first-line {\n                  font-size: 86px;\n                } and <div part=mypart>X<br>X</div>",
+		"::part styles with ::part(mypart)::after {\n                  display: block;\n                  content: \"\";\n                  height: 77px;\n                } and <div part='mypart'></div>",
+		"::part styles with ::part(mypart)::before {\n                  display: block;\n                  content: \"\";\n                  height: 46px;\n                } and <div part='mypart'></div>",
+		"::part styles with ::part(mypart)::details-content {\n                  height: 371px;\n                } and <details part='mypart'><summary style=\"height:47px\">summary</summary>details</details>",
+		"::part styles with ::part(mypart)::file-selector-button {\n                  height: 94px;\n                  padding: 0;\n                  margin: 0;\n                  border: none;\n                  appearance: none;\n                } and <input type=file part=mypart>",
+		"::part styles with ::part(mypart)::marker {\n                  font: 63px/1.0 Ahem;\n                  content: \"X\";\n                } and <li style=\"list-style-position: inside\" part=\"mypart\"></li>",
+		"computed style for ::part()::highlight(myhighlight)"
+	],
+	"css/css-shadow/part/simple-forward-shorthand.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/simple-forward.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/simple-important-important.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/simple-important-inline.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/simple-important.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/simple-inline.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/part/simple.html": [
+		"WPT harness completion"
+	],
+	"css/css-shadow/shadow-host-style-sharing.html": [
+		":host with attribute selector should not share across different attributes",
+		":host with class selector should not share across different classes",
+		"Different CascadeData must block sharing despite being same element type",
+		"Same :host rules but different CascadeData should prevent sharing",
+		"Same :host rules but different inherited styles",
+		"Same CascadeData but different inline styles should not share"
+	],
+	"css/css-shadow/slotted-invalidation.html": [
+		"CSS Test: Style invalidation for ::slotted()"
+	],
+	"css/css-shadow/slotted-user-agent-part-invalidation.html": [
+		"CSS Test: Style invalidation for ::slotted() combined with user-agent pseudo-elements"
+	],
+	"css/css-shadow/stylesheet-title-002.html": [
+		"Title attribute in stylesheets not in the document tree is ignored"
 	],
 	"css/css-shapes/parsing/shape-image-threshold-valid.html": [
 		"e.style['shape-image-threshold'] = \"-100%\" should set the property value",
@@ -4665,9 +4729,6 @@
 	"css/css-ui/parsing/outline-width-computed.html": [
 		"Property outline-width value '2.5px'"
 	],
-	"css/css-ui/parsing/resize-computed.html": [
-		"Property resize value 'both' in ::before"
-	],
 	"css/css-values/animations/calc-interpolation.html": [
 		"WPT harness completion"
 	],
@@ -4697,14 +4758,6 @@
 		"type(<length>) uppercase"
 	],
 	"css/css-values/attr-pseudo-elem-invalidation-2.html": [
-		"CSS Values and Units Test: attr() invalidation of pseudo elements",
-		"CSS Values and Units Test: attr() invalidation of pseudo elements 1",
-		"CSS Values and Units Test: attr() invalidation of pseudo elements 2",
-		"CSS Values and Units Test: attr() invalidation of pseudo elements 3",
-		"CSS Values and Units Test: attr() invalidation of pseudo elements 4",
-		"CSS Values and Units Test: attr() invalidation of pseudo elements 5",
-		"CSS Values and Units Test: attr() invalidation of pseudo elements 6",
-		"CSS Values and Units Test: attr() invalidation of pseudo elements 7",
 		"WPT harness completion"
 	],
 	"css/css-values/attr-pseudo-element-originating.html": [
@@ -7709,18 +7762,10 @@
 		"CSS Values and Units Test: cap invalidation"
 	],
 	"css/css-values/ch-empty-pseudo-recalc-on-font-load.html": [
-		"WPT harness completion",
-		"ch in pseudo-element ::after should be recalculated after loading a web font",
-		"ch in pseudo-element ::backdrop should be recalculated after loading a web font",
-		"ch in pseudo-element ::before should be recalculated after loading a web font"
+		"WPT harness completion"
 	],
 	"css/css-values/ch-pseudo-recalc-on-font-load.html": [
-		"WPT harness completion",
-		"ch in pseudo-element ::after should be recalculated after loading a web font",
-		"ch in pseudo-element ::before should be recalculated after loading a web font",
-		"ch in pseudo-element ::first-letter should be recalculated after loading a web font",
-		"ch in pseudo-element ::first-line should be recalculated after loading a web font",
-		"ch in pseudo-element ::marker should be recalculated after loading a web font"
+		"WPT harness completion"
 	],
 	"css/css-values/ch-recalc-on-font-load.html": [
 		"WPT harness completion"
@@ -7899,7 +7944,8 @@
 		"1rlh in zoomed"
 	],
 	"css/css-values/lh-unit-003.html": [
-		"Line-height and lh after @font-face loaded"
+		"Line-height and lh after @font-face loaded",
+		"Line-height and lh before @font-face loads"
 	],
 	"css/css-values/line-break-ch-unit.html": [
 		"10ch should fit",
@@ -8489,15 +8535,14 @@
 		"calc(sign(10%) * 100px) should be used-value-equivalent to 100px"
 	],
 	"css/css-values/tree-counting/calc-sibling-function-in-shadow-dom.html": [
-		"WPT harness completion"
+		"Host children have sibling-index() and sibling-count() based on the DOM tree order"
 	],
 	"css/css-values/tree-counting/calc-sibling-function-parsing.html": [
 		"e.style['rotate'] = \"calc(sibling-count() * 1rad * pi)\" should set the property value",
 		"e.style['rotate'] = \"calc(sibling-index() * 2rad * pi)\" should set the property value"
 	],
 	"css/css-values/tree-counting/calc-sibling-function.html": [
-		"sibling-index() and sibling-count() on nested pseudo-element",
-		"sibling-index() and sibling-count() on pseudo-element"
+		"sibling-index() and sibling-count() on nested pseudo-element"
 	],
 	"css/css-values/tree-counting/sibling-function-container-query-invalidation.html": [
 		"sibling-count() in @container style() query matching after removal",
@@ -8514,20 +8559,6 @@
 		"sibling-index() should not be allowed in @font-face descriptors",
 		"sibling-index() should not be allowed in @font-palette-values descriptors",
 		"sibling-index() should not be allowed in @page properties"
-	],
-	"css/css-values/tree-counting/sibling-function-invalidation.html": [
-		"5 siblings after removal",
-		"5th sibling after removal",
-		"::after sibling-count() and sibling-index() after removal",
-		"::after sibling-count() and sibling-index() initially",
-		"::before sibling-count() and sibling-index() after removal",
-		"::before sibling-count() and sibling-index() initially",
-		"::first-letter sibling-count() and sibling-index() after removal",
-		"::first-letter sibling-count() and sibling-index() initially",
-		"::first-line sibling-count() and sibling-index() after removal",
-		"::first-line sibling-count() and sibling-index() initially",
-		"Initially 6 siblings",
-		"Initially 6th sibling"
 	],
 	"css/css-values/tree-counting/sibling-index-keyframe-font-style-dynamic.html": [
 		"Initially, the sibling-index() is 3 for #target",
@@ -8963,18 +8994,6 @@
 		"white space value (single space) (Cascading)",
 		"white space value (single space) (Computed Style)"
 	],
-	"css/css-variables/variable-first-letter.html": [
-		"color",
-		"font-size",
-		"font-weight",
-		"nested color"
-	],
-	"css/css-variables/variable-first-line.html": [
-		"color",
-		"font-size",
-		"font-weight",
-		"nested color"
-	],
 	"css/css-variables/variable-presentation-attribute.html": [
 		"Testing 'alignment-baseline'.",
 		"Testing 'baseline-shift'.",
@@ -8994,10 +9013,6 @@
 		"Testing 'stroke-width' on '#box2'.",
 		"Testing 'stroke-width' on '#box3'.",
 		"Testing 'writing-mode'."
-	],
-	"css/css-variables/variable-pseudo-element.html": [
-		"div1",
-		"div2"
 	],
 	"css/css-variables/variable-reference-name-substitution.html": [
 		"var() name comes from random-item()"
@@ -9063,414 +9078,6 @@
 		"Web Animations: property <--my-angle> from [calc(sign(20rem - 20px) * 100deg)] to [calc(sign(20rem - 20px) * 180deg)] at (0.875) should be [170deg]",
 		"Web Animations: property <--my-angle> from [calc(sign(20rem - 20px) * 100deg)] to [calc(sign(20rem - 20px) * 180deg)] at (1) should be [180deg]",
 		"Web Animations: property <--my-angle> from [calc(sign(20rem - 20px) * 100deg)] to [calc(sign(20rem - 20px) * 180deg)] at (2) should be [260deg]"
-	],
-	"css/css-view-transitions/parsing/pseudo-elements-invalid.html": [
-		"\"::view-transition-group(*):active\" should be an invalid selector",
-		"\"::view-transition-group(*):hover\" should be an invalid selector",
-		"\"::view-transition-group(default)\" should be an invalid selector",
-		"\"::view-transition-group(default):active\" should be an invalid selector",
-		"\"::view-transition-group(default):hover\" should be an invalid selector",
-		"\"::view-transition-group(inherit)\" should be an invalid selector",
-		"\"::view-transition-group(inherit):active\" should be an invalid selector",
-		"\"::view-transition-group(inherit):hover\" should be an invalid selector",
-		"\"::view-transition-group(initial)\" should be an invalid selector",
-		"\"::view-transition-group(initial):active\" should be an invalid selector",
-		"\"::view-transition-group(initial):hover\" should be an invalid selector",
-		"\"::view-transition-group(revert)\" should be an invalid selector",
-		"\"::view-transition-group(revert):active\" should be an invalid selector",
-		"\"::view-transition-group(revert):hover\" should be an invalid selector",
-		"\"::view-transition-group(revert-layer)\" should be an invalid selector",
-		"\"::view-transition-group(revert-layer):active\" should be an invalid selector",
-		"\"::view-transition-group(revert-layer):hover\" should be an invalid selector",
-		"\"::view-transition-group(root):active\" should be an invalid selector",
-		"\"::view-transition-group(root):hover\" should be an invalid selector",
-		"\"::view-transition-group(unset)\" should be an invalid selector",
-		"\"::view-transition-group(unset):active\" should be an invalid selector",
-		"\"::view-transition-group(unset):hover\" should be an invalid selector",
-		"\"::view-transition-group(valid):active\" should be an invalid selector",
-		"\"::view-transition-group(valid):hover\" should be an invalid selector",
-		"\"::view-transition-image-pair(*):active\" should be an invalid selector",
-		"\"::view-transition-image-pair(*):hover\" should be an invalid selector",
-		"\"::view-transition-image-pair(default)\" should be an invalid selector",
-		"\"::view-transition-image-pair(default):active\" should be an invalid selector",
-		"\"::view-transition-image-pair(default):hover\" should be an invalid selector",
-		"\"::view-transition-image-pair(inherit)\" should be an invalid selector",
-		"\"::view-transition-image-pair(inherit):active\" should be an invalid selector",
-		"\"::view-transition-image-pair(inherit):hover\" should be an invalid selector",
-		"\"::view-transition-image-pair(initial)\" should be an invalid selector",
-		"\"::view-transition-image-pair(initial):active\" should be an invalid selector",
-		"\"::view-transition-image-pair(initial):hover\" should be an invalid selector",
-		"\"::view-transition-image-pair(revert)\" should be an invalid selector",
-		"\"::view-transition-image-pair(revert):active\" should be an invalid selector",
-		"\"::view-transition-image-pair(revert):hover\" should be an invalid selector",
-		"\"::view-transition-image-pair(revert-layer)\" should be an invalid selector",
-		"\"::view-transition-image-pair(revert-layer):active\" should be an invalid selector",
-		"\"::view-transition-image-pair(revert-layer):hover\" should be an invalid selector",
-		"\"::view-transition-image-pair(root):active\" should be an invalid selector",
-		"\"::view-transition-image-pair(root):hover\" should be an invalid selector",
-		"\"::view-transition-image-pair(unset)\" should be an invalid selector",
-		"\"::view-transition-image-pair(unset):active\" should be an invalid selector",
-		"\"::view-transition-image-pair(unset):hover\" should be an invalid selector",
-		"\"::view-transition-image-pair(valid):active\" should be an invalid selector",
-		"\"::view-transition-image-pair(valid):hover\" should be an invalid selector",
-		"\"::view-transition-new(*):active\" should be an invalid selector",
-		"\"::view-transition-new(*):hover\" should be an invalid selector",
-		"\"::view-transition-new(default)\" should be an invalid selector",
-		"\"::view-transition-new(default):active\" should be an invalid selector",
-		"\"::view-transition-new(default):hover\" should be an invalid selector",
-		"\"::view-transition-new(inherit)\" should be an invalid selector",
-		"\"::view-transition-new(inherit):active\" should be an invalid selector",
-		"\"::view-transition-new(inherit):hover\" should be an invalid selector",
-		"\"::view-transition-new(initial)\" should be an invalid selector",
-		"\"::view-transition-new(initial):active\" should be an invalid selector",
-		"\"::view-transition-new(initial):hover\" should be an invalid selector",
-		"\"::view-transition-new(revert)\" should be an invalid selector",
-		"\"::view-transition-new(revert):active\" should be an invalid selector",
-		"\"::view-transition-new(revert):hover\" should be an invalid selector",
-		"\"::view-transition-new(revert-layer)\" should be an invalid selector",
-		"\"::view-transition-new(revert-layer):active\" should be an invalid selector",
-		"\"::view-transition-new(revert-layer):hover\" should be an invalid selector",
-		"\"::view-transition-new(root):active\" should be an invalid selector",
-		"\"::view-transition-new(root):hover\" should be an invalid selector",
-		"\"::view-transition-new(unset)\" should be an invalid selector",
-		"\"::view-transition-new(unset):active\" should be an invalid selector",
-		"\"::view-transition-new(unset):hover\" should be an invalid selector",
-		"\"::view-transition-new(valid):active\" should be an invalid selector",
-		"\"::view-transition-new(valid):hover\" should be an invalid selector",
-		"\"::view-transition-old(*):active\" should be an invalid selector",
-		"\"::view-transition-old(*):hover\" should be an invalid selector",
-		"\"::view-transition-old(default)\" should be an invalid selector",
-		"\"::view-transition-old(default):active\" should be an invalid selector",
-		"\"::view-transition-old(default):hover\" should be an invalid selector",
-		"\"::view-transition-old(inherit)\" should be an invalid selector",
-		"\"::view-transition-old(inherit):active\" should be an invalid selector",
-		"\"::view-transition-old(inherit):hover\" should be an invalid selector",
-		"\"::view-transition-old(initial)\" should be an invalid selector",
-		"\"::view-transition-old(initial):active\" should be an invalid selector",
-		"\"::view-transition-old(initial):hover\" should be an invalid selector",
-		"\"::view-transition-old(revert)\" should be an invalid selector",
-		"\"::view-transition-old(revert):active\" should be an invalid selector",
-		"\"::view-transition-old(revert):hover\" should be an invalid selector",
-		"\"::view-transition-old(revert-layer)\" should be an invalid selector",
-		"\"::view-transition-old(revert-layer):active\" should be an invalid selector",
-		"\"::view-transition-old(revert-layer):hover\" should be an invalid selector",
-		"\"::view-transition-old(root):active\" should be an invalid selector",
-		"\"::view-transition-old(root):hover\" should be an invalid selector",
-		"\"::view-transition-old(unset)\" should be an invalid selector",
-		"\"::view-transition-old(unset):active\" should be an invalid selector",
-		"\"::view-transition-old(unset):hover\" should be an invalid selector",
-		"\"::view-transition-old(valid):active\" should be an invalid selector",
-		"\"::view-transition-old(valid):hover\" should be an invalid selector",
-		"\"::view-transition:active\" should be an invalid selector",
-		"\"::view-transition:hover\" should be an invalid selector"
-	],
-	"css/css-view-transitions/parsing/pseudo-elements-valid-with-classes.html": [
-		"\".a::view-transition-group(*.class)\" should be a valid selector",
-		"\".a::view-transition-group(*.class):only-child\" should be a valid selector",
-		"\".a::view-transition-group(*.class.class)\" should be a valid selector",
-		"\".a::view-transition-group(*.class.class):only-child\" should be a valid selector",
-		"\".a::view-transition-group(\\\\*.class)\" should be a valid selector",
-		"\".a::view-transition-group(\\\\*.class):only-child\" should be a valid selector",
-		"\".a::view-transition-group(\\\\*.class.class)\" should be a valid selector",
-		"\".a::view-transition-group(\\\\*.class.class):only-child\" should be a valid selector",
-		"\".a::view-transition-group(dash-id.dash-id)\" should be a valid selector",
-		"\".a::view-transition-group(dash-id.dash-id):only-child\" should be a valid selector",
-		"\".a::view-transition-group(dashed-ident.someclass)\" should be a valid selector",
-		"\".a::view-transition-group(dashed-ident.someclass):only-child\" should be a valid selector",
-		"\".a::view-transition-group(foo.bar.baz)\" should be a valid selector",
-		"\".a::view-transition-group(foo.bar.baz):only-child\" should be a valid selector",
-		"\".a::view-transition-image-pair(*.class)\" should be a valid selector",
-		"\".a::view-transition-image-pair(*.class):only-child\" should be a valid selector",
-		"\".a::view-transition-image-pair(*.class.class)\" should be a valid selector",
-		"\".a::view-transition-image-pair(*.class.class):only-child\" should be a valid selector",
-		"\".a::view-transition-image-pair(\\\\*.class)\" should be a valid selector",
-		"\".a::view-transition-image-pair(\\\\*.class):only-child\" should be a valid selector",
-		"\".a::view-transition-image-pair(\\\\*.class.class)\" should be a valid selector",
-		"\".a::view-transition-image-pair(\\\\*.class.class):only-child\" should be a valid selector",
-		"\".a::view-transition-image-pair(dash-id.dash-id)\" should be a valid selector",
-		"\".a::view-transition-image-pair(dash-id.dash-id):only-child\" should be a valid selector",
-		"\".a::view-transition-image-pair(dashed-ident.someclass)\" should be a valid selector",
-		"\".a::view-transition-image-pair(dashed-ident.someclass):only-child\" should be a valid selector",
-		"\".a::view-transition-image-pair(foo.bar.baz)\" should be a valid selector",
-		"\".a::view-transition-image-pair(foo.bar.baz):only-child\" should be a valid selector",
-		"\".a::view-transition-new(*.class)\" should be a valid selector",
-		"\".a::view-transition-new(*.class):only-child\" should be a valid selector",
-		"\".a::view-transition-new(*.class.class)\" should be a valid selector",
-		"\".a::view-transition-new(*.class.class):only-child\" should be a valid selector",
-		"\".a::view-transition-new(\\\\*.class)\" should be a valid selector",
-		"\".a::view-transition-new(\\\\*.class):only-child\" should be a valid selector",
-		"\".a::view-transition-new(\\\\*.class.class)\" should be a valid selector",
-		"\".a::view-transition-new(\\\\*.class.class):only-child\" should be a valid selector",
-		"\".a::view-transition-new(dash-id.dash-id)\" should be a valid selector",
-		"\".a::view-transition-new(dash-id.dash-id):only-child\" should be a valid selector",
-		"\".a::view-transition-new(dashed-ident.someclass)\" should be a valid selector",
-		"\".a::view-transition-new(dashed-ident.someclass):only-child\" should be a valid selector",
-		"\".a::view-transition-new(foo.bar.baz)\" should be a valid selector",
-		"\".a::view-transition-new(foo.bar.baz):only-child\" should be a valid selector",
-		"\".a::view-transition-old(*.class)\" should be a valid selector",
-		"\".a::view-transition-old(*.class):only-child\" should be a valid selector",
-		"\".a::view-transition-old(*.class.class)\" should be a valid selector",
-		"\".a::view-transition-old(*.class.class):only-child\" should be a valid selector",
-		"\".a::view-transition-old(\\\\*.class)\" should be a valid selector",
-		"\".a::view-transition-old(\\\\*.class):only-child\" should be a valid selector",
-		"\".a::view-transition-old(\\\\*.class.class)\" should be a valid selector",
-		"\".a::view-transition-old(\\\\*.class.class):only-child\" should be a valid selector",
-		"\".a::view-transition-old(dash-id.dash-id)\" should be a valid selector",
-		"\".a::view-transition-old(dash-id.dash-id):only-child\" should be a valid selector",
-		"\".a::view-transition-old(dashed-ident.someclass)\" should be a valid selector",
-		"\".a::view-transition-old(dashed-ident.someclass):only-child\" should be a valid selector",
-		"\".a::view-transition-old(foo.bar.baz)\" should be a valid selector",
-		"\".a::view-transition-old(foo.bar.baz):only-child\" should be a valid selector",
-		"\"::view-transition-group(*.class)\" should be a valid selector",
-		"\"::view-transition-group(*.class):only-child\" should be a valid selector",
-		"\"::view-transition-group(*.class.class)\" should be a valid selector",
-		"\"::view-transition-group(*.class.class):only-child\" should be a valid selector",
-		"\"::view-transition-group(\\\\*.class)\" should be a valid selector",
-		"\"::view-transition-group(\\\\*.class):only-child\" should be a valid selector",
-		"\"::view-transition-group(\\\\*.class.class)\" should be a valid selector",
-		"\"::view-transition-group(\\\\*.class.class):only-child\" should be a valid selector",
-		"\"::view-transition-group(dash-id.dash-id)\" should be a valid selector",
-		"\"::view-transition-group(dash-id.dash-id):only-child\" should be a valid selector",
-		"\"::view-transition-group(dashed-ident.someclass)\" should be a valid selector",
-		"\"::view-transition-group(dashed-ident.someclass):only-child\" should be a valid selector",
-		"\"::view-transition-group(foo.bar.baz)\" should be a valid selector",
-		"\"::view-transition-group(foo.bar.baz):only-child\" should be a valid selector",
-		"\"::view-transition-image-pair(*.class)\" should be a valid selector",
-		"\"::view-transition-image-pair(*.class):only-child\" should be a valid selector",
-		"\"::view-transition-image-pair(*.class.class)\" should be a valid selector",
-		"\"::view-transition-image-pair(*.class.class):only-child\" should be a valid selector",
-		"\"::view-transition-image-pair(\\\\*.class)\" should be a valid selector",
-		"\"::view-transition-image-pair(\\\\*.class):only-child\" should be a valid selector",
-		"\"::view-transition-image-pair(\\\\*.class.class)\" should be a valid selector",
-		"\"::view-transition-image-pair(\\\\*.class.class):only-child\" should be a valid selector",
-		"\"::view-transition-image-pair(dash-id.dash-id)\" should be a valid selector",
-		"\"::view-transition-image-pair(dash-id.dash-id):only-child\" should be a valid selector",
-		"\"::view-transition-image-pair(dashed-ident.someclass)\" should be a valid selector",
-		"\"::view-transition-image-pair(dashed-ident.someclass):only-child\" should be a valid selector",
-		"\"::view-transition-image-pair(foo.bar.baz)\" should be a valid selector",
-		"\"::view-transition-image-pair(foo.bar.baz):only-child\" should be a valid selector",
-		"\"::view-transition-new(*.class)\" should be a valid selector",
-		"\"::view-transition-new(*.class):only-child\" should be a valid selector",
-		"\"::view-transition-new(*.class.class)\" should be a valid selector",
-		"\"::view-transition-new(*.class.class):only-child\" should be a valid selector",
-		"\"::view-transition-new(\\\\*.class)\" should be a valid selector",
-		"\"::view-transition-new(\\\\*.class):only-child\" should be a valid selector",
-		"\"::view-transition-new(\\\\*.class.class)\" should be a valid selector",
-		"\"::view-transition-new(\\\\*.class.class):only-child\" should be a valid selector",
-		"\"::view-transition-new(dash-id.dash-id)\" should be a valid selector",
-		"\"::view-transition-new(dash-id.dash-id):only-child\" should be a valid selector",
-		"\"::view-transition-new(dashed-ident.someclass)\" should be a valid selector",
-		"\"::view-transition-new(dashed-ident.someclass):only-child\" should be a valid selector",
-		"\"::view-transition-new(foo.bar.baz)\" should be a valid selector",
-		"\"::view-transition-new(foo.bar.baz):only-child\" should be a valid selector",
-		"\"::view-transition-old(*.class)\" should be a valid selector",
-		"\"::view-transition-old(*.class):only-child\" should be a valid selector",
-		"\"::view-transition-old(*.class.class)\" should be a valid selector",
-		"\"::view-transition-old(*.class.class):only-child\" should be a valid selector",
-		"\"::view-transition-old(\\\\*.class)\" should be a valid selector",
-		"\"::view-transition-old(\\\\*.class):only-child\" should be a valid selector",
-		"\"::view-transition-old(\\\\*.class.class)\" should be a valid selector",
-		"\"::view-transition-old(\\\\*.class.class):only-child\" should be a valid selector",
-		"\"::view-transition-old(dash-id.dash-id)\" should be a valid selector",
-		"\"::view-transition-old(dash-id.dash-id):only-child\" should be a valid selector",
-		"\"::view-transition-old(dashed-ident.someclass)\" should be a valid selector",
-		"\"::view-transition-old(dashed-ident.someclass):only-child\" should be a valid selector",
-		"\"::view-transition-old(foo.bar.baz)\" should be a valid selector",
-		"\"::view-transition-old(foo.bar.baz):only-child\" should be a valid selector",
-		"\":root::view-transition-group(*.class)\" should be a valid selector",
-		"\":root::view-transition-group(*.class):only-child\" should be a valid selector",
-		"\":root::view-transition-group(*.class.class)\" should be a valid selector",
-		"\":root::view-transition-group(*.class.class):only-child\" should be a valid selector",
-		"\":root::view-transition-group(\\\\*.class)\" should be a valid selector",
-		"\":root::view-transition-group(\\\\*.class):only-child\" should be a valid selector",
-		"\":root::view-transition-group(\\\\*.class.class)\" should be a valid selector",
-		"\":root::view-transition-group(\\\\*.class.class):only-child\" should be a valid selector",
-		"\":root::view-transition-group(dash-id.dash-id)\" should be a valid selector",
-		"\":root::view-transition-group(dash-id.dash-id):only-child\" should be a valid selector",
-		"\":root::view-transition-group(dashed-ident.someclass)\" should be a valid selector",
-		"\":root::view-transition-group(dashed-ident.someclass):only-child\" should be a valid selector",
-		"\":root::view-transition-group(foo.bar.baz)\" should be a valid selector",
-		"\":root::view-transition-group(foo.bar.baz):only-child\" should be a valid selector",
-		"\":root::view-transition-image-pair(*.class)\" should be a valid selector",
-		"\":root::view-transition-image-pair(*.class):only-child\" should be a valid selector",
-		"\":root::view-transition-image-pair(*.class.class)\" should be a valid selector",
-		"\":root::view-transition-image-pair(*.class.class):only-child\" should be a valid selector",
-		"\":root::view-transition-image-pair(\\\\*.class)\" should be a valid selector",
-		"\":root::view-transition-image-pair(\\\\*.class):only-child\" should be a valid selector",
-		"\":root::view-transition-image-pair(\\\\*.class.class)\" should be a valid selector",
-		"\":root::view-transition-image-pair(\\\\*.class.class):only-child\" should be a valid selector",
-		"\":root::view-transition-image-pair(dash-id.dash-id)\" should be a valid selector",
-		"\":root::view-transition-image-pair(dash-id.dash-id):only-child\" should be a valid selector",
-		"\":root::view-transition-image-pair(dashed-ident.someclass)\" should be a valid selector",
-		"\":root::view-transition-image-pair(dashed-ident.someclass):only-child\" should be a valid selector",
-		"\":root::view-transition-image-pair(foo.bar.baz)\" should be a valid selector",
-		"\":root::view-transition-image-pair(foo.bar.baz):only-child\" should be a valid selector",
-		"\":root::view-transition-new(*.class)\" should be a valid selector",
-		"\":root::view-transition-new(*.class):only-child\" should be a valid selector",
-		"\":root::view-transition-new(*.class.class)\" should be a valid selector",
-		"\":root::view-transition-new(*.class.class):only-child\" should be a valid selector",
-		"\":root::view-transition-new(\\\\*.class)\" should be a valid selector",
-		"\":root::view-transition-new(\\\\*.class):only-child\" should be a valid selector",
-		"\":root::view-transition-new(\\\\*.class.class)\" should be a valid selector",
-		"\":root::view-transition-new(\\\\*.class.class):only-child\" should be a valid selector",
-		"\":root::view-transition-new(dash-id.dash-id)\" should be a valid selector",
-		"\":root::view-transition-new(dash-id.dash-id):only-child\" should be a valid selector",
-		"\":root::view-transition-new(dashed-ident.someclass)\" should be a valid selector",
-		"\":root::view-transition-new(dashed-ident.someclass):only-child\" should be a valid selector",
-		"\":root::view-transition-new(foo.bar.baz)\" should be a valid selector",
-		"\":root::view-transition-new(foo.bar.baz):only-child\" should be a valid selector",
-		"\":root::view-transition-old(*.class)\" should be a valid selector",
-		"\":root::view-transition-old(*.class):only-child\" should be a valid selector",
-		"\":root::view-transition-old(*.class.class)\" should be a valid selector",
-		"\":root::view-transition-old(*.class.class):only-child\" should be a valid selector",
-		"\":root::view-transition-old(\\\\*.class)\" should be a valid selector",
-		"\":root::view-transition-old(\\\\*.class):only-child\" should be a valid selector",
-		"\":root::view-transition-old(\\\\*.class.class)\" should be a valid selector",
-		"\":root::view-transition-old(\\\\*.class.class):only-child\" should be a valid selector",
-		"\":root::view-transition-old(dash-id.dash-id)\" should be a valid selector",
-		"\":root::view-transition-old(dash-id.dash-id):only-child\" should be a valid selector",
-		"\":root::view-transition-old(dashed-ident.someclass)\" should be a valid selector",
-		"\":root::view-transition-old(dashed-ident.someclass):only-child\" should be a valid selector",
-		"\":root::view-transition-old(foo.bar.baz)\" should be a valid selector",
-		"\":root::view-transition-old(foo.bar.baz):only-child\" should be a valid selector",
-		"\"div ::view-transition-group(*.class)\" should be a valid selector",
-		"\"div ::view-transition-group(*.class):only-child\" should be a valid selector",
-		"\"div ::view-transition-group(*.class.class)\" should be a valid selector",
-		"\"div ::view-transition-group(*.class.class):only-child\" should be a valid selector",
-		"\"div ::view-transition-group(\\\\*.class)\" should be a valid selector",
-		"\"div ::view-transition-group(\\\\*.class):only-child\" should be a valid selector",
-		"\"div ::view-transition-group(\\\\*.class.class)\" should be a valid selector",
-		"\"div ::view-transition-group(\\\\*.class.class):only-child\" should be a valid selector",
-		"\"div ::view-transition-group(dash-id.dash-id)\" should be a valid selector",
-		"\"div ::view-transition-group(dash-id.dash-id):only-child\" should be a valid selector",
-		"\"div ::view-transition-group(dashed-ident.someclass)\" should be a valid selector",
-		"\"div ::view-transition-group(dashed-ident.someclass):only-child\" should be a valid selector",
-		"\"div ::view-transition-group(foo.bar.baz)\" should be a valid selector",
-		"\"div ::view-transition-group(foo.bar.baz):only-child\" should be a valid selector",
-		"\"div ::view-transition-image-pair(*.class)\" should be a valid selector",
-		"\"div ::view-transition-image-pair(*.class):only-child\" should be a valid selector",
-		"\"div ::view-transition-image-pair(*.class.class)\" should be a valid selector",
-		"\"div ::view-transition-image-pair(*.class.class):only-child\" should be a valid selector",
-		"\"div ::view-transition-image-pair(\\\\*.class)\" should be a valid selector",
-		"\"div ::view-transition-image-pair(\\\\*.class):only-child\" should be a valid selector",
-		"\"div ::view-transition-image-pair(\\\\*.class.class)\" should be a valid selector",
-		"\"div ::view-transition-image-pair(\\\\*.class.class):only-child\" should be a valid selector",
-		"\"div ::view-transition-image-pair(dash-id.dash-id)\" should be a valid selector",
-		"\"div ::view-transition-image-pair(dash-id.dash-id):only-child\" should be a valid selector",
-		"\"div ::view-transition-image-pair(dashed-ident.someclass)\" should be a valid selector",
-		"\"div ::view-transition-image-pair(dashed-ident.someclass):only-child\" should be a valid selector",
-		"\"div ::view-transition-image-pair(foo.bar.baz)\" should be a valid selector",
-		"\"div ::view-transition-image-pair(foo.bar.baz):only-child\" should be a valid selector",
-		"\"div ::view-transition-new(*.class)\" should be a valid selector",
-		"\"div ::view-transition-new(*.class):only-child\" should be a valid selector",
-		"\"div ::view-transition-new(*.class.class)\" should be a valid selector",
-		"\"div ::view-transition-new(*.class.class):only-child\" should be a valid selector",
-		"\"div ::view-transition-new(\\\\*.class)\" should be a valid selector",
-		"\"div ::view-transition-new(\\\\*.class):only-child\" should be a valid selector",
-		"\"div ::view-transition-new(\\\\*.class.class)\" should be a valid selector",
-		"\"div ::view-transition-new(\\\\*.class.class):only-child\" should be a valid selector",
-		"\"div ::view-transition-new(dash-id.dash-id)\" should be a valid selector",
-		"\"div ::view-transition-new(dash-id.dash-id):only-child\" should be a valid selector",
-		"\"div ::view-transition-new(dashed-ident.someclass)\" should be a valid selector",
-		"\"div ::view-transition-new(dashed-ident.someclass):only-child\" should be a valid selector",
-		"\"div ::view-transition-new(foo.bar.baz)\" should be a valid selector",
-		"\"div ::view-transition-new(foo.bar.baz):only-child\" should be a valid selector",
-		"\"div ::view-transition-old(*.class)\" should be a valid selector",
-		"\"div ::view-transition-old(*.class):only-child\" should be a valid selector",
-		"\"div ::view-transition-old(*.class.class)\" should be a valid selector",
-		"\"div ::view-transition-old(*.class.class):only-child\" should be a valid selector",
-		"\"div ::view-transition-old(\\\\*.class)\" should be a valid selector",
-		"\"div ::view-transition-old(\\\\*.class):only-child\" should be a valid selector",
-		"\"div ::view-transition-old(\\\\*.class.class)\" should be a valid selector",
-		"\"div ::view-transition-old(\\\\*.class.class):only-child\" should be a valid selector",
-		"\"div ::view-transition-old(dash-id.dash-id)\" should be a valid selector",
-		"\"div ::view-transition-old(dash-id.dash-id):only-child\" should be a valid selector",
-		"\"div ::view-transition-old(dashed-ident.someclass)\" should be a valid selector",
-		"\"div ::view-transition-old(dashed-ident.someclass):only-child\" should be a valid selector",
-		"\"div ::view-transition-old(foo.bar.baz)\" should be a valid selector",
-		"\"div ::view-transition-old(foo.bar.baz):only-child\" should be a valid selector"
-	],
-	"css/css-view-transitions/parsing/pseudo-elements-valid.html": [
-		"\".a::view-transition-group(*):only-child\" should be a valid selector",
-		"\".a::view-transition-group(\\\\*)\" should be a valid selector",
-		"\".a::view-transition-group(\\\\*):only-child\" should be a valid selector",
-		"\".a::view-transition-group(dashed-ident):only-child\" should be a valid selector",
-		"\".a::view-transition-group(root):only-child\" should be a valid selector",
-		"\".a::view-transition-image-pair(*):only-child\" should be a valid selector",
-		"\".a::view-transition-image-pair(\\\\*)\" should be a valid selector",
-		"\".a::view-transition-image-pair(\\\\*):only-child\" should be a valid selector",
-		"\".a::view-transition-image-pair(dashed-ident):only-child\" should be a valid selector",
-		"\".a::view-transition-image-pair(root):only-child\" should be a valid selector",
-		"\".a::view-transition-new(*):only-child\" should be a valid selector",
-		"\".a::view-transition-new(\\\\*)\" should be a valid selector",
-		"\".a::view-transition-new(\\\\*):only-child\" should be a valid selector",
-		"\".a::view-transition-new(dashed-ident):only-child\" should be a valid selector",
-		"\".a::view-transition-new(root):only-child\" should be a valid selector",
-		"\".a::view-transition-old(*):only-child\" should be a valid selector",
-		"\".a::view-transition-old(\\\\*)\" should be a valid selector",
-		"\".a::view-transition-old(\\\\*):only-child\" should be a valid selector",
-		"\".a::view-transition-old(dashed-ident):only-child\" should be a valid selector",
-		"\".a::view-transition-old(root):only-child\" should be a valid selector",
-		"\"::view-transition-group(*):only-child\" should be a valid selector",
-		"\"::view-transition-group(\\\\*)\" should be a valid selector",
-		"\"::view-transition-group(\\\\*):only-child\" should be a valid selector",
-		"\"::view-transition-group(dashed-ident):only-child\" should be a valid selector",
-		"\"::view-transition-group(root):only-child\" should be a valid selector",
-		"\"::view-transition-image-pair(*):only-child\" should be a valid selector",
-		"\"::view-transition-image-pair(\\\\*)\" should be a valid selector",
-		"\"::view-transition-image-pair(\\\\*):only-child\" should be a valid selector",
-		"\"::view-transition-image-pair(dashed-ident):only-child\" should be a valid selector",
-		"\"::view-transition-image-pair(root):only-child\" should be a valid selector",
-		"\"::view-transition-new(*):only-child\" should be a valid selector",
-		"\"::view-transition-new(\\\\*)\" should be a valid selector",
-		"\"::view-transition-new(\\\\*):only-child\" should be a valid selector",
-		"\"::view-transition-new(dashed-ident):only-child\" should be a valid selector",
-		"\"::view-transition-new(root):only-child\" should be a valid selector",
-		"\"::view-transition-old(*):only-child\" should be a valid selector",
-		"\"::view-transition-old(\\\\*)\" should be a valid selector",
-		"\"::view-transition-old(\\\\*):only-child\" should be a valid selector",
-		"\"::view-transition-old(dashed-ident):only-child\" should be a valid selector",
-		"\"::view-transition-old(root):only-child\" should be a valid selector",
-		"\":root::view-transition-group(*):only-child\" should be a valid selector",
-		"\":root::view-transition-group(\\\\*)\" should be a valid selector",
-		"\":root::view-transition-group(\\\\*):only-child\" should be a valid selector",
-		"\":root::view-transition-group(dashed-ident):only-child\" should be a valid selector",
-		"\":root::view-transition-group(root):only-child\" should be a valid selector",
-		"\":root::view-transition-image-pair(*):only-child\" should be a valid selector",
-		"\":root::view-transition-image-pair(\\\\*)\" should be a valid selector",
-		"\":root::view-transition-image-pair(\\\\*):only-child\" should be a valid selector",
-		"\":root::view-transition-image-pair(dashed-ident):only-child\" should be a valid selector",
-		"\":root::view-transition-image-pair(root):only-child\" should be a valid selector",
-		"\":root::view-transition-new(*):only-child\" should be a valid selector",
-		"\":root::view-transition-new(\\\\*)\" should be a valid selector",
-		"\":root::view-transition-new(\\\\*):only-child\" should be a valid selector",
-		"\":root::view-transition-new(dashed-ident):only-child\" should be a valid selector",
-		"\":root::view-transition-new(root):only-child\" should be a valid selector",
-		"\":root::view-transition-old(*):only-child\" should be a valid selector",
-		"\":root::view-transition-old(\\\\*)\" should be a valid selector",
-		"\":root::view-transition-old(\\\\*):only-child\" should be a valid selector",
-		"\":root::view-transition-old(dashed-ident):only-child\" should be a valid selector",
-		"\":root::view-transition-old(root):only-child\" should be a valid selector",
-		"\"div ::view-transition-group(*):only-child\" should be a valid selector",
-		"\"div ::view-transition-group(\\\\*)\" should be a valid selector",
-		"\"div ::view-transition-group(\\\\*):only-child\" should be a valid selector",
-		"\"div ::view-transition-group(dashed-ident):only-child\" should be a valid selector",
-		"\"div ::view-transition-group(root):only-child\" should be a valid selector",
-		"\"div ::view-transition-image-pair(*):only-child\" should be a valid selector",
-		"\"div ::view-transition-image-pair(\\\\*)\" should be a valid selector",
-		"\"div ::view-transition-image-pair(\\\\*):only-child\" should be a valid selector",
-		"\"div ::view-transition-image-pair(dashed-ident):only-child\" should be a valid selector",
-		"\"div ::view-transition-image-pair(root):only-child\" should be a valid selector",
-		"\"div ::view-transition-new(*):only-child\" should be a valid selector",
-		"\"div ::view-transition-new(\\\\*)\" should be a valid selector",
-		"\"div ::view-transition-new(\\\\*):only-child\" should be a valid selector",
-		"\"div ::view-transition-new(dashed-ident):only-child\" should be a valid selector",
-		"\"div ::view-transition-new(root):only-child\" should be a valid selector",
-		"\"div ::view-transition-old(*):only-child\" should be a valid selector",
-		"\"div ::view-transition-old(\\\\*)\" should be a valid selector",
-		"\"div ::view-transition-old(\\\\*):only-child\" should be a valid selector",
-		"\"div ::view-transition-old(dashed-ident):only-child\" should be a valid selector",
-		"\"div ::view-transition-old(root):only-child\" should be a valid selector"
 	],
 	"css/css-view-transitions/parsing/view-transition-name-computed.html": [
 		"Property view-transition-name value 'maTch-element'"
@@ -9709,35 +9316,32 @@
 	"css/cssom/CSSStyleDeclaration-iterator.html": [
 		"CSSStyleDeclaration should expose Symbol.iterator"
 	],
-	"css/cssom/CSSStyleRule-set-selectorText.html": [
-		"CSSStyleRule: selectorText value: |:lang(zh)| isMatch: true",
-		"CSSStyleRule: selectorText value: |:lang(zh-CN)| isMatch: true"
-	],
 	"css/cssom/CSSStyleSheet-constructable-baseURL.html": [
 		"Constructing sheet with custom base URL ueses that URL for CSS rules",
 		"Constructing sheet with relative URL adds to the constructor document's base URL"
 	],
-	"css/cssom/CSSStyleSheet-constructable-disabled-regular-sheet-insertion.html": [
-		"Shouldn't crash / assert when inserting a stylesheet after there are disabled constructable sheets"
-	],
 	"css/cssom/CSSStyleSheet-constructable-disallow-import.tentative.html": [
-		"@import rules are not parsed in CSSStyleSheet.replace",
-		"@import rules are not parsed in CSSStyleSheet.replaceSync",
 		"@import rules should not trigger any loads."
-	],
-	"css/cssom/CSSStyleSheet-constructable-duplicate.html": [
-		"Appending duplicate stylesheets yields the correct cascade position in the ShadowRoot",
-		"Duplicate stylesheets have the right cascade position in the ShadowRoot"
-	],
-	"css/cssom/CSSStyleSheet-constructable-invalidation.html": [
-		"mutating constructed CSSStyleSheet applied to shadowdom invalidates styles",
-		"mutating dependent constructed CSSStyleSheet applied to shadowdom invalidates styles"
 	],
 	"css/cssom/CSSStyleSheet-constructable-replace-cssRules.html": [
 		"cssRules tests (sync: false)",
 		"cssRules tests (sync: true)"
 	],
 	"css/cssom/CSSStyleSheet-constructable.html": [
+		"Adding non-constructed stylesheet to AdoptedStyleSheets is not allowed when the owner document of the stylesheet and the AdoptedStyleSheets are in different document trees",
+		"Adding non-constructed stylesheet to AdoptedStyleSheets is not allowed when the owner document of the stylesheet is in the same document tree as the AdoptedStyleSheets",
+		"Adopting a shadow host will empty adoptedStyleSheets if adopting to a different document",
+		"Adopting a shadow host's ancestor will empty adoptedStyleSheets if adopting to a different document",
+		"CSSStyleSheet.replace allows, but ignores, import rule inside",
+		"CSSStyleSheet.replace does not reject on failed imports",
+		"CSSStyleSheet.replace ignores @import rule but still loads other rules",
+		"CSSStyleSheet.replaceSync should not trigger any loads from @import rules",
+		"Constructed stylesheet can be used and modified in multiple TreeScopes",
+		"Constructing a sheet with the default base URL uses the constructor document's base URL for CSS rules",
+		"Importing a shadow host will not copy shadow root, and also adoptedStyleSheets",
+		"Re-attaching shadow host with adopted stylesheets work",
+		"Stylesheet constructed on iframe cannot be used in the main Document",
+		"Stylesheets constructed on the main Document cannot be used in iframes",
 		"WPT harness completion"
 	],
 	"css/cssom/CSSStyleSheet-modify-after-removal.html": [
@@ -9747,16 +9351,15 @@
 	"css/cssom/CSSStyleSheet-template-adoption.html": [
 		"WPT harness completion"
 	],
-	"css/cssom/adoptedstylesheets-cascade-order.html": [
-		"Reordering a shadowRoot.adoptedStyleSheets suffix after a replacement updates cascade order",
-		"Reordering shadowRoot.adoptedStyleSheets updates cascade order",
-		"Rotating shadowRoot.adoptedStyleSheets updates cascade order"
-	],
 	"css/cssom/adoptedstylesheets-observablearray-removal.html": [
-		"WPT harness completion"
+		"Document: setting length to 0 removes the adopted styles",
+		"Document: shrinking length removes the truncated styles",
+		"ShadowRoot: setting length to 0 removes the adopted styles",
+		"ShadowRoot: shrinking length removes the truncated styles"
 	],
 	"css/cssom/adoptedstylesheets-observablearray.html": [
-		"WPT harness completion"
+		"document.adoptedStyleSheets should allow mutation in-place",
+		"shadowRoot.adoptedStyleSheets should allow mutation in-place"
 	],
 	"css/cssom/at-namespace.html": [
 		"CSS Test: @namespace in CSSOM is not severely broken"
@@ -10142,209 +9745,22 @@
 	"css/selectors/attribute-selectors/attribute-case/value-case-sensitivity-svg.html": [
 		"WPT harness completion"
 	],
-	"css/selectors/class-prefix-selector-has-invalidation.tentative.html": [
-		":has(+ .foo-*) invalidates the :has() subject when its immediately following sibling gains/loses a matching class",
-		":has(.foo-*) in non-subject (ancestor) position invalidates a separate descendant of the :has() bearer",
-		":has(.foo-*) invalidates the :has() subject when a descendant at any depth gains/loses a matching class",
-		":has(> .foo-*) in non-subject (parent) position invalidates a sibling child of the :has() bearer",
-		":has(> .foo-*) invalidates the :has() subject when a direct child gains/loses a matching class",
-		":has(~ .bar .foo-*) invalidates the :has() subject when a descendant, at any depth, of a later \".bar\" sibling gains/loses a matching class",
-		":has(~ .bar > .foo-*) invalidates the :has() subject when a direct child of a later \".bar\" sibling gains/loses a matching class",
-		":has(~ .foo-*) invalidates the :has() subject when a later (non-adjacent) sibling gains/loses a matching class"
-	],
-	"css/selectors/class-prefix-selector-has-matching.tentative.html": [
-		":has(+ .foo-*) matches when the immediately following sibling matches the prefix",
-		":has(.foo-*) matches an element with a descendant, at any depth, whose class matches the prefix",
-		":has(> .foo-*) only matches a direct child, unlike the plain descendant form",
-		":has(~ .bar .foo-*) matches at any depth under a later sibling, unlike the direct-child form",
-		":has(~ .bar > .foo-*) matches when a later sibling has a matching direct child",
-		":has(~ .foo-*) matches a later sibling that is not the immediately following one",
-		"a class prefix selector on the same compound as :has() still matches normally",
-		"class prefix selector works inside :has() used as a :not() argument"
-	],
-	"css/selectors/class-prefix-selector-invalidation.tentative.html": [
-		"a class change on a preceding sibling invalidates a following sibling selected through the class prefix selector",
-		"a class change on an ancestor invalidates descendants selected through the class prefix selector",
-		"adding/removing a class that starts matching the prefix invalidates the element itself (subject position)"
-	],
 	"css/selectors/class-prefix-selector-matching-quirks.tentative.html": [
 		"class=\"FOO-bar\" does not match .FOO-* in quirks mode: unlike a regular class selector, the class prefix selector itself is never case-folded, so writing it in a different case than the (quirks-mode-lowercased) class attribute never matches",
 		"class=\"FOO-bar\" matches .foo-* in quirks mode (the class attribute value itself is ASCII-lowercased by the quirks mode class-matching quirk)",
-		"class=\"foo-bar\" matches .foo-* in quirks mode",
 		"sanity check: a regular class selector matches case-insensitively in quirks mode, regardless of the case used in the selector or the markup",
 		"this test runs in quirks mode"
 	],
-	"css/selectors/class-prefix-selector-matching.tentative.html": [
-		"a class matching the prefix among several space-separated classes still matches",
-		"an element with no class attribute does not match .foo-*",
-		"class prefix selector combines with a type selector in a compound",
-		"class prefix selector combines with another class selector in a compound",
-		"class prefix selector works as a :not() argument",
-		"class prefix selector works inside :is()",
-		"class=\"foo-\" does not match .foo-* (no character beyond the prefix)",
-		"class=\"foo----qux\" does not match .foo---* but does match .foo----* (an extra hyphen right after the prefix disqualifies a shorter prefix match)",
-		"class=\"foo---baz\" does not match .foo--* (the separator is \"---\", not \"--\")",
-		"class=\"foo---baz\" matches .foo---* (a three-hyphen prefix works the same way as one or two hyphens)",
-		"class=\"foo--bar\" does not match .foo-* (the separator is \"--\", not \"-\")",
-		"class=\"foo--bar\" matches .foo--*",
-		"class=\"foo-a\" matches .foo-* (exactly one character beyond the prefix)",
-		"class=\"foo-bar-\" (ends in a dash) matches .foo-*",
-		"class=\"foo-bar-\" does not match .foo-bar-* (nothing left after the prefix)",
-		"class=\"foo-bar-baz\" matches .foo-*",
-		"class=\"foo-bar-baz\" matches .foo-bar-*",
-		"class=\"foobar\" does not match .foo-* (no \"-\" separator)"
-	],
-	"css/selectors/class-prefix-selector-queryselector.tentative.html": [
-		"Element.closest() finds an ancestor via the class prefix selector",
-		"Element.closest() matches the element itself first",
-		"Element.closest() returns null when no ancestor matches the class prefix selector",
-		"querySelector(\".foo-*\") returns the first matching element in document order",
-		"querySelectorAll with a selector list containing a class prefix selector does not duplicate an element that matches more than one branch",
-		"querySelectorAll(\".foo-*\") returns matching elements in document order and excludes non-matches (foobar, foo-)"
-	],
-	"css/selectors/dir-pseudo-on-bdi-element.html": [
-		"bdi element with dir=auto content attribute",
-		"bdi element with dir=ltr content attribute",
-		"bdi element with dir=rtl content attribute",
-		"bdi element with invalid dir content attribute",
-		"bdi element without dir content attribute"
-	],
 	"css/selectors/dir-pseudo-on-input-element.html": [
-		"dynamic changes to type of input elements affect whether value is used for dir=auto",
-		"input element whose type attribute is in the button state",
-		"input element whose type attribute is in the checkbox state",
-		"input element whose type attribute is in the color state",
-		"input element whose type attribute is in the date state",
-		"input element whose type attribute is in the email state",
-		"input element whose type attribute is in the hidden state",
-		"input element whose type attribute is in the image state",
-		"input element whose type attribute is in the number state",
-		"input element whose type attribute is in the password state",
-		"input element whose type attribute is in the radio state",
-		"input element whose type attribute is in the range state",
-		"input element whose type attribute is in the reset state",
-		"input element whose type attribute is in the search state",
-		"input element whose type attribute is in the submit state",
-		"input element whose type attribute is in the telephone state",
-		"input element whose type attribute is in the telephone state in a RTL block",
-		"input element whose type attribute is in the text state",
-		"input element whose type attribute is in the time state",
-		"input element whose type attribute is in the url state"
-	],
-	"css/selectors/dir-selector-auto.html": [
-		"Initial  directionality of element div1 is ltr",
-		"Initial  directionality of element div1_1 is ltr",
-		"Initial  directionality of element div2 is rtl",
-		"Initial  directionality of element div2_1 is rtl",
-		"Initial  directionality of element div3 is ltr",
-		"Initial  directionality of element div3_1 is rtl",
-		"Initial  directionality of element div3_2 is ltr",
-		"Initial  directionality of element div4 is ltr",
-		"Initial  directionality of element div4_1 is ltr",
-		"Initial  directionality of element div4_1_1 is ltr",
-		"Reupdated  directionality of element div1 is ltr",
-		"Reupdated  directionality of element div1_1 is ltr",
-		"Updated  directionality of element div1 is ltr",
-		"Updated  directionality of element div1 is rtl",
-		"Updated  directionality of element div1_1 is ltr",
-		"Updated  directionality of element div1_1 is rtl",
-		"Updated  directionality of element div2 is ltr",
-		"Updated  directionality of element div3 is ltr",
-		"Updated  directionality of element div3 is rtl",
-		"Updated  directionality of element div4 is rtl",
-		"Updated  directionality of element div4_1 is rtl",
-		"Updated  directionality of element div4_1_1 is rtl"
-	],
-	"css/selectors/dir-selector-querySelector.html": [
-		":dir() works in complex selectors",
-		":dir() works in compound selectors"
-	],
-	"css/selectors/featureless-006.html": [
-		"* does not match the shadow host",
-		".host does not match the shadow host",
-		"::before does not match the shadow host",
-		":has(.inner) does not match the shadow host",
-		":host matches the shadow host",
-		":host(.host) matches the shadow host",
-		":host(.nope) does not match the shadow host",
-		":host(.nope) matches the shadow host after a class change",
-		":host::before matches the shadow host",
-		":host:has(.inner) matches the shadow host",
-		":host:nth-child(1 of :host) does not match the shadow host",
-		":is(:host)::before matches the shadow host",
-		":is(:not(:host(.nope))) matches the shadow host",
-		":is(:not(:not(:host))) matches the shadow host",
-		":not(.foo) does not match the shadow host",
-		":not(.foo:host) does not match the shadow host",
-		":not(:has(.inner)) does not match the shadow host",
-		":not(:has(.inner):host) does not match the shadow host",
-		":not(:has(.nope):host) matches the shadow host",
-		":not(:host > .foo) does not match the shadow host",
-		":not(:host(#nope)) does not match the shadow host after an id change",
-		":not(:host(.host)) does not match the shadow host",
-		":not(:host(.nope)) does not match the shadow host after a class change",
-		":not(:host(.nope)) matches the shadow host",
-		":not(:host([a])) does not match the shadow host after an attribute change",
-		":not(:host) does not match the shadow host",
-		":not(:host.host) does not match the shadow host",
-		":not(:host:has(.inner)) does not match the shadow host",
-		":not(:host:has(.nope)) matches the shadow host",
-		":not(:hover) does not match the shadow host",
-		":not(:hover)::before does not match the shadow host",
-		":not(:is(:host, div)) does not match the shadow host",
-		":not(:not(:host)) matches the shadow host",
-		":not(:not(:host))::before matches the shadow host",
-		":not(:not(:not(:host))) does not match the shadow host",
-		":not(:nth-of-type(99)) does not match the shadow host",
-		":not(div) does not match the shadow host",
-		":not(span) does not match the shadow host",
-		":nth-child(0 of :host) does not match the shadow host",
-		":nth-child(0):host does not match the shadow host",
-		":nth-child(1):host does not match the shadow host",
-		":nth-of-type(1) does not match the shadow host",
-		":where(:host) matches the shadow host",
-		"[a]:host does not match the shadow host",
-		"[a^='']:host does not match the shadow host",
-		"div does not match the shadow host"
-	],
-	"css/selectors/featureless-007.html": [
-		":host matches the shadow host with a default namespace the host is in",
-		":host matches the shadow host with a foreign default namespace",
-		":host matches the shadow host with a foreign prefixed namespace",
-		":host matches the shadow host with no namespace",
-		":host(.host) does not match the shadow host with a foreign default namespace",
-		":host(.host) matches the shadow host with a default namespace the host is in",
-		":host(.host) matches the shadow host with a foreign prefixed namespace",
-		":host(.host) matches the shadow host with no namespace",
-		":host:host matches the shadow host with a default namespace the host is in",
-		":host:host matches the shadow host with a foreign default namespace",
-		":host:host matches the shadow host with a foreign prefixed namespace",
-		":host:host matches the shadow host with no namespace",
-		":is(:host) does not match the shadow host with a default namespace the host is in",
-		":is(:host) does not match the shadow host with a foreign default namespace",
-		":is(:host) matches the shadow host with a foreign prefixed namespace",
-		":is(:host) matches the shadow host with no namespace",
-		":not(:not(:host)) does not match the shadow host with a default namespace the host is in",
-		":not(:not(:host)) does not match the shadow host with a foreign default namespace",
-		":not(:not(:host)) matches the shadow host with a foreign prefixed namespace",
-		":not(:not(:host)) matches the shadow host with no namespace",
-		":where(:host) does not match the shadow host with a default namespace the host is in",
-		":where(:host) does not match the shadow host with a foreign default namespace",
-		":where(:host) matches the shadow host with a foreign prefixed namespace",
-		":where(:host) matches the shadow host with no namespace"
+		"input element whose type attribute is in the telephone state in a RTL block"
 	],
 	"css/selectors/focus-display-none-001.html": [
 		"Test ':focus' after 'display:none' on input",
 		"Test ':focus' after 'display:none' on input's parent"
 	],
-	"css/selectors/focus-in-focus-event-001.html": [
-		"WPT harness completion"
-	],
-	"css/selectors/focus-in-focusin-event-001.html": [
-		"WPT harness completion"
-	],
 	"css/selectors/focus-visible-001.html": [
-		"Keyboard focus should match :focus-visible"
+		"Keyboard focus should match :focus-visible",
+		"WPT harness completion"
 	],
 	"css/selectors/focus-visible-002.html": [
 		"Focus element INPUT#input1 via mouse should match :focus-visible as it supports keyboard input",
@@ -10392,10 +9808,12 @@
 		"WPT harness completion"
 	],
 	"css/selectors/focus-visible-005.html": [
-		"Programmatic focus after click should not match :focus-visible"
+		"Programmatic focus after click should not match :focus-visible",
+		"WPT harness completion"
 	],
 	"css/selectors/focus-visible-006.html": [
-		"Focus should always match :focus-visible on content editable divs"
+		"Focus should always match :focus-visible on content editable divs",
+		"WPT harness completion"
 	],
 	"css/selectors/focus-visible-007.html": [
 		"Using keyboard while element is focused should trigger :focus-visible; using mouse without moving focus should not cancel it; moving focus using mouse should cancel it.",
@@ -10408,22 +9826,16 @@
 	"css/selectors/focus-visible-009.html": [
 		"Autofocus should match :focus-visible"
 	],
-	"css/selectors/focus-visible-010.html": [
-		"Programmatic focus on page load should match :focus-visible",
+	"css/selectors/focus-visible-011.html": [
+		":focus-visible matches even if preventDefault() is called",
 		"WPT harness completion"
 	],
-	"css/selectors/focus-visible-011.html": [
-		":focus-visible matches even if preventDefault() is called"
-	],
 	"css/selectors/focus-visible-012.html": [
+		"Keyboard focus should match :focus-visible",
 		"WPT harness completion"
 	],
 	"css/selectors/focus-visible-013.html": [
 		":focus-visible does not match after mouse click even if previous focused element was matching :focus-visible",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-014.html": [
-		":focus-visible matches after script focus move",
 		"WPT harness completion"
 	],
 	"css/selectors/focus-visible-015.html": [
@@ -10434,88 +9846,7 @@
 		":focus-visible always match on text inputs",
 		"WPT harness completion"
 	],
-	"css/selectors/focus-visible-017-2.html": [
-		"By default initial programatic focus matches ':focus-visible', so the element ABBR shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element ADDRESS shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element BDI shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element BLOCKQUOTE shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element CAPTION shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element CODE shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element DD shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element DETAILS shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element DIV shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element DL shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element DT shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element EM shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element FIGCAPTION shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element FIGURE shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element FORM shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element HR shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element IMG shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element LABEL shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element LEGEND shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element LI shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element MARK shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element METER shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element OL shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element P shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element PRE shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element PROGRESS shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element S shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element SMALL shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element STRONG shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element SUB shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element SUMMARY shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element SUP shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element TABLE shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element TD shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element TIME shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element U shows a focus ring with 'outline-style: auto'",
-		"By default initial programatic focus matches ':focus-visible', so the element UL shows a focus ring with 'outline-style: auto'",
-		"WPT harness completion"
-	],
-	"css/selectors/focus-visible-017.html": [
-		"By default initial programatic focus matches ':focus-visible', so the element shows a focus ring with 'outline-style: auto'",
-		"WPT harness completion"
-	],
 	"css/selectors/focus-visible-018-2.html": [
-		"Mouse focus does not show a focus ring by default in element ABBR",
-		"Mouse focus does not show a focus ring by default in element ADDRESS",
-		"Mouse focus does not show a focus ring by default in element BDI",
-		"Mouse focus does not show a focus ring by default in element BLOCKQUOTE",
-		"Mouse focus does not show a focus ring by default in element CAPTION",
-		"Mouse focus does not show a focus ring by default in element CODE",
-		"Mouse focus does not show a focus ring by default in element DD",
-		"Mouse focus does not show a focus ring by default in element DETAILS",
-		"Mouse focus does not show a focus ring by default in element DIV",
-		"Mouse focus does not show a focus ring by default in element DL",
-		"Mouse focus does not show a focus ring by default in element DT",
-		"Mouse focus does not show a focus ring by default in element EM",
-		"Mouse focus does not show a focus ring by default in element FIGCAPTION",
-		"Mouse focus does not show a focus ring by default in element FIGURE",
-		"Mouse focus does not show a focus ring by default in element FORM",
-		"Mouse focus does not show a focus ring by default in element HR",
-		"Mouse focus does not show a focus ring by default in element IMG",
-		"Mouse focus does not show a focus ring by default in element LABEL",
-		"Mouse focus does not show a focus ring by default in element LEGEND",
-		"Mouse focus does not show a focus ring by default in element LI",
-		"Mouse focus does not show a focus ring by default in element MARK",
-		"Mouse focus does not show a focus ring by default in element METER",
-		"Mouse focus does not show a focus ring by default in element OL",
-		"Mouse focus does not show a focus ring by default in element P",
-		"Mouse focus does not show a focus ring by default in element PRE",
-		"Mouse focus does not show a focus ring by default in element PROGRESS",
-		"Mouse focus does not show a focus ring by default in element S",
-		"Mouse focus does not show a focus ring by default in element SMALL",
-		"Mouse focus does not show a focus ring by default in element STRONG",
-		"Mouse focus does not show a focus ring by default in element SUB",
-		"Mouse focus does not show a focus ring by default in element SUMMARY",
-		"Mouse focus does not show a focus ring by default in element SUP",
-		"Mouse focus does not show a focus ring by default in element TABLE",
-		"Mouse focus does not show a focus ring by default in element TD",
-		"Mouse focus does not show a focus ring by default in element TIME",
-		"Mouse focus does not show a focus ring by default in element U",
-		"Mouse focus does not show a focus ring by default in element UL",
 		"WPT harness completion"
 	],
 	"css/selectors/focus-visible-018.html": [
@@ -10523,9 +9854,7 @@
 		"WPT harness completion"
 	],
 	"css/selectors/focus-visible-019.html": [
-		"Focus via script on keyboard event handler matches ':focus-visible'"
-	],
-	"css/selectors/focus-visible-020.html": [
+		"Focus via script on keyboard event handler matches ':focus-visible'",
 		"WPT harness completion"
 	],
 	"css/selectors/focus-visible-021.html": [
@@ -10534,10 +9863,6 @@
 	],
 	"css/selectors/focus-visible-022.tentative.html": [
 		"focus-visible-022"
-	],
-	"css/selectors/focus-visible-023.html": [
-		":focus-visible stop matching after blur",
-		"WPT harness completion"
 	],
 	"css/selectors/focus-visible-024.html": [
 		":focus-visible matches after accesskey on BUTTON",
@@ -10556,10 +9881,6 @@
 	"css/selectors/focus-visible-028.html": [
 		"Programmatic focus after click and keyboard interaction should match :focus-visible"
 	],
-	"css/selectors/focus-visible-script-focus-001.html": [
-		"Script focus without any previous user interaction matches :focus-visible",
-		"WPT harness completion"
-	],
 	"css/selectors/focus-visible-script-focus-002.tentative.html": [
 		"Script focus after mouse click does match :focus-visible",
 		"WPT harness completion"
@@ -10569,10 +9890,12 @@
 		"WPT harness completion"
 	],
 	"css/selectors/focus-visible-script-focus-004.html": [
-		"Script focus after keyboard event does match :focus-visible"
+		"Script focus after keyboard event does match :focus-visible",
+		"WPT harness completion"
 	],
 	"css/selectors/focus-visible-script-focus-005.html": [
-		"Script focus after blur after keyboard event does match :focus-visible"
+		"Script focus after blur after keyboard event does match :focus-visible",
+		"WPT harness completion"
 	],
 	"css/selectors/focus-visible-script-focus-006.tentative.html": [
 		"Script focus after mouse click on a NOT focusable element does match :focus-visible",
@@ -10603,16 +9926,20 @@
 		"WPT harness completion"
 	],
 	"css/selectors/focus-visible-script-focus-012.html": [
-		"Script focus after keyboard focus does match :focus-visible"
+		"Script focus after keyboard focus does match :focus-visible",
+		"WPT harness completion"
 	],
 	"css/selectors/focus-visible-script-focus-013.html": [
-		"Script focus after blur after keyboard focus does match :focus-visible"
+		"Script focus after blur after keyboard focus does match :focus-visible",
+		"WPT harness completion"
 	],
 	"css/selectors/focus-visible-script-focus-014.html": [
-		"Script focus after keyboard input does match :focus-visible"
+		"Script focus after keyboard input does match :focus-visible",
+		"WPT harness completion"
 	],
 	"css/selectors/focus-visible-script-focus-015.html": [
-		"Script focus after blur after keyboard input does match :focus-visible"
+		"Script focus after blur after keyboard input does match :focus-visible",
+		"WPT harness completion"
 	],
 	"css/selectors/focus-visible-script-focus-016.tentative.html": [
 		"Script focus after mouse click on a NOT focusable element after editing an input does match :focus-visible",
@@ -10634,16 +9961,6 @@
 		"Double script focus after mouse click on a focusable element that does not match :focus-visible, does NOT match :focus-visible",
 		"WPT harness completion"
 	],
-	"css/selectors/focus-within-009.html": [
-		"Attach 'container1' in 'container2'",
-		"Focus 'target1'",
-		"Focus 'target1' again",
-		"Focus 'target1' for the last time",
-		"Focus 'target1' once again",
-		"Focus 'target2'",
-		"Focus 'target2' again",
-		"Focus 'target2' once again"
-	],
 	"css/selectors/focus-within-display-none-001.html": [
 		"Test ':focus-within' after 'display:none' on input",
 		"Test ':focus-within' after 'display:none' on input's parent"
@@ -10659,44 +9976,8 @@
 		"Focusing inside a popover should not propagate :focus-within beyond the popover.",
 		"With nested top layer elements, :focus-within should stop at the innermost top layer boundary."
 	],
-	"css/selectors/focus-within.html": [
-		":focus-within applies to ancestor",
-		":focus-within applies to focused element",
-		"WPT harness completion"
-	],
 	"css/selectors/has-focus-display-change.html": [
 		":has(:focus) doesn't cause focusability to be lost"
-	],
-	"css/selectors/heading-prefixed.html": [
-		":heading(1) matches <h:h1> in the HTML namespace",
-		":heading(2) matches <h:h2> in the HTML namespace",
-		":heading(3) matches <h:h3> in the HTML namespace",
-		":heading(4) matches <h:h4> in the HTML namespace",
-		":heading(5) matches <h:h5> in the HTML namespace",
-		":heading(6) matches <h:h6> in the HTML namespace"
-	],
-	"css/selectors/heading.html": [
-		"<h1 data-expect-match=\"1\" aria-level=\"2\"></h1> :heading",
-		"<h1 data-expect-match=\"1\" aria-level=\"2\"></h1> :heading(0, 1, 2)",
-		"<h1 data-expect-match=\"1\" aria-level=\"2\"></h1> :heading(1)",
-		"<h1 data-expect-match=\"1\"></h1> :heading",
-		"<h1 data-expect-match=\"1\"></h1> :heading(0, 1, 2)",
-		"<h1 data-expect-match=\"1\"></h1> :heading(1)",
-		"<h1 data-expect-match=\"1\"></h1> in section :heading",
-		"<h1 data-expect-match=\"1\"></h1> in section :heading(0, 1, 2)",
-		"<h1 data-expect-match=\"1\"></h1> in section :heading(1)",
-		"<h2 data-expect-match=\"2\"></h2> :heading",
-		"<h2 data-expect-match=\"2\"></h2> :heading(0, 1, 2)",
-		"<h2 data-expect-match=\"2\"></h2> :heading(2)",
-		"<h3 data-expect-match=\"3\"></h3> :heading",
-		"<h3 data-expect-match=\"3\"></h3> :heading(3)",
-		"<h4 data-expect-match=\"4\"></h4> :heading",
-		"<h4 data-expect-match=\"4\"></h4> :heading(4)",
-		"<h5 data-expect-match=\"5\"></h5> :heading",
-		"<h5 data-expect-match=\"5\"></h5> :heading(5)",
-		"<h6 data-expect-match=\"6\"></h6> :heading",
-		"<h6 data-expect-match=\"6\"></h6> :heading(6)",
-		"<h6 data-expect-match=\"6\"></h6> :heading(6, 7)"
 	],
 	"css/selectors/hover-002.html": [
 		"Hover #hovered element should make it go green",
@@ -10711,135 +9992,6 @@
 		"Hovering inside a popover should not propagate :hover beyond the popover.",
 		"With nested top layer elements, :hover should stop at the innermost top layer boundary."
 	],
-	"css/selectors/i18n/css3-selectors-lang-001.html": [
-		"A :lang value that matches an identical lang attribute value on the same element will produce styling."
-	],
-	"css/selectors/i18n/css3-selectors-lang-002.html": [
-		"A :lang value that matches an identical lang attribute value on a parent element will produce styling."
-	],
-	"css/selectors/i18n/css3-selectors-lang-004.html": [
-		"A :lang value will match a lang attribute value regardless of case differences."
-	],
-	"css/selectors/i18n/css3-selectors-lang-005.html": [
-		"A :lang value will match a lang attribute value when the latter contains additional subtags."
-	],
-	"css/selectors/i18n/css3-selectors-lang-006.html": [
-		"A :lang value will NOT match a lang attribute value when the former contains more subtags."
-	],
-	"css/selectors/i18n/css3-selectors-lang-007.html": [
-		"When the :lang value uses a single subtag, it will NOT match against an attribute value where it appears in a different position."
-	],
-	"css/selectors/i18n/css3-selectors-lang-008.html": [
-		"A :lang value with language and region subtags will match a lang attribute value with the same subtags."
-	],
-	"css/selectors/i18n/css3-selectors-lang-009.html": [
-		"A :lang value with a multiple subtags will match a lang attribute value with multiple subtags as long as the first part is the same."
-	],
-	"css/selectors/i18n/css3-selectors-lang-010.html": [
-		"A :lang value and a lang attribute value will NOT match if their region subtags differ."
-	],
-	"css/selectors/i18n/css3-selectors-lang-011.html": [
-		"A :lang value with language, script and region subtags will match a lang attribute value with the same language, script and region subtags."
-	],
-	"css/selectors/i18n/css3-selectors-lang-012.html": [
-		"A :lang value with language, script and region subtags will NOT match a lang attribute value with the script subtag missing."
-	],
-	"css/selectors/i18n/css3-selectors-lang-014.html": [
-		"A :lang value with language and region subtags will match a lang attribute value with language, script and region subtags under CSS Selectors 4, but not Selectors 3."
-	],
-	"css/selectors/i18n/css3-selectors-lang-015.html": [
-		"A :lang value will match a lang attribute value regardless of case differences in the script tag."
-	],
-	"css/selectors/i18n/css3-selectors-lang-016.html": [
-		"A :lang value that matches an identical xml:lang attribute value will NOT produce styling in pages served as HTML."
-	],
-	"css/selectors/i18n/css3-selectors-lang-021.html": [
-		"A lang|= value that matches an identical lang attribute value on the same element will produce styling."
-	],
-	"css/selectors/i18n/css3-selectors-lang-022.html": [
-		"A lang|= value that matches an identical lang attribute value on the parent element will NOT produce styling."
-	],
-	"css/selectors/i18n/css3-selectors-lang-024.html": [
-		"A lang|= value will match a lang attribute value regardless of case differences."
-	],
-	"css/selectors/i18n/css3-selectors-lang-025.html": [
-		"A lang|= value will match a lang attribute value when the latter contains additional subtags."
-	],
-	"css/selectors/i18n/css3-selectors-lang-026.html": [
-		"A lang|= value will NOT match a lang attribute value when the former contains more subtags."
-	],
-	"css/selectors/i18n/css3-selectors-lang-027.html": [
-		"When the lang|= value uses a single subtag, it will NOT match against an attribute value where it appears in a different position."
-	],
-	"css/selectors/i18n/css3-selectors-lang-028.html": [
-		"A lang|= value with language and region subtags will match a lang attribute value with the same subtags."
-	],
-	"css/selectors/i18n/css3-selectors-lang-029.html": [
-		"A lang|= value with a multiple subtags will match a lang attribute value with multiple subtags as long as the first part is the same."
-	],
-	"css/selectors/i18n/css3-selectors-lang-030.html": [
-		"A lang|= value and a lang attribute value will NOT match if their region subtags differ."
-	],
-	"css/selectors/i18n/css3-selectors-lang-031.html": [
-		"A lang|= value with language, script and region subtags will match a lang attribute value with the same language, script and region subtags."
-	],
-	"css/selectors/i18n/css3-selectors-lang-032.html": [
-		"A lang|= value with language, script and region subtags will NOT match a lang attribute value with the script subtag missing."
-	],
-	"css/selectors/i18n/css3-selectors-lang-034.html": [
-		"A lang|= value with language and region subtags will NOT match a lang attribute value with language, script and region subtags."
-	],
-	"css/selectors/i18n/css3-selectors-lang-035.html": [
-		"A lang|= value will match a lang attribute value regardless of case differences in the script tag."
-	],
-	"css/selectors/i18n/css3-selectors-lang-036.html": [
-		"A [lang|='es'] value that matches an identical xml:lang attribute value will NOT produce styling in pages served as HTML."
-	],
-	"css/selectors/i18n/css3-selectors-lang-041.html": [
-		"A lang= value that matches an identical lang attribute value on the same element will produce styling."
-	],
-	"css/selectors/i18n/css3-selectors-lang-042.html": [
-		"A lang|= value that matches an identical lang attribute value on the parent element will NOT produce styling."
-	],
-	"css/selectors/i18n/css3-selectors-lang-044.html": [
-		"A lang= value will match a lang attribute value regardless of case differences."
-	],
-	"css/selectors/i18n/css3-selectors-lang-045.html": [
-		"A lang= value will NOT match a lang attribute value when the latter contains additional subtags."
-	],
-	"css/selectors/i18n/css3-selectors-lang-046.html": [
-		"A lang= value will NOT match a lang attribute value when the former contains more subtags."
-	],
-	"css/selectors/i18n/css3-selectors-lang-047.html": [
-		"When the lang= value uses a single subtag, it will NOT match against an attribute value where it appears in a different position."
-	],
-	"css/selectors/i18n/css3-selectors-lang-048.html": [
-		"A lang= value with language and region subtags will match a lang attribute value with the same subtags."
-	],
-	"css/selectors/i18n/css3-selectors-lang-049.html": [
-		"A lang= value with multiple subtags will NOT match a lang attribute value with multiple subtags if the latter has more subtags, even if the first two subtags are the same."
-	],
-	"css/selectors/i18n/css3-selectors-lang-050.html": [
-		"A lang= value and a lang attribute value will NOT match if their region subtags differ."
-	],
-	"css/selectors/i18n/css3-selectors-lang-051.html": [
-		"A lang= value with language, script and region subtags will match a lang attribute value with the same language, script and region subtags."
-	],
-	"css/selectors/i18n/css3-selectors-lang-052.html": [
-		"A lang= value with language, script and region subtags will NOT match a lang attribute value with the script subtag missing."
-	],
-	"css/selectors/i18n/css3-selectors-lang-054.html": [
-		"A lang= value with language and region subtags will NOT match a lang attribute value with language, script and region subtags."
-	],
-	"css/selectors/i18n/css3-selectors-lang-055.html": [
-		"A lang= value will match a lang attribute value regardless of case differences in the script tag."
-	],
-	"css/selectors/i18n/css3-selectors-lang-056.html": [
-		"A [lang='es'] value that matches an identical xml:lang attribute value will NOT produce styling in pages served as HTML."
-	],
-	"css/selectors/i18n/lang-pseudo-class-disconnected.html": [
-		":lang pseudo class should work in a disconnected subtree"
-	],
 	"css/selectors/invalidation/defined-in-has.html": [
 		"Test :has() invalidation with :defined pseudo-class"
 	],
@@ -10852,29 +10004,13 @@
 		"Visible after inserting text into empty #child",
 		"Visible again after inserting text into empty #child"
 	],
-	"css/selectors/invalidation/enabled-disabled.html": [
-		"Element updates when disabled",
-		"Element updates when enabled"
-	],
-	"css/selectors/invalidation/focus-pseudo-classes-when-ancestor-changes.html": [
-		"Descendant :focus when an ancestor class changes",
-		"Descendant :focus-within when an ancestor class changes",
-		"Descendant :is(:focus, .other) when an ancestor class changes",
-		"Descendant :not(:focus) when an ancestor class changes",
-		"Sibling :focus when a preceding sibling class changes"
-	],
 	"css/selectors/invalidation/fullscreen-pseudo-class-in-has.html": [
 		":fullscreen pseudo-class invalidation with requestFullscreen + exitFullscreen",
-		":fullscreen pseudo-class invalidation with requestFullscreen + remove"
+		":fullscreen pseudo-class invalidation with requestFullscreen + remove",
+		"WPT harness completion"
 	],
 	"css/selectors/invalidation/has-complexity.html": [
 		"WPT harness completion"
-	],
-	"css/selectors/invalidation/has-pseudo-element-subject-child-mutation.html": [
-		"Initially 5px",
-		"Pseudo-element ::before invalidates when a matching child is added (attribute selector, child combinator)",
-		"Pseudo-element ::before invalidates when a matching child is added (class selector, child combinator)",
-		"Pseudo-element ::before invalidates when a matching descendant is added (class selector, descendant combinator)"
 	],
 	"css/selectors/invalidation/has-sibling-insertion-removal.html": [
 		"WPT harness completion"
@@ -10885,51 +10021,10 @@
 	"css/selectors/invalidation/has-with-pseudo-class.html": [
 		"WPT harness completion"
 	],
-	"css/selectors/invalidation/heading-pseudo-class-in-has-with-headingoffset.html": [
-		"Initial colors: #has_heading_1",
-		"Initial colors: #has_heading_1_2",
-		"ancestor with headingoffset removed: #has_heading_1",
-		"ancestor with headingoffset removed: #has_heading_1_2",
-		"ancestor[headingoffset=1]: #has_heading_1_2",
-		"ancestor[headingoffset=1]: #has_heading_2",
-		"ancestor[headingoffset=2] again: #has_heading_3",
-		"ancestor[headingoffset=2]: #has_heading_3",
-		"h1 with headingoffset removed: #has_heading_1",
-		"h1 with headingoffset removed: #has_heading_1_2",
-		"h1 with headingreset removed: #has_heading_3",
-		"h1.headingOffset = 0: #has_heading_1",
-		"h1.headingOffset = 0: #has_heading_1_2",
-		"h1.headingOffset = 1: #has_heading_1_2",
-		"h1.headingOffset = 1: #has_heading_2",
-		"h1.headingReset = false: #has_heading_3",
-		"h1.headingReset = true: #has_heading_1",
-		"h1.headingReset = true: #has_heading_1_2",
-		"h1[headingoffset=1]: #has_heading_1_2",
-		"h1[headingoffset=1]: #has_heading_2",
-		"h1[headingoffset=2]: #has_heading_3",
-		"h1[headingreset] (cuts ancestor offset): #has_heading_1",
-		"h1[headingreset] (cuts ancestor offset): #has_heading_1_2"
-	],
 	"css/selectors/invalidation/heading-pseudo-class-in-has-with-slot-reassignment.html": [
 		"WPT harness completion"
 	],
 	"css/selectors/invalidation/heading-pseudo-class-in-has.html": [
-		"Append h1 to #ancestor: #has_heading_1",
-		"Append h1 to #ancestor: #has_heading_1_2",
-		"Append h2 to #ancestor: #has_heading_1",
-		"Append h2 to #ancestor: #has_heading_1_2",
-		"Append h2 to #ancestor: #has_heading_2",
-		"Append h3 to #ancestor: #has_heading_1",
-		"Append h3 to #ancestor: #has_heading_1_2",
-		"Append h3 to #ancestor: #has_heading_2",
-		"Append h3 to #ancestor: #has_heading_3",
-		"Remove h1 from #ancestor: #has_heading_1_2",
-		"Remove h1 from #ancestor: #has_heading_2",
-		"Remove h1 from #ancestor: #has_heading_3",
-		"Remove h2 from #ancestor: #has_heading_3",
-		"WPT harness completion"
-	],
-	"css/selectors/invalidation/host-context-pseudo-class-in-has.html": [
 		"WPT harness completion"
 	],
 	"css/selectors/invalidation/host-has-shadow-tree-element-at-nonsubject-position.html": [
@@ -10938,36 +10033,9 @@
 	"css/selectors/invalidation/host-has-shadow-tree-element-at-subject-position.html": [
 		"WPT harness completion"
 	],
-	"css/selectors/invalidation/host-pseudo-class-in-has.html": [
-		"WPT harness completion"
-	],
 	"css/selectors/invalidation/hover-active-pseudo-classes-when-ancestor-changes.html": [
 		"Descendant :hover and :hover:active when an ancestor class changes",
 		"WPT harness completion"
-	],
-	"css/selectors/invalidation/input-in-range-in-has-with-readonly.html": [
-		":in-range in :has() invalidation when removing readonly",
-		":in-range in :has() invalidation when setting readonly",
-		":out-of-range in :has() invalidation when removing readonly",
-		":out-of-range in :has() invalidation when setting readonly"
-	],
-	"css/selectors/invalidation/input-pseudo-classes-in-has.html": [
-		":checked & :indeterminate invalidation on <input>",
-		":default invalidation with input[type=checkbox] and assignment to .checked",
-		":default invalidation with input[type=radio]",
-		":disabled invalidation",
-		":indeterminate invalidation on <progress>",
-		":out-of-range invalidation",
-		":placeholder-shown invalidation",
-		":read-only invalidation",
-		":required invalidation",
-		":valid invalidation"
-	],
-	"css/selectors/invalidation/is-where-pseudo-containing-hard-pseudo-and-never-matching.html": [
-		"subject1 color after focus is red",
-		"subject2 color after focus is orangered",
-		"subject3 color after focus is darkred",
-		"subject4 color after focus is pink"
 	],
 	"css/selectors/invalidation/link-pseudo-class-in-has.html": [
 		":any-link & :link pseudo-class invalidation with an SVG link"
@@ -10986,7 +10054,8 @@
 		":modal pseudo-class invalidation with requestFullscreen + remove",
 		":modal pseudo-class invalidation with showModal + close",
 		":modal pseudo-class invalidation with showModal + remove",
-		":modal pseudo-class is not active with dialog.show()"
+		":modal pseudo-class is not active with dialog.show()",
+		"WPT harness completion"
 	],
 	"css/selectors/invalidation/open-pseudo-class-in-has.html": [
 		":open pseudo-class invalidation with details.open = true/false",
@@ -11012,10 +10081,6 @@
 	"css/selectors/invalidation/part-lang.html": [
 		"WPT harness completion"
 	],
-	"css/selectors/invalidation/placeholder-shown.html": [
-		"Added placeholder text",
-		"Set placeholder text to empty string"
-	],
 	"css/selectors/invalidation/quirks-mode-stylesheet-dynamic-add-001.html": [
 		"Style should've changed to a green background"
 	],
@@ -11029,15 +10094,7 @@
 		"CSS Selectors Invalidation: user-action pseudo classes in :has() argument"
 	],
 	"css/selectors/invalidation/user-valid-user-invalid.html": [
-		":user-valid and :user-invalid should invalidate after user input."
-	],
-	"css/selectors/is-where-error-recovery.html": [
-		"CSS Selectors: :is() and :where() error recovery"
-	],
-	"css/selectors/is-where-pseudo-classes.html": [
-		":is() combined with pseudo-classes"
-	],
-	"css/selectors/is-where-shadow.html": [
+		":user-valid and :user-invalid should invalidate after user input.",
 		"WPT harness completion"
 	],
 	"css/selectors/media/media-playback-state-timing.html": [
@@ -11070,110 +10127,8 @@
 		"The dialog element should support :open.",
 		"The select element should support :open."
 	],
-	"css/selectors/parsing/parse-class-prefix.tentative.html": [
-		"\"*.foo-*\" should be a valid selector",
-		"\".foo-* .bar\" should be a valid selector",
-		"\".foo-*\" should be a valid selector",
-		"\".foo-*:hover\" should be a valid selector",
-		"\".foo--*\" should be a valid selector",
-		"\".foo---*\" should be a valid selector",
-		"\".foo-bar-*\" should be a valid selector",
-		"\":is(.foo-*)\" should be a valid selector",
-		"\":not(.foo-*)\" should be a valid selector",
-		"\"h1.foo-*\" should be a valid selector",
-		"\"p.foo-*.bar-*\" should be a valid selector"
-	],
-	"css/selectors/parsing/parse-has-class-prefix.tentative.html": [
-		"\".a:has(.foo-*)\" should be a valid selector",
-		"\".foo-*:has(.a)\" should be a valid selector",
-		"\":has(+ .foo-*)\" should be a valid selector",
-		"\":has(.foo-*) .a\" should be a valid selector",
-		"\":has(.foo-*)\" should be a valid selector",
-		"\":has(.foo-*):has(.bar-*)\" should be a valid selector",
-		"\":has(.foo-*, .bar-*)\" should be a valid selector",
-		"\":has(> .foo-*) > .a\" should be a valid selector",
-		"\":has(> .foo-*)\" should be a valid selector",
-		"\":has(~ .bar .foo-*)\" should be a valid selector",
-		"\":has(~ .bar > .foo-*)\" should be a valid selector",
-		"\":has(~ .foo-*)\" should be a valid selector",
-		"\":not(:has(.foo-*))\" should be a valid selector"
-	],
-	"css/selectors/parsing/parse-has-forgiving-selector.html": [
-		"\":has(:is(.a, 123))\" should be a valid selector",
-		"\":has(:is(:has(*)))\" should be a valid selector",
-		"\":has(:where(:has(*)))\" should be a valid selector"
-	],
-	"css/selectors/parsing/parse-has-slotted.tentative.html": [
-		"\":has-slotted\" should be a valid selector",
-		"\":has-slotted(#id)\" should be a valid selector",
-		"\":has-slotted(*)\" should be a valid selector",
-		"\":has-slotted(.class)\" should be a valid selector",
-		"\":has-slotted(:first-child)\" should be a valid selector",
-		"\":has-slotted(:hover)\" should be a valid selector",
-		"\":has-slotted(:not(:nth-last-of-type(2)):not([slot=\\\"foo\\\"]))\" should be a valid selector",
-		"\":has-slotted(:not(foo))\" should be a valid selector",
-		"\":has-slotted([attr=\\\"foo\\\"])\" should be a valid selector",
-		"\":has-slotted(bar)\" should be a valid selector",
-		"\":has-slotted(div + div)\" should be a valid selector",
-		"\":has-slotted(div:has(> span))\" should be a valid selector",
-		"\":has-slotted(foo) + :has-slotted(bar)\" should be a valid selector",
-		"\":has-slotted(foo):dir(ltr)\" should be a valid selector",
-		"\":has-slotted(foo):first-child\" should be a valid selector",
-		"\":has-slotted(foo):focus\" should be a valid selector",
-		"\":has-slotted(foo):hover\" should be a valid selector",
-		"\":has-slotted(foo):lang(en)\" should be a valid selector",
-		"\":not(:has-slotted(foo))\" should be a valid selector"
-	],
-	"css/selectors/parsing/parse-is-where.html": [
-		"\"::part(foo):is([attr='value'])\" should be a valid selector",
-		"\"::part(foo):where([attr='value'])\" should be a valid selector",
-		"\":has(:is(:has(.a+.b)))\" should be a valid selector",
-		"\":has(:where(:has(.a+.b)))\" should be a valid selector",
-		"\":host(:is(,,,))\" should be a valid selector",
-		"\":host(:is(.a, .b+.c, .d))\" should be a valid selector",
-		"\":host(:is(div .foo))\" should be a valid selector",
-		"\":host(:where(,,,))\" should be a valid selector",
-		"\":host(:where(.a, .b+.c, .d))\" should be a valid selector",
-		"\":host(:where(div .foo))\" should be a valid selector",
-		"\":is(,,,)\" should be a valid selector",
-		"\":is(::before)\" should be a valid selector",
-		"\":is(::before:HOVER  )\" should be a valid selector",
-		"\":is(::before:HOVER, .a)\" should be a valid selector",
-		"\":where(,,,)\" should be a valid selector",
-		"\":where(::before)\" should be a valid selector",
-		"\":where(::before:HOVER  )\" should be a valid selector",
-		"\":where(::before:HOVER, .a)\" should be a valid selector"
-	],
-	"css/selectors/parsing/parse-part.html": [
-		"\"::part(foo):is(nav ul)\" should be a valid selector",
-		"\"::part(foo):is(ul)\" should be a valid selector",
-		"\"::part(foo):where(nav ul)\" should be a valid selector",
-		"\"::part(foo):where(ul)\" should be a valid selector"
-	],
-	"css/selectors/placeholder-shown.html": [
-		"CSS Selectors Test: :placeholder-shown matching 1",
-		"CSS Selectors Test: :placeholder-shown matching 2",
-		"CSS Selectors Test: :placeholder-shown matching 3"
-	],
-	"css/selectors/pseudo-enabled-disabled.html": [
-		":not(:disabled) should match to enabled controls and non-controls",
-		":not(:enabeld) should match to disabled controls and non-controls"
-	],
 	"css/selectors/quirks-mode-import.html": [
 		"Importing quirks mode element into standards mode document"
-	],
-	"css/selectors/scope-selector.html": [
-		"WPT harness completion"
-	],
-	"css/selectors/selectors-4/lang-singleton-subtag-matching.html": [
-		":lang(cocoa-1) matches lang=\"cocoa-1-bar\" (singleton \"1\" matches)",
-		":lang(cocoa-a) matches lang=\"cocoa-a-bar\" (singleton \"a\" matches)",
-		":lang(en-x) matches lang=\"en-x-private\" (private-use singleton)",
-		":lang(fr) does not match lang=\"fr-ninechars\" (subtag exceeds 8-char limit)",
-		":lang(fr-standard) only matches lang=\"fr-standard\" (not lang=\"fr-x-standard\")",
-		":lang(fr-x) matches lang=\"fr-x\" and lang=\"fr-x-standard\" (singleton \"x\" matches)",
-		":lang(fr-x) matches the correct elements",
-		":lang(zh-x) matches both lang=\"zh-x\" and lang=\"zh-x-foobar\""
 	],
 	"css/selectors/selectors-case-sensitive-001.html": [
 		"CSS selector should match for Unicode uppercase element",
@@ -11197,20 +10152,23 @@
 		"A required checkbox should match :user-invalid if the user unchecks it and blurs.",
 		"A required date should match :user-invalid if the user unchecks it and blurs.",
 		"A required radio should match :user-invalid if it is not checked.",
+		"WPT harness completion",
 		"required-input: A required input or textarea should match :user-invalid if a user types into it and then clears it before blurring.",
 		"required-textarea: A required input or textarea should match :user-invalid if a user types into it and then clears it before blurring."
 	],
 	"css/selectors/user-valid-user-invalid-multifield-inputs.tentative.html": [
 		"<input type=date> keyboard behavior for :user-valid/:user-invalid.",
 		"<input type=datetime-local> keyboard behavior for :user-valid/:user-invalid.",
-		"<input type=time> keyboard behavior for :user-valid/:user-invalid."
+		"<input type=time> keyboard behavior for :user-valid/:user-invalid.",
+		"WPT harness completion"
 	],
 	"css/selectors/user-valid.html": [
 		":user-valid selector properly interacts with submit & reset buttons",
 		":user-valid selector should respond to user action",
 		"Checkboxes should match :user-valid after the user clicks on it.",
 		"Date inputs should match :user-valid after the user types a value into it.",
-		"Radios should match :user-valid after the user clicks on it."
+		"Radios should match :user-valid after the user clicks on it.",
+		"WPT harness completion"
 	],
 	"css/selectors/valid-invalid-form-fieldset.html": [
 		"form and fieldset elements should match :valid/:invalid but not :user-valid/:user-invalid."
@@ -11220,12 +10178,5 @@
 		"Does not fire event when querying invalid input",
 		"Does not fire event when querying valid form",
 		"Does not fire event when querying valid input"
-	],
-	"css/selectors/webkit-pseudo-element.html": [
-		"User-action pseudo-classes are valid",
-		"qS and qSA shouldn't throw exception",
-		"rules include webkit-prefixed pseudo-element should be cascaded",
-		"webkit-prefix without dash is invalid",
-		"webkit-prefixed pseudo-element selectors should be accessible from CSSOM"
 	]
 }
