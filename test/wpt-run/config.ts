@@ -6,6 +6,7 @@ import { MediaList } from '../../src/cssom/media.ts';
 import {
 	CSSConditionRule,
 	CSSContainerRule,
+	CSSCustomMediaRule,
 	CSSGroupingRule,
 	CSSImportRule,
 	CSSLayerBlockRule,
@@ -87,6 +88,7 @@ const config: Config = {
 		Comment,
 		CSSConditionRule,
 		CSSContainerRule,
+		CSSCustomMediaRule,
 		CSSGroupingRule,
 		CSSImportRule,
 		CSSLayerBlockRule,

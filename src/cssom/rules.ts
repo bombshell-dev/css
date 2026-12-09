@@ -5,6 +5,7 @@
 // the engine (compile.ts). A sheet's cascade input is its source text until a script changes it, then the
 // serialization of its rules.
 import { conditionsText } from './container.ts';
+import { parseCustomMedia } from './custom-media.ts';
 import type { ContainerCondition } from './container.ts';
 import {
 	compileContainer,
@@ -374,6 +375,35 @@ export class CSSContainerRule extends CSSConditionRule {
 	}
 }
 
+export class CSSCustomMediaRule extends CSSRule {
+	readonly #name: string;
+	readonly #query: boolean | MediaList;
+
+	/** @internal */
+	constructor(name: string, query: boolean | string) {
+		super();
+		this.#name = name;
+		this.#query = typeof query === 'boolean' ? query : new MediaList(query, () => this._changed());
+	}
+
+	get type(): number {
+		return 0;
+	}
+
+	get name(): string {
+		return this.#name;
+	}
+
+	get query(): boolean | MediaList {
+		return this.#query;
+	}
+
+	_cssText(): string {
+		const q = typeof this.#query === 'boolean' ? String(this.#query) : this.#query.mediaText;
+		return `@custom-media ${this.#name}${q === '' ? '' : ` ${q}`};`;
+	}
+}
+
 export class CSSLayerBlockRule extends CSSGroupingRule {
 	readonly #name: string;
 
@@ -601,6 +631,10 @@ function buildRule(raw: RawRule, nested: boolean): CSSRule | null {
 			const names = splitCommas(raw.prelude).map(layerName);
 			if (names.length === 0 || names.some((n) => n === null)) return null;
 			return new CSSLayerStatementRule(names as string[]);
+		}
+		case 'custom-media': {
+			const c = nested || raw.block ? null : parseCustomMedia(raw.prelude);
+			return c && new CSSCustomMediaRule(c.name, c.query);
 		}
 		case 'import':
 			return nested || raw.block ? null : buildImport(raw.prelude);

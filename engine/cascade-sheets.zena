@@ -38,11 +38,12 @@ import {
   flattenAppend, flatSheetFirst, flatSheetLayers, flatNext, ruleSelectors, ruleCondition, ruleLayer, ruleDeclCount,
   ruleDecl, declProp, declValue, declName, declImportant, condKind, condRecord, condParent, layerNext, layerParent,
   layerName, layerOrder, FCK_MEDIA, flatSheetMarks, markNext, markLayer, markCondition, flatSheetProperties,
+  flatSheetCustomMedia, customMediaNext, customMediaField, CM_NAME, CM_VALUE,
   propertyNext, propertyField, PR_NAME, PR_SYNTAX, PR_INHERITS, PR_INITIAL, PR_COND, PR_LAYER,
 } from './flatten.zena';
 import { propertiesBegin, propertiesOffer, propertiesEnd, propertiesDirty } from './cascade-property.zena';
 import { riReset, riAdd, riCount } from './ruleindex.zena';
-import { evalMedia, mediaViewport } from './conditions.zena';
+import { evalMedia, mediaViewport, customMediaClear, customMediaSet } from './conditions.zena';
 import { expandDecl, cdCount } from './cascade-expand.zena';
 
 export let O_UA: i32 = 0;
@@ -332,6 +333,23 @@ function condOn(c: i32): boolean {
   return true;
 }
 
+// Defines every live sheet's @custom-media names, in sheet order, so a later definition of a name wins (Media
+// Queries 5 §custom-mq).
+function defineCustomMedia(): void {
+  customMediaClear();
+  var s = 0;
+  while (s < nSheets) {
+    if (shLive[s] != 0) {
+      var c = flatSheetCustomMedia(shHeader[s]);
+      while (c >= 0) {
+        customMediaSet(customMediaField(c, CM_NAME), customMediaField(c, CM_VALUE));
+        c = customMediaNext(c);
+      }
+    }
+    s = s + 1;
+  }
+}
+
 // Records every mark's and @property rule's condition result in seen; returns whether any differs from before.
 function noteConditions(): boolean {
   var differs = false;
@@ -375,6 +393,7 @@ export function sheetsRebuild(): boolean {
   regClear(R_CENT);
   ng = 0;
   nop = 0;
+  defineCustomMedia();
   noteConditions();
   var order = 0;
   var s = 0;

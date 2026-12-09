@@ -2096,9 +2096,11 @@ export class Window extends EventTargetBase {
 	}
 
 	requestAnimationFrame(cb: (t: number) => void): number {
+		// Tests call it bare, so `this` may be unset; the latest document is the window's.
+		const doc = (this as Window | undefined)?.document ?? current;
 		return (globalThis.setTimeout as (f: () => void, d: number) => number)(() => {
 			// Updating the rendering evaluates container query lists first.
-			for (const list of this.document._containerLists) list._check();
+			if (doc) for (const list of doc._containerLists) list._check();
 			cb(performance.now());
 		}, 16);
 	}

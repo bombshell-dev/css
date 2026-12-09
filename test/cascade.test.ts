@@ -290,3 +290,90 @@ describe('invalidation', () => {
 		expect(text(p, 'width')).toBe('1px');
 	});
 });
+
+describe('container queries', () => {
+	/** Reports node n's content box to the engine, as a host would. */
+	function size(e: CascadeEngine, n: number, w: number, h: number) {
+		const v = new DataView(e.x.memory.buffer, e.x.inbuf(16), 16);
+		v.setFloat64(0, w, true);
+		v.setFloat64(8, h, true);
+		expect(e.x.cascadeContainerSizeProbe(n)).toBe(0);
+	}
+
+	it('evaluates size queries against the reported size of the nearest eligible container', () => {
+		const { e, p, d, id, text } = setup(`
+			#d { container-type: inline-size }
+			@container (width > 100px) { p { color: green } }
+			@container (height > 0px) { p { width: 1px } }
+		`);
+		expect(text(p, 'color')).toBe(null);
+		expect(e.x.cascadeContainersProbe()).toBe(1);
+		size(e, id.get(d)!, 200, 50);
+		e.update();
+		expect(text(p, 'color')).toBe('green');
+		// An inline-size container can't answer a block-axis query.
+		expect(text(p, 'width')).toBe(null);
+		size(e, id.get(d)!, 50, 50);
+		e.update();
+		expect(text(p, 'color')).toBe(null);
+	});
+
+	it('resolves container units against the reported size, and small viewport units without one', () => {
+		const { e, p, d, id, text } = setup(`
+			#d { container-type: size }
+			p { width: 10cqw; height: 50cqh }
+		`);
+		e.env({ width: 800, height: 600 });
+		e.update();
+		expect(text(p, 'width')).toBe('80px');
+		size(e, id.get(d)!, 200, 100);
+		e.update();
+		expect(text(p, 'width')).toBe('20px');
+		expect(text(p, 'height')).toBe('50px');
+	});
+
+	it('evaluates style() against the nearest ancestor, which needs no container-type', () => {
+		const { p, text } = setup(`
+			#d { --theme: dark }
+			@container style(--theme: dark) { p { color: green } }
+			@container style(--theme: light) { p { width: 1px } }
+			@container not style(--missing) { p { height: 1px } }
+		`);
+		expect(text(p, 'color')).toBe('green');
+		expect(text(p, 'width')).toBe(null);
+		expect(text(p, 'height')).toBe('1px');
+	});
+
+	it('selects named containers', () => {
+		const { e, p, d, body, id, text } = setup(`
+			body { container: outer / size }
+			#d { container: inner / size }
+			@container outer (width > 300px) { p { color: green } }
+		`);
+		size(e, id.get(body)!, 400, 400);
+		size(e, id.get(d)!, 100, 100);
+		e.update();
+		expect(text(p, 'color')).toBe('green');
+	});
+});
+
+describe('@custom-media', () => {
+	it('substitutes custom media queries', () => {
+		const { e, p, text } = setup(`
+			@custom-media --wide (min-width: 600px);
+			@custom-media --never false;
+			@custom-media --always true;
+			@media (--wide) { p { color: green } }
+			@media (--never) { p { width: 1px } }
+			@media (--always) and (not (--never)) { p { height: 1px } }
+			@media (--undefined) { p { margin-top: 1px } }
+		`);
+		expect(text(p, 'color')).toBe('green');
+		expect(text(p, 'width')).toBe(null);
+		expect(text(p, 'height')).toBe('1px');
+		expect(text(p, 'margin-top')).toBe(null);
+		e.env({ width: 400 });
+		e.update();
+		expect(text(p, 'color')).toBe(null);
+	});
+});

@@ -46,6 +46,7 @@
 //            FH_LAYER_COUNT  the number of layers
 //            FH_PROPS        the first @property record, -1 when none
 //            FH_MARKS        the first layer mark, -1 when none
+//            FH_CUSTOM       the first @custom-media record, -1 when none
 //   rule     FR_SIZE words, then FR_COUNT declarations of FD_SIZE words each, in source order
 //            FR_NEXT         the next rule in document order, -1 at the end
 //            FR_SEL          its selector list (an R_SEL word index), already resolved
@@ -81,6 +82,10 @@
 //                            a <declaration-value>
 //            PR_COND         the innermost enclosing condition, -1 when unconditional
 //            PR_LAYER        the innermost enclosing layer, -1 when unlayered
+//   custom   CM_SIZE words, one per valid @custom-media rule outside a style rule, in document order
+//            CM_NEXT         the next one, -1 at the end
+//            CM_NAME         the <extension-name>'s atom (exact)
+//            CM_VALUE        conditions.zena's compileCustomMedia: a media query list record, CM_TRUE or CM_FALSE
 //
 // A descriptor that is invalid, or marked !important, is dropped, so an earlier valid one of the same name stays.
 //
@@ -104,7 +109,9 @@ import {
   SC_SIZE, SC_NEXT, SC_SUBJECT, SC_COUNT, SC_FLAGS, SP_SIZE, SP_LEFT, SP_COMB, SP_COUNT, SP_FLAGS, SS_A, SS_B, SS_C,
   LM_NESTED, COMB_NONE, SK_NEST, SF_IMPLIED,
 } from './selectors.zena';
-import { compileMediaQueryList, compileContainer, evalSupports } from './conditions.zena';
+import {
+  compileMediaQueryList, compileContainer, evalSupports, compileCustomMedia, customMediaName,
+} from './conditions.zena';
 import { propertyId, compileValue, P_CUSTOM } from './values.zena';
 import { valMark, valReset, srcAddr, srcLen } from './values-core.zena';
 
@@ -114,7 +121,8 @@ export let FH_LAYERS: i32 = 2;
 export let FH_LAYER_COUNT: i32 = 3;
 export let FH_PROPS: i32 = 4;
 export let FH_MARKS: i32 = 5;
-export let FH_SIZE: i32 = 6;
+export let FH_CUSTOM: i32 = 6;
+export let FH_SIZE: i32 = 7;
 
 export let FR_NEXT: i32 = 0;
 export let FR_SEL: i32 = 1;
@@ -158,6 +166,11 @@ export let PR_INITIAL: i32 = 4;
 export let PR_COND: i32 = 5;
 export let PR_LAYER: i32 = 6;
 export let PR_SIZE: i32 = 8;
+
+export let CM_NEXT: i32 = 0;
+export let CM_NAME: i32 = 1;
+export let CM_VALUE: i32 = 2;
+export let CM_SIZE: i32 = 3;
 
 // ---- Words ----
 
@@ -215,6 +228,7 @@ var cx: FixedArray<i32> = new FixedArray<i32>(256, 0);
 var lastRule: i32 = -1;
 var lastMark: i32 = -1;
 var lastProp: i32 = -1;
+var lastCustom: i32 = -1;
 
 // The word index of the header being written or read: 0 after flatten, the new sheet's header after flattenAppend.
 var base: i32 = 0;
@@ -238,12 +252,14 @@ export function flattenAppend(): i32 {
 
 function run(): i32 {
   emit4(-1, 0, -1, 0);
-  let tail = alloc(2);
+  let tail = alloc(3);
   wr(tail, -1);
   wr(tail + 1, -1);
+  wr(tail + 2, -1);
   lastRule = -1;
   lastMark = -1;
   lastProp = -1;
+  lastCustom = -1;
   let count = divU(regLen(R_RULE), NODE_SIZE);
   let need = count * CX;
   if (need > cx.length) cx = new FixedArray<i32>(need, 0);
@@ -338,6 +354,7 @@ function flattenAt(n: i32, owner: i32): void {
   if (!keep) {
     // A statement: `@layer a, b;` declares layers; `@import ...;` and the rest are skipped.
     if (nameIs(name, 'layer') && owner < 0) layerStatement(first, end, cx[o + CX_LAYER], cx[o + CX_COND]);
+    if (nameIs(name, 'custom-media') && owner < 0) customMedia(first, end);
   } else if (nameIs(name, 'media')) {
     cx[o + CX_COND] = emit4(FCK_MEDIA, compileMediaQueryList(first, end), cx[o + CX_COND], 0);
   } else if (nameIs(name, 'container')) {
@@ -644,6 +661,22 @@ function property(n: i32, first: i32, end: i32, cond: i32, inLayer: i32): void {
   lastProp = r;
 }
 
+// An @custom-media rule's prelude, tokens [first, end) (Media Queries 5 §custom-mq): a record when it is valid.
+function customMedia(first: i32, end: i32): void {
+  let v = compileCustomMedia(first, end);
+  if (v == -1) return;
+  let r = alloc(CM_SIZE);
+  wr(r + CM_NEXT, -1);
+  wr(r + CM_NAME, customMediaName);
+  wr(r + CM_VALUE, v);
+  if (lastCustom < 0) {
+    wr(base + FH_CUSTOM, r);
+  } else {
+    wr(lastCustom + CM_NEXT, r);
+  }
+  lastCustom = r;
+}
+
 // Whether tokens [first, end) are a <declaration-value>? (CSS Syntax 3): no bad strings or urls, no unmatched closing
 // bracket, no top-level `;` or `!`.
 function declarationValue(first: i32, end: i32): boolean {
@@ -797,6 +830,20 @@ export function flatSheetProperties(h: i32): i32 {
 
 export function propertyNext(p: i32): i32 {
   return rd(p + PR_NEXT);
+}
+
+// The header at word h's first @custom-media record, the record after c (-1 past the end), and c's field (CM_NAME,
+// CM_VALUE).
+export function flatSheetCustomMedia(h: i32): i32 {
+  return rd(h + FH_CUSTOM);
+}
+
+export function customMediaNext(c: i32): i32 {
+  return rd(c + CM_NEXT);
+}
+
+export function customMediaField(c: i32, f: i32): i32 {
+  return rd(c + f);
 }
 
 // Record p's field (PR_NAME, PR_SYNTAX, PR_INHERITS, PR_INITIAL, PR_COND, PR_LAYER).

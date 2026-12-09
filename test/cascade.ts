@@ -84,6 +84,9 @@ export interface CascadeProbe extends MatchProbe, ValueProbe {
 		iniLen: number,
 	): number;
 	cascadeEnvSet(nameLen: number, valueLen: number): number;
+	cascadeContainerSizeProbe(node: number): number;
+	cascadeContainerScrollProbe(node: number, bits: number): number;
+	cascadeContainersProbe(): number;
 }
 
 /** An engine call failed with a status (engine/region.zena's ST_*, negated). */

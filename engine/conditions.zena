@@ -1390,15 +1390,18 @@ export function compileCustomMedia(first: i32, end: i32): i32 {
   if (i >= end || !customName(i)) return -1;
   customMediaName = atomTok(i);
   i = i + 1;
-  if (i >= end || tokKind(i) != K_WHITESPACE) return -1;
   while (i < end && tokKind(i) == K_WHITESPACE) i = i + 1;
   var e = end;
   while (e > i && tokKind(e - 1) == K_WHITESPACE) e = e - 1;
-  if (i >= e) return -1;
-  if (e == i + 1 && tokKind(i) == K_IDENT) {
-    if (unitIs(tokValAddr(i), tokValLen(i), 'true')) return CM_TRUE;
-    if (unitIs(tokValAddr(i), tokValLen(i), 'false')) return CM_FALSE;
+  // `true` or `false` stands alone; anything after one makes the rule invalid.
+  if (i < e && tokKind(i) == K_IDENT) {
+    let t = unitIs(tokValAddr(i), tokValLen(i), 'true');
+    let f = unitIs(tokValAddr(i), tokValLen(i), 'false');
+    if ((t || f) && e != i + 1) return -1;
+    if (t) return CM_TRUE;
+    if (f) return CM_FALSE;
   }
+  // An empty query list matches (Media Queries 4 §2.1).
   return compileMediaQueryList(i, e);
 }
 
