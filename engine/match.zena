@@ -20,14 +20,16 @@ import { atomCount, atomAddr, atomLen } from './atoms.zena';
 import {
   SL_FIRST, SC_NEXT, SC_SUBJECT, SP_SIZE, SP_LEFT, SP_COMB, SP_COUNT, SP_FLAGS, PF_PSEUDO_ELEMENT, SS_SIZE, SS_A,
   SS_B, SS_C, COMB_NONE, COMB_DESC, COMB_CHILD, COMB_NEXT, COMB_LATER, SK_TYPE, SK_UNIVERSAL, SK_CLASS, SK_ID,
-  SK_ATTR, SK_PSEUDO, SK_IS, SK_WHERE, SK_NOT, SK_HAS, SK_NTH, SK_NEST, NS_ANY, NS_NONE, AF_I, AF_S, AO_EXISTS,
+  SK_ATTR, SK_PSEUDO, SK_IS, SK_WHERE, SK_NOT, SK_HAS, SK_NTH, SK_NEST, NS_ANY, NS_NONE, NS_NAMED, AF_I, AF_S,
+  AO_EXISTS,
   AO_EQ, AO_INCLUDES, AO_DASH, AO_PREFIX, AO_SUFFIX, AO_SUBSTR, NTH_LAST_CHILD, NTH_OF_TYPE, NTH_LAST_OF_TYPE,
   PS_HOVER, PS_ACTIVE, PS_FOCUS, PS_FOCUS_VISIBLE, PS_FOCUS_WITHIN, PS_ANY_LINK, PS_LINK, PS_SCOPE, PS_CHECKED,
   PS_ROOT, PS_EMPTY, PS_FIRST_CHILD, PS_LAST_CHILD, PS_ONLY_CHILD, PS_FIRST_OF_TYPE, PS_LAST_OF_TYPE,
   PS_ONLY_OF_TYPE,
 } from './selectors.zena';
 import {
-  NK_DOCUMENT, NK_ELEMENT, NK_TEXT, NS_HTML, NS_NULL, ST_HOVER, ST_ACTIVE, ST_FOCUS, ST_FOCUS_VISIBLE, ST_FOCUS_WITHIN,
+  NK_DOCUMENT, NK_ELEMENT, NK_TEXT, NS_HTML, NS_SVG, NS_MATHML, NS_NULL, ST_HOVER, ST_ACTIVE, ST_FOCUS,
+  ST_FOCUS_VISIBLE, ST_FOCUS_WITHIN,
   QM_QUIRKS, parentOf, firstChild, prevSibling, nextSibling, kindOf, qOf, stateOf, nameAddr, nameLen, dataLen,
   nsUriOf, attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen, quirksMode,
 } from './source.zena';
@@ -140,6 +142,17 @@ function isLiteral(p: i32, n: i32, s: String): boolean {
   var i = 0;
   while (i < n) {
     if (lower(getU8(p + i)) != s.getByteAt(i)) return false;
+    i = i + 1;
+  }
+  return true;
+}
+
+// Whether the n bytes at p are s, exactly.
+function isExact(p: i32, n: i32, s: String): boolean {
+  if (n != s.length) return false;
+  var i = 0;
+  while (i < n) {
+    if (getU8(p + i) != s.getByteAt(i)) return false;
     i = i + 1;
   }
   return true;
@@ -488,17 +501,27 @@ function hasMatches(rel: i32, el: i32): boolean {
   return found;
 }
 
-// A type or universal selector's namespace: `|x` matches only elements without one; `x` and `*|x` match any (no
-// stylesheet here declares a default namespace).
-function nsMatches(head: i32, el: i32): boolean {
-  return ((head >> 8) & NS_NONE) == 0 || (qOf(el) >> 16) == NS_NULL;
+// A type or universal selector's namespace: `|x` matches only elements without one, `ns|x` (or `x` under a default
+// namespace) only elements in the namespace whose URI atom is uri, and `x` and `*|x` any.
+function nsMatches(head: i32, uri: i32, el: i32): boolean {
+  let flags = head >> 8;
+  let ns = qOf(el) >> 16;
+  if ((flags & NS_NONE) != 0) return ns == NS_NULL;
+  if ((flags & NS_NAMED) == 0) return true;
+  let p = atomAddr(uri);
+  let n = atomLen(uri);
+  if (ns == NS_HTML) return isExact(p, n, 'http://www.w3.org/1999/xhtml');
+  if (ns == NS_SVG) return isExact(p, n, 'http://www.w3.org/2000/svg');
+  if (ns == NS_MATHML) return isExact(p, n, 'http://www.w3.org/1998/Math/MathML');
+  if (ns == NS_NULL) return n == 0;
+  return hid(uri) == nsUriOf(el);
 }
 
 function simpleMatches(s: i32, el: i32): boolean {
   let head = w(s);
   let kind = head & 255;
-  if (kind == SK_TYPE) return nsMatches(head, el) && typeMatches(s, el);
-  if (kind == SK_UNIVERSAL) return nsMatches(head, el);
+  if (kind == SK_TYPE) return nsMatches(head, w(s + SS_C), el) && typeMatches(s, el);
+  if (kind == SK_UNIVERSAL) return nsMatches(head, w(s + SS_A), el);
   if (kind == SK_CLASS) return classMatches(w(s + SS_A), el);
   if (kind == SK_ID) return idMatches(w(s + SS_A), el);
   if (kind == SK_ATTR) return attrMatches(s, el);
