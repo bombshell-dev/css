@@ -58,8 +58,10 @@ import {
 } from './cascade-expand.zena';
 import { orderBuild, listCount, listEntry, listKey, listOrigin } from './cascade-order.zena';
 import {
-  customsBegin, customsWalk, customsNext, cAtom, vReg, vOff, vLen, substituteToInput, wideResult,
+  customsBegin, customsWalk, customsNext, cAtom, vReg, vOff, vLen, substituteToInput, wideResult, customsGuard,
+  customsEnvChanged, revertLayerLow, revertLayerLow2, revertLayerHigh2,
 } from './cascade-var.zena';
+import { propertiesAny, propertiesReset } from './cascade-property.zena';
 import {
   buildBegin, buildProp, buildCustom, buildWrite, intern, recRelease, recBody, recValue, recSameProp,
   recSameCustoms, recCompactDue, recCompactPlan, recForward, recCompactFinish, recReset,
@@ -214,7 +216,8 @@ var dRev: FixedArray<i32> = new FixedArray<i32>(0, 0);
 var dEx: FixedArray<i32> = new FixedArray<i32>(0, 0);
 var decided: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var nDecided: i32 = 0;
-// revert-layer exclusions: a pool of (key, next) links per property.
+// revert-layer exclusions: a pool of (key range, next) links per property.
+var exLow: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var exKey: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var exNext: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var nEx: i32 = 0;
@@ -388,21 +391,23 @@ function computeElement(el: i32): i32 {
   nDecided = 0;
   nEx = 0;
   memoValue = -1;
-  let n = listCount();
-  var i = 0;
-  while (i < n) {
-    let e = listEntry(i);
-    let p = cdProp(e);
-    if (p == P_ALL) {
-      var q = 1;
-      while (q < count) {
-        if (!isShorthand(q) && q != P_DIRECTION && q != P_UNICODE_BIDI) apply(q, i, e);
-        q = q + 1;
-      }
-    } else if (p != P_CUSTOM) {
-      apply(p, i, e);
-    }
-    i = i + 1;
+  if (propertiesAny()) {
+    // Registered custom properties compute against the font metrics, so font-size, then line-height, are decided
+    // first, each with the units it can't use guarded (CSS Properties and Values API 1 §2.6).
+    let root = parent < 0;
+    metrics(parent);
+    customsGuard(1, root);
+    applyList(count, 1);
+    memoValue = -1;
+    metrics(parent);
+    customsGuard(2, root);
+    applyList(count, 2);
+    memoValue = -1;
+    customsGuard(0, false);
+    metrics(parent);
+    applyList(count, 3);
+  } else {
+    applyList(count, 0);
   }
   metrics(parent);
   buildBegin(count);
@@ -430,6 +435,33 @@ function computeElement(el: i32): i32 {
   return id;
 }
 
+// Offers the list's entries to the longhands of pass: 0 all, 1 font-size, 2 line-height, 3 all but those two.
+function applyList(count: i32, pass: i32): void {
+  let n = listCount();
+  var i = 0;
+  while (i < n) {
+    let e = listEntry(i);
+    let p = cdProp(e);
+    if (p == P_ALL) {
+      var q = 1;
+      while (q < count) {
+        if (!isShorthand(q) && q != P_DIRECTION && q != P_UNICODE_BIDI && inPass(q, pass)) apply(q, i, e);
+        q = q + 1;
+      }
+    } else if (p != P_CUSTOM && inPass(p, pass)) {
+      apply(p, i, e);
+    }
+    i = i + 1;
+  }
+}
+
+function inPass(p: i32, pass: i32): boolean {
+  if (pass == 0) return true;
+  if (pass == 1) return p == P_FONT_SIZE;
+  if (pass == 2) return p == P_LINE_HEIGHT;
+  return p != P_FONT_SIZE && p != P_LINE_HEIGHT;
+}
+
 function touchProp(p: i32): void {
   if (dGen[p] != stamp) {
     dGen[p] = stamp;
@@ -450,7 +482,7 @@ function decide(p: i32, state: i32, v: i32): void {
 function excludedKey(p: i32, key: i32): boolean {
   var x = dEx[p];
   while (x >= 0) {
-    if (exKey[x] == key) return true;
+    if (key >= exLow[x] && key <= exKey[x]) return true;
     x = exNext[x];
   }
   return false;
@@ -503,15 +535,24 @@ function wide(p: i32, w: i32, origin: i32, key: i32): void {
       dRev[p] = origin;
     }
   } else if (w == W_REVERT_LAYER) {
-    if (nEx == exKey.length) {
-      exKey = grown(exKey, nEx);
-      exNext = grown(exNext, nEx);
-    }
-    exKey[nEx] = key;
-    exNext[nEx] = dEx[p];
-    dEx[p] = nEx;
-    nEx = nEx + 1;
+    exclude(p, revertLayerLow(key), key);
+    let low2 = revertLayerLow2(key);
+    if (low2 >= 0) exclude(p, low2, revertLayerHigh2(key));
   }
+}
+
+// Excludes keys [low, high] from longhand p's cascade.
+function exclude(p: i32, low: i32, high: i32): void {
+  if (nEx == exKey.length) {
+    exKey = grown(exKey, nEx);
+    exLow = grown(exLow, nEx);
+    exNext = grown(exNext, nEx);
+  }
+  exLow[nEx] = low;
+  exKey[nEx] = high;
+  exNext[nEx] = dEx[p];
+  dEx[p] = nEx;
+  nEx = nEx + 1;
 }
 
 // Substitutes V_UNPARSED value v for longhand p (src: the shorthand it came from, or -1). Returns a record, or
@@ -615,6 +656,7 @@ function escalate(): void {
   ensureNodes();
   if (sheetsRebuild()) allPending = true;
   if (sheetsEnvRefresh()) allPending = true;
+  if (customsEnvChanged()) allPending = true;
   let w = getF64(ENV + ENV_WIDTH);
   let h = getF64(ENV + ENV_HEIGHT);
   if (vpUsed && (!sameF(w, lastW) || !sameF(h, lastH))) allPending = true;
@@ -827,6 +869,7 @@ export function cascadeInitial(p: i32): i32 {
 // Forgets every record (the store was reset): the next pass computes everything.
 export function cascadeReset(): void {
   recReset();
+  propertiesReset();
   vpUsed = false;
   var id = 0;
   while (id * CN_SIZE < regLen(R_CNODE)) {

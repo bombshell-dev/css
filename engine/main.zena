@@ -27,6 +27,8 @@ import {
   cascadeResolve, cascadeUpdate, cascadeCompute, cascadeReset, cascadeViewport, recOf, cascadeInitial,
 } from './cascade.zena';
 import { recBody, recSize } from './cascade-record.zena';
+import { propertyRegisterInput } from './cascade-property.zena';
+import { customsEnvSetInput } from './cascade-var.zena';
 import { packRecord } from './pack.zena';
 
 let ST_SELECTOR: i32 = 4;
@@ -485,6 +487,35 @@ export function sheetRemove(s: i32): i32 {
 // The environment record's address (layout.zena's ENV_*). The host writes it; the next update reads it.
 export function env(): i32 {
   return ENV;
+}
+
+// CSS.registerProperty: the input holds the name's nameLen bytes, then the syntax's synLen and the initial value's
+// iniLen (-1: absent); inherits 1 or 0. Returns 0, 1 when the definition is invalid (a SyntaxError), 2 when the name
+// is already registered (an InvalidModificationError).
+export function registerProperty(nameLen: i32, synLen: i32, inherits: i32, iniLen: i32): i32 {
+  var n = nameLen;
+  if (synLen > 0) n = n + synLen;
+  if (iniLen > 0) n = n + iniLen;
+  if (!inputFits(n)) return -ST_INPUT;
+  return try {
+    propertyRegisterInput(nameLen, synLen, inherits, iniLen)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// Sets env() variable name (the input's first nameLen bytes, indices after it separated by single spaces) to the
+// next valueLen bytes, or removes it (valueLen -1). The next update restyles what reads it.
+export function envSet(nameLen: i32, valueLen: i32): i32 {
+  var n = nameLen;
+  if (valueLen > 0) n = n + valueLen;
+  if (!inputFits(n)) return -ST_INPUT;
+  return try {
+    customsEnvSetInput(nameLen, valueLen);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
 }
 
 // Whether any live sheet's conditions read the viewport, so a resize may restyle.

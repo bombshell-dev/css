@@ -77,6 +77,13 @@ export interface CascadeProbe extends MatchProbe, ValueProbe {
 	packTransitionProbe(duration: number, pmask: number, easing: number, interactive: number): number;
 	packCursorProbe(index: number): number;
 	packGroupsProbe(): number;
+	cascadeRegisterProperty(
+		nameLen: number,
+		synLen: number,
+		inherits: number,
+		iniLen: number,
+	): number;
+	cascadeEnvSet(nameLen: number, valueLen: number): number;
 }
 
 /** An engine call failed with a status (engine/region.zena's ST_*, negated). */
@@ -151,6 +158,25 @@ export class CascadeEngine {
 
 	replace(s: number, text: string): void {
 		this.#check('cascadeSheetReplace', this.x.cascadeSheetReplace(s, input(this.x, text)));
+	}
+
+	/** CSS.registerProperty: 0 registered, 1 invalid, 2 already registered. */
+	register(name: string, syntax: string, inherits: boolean, initial: string | null): number {
+		const len = (t: string) => new TextEncoder().encode(t).length;
+		input(this.x, name + syntax + (initial ?? ''));
+		return this.x.cascadeRegisterProperty(
+			len(name),
+			len(syntax),
+			inherits ? 1 : 0,
+			initial === null ? -1 : len(initial),
+		);
+	}
+
+	/** Sets env(name) to value, or drops it back to its default when value is null. */
+	envSet(name: string, value: string | null): void {
+		const len = (t: string) => new TextEncoder().encode(t).length;
+		input(this.x, name + (value ?? ''));
+		this.x.cascadeEnvSet(len(name), value === null ? -1 : len(value));
 	}
 
 	remove(s: number): void {

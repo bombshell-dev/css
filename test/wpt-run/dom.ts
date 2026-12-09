@@ -8,7 +8,7 @@ import type { ChildNode as HtmlNode } from '@bomb.sh/html';
 import { computedStyle } from '../../src/cssom/computed.ts';
 import type { ComputeHost } from '../../src/cssom/computed.ts';
 import { serializeMedia } from '../../src/cssom/compile.ts';
-import { CSS } from '../../src/cssom/css.ts';
+import { CSS, registerProperty } from '../../src/cssom/css.ts';
 import { CSSStyleDeclaration, loadDecls } from '../../src/cssom/declaration.ts';
 import { Engine, Origin } from '../../src/cssom/engine.ts';
 import { indexed } from '../../src/cssom/indexed.ts';
@@ -1881,8 +1881,12 @@ export class Window extends EventTargetBase {
 		return VIEWPORT.dppx;
 	}
 
-	get CSS(): typeof CSS {
-		return CSS;
+	get CSS(): typeof CSS & { registerProperty(definition: unknown): void } {
+		const engine = this.document._engine;
+		return {
+			...CSS,
+			registerProperty: (definition: unknown) => registerProperty(engine, definition),
+		};
 	}
 
 	getComputedStyle(element: Element, _pseudo?: string | null): CSSStyleDeclaration {
