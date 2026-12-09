@@ -1,11 +1,12 @@
 // Runs the WPT css-cascade and css-variables cases (test/cascade-wpt.ts) through the engine. A color matches when it
 // is the same sRGB color however it is written (`green` and `rgb(0, 128, 0)`); a custom property matches token for
-// token; anything else matches as CSS text. Cases the engine does not pass are listed in KNOWN, each with its reason.
+// token; anything else matches as CSS text, or when the expected value computes, on the same element, to what the
+// engine has (`2em` and `32px`). Cases the engine does not pass are listed in KNOWN, each with its reason.
 import { describe, expect, it } from 'vitest';
 import { CascadeEngine, tokenText } from './cascade.ts';
 import { CASES } from './cascade-wpt.ts';
 import type { CascadeWptCase, WptEl } from './cascade-wpt.ts';
-import { doc, el } from './match.ts';
+import { doc, el, sourceAttr } from './match.ts';
 import type { RefElement } from './reference-match.ts';
 import { compile, css } from './values.ts';
 import type { Value } from './values.ts';
@@ -31,6 +32,24 @@ function build(w: WptEl, ids: Map<string, RefElement>): RefElement {
 function rgba(v: Value | null): string | null {
 	if (!v || v.kind !== 'color' || v.space !== 'srgb') return null;
 	return [...v.channels, v.alpha].map((c) => Math.round(c * 255)).join(',');
+}
+
+/** What the target computes value to: its record's text after adding `property: value !important` to its style. */
+function computeAs(
+	e: CascadeEngine,
+	at: { target: RefElement; node: number; property: string; value: string },
+): string {
+	const { target, node, property, value } = at;
+	const style = target.attrs.find((a) => a.name === 'style')?.value ?? '';
+	const set = (v: string) => {
+		e.tree.setAttribute(node, sourceAttr({ ns: 'none', name: 'style', value: v }));
+		e.update();
+	};
+	set(`${style}; ${property}: ${value} !important`);
+	const v = e.value(e.record(node), property);
+	const text = v ? css(v) : e.initial[e.id(property)]!;
+	set(style);
+	return text;
 }
 
 /** The failures of one case, empty when it passes. */
@@ -68,6 +87,12 @@ function run(c: CascadeWptCase): string[] {
 		if (want && css(want) === got) continue;
 		const a = rgba(mine);
 		if (a !== null && a === rgba(want)) continue;
+		if (
+			want &&
+			computeAs(e, { target, node: id.get(target)!, property: k.property, value: k.expected }) ===
+				got
+		)
+			continue;
 		failures.push(`#${k.target} ${k.property}: ${got}, expected ${k.expected}`);
 	}
 	return failures;

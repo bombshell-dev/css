@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { Dirty } from '../src/tree-source.ts';
 import { CascadeEngine } from './cascade.ts';
 import { doc, el, sourceAttr } from './match.ts';
-import { compile, css } from './values.ts';
 import type { CascadeSheet } from './reference-cascade.ts';
 import type { RefElement } from './reference-match.ts';
 
@@ -192,11 +191,9 @@ describe('records', () => {
 		expect(e.x.cascadeRecordsLive()).toBeGreaterThanOrEqual(2);
 	});
 
-	it('holds specified values: units, colors and math as written', () => {
-		const { e, p, text } = setup(
-			'p { width: calc(1em + 2px); color: #ff000080; margin-left: 10% }',
-		);
-		expect(text(p, 'width')).toBe(css(compile(e.x, 'width: calc(1em + 2px)')));
+	it('holds computed values: lengths in px, math simplified, percentages kept', () => {
+		const { p, text } = setup('p { width: calc(1em + 2px); color: #ff000080; margin-left: 10% }');
+		expect(text(p, 'width')).toBe('18px');
 		expect(text(p, 'color')).toBe('rgba(255, 0, 0, 0.501961)');
 		expect(text(p, 'margin-left')).toBe('10%');
 	});

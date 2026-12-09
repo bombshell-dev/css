@@ -57,7 +57,7 @@ one.
 | `R_MOUT` | scratch | G | `querySelectorAll` ids and rule index lookups; the store's compaction space |
 | `R_NREC`, `R_NBYTES`, `R_NHASH` | persistent | G (`source-names.zena`) | the store's interned names: records, bytes, seeded hash index |
 | `R_CRULE`, `R_CENT`, `R_CDECL` | persistent | H (`cascade-sheets.zena`) | every sheet's rule records, index entry to rule, expanded declarations |
-| `R_CNODE`, `R_CREC`, `R_CHASH` | persistent | H (`cascade.zena`, `cascade-record.zena`) | per node: record and flags; computed style records; their hash table |
+| `R_CNODE`, `R_CREC`, `R_CHASH` | persistent | H (`cascade.zena`, `cascade-record.zena`) | per node: record, flags, font size, line height, root font size and line height, font weight; computed style records; their hash table |
 | `R_CSCR`, `R_CMEMO`, `R_CBUILD` | scratch | H | var() substitution output, an element's computed custom values, the record being built |
 | `R_CPACK` | scratch | H (`pack.zena`) | a record packed as tty property groups |
 
@@ -315,8 +315,11 @@ rule) and `riMatches`. Shorthands expand into longhands as `engine/cascade-expan
 Gaps: `@layer` statements (wave 3); an `@layer` block inside an `@media` that doesn't apply still takes its place in
 layer order; logical and physical properties are separate; `background` sets only `background-color`; `font` system
 fonts, `animation`, `grid`, `grid-template`, `list-style`, `outline` and `text-wrap` shorthands are dropped; typed
-`attr()`, `inherit()` and `if()` are invalid. Values are specified values: units, percentages, colors and math are not
-resolved.
+`attr()`, `inherit()` and `if()` are invalid. Values are computed values (`engine/cascade-compute.zena`): lengths in px
+against the element's font size, line height and the root's (each node keeps them in `R_CNODE`) and the viewport
+(`ENV`), math simplified by CSS Values 4 §10.10 with percentages kept, integers rounded and values clamped to the
+property's range, font-size, line-height, font-weight, border widths and spacing keywords computed. A record that
+reads a viewport unit makes the next viewport change restyle everything. Colors are as written.
 
 **Records** (`engine/cascade-record.zena` documents the layout): one per element, shared by every element whose record
 has the same bytes. The body is self-contained: a header (size, property count, longhands present, custom count), a
@@ -390,14 +393,15 @@ and hands the cascade its source text, or its serialization once a script change
 id across calls: it compiles a piece, serializes it at once, and keeps the string, because `cascadeSheetsClear`
 clears the compiled regions.
 
-Computed values: H's records give specified values, and `src/cssom/computed.ts` computes colors (`rgb()`), absolute
-lengths, `em` and `rem` (to px) and `currentcolor`. It leaves inheritance to the host (it never calls
-`cascadeResolveProp`): an absent inherited property takes the parent's computed value.
+Computed values: H's records give computed values, and `src/cssom/computed.ts` serializes them as resolved values:
+colors to `rgb()`, `currentcolor` to the color, a line-height number to px, a letter-spacing of 0 to `normal`. It
+leaves inheritance to the host (it never calls `cascadeResolveProp`): an absent inherited property takes the parent's
+computed value. Initial values come from `cascadeInitialProbe`, already computed.
 
 **The engine interface** is `src/cssom/engine.ts`, backed by `build/probe.wasm`. It uses `memory`, `inbuf`, `region`,
 `regionLen`, `env`, `tokenize`, `atomAddr`/`atomLen`; A's `probeParse`; B's `probeSelector`, `probeNested`; C's
 `probeMediaList`, `probeEvalMedia`, `probeContainer`, `probeSupports`; D's `probeValue`, `probeDeclSupported`,
-`probePropCount`, `probePropName`, `probePropInherited`, `probeInitial`; G's store through `Tree`, `probeMatches`,
+`probePropCount`, `probePropName`, `probePropInherited`, `probeInitial`; H's `cascadeInitialProbe`; G's store through `Tree`, `probeMatches`,
 `probeClosest`, `probeQueryAll`; and H's `cascadeSheetAdd`, `cascadeSheetsClear`, `cascadeComputeProbe`,
 `cascadeResetProbe`, `cascadeRecordOf`, `cascadeRecordBody`, `cascadeRecordValue` and
 `cascadeCustomCount`/`Name`/`Value`. It adds no engine exports.

@@ -38,6 +38,7 @@ export interface CascadeProbe extends MatchProbe, ValueProbe {
 	cascadeCustomValue(rec: number, i: number): number;
 	cascadeRecordsLive(): number;
 	cascadeRecordWaste(): number;
+	cascadeInitialProbe(p: number): number;
 	packRecordProbe(rec: number): number;
 	packBeginProbe(): number;
 	packColorProbe(word: number, symbolic: number): number;
@@ -122,7 +123,7 @@ export class CascadeEngine {
 		this.longhands = [];
 		this.initial = this.names.map((_, p) => {
 			if (p === 0) return '';
-			const r = this.x.probeInitial(p);
+			const r = this.x.cascadeInitialProbe(p);
 			if (r === -1) return '';
 			this.longhands.push(p);
 			return css(decode(this.x, r));

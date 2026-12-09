@@ -1,0 +1,678 @@
+// Slice H: computed values (CSS Values 4 §4.4 and each property's "Computed value" line). The cascade decides each
+// longhand's specified value; this file turns it into the computed value a record holds:
+//
+// - lengths absolute (px), angles in deg, times in s, frequencies in hz, resolutions in dppx (cascade-compute-calc.zena
+//   documents units and their fallbacks);
+// - math functions simplified to their computed form (CSS Values 4 §10.10), folded to one value when nothing waits for
+//   layout, then clamped to the range the property's grammar allows and rounded when it takes an <integer>;
+// - percentages kept, except where the property resolves them now: font-size (the parent's font size), line-height
+//   (the element's font size) and the opacity properties (a number);
+// - font-size's keywords (CSS Fonts 4's absolute-size scaling factors, medium being 16px; larger and smaller as 1.2
+//   times the parent's size and its inverse), line-height (normal, a number, or px), font-weight (a number;
+//   bolder and lighter from the parent's weight, Fonts 4's table), border, outline and column-rule widths (thin 1px,
+//   medium 3px, thick 5px; border and column-rule widths are 0 when the matching style is none or hidden, outline
+//   widths are not, CSS UI 4), letter-spacing and word-spacing
+//   (normal is 0px, CSS Text 3), font-style (`oblique <angle>` in deg within [-90deg, 90deg]; `oblique 0deg` is
+//   normal), display (CSS Display 3's short forms).
+//
+// Colors are left as they are: their computed values are another worker's.
+//
+// A property's range and whether it takes an integer are read from its grammar (D's): probed once per property and
+// type by compiling sample values, such as `-1px` and `2.5`, against it.
+import { getU8, setU8, getI32, setI32 } from './mem.zena';
+import { fail, ST_MEMORY } from './region.zena';
+import { inbuf, inputFits } from './input.zena';
+import { IN_BASE } from './layout.zena';
+import { fillTokens } from './tokens.zena';
+import { atomAddr, atomLen, atomLower } from './atoms.zena';
+import { propCount, propInherited, initialValue, compileValue } from './values.zena';
+import { propAddr, propLen } from './values-grammar.zena';
+import {
+  V_NUM, V_KEYWORD, V_LIST, V_FUNC, V_MATH, U_NONE, U_PERCENT, U_PX, U_DEG, T_NUMBER, T_LENGTH, T_ANGLE, T_TIME,
+  T_FREQ, T_RES, T_FLEX, T_PERCENT, valKind, valSub, valWord, valF64, valMark, valReset, valNew, valAddr, header,
+  putWord, unitType,
+} from './values-core.zena';
+import {
+  setFontContext, setPercent, canon, computeMath, mkNum, readViewport, clearViewportUse,
+} from './cascade-compute-calc.zena';
+import { ffloor, isNaN } from './cascade-compute-math.zena';
+
+// Property classes.
+let C_GENERIC: i32 = 0;
+let C_FONT_SIZE: i32 = 1;
+let C_LINE_HEIGHT: i32 = 2;
+let C_FONT_WEIGHT: i32 = 3;
+let C_BORDER_WIDTH: i32 = 4;
+let C_SPACING: i32 = 5;
+let C_OPACITY: i32 = 6;
+let C_FONT_STYLE: i32 = 7;
+let C_DISPLAY: i32 = 8;
+
+var cls: FixedArray<i32> = new FixedArray<i32>(0, 0);
+// For a width property of C_BORDER_WIDTH, its style property.
+var pairStyle: FixedArray<i32> = new FixedArray<i32>(0, 0);
+// Per property and type (T_NUMBER..T_PERCENT), the range bits from its grammar: 0 not probed yet.
+var ranges: FixedArray<i32> = new FixedArray<i32>(0, 0);
+
+export var P_FONT_SIZE: i32 = -1;
+export var P_LINE_HEIGHT: i32 = -1;
+export var P_FONT_WEIGHT: i32 = -1;
+
+// The width properties with a style (cascade.zena's border pass), in pairs: width, style.
+export var widthPairs: FixedArray<i32> = new FixedArray<i32>(0, 0);
+export var nWidthPairs: i32 = 0;
+
+let R_PROBED: i32 = 1;
+let R_ACCEPTS: i32 = 2;
+let R_LO0: i32 = 4;
+let R_LO1: i32 = 8;
+let R_INT: i32 = 16;
+let R_HI1: i32 = 32;
+let R_HI1000: i32 = 64;
+
+function pid(s: String): i32 {
+  let n = s.length;
+  let count = propCount();
+  var id = 1;
+  while (id < count) {
+    if (propLen(id, 0) == n) {
+      let p = propAddr(id, 0);
+      var k = 0;
+      while (k < n && getU8(p + k) == s.getByteAt(k)) k = k + 1;
+      if (k == n) return id;
+    }
+    id = id + 1;
+  }
+  return -1;
+}
+
+function setCls(name: String, c: i32): i32 {
+  let p = pid(name);
+  if (p >= 0) cls[p] = c;
+  return p;
+}
+
+function pair(width: String, style: String): void {
+  let w = setCls(width, C_BORDER_WIDTH);
+  let s = pid(style);
+  if (w < 0) return;
+  pairStyle[w] = s;
+  if (s < 0) return;
+  if (nWidthPairs * 2 == widthPairs.length) {
+    let b = new FixedArray<i32>(widthPairs.length * 2 + 16, 0);
+    var i = 0;
+    while (i < nWidthPairs * 2) {
+      b[i] = widthPairs[i];
+      i = i + 1;
+    }
+    widthPairs = b;
+  }
+  widthPairs[nWidthPairs * 2] = w;
+  widthPairs[nWidthPairs * 2 + 1] = s;
+  nWidthPairs = nWidthPairs + 1;
+}
+
+export function computeInit(): void {
+  if (cls.length > 0) return;
+  let count = propCount();
+  cls = new FixedArray<i32>(count, 0);
+  pairStyle = new FixedArray<i32>(count, -1);
+  ranges = new FixedArray<i32>(count * 8, 0);
+  P_FONT_SIZE = setCls('font-size', C_FONT_SIZE);
+  P_LINE_HEIGHT = setCls('line-height', C_LINE_HEIGHT);
+  P_FONT_WEIGHT = setCls('font-weight', C_FONT_WEIGHT);
+  setCls('font-style', C_FONT_STYLE);
+  setCls('display', C_DISPLAY);
+  setCls('letter-spacing', C_SPACING);
+  setCls('word-spacing', C_SPACING);
+  setCls('opacity', C_OPACITY);
+  setCls('fill-opacity', C_OPACITY);
+  setCls('stroke-opacity', C_OPACITY);
+  setCls('flood-opacity', C_OPACITY);
+  setCls('stop-opacity', C_OPACITY);
+  setCls('shape-image-threshold', C_OPACITY);
+  pair('border-top-width', 'border-top-style');
+  pair('border-right-width', 'border-right-style');
+  pair('border-bottom-width', 'border-bottom-style');
+  pair('border-left-width', 'border-left-style');
+  pair('border-block-start-width', 'border-block-start-style');
+  pair('border-block-end-width', 'border-block-end-style');
+  pair('border-inline-start-width', 'border-inline-start-style');
+  pair('border-inline-end-width', 'border-inline-end-style');
+  // CSS UI 4: outline-width is not zeroed by outline-style.
+  setCls('outline-width', C_BORDER_WIDTH);
+  pair('column-rule-width', 'column-rule-style');
+}
+
+export function isWidthProp(p: i32): boolean {
+  return p >= 0 && p < cls.length && cls[p] == C_BORDER_WIDTH && pairStyle[p] >= 0;
+}
+
+function ensureInput(n: i32): void {
+  if (inputFits(n)) return;
+  var cap = 256;
+  while (cap < n) cap = cap * 2;
+  if (inbuf(cap) == 0) fail(ST_MEMORY);
+}
+
+// ---- Keywords ----
+
+function kwIs(v: i32, s: String): boolean {
+  if (v < 0 || valKind(v) != V_KEYWORD) return false;
+  let a = valWord(v, 1);
+  let n = atomLen(a);
+  if (n != s.length) return false;
+  let p = atomAddr(a);
+  var k = 0;
+  while (k < n) {
+    if (getU8(p + k) != s.getByteAt(k)) return false;
+    k = k + 1;
+  }
+  return true;
+}
+
+function keyword(s: String): i32 {
+  let n = s.length;
+  ensureInput(n);
+  var k = 0;
+  while (k < n) {
+    setU8(IN_BASE + k, s.getByteAt(k));
+    k = k + 1;
+  }
+  return putWord(V_KEYWORD, 0, atomLower(IN_BASE, n));
+}
+
+// Whether the border style value at address a (a V_KEYWORD record anywhere) hides the border: none or hidden.
+export function styleHidesAt(a: i32): boolean {
+  if ((getI32(a) & 0xff) != V_KEYWORD) return false;
+  let atom = getI32(a + 4);
+  let n = atomLen(atom);
+  let p = atomAddr(atom);
+  if (n == 4) return getU8(p) == 110 && getU8(p + 1) == 111 && getU8(p + 2) == 110 && getU8(p + 3) == 101;
+  if (n == 6) {
+    return getU8(p) == 104 && getU8(p + 1) == 105 && getU8(p + 2) == 100 && getU8(p + 3) == 100 &&
+      getU8(p + 4) == 101 && getU8(p + 5) == 110;
+  }
+  return false;
+}
+
+// ---- Ranges from grammars ----
+
+// Whether property p accepts the text s on its own. Overwrites the input and the token buffer.
+function accepts(p: i32, s: String): boolean {
+  let n = s.length;
+  ensureInput(n);
+  var k = 0;
+  while (k < n) {
+    setU8(IN_BASE + k, s.getByteAt(k));
+    k = k + 1;
+  }
+  let count = fillTokens(n);
+  let mark = valMark();
+  let r = compileValue(p, 0, count - 1);
+  valReset(mark);
+  return r >= 0;
+}
+
+function probeWith(p: i32, neg: String, zero: String, one: String, two: String): i32 {
+  var bits = R_PROBED;
+  let takesOne = accepts(p, one);
+  let takesZero = accepts(p, zero);
+  let takesTwo = accepts(p, two);
+  if (!takesOne && !takesZero && !takesTwo) return bits;
+  bits = bits | R_ACCEPTS;
+  if (!accepts(p, neg)) {
+    if (takesZero) {
+      bits = bits | R_LO0;
+    } else if (takesOne) {
+      bits = bits | R_LO1;
+    }
+  }
+  return bits;
+}
+
+function rangeOf(p: i32, t: i32): i32 {
+  if (p < 0 || t < 0 || t > 7) return 0;
+  let at = p * 8 + t;
+  var bits = ranges[at];
+  if (bits != 0) return bits;
+  if (t == T_NUMBER) {
+    bits = probeWith(p, '-1', '0', '1', '2');
+    if ((bits & R_ACCEPTS) != 0) {
+      let two = accepts(p, '2');
+      if (two && !accepts(p, '2.5')) bits = bits | R_INT;
+      if (!two && accepts(p, '1')) bits = bits | R_HI1;
+      if (accepts(p, '1000') && !accepts(p, '1001')) bits = bits | R_HI1000;
+    }
+  } else if (t == T_LENGTH) {
+    bits = probeWith(p, '-1px', '0px', '1px', '2px');
+  } else if (t == T_ANGLE) {
+    bits = probeWith(p, '-1deg', '0deg', '1deg', '2deg');
+  } else if (t == T_TIME) {
+    bits = probeWith(p, '-1s', '0s', '1s', '2s');
+  } else if (t == T_FREQ) {
+    bits = probeWith(p, '-1hz', '0hz', '1hz', '2hz');
+  } else if (t == T_RES) {
+    bits = probeWith(p, '-1dppx', '0dppx', '1dppx', '2dppx');
+  } else if (t == T_FLEX) {
+    bits = probeWith(p, '-1fr', '0fr', '1fr', '2fr');
+  } else {
+    bits = probeWith(p, '-1%', '0%', '1%', '2%');
+  }
+  ranges[at] = bits;
+  return bits;
+}
+
+// A math function's folded value v (record off) clamped to the range property p's grammar gives its type, and
+// rounded to the nearest integer (halves up) when the grammar takes an <integer>.
+function fitRange(p: i32, off: i32): i32 {
+  let u = valSub(off);
+  let t = unitType(u);
+  let bits = rangeOf(p, t);
+  if ((bits & R_ACCEPTS) == 0) return off;
+  var v = valF64(off, 8);
+  let orig = v;
+  if ((bits & R_INT) != 0) v = ffloor(v + 0.5);
+  if ((bits & R_LO0) != 0 && v < 0.0) v = 0.0;
+  if ((bits & R_LO1) != 0 && v < 1.0) v = 1.0;
+  if ((bits & R_HI1) != 0 && v > 1.0) v = 1.0;
+  if ((bits & R_HI1000) != 0 && v > 1000.0) v = 1000.0;
+  if (v == orig) return off;
+  return mkNum(u, valWord(off, 1), v);
+}
+
+// ---- Generic values ----
+
+// Value off with its numbers computed, for property p.
+function walk(p: i32, off: i32): i32 {
+  let k = valKind(off);
+  if (k == V_NUM) return canon(off);
+  if (k == V_MATH) {
+    let r = computeMath(off);
+    if (valKind(r) == V_NUM) return fitRange(p, r);
+    return r;
+  }
+  if (k == V_LIST) {
+    let n = valWord(off, 1);
+    var items = new FixedArray<i32>(n, -1);
+    var changed = false;
+    var i = 0;
+    while (i < n) {
+      let c = valWord(off, 2 + i);
+      var r = c;
+      if (c >= 0) r = walk(p, c);
+      items[i] = r;
+      if (r != c) changed = true;
+      i = i + 1;
+    }
+    if (!changed) return off;
+    let d = valNew(8 + n * 4);
+    let a = valAddr(d);
+    setI32(a, valWord(off, 0));
+    setI32(a + 4, n);
+    i = 0;
+    while (i < n) {
+      setI32(a + 8 + i * 4, items[i]);
+      i = i + 1;
+    }
+    return d;
+  }
+  if (k == V_FUNC) {
+    let args = valWord(off, 2);
+    if (args < 0) return off;
+    let r = walk(p, args);
+    if (r == args) return off;
+    let d = valNew(12);
+    let a = valAddr(d);
+    setI32(a, valWord(off, 0));
+    setI32(a + 4, valWord(off, 1));
+    setI32(a + 8, r);
+    return d;
+  }
+  return off;
+}
+
+// ---- The element's context ----
+
+// Sets the font metrics and the viewport the element's values resolve against.
+export function computeBegin(fs: f64, rfs: f64, lh: f64, rlh: f64): void {
+  computeInit();
+  readViewport();
+  setFontContext(fs, rfs, lh, rlh);
+  setPercent(0, 0.0);
+}
+
+export function viewportBegin(): void {
+  clearViewportUse();
+}
+
+// ---- Font size, line height, weight ----
+
+// CSS Fonts 4's absolute-size scaling factors, medium being 16px.
+function absoluteSize(v: i32): f64 {
+  if (kwIs(v, 'xx-small')) return 16.0 * 3.0 / 5.0;
+  if (kwIs(v, 'x-small')) return 16.0 * 3.0 / 4.0;
+  if (kwIs(v, 'small')) return 16.0 * 8.0 / 9.0;
+  if (kwIs(v, 'medium')) return 16.0;
+  if (kwIs(v, 'large')) return 16.0 * 6.0 / 5.0;
+  if (kwIs(v, 'x-large')) return 16.0 * 3.0 / 2.0;
+  if (kwIs(v, 'xx-large')) return 32.0;
+  if (kwIs(v, 'xxx-large')) return 48.0;
+  return -1.0;
+}
+
+// The computed font size in px of specified value v (an R_VAL record), against the parent's font size pfs and line
+// height plh, and the root's rfs and rlh (the initial values for the root element itself).
+export function fontSizeOf(v: i32, pfs: f64, plh: f64, rfs: f64, rlh: f64): f64 {
+  computeInit();
+  readViewport();
+  setFontContext(pfs, rfs, plh, rlh);
+  setPercent(1, pfs);
+  var px = pfs;
+  let k = valKind(v);
+  if (k == V_KEYWORD) {
+    let a = absoluteSize(v);
+    if (a >= 0.0) {
+      px = a;
+    } else if (kwIs(v, 'larger')) {
+      px = pfs * 1.2;
+    } else if (kwIs(v, 'smaller')) {
+      px = pfs / 1.2;
+    }
+  } else if (k == V_NUM || k == V_MATH) {
+    var r = v;
+    if (k == V_MATH) {
+      r = computeMath(v);
+    } else {
+      r = canon(v);
+    }
+    if (valKind(r) == V_NUM && valSub(r) == U_PX) px = valF64(r, 8);
+  }
+  setPercent(0, 0.0);
+  if (isNaN(px) || px < 0.0) return 0.0;
+  return px;
+}
+
+// line-height's computed value: kind 0 normal, 1 a number, 2 a length in px.
+export var lhKind: i32 = 0;
+export var lhValue: f64 = 0.0;
+
+// Computes line-height's specified value v for an element of font size fs; plh and rlh are the parent's and the
+// root's line heights in px (lh and rlh in line-height read the parent's). Sets lhKind and lhValue.
+export function lineHeightOf(v: i32, fs: f64, rfs: f64, plh: f64, rlh: f64): void {
+  computeInit();
+  readViewport();
+  setFontContext(fs, rfs, plh, rlh);
+  setPercent(1, fs);
+  lhKind = 0;
+  lhValue = 0.0;
+  let k = valKind(v);
+  if (k == V_NUM || k == V_MATH) {
+    var r = v;
+    if (k == V_MATH) {
+      r = computeMath(v);
+    } else {
+      r = canon(v);
+    }
+    if (valKind(r) == V_NUM) {
+      var x = valF64(r, 8);
+      if (x < 0.0) x = 0.0;
+      if (valSub(r) == U_NONE) {
+        lhKind = 1;
+        lhValue = x;
+      } else if (valSub(r) == U_PX) {
+        lhKind = 2;
+        lhValue = x;
+      }
+    }
+  }
+  setPercent(0, 0.0);
+}
+
+// The line height in px of a computed line-height (kind, value) at font size fs; normal is 1.2em.
+export function lineHeightPx(kind: i32, value: f64, fs: f64): f64 {
+  if (kind == 1) return value * fs;
+  if (kind == 2) return value;
+  return fs * 1.2;
+}
+
+// The record of a computed line-height.
+export function lineHeightRecord(kind: i32, value: f64): i32 {
+  if (kind == 1) return mkNum(U_NONE, 0, value);
+  if (kind == 2) return mkNum(U_PX, 0, value);
+  return keyword('normal');
+}
+
+// The computed font-weight of specified value v, the parent's being pfw.
+export function fontWeightOf(v: i32, pfw: f64): f64 {
+  computeInit();
+  if (kwIs(v, 'normal')) return 400.0;
+  if (kwIs(v, 'bold')) return 700.0;
+  if (kwIs(v, 'bolder')) {
+    if (pfw < 350.0) return 400.0;
+    if (pfw < 550.0) return 700.0;
+    if (pfw < 900.0) return 900.0;
+    return pfw;
+  }
+  if (kwIs(v, 'lighter')) {
+    if (pfw < 100.0) return pfw;
+    if (pfw < 550.0) return 100.0;
+    if (pfw < 750.0) return 400.0;
+    return 700.0;
+  }
+  var r = v;
+  if (valKind(v) == V_MATH) r = computeMath(v);
+  if (valKind(r) != V_NUM) return 400.0;
+  var w = valF64(r, 8);
+  if (w < 1.0) w = 1.0;
+  if (w > 1000.0) w = 1000.0;
+  return w;
+}
+
+// ---- Everything else ----
+
+function widthKeyword(v: i32): i32 {
+  if (kwIs(v, 'thin')) return mkNum(U_PX, 0, 1.0);
+  if (kwIs(v, 'medium')) return mkNum(U_PX, 0, 3.0);
+  if (kwIs(v, 'thick')) return mkNum(U_PX, 0, 5.0);
+  return -1;
+}
+
+// The medium border width, for a width property whose style shows a border and whose value is its initial one.
+export function mediumWidth(): i32 {
+  return mkNum(U_PX, 0, 3.0);
+}
+
+export function zeroWidth(): i32 {
+  return mkNum(U_PX, 0, 0.0);
+}
+
+function opacity(v: i32): i32 {
+  setPercent(2, 0.0);
+  var r = v;
+  if (valKind(v) == V_MATH) {
+    r = computeMath(v);
+  } else if (valKind(v) == V_NUM) {
+    r = canon(v);
+  }
+  setPercent(0, 0.0);
+  if (valKind(r) != V_NUM) return r;
+  var x = valF64(r, 8);
+  if (x < 0.0) x = 0.0;
+  if (x > 1.0) x = 1.0;
+  if (x == valF64(r, 8) && valSub(r) == U_NONE) return r;
+  return mkNum(U_NONE, 0, x);
+}
+
+// font-style: `oblique <angle>` with the angle in deg, clamped to [-90deg, 90deg]; `oblique 0deg` is normal.
+function fontStyle(p: i32, v: i32): i32 {
+  if (valKind(v) != V_LIST || valWord(v, 1) != 2) return v;
+  let a = valWord(v, 3);
+  var r = walk(p, a);
+  if (valKind(r) != V_NUM) return v;
+  var d = valF64(r, 8);
+  if (d == 0.0) return keyword('normal');
+  if (d > 90.0) d = 90.0;
+  if (d < -90.0) d = -90.0;
+  if (d != valF64(r, 8)) r = mkNum(U_DEG, 0, d);
+  if (r == a) return v;
+  let out = valNew(16);
+  let o = valAddr(out);
+  setI32(o, valWord(v, 0));
+  setI32(o + 4, 2);
+  setI32(o + 8, valWord(v, 2));
+  setI32(o + 12, r);
+  return out;
+}
+
+// The computed value of longhand p's specified value v (an R_VAL record), as a new or the same R_VAL record. Font
+// size, line height and weight are cascade.zena's (fontSizeOf, lineHeightOf, fontWeightOf).
+export function computedValue(p: i32, v: i32): i32 {
+  computeInit();
+  if (v < 0) return v;
+  let c = cls[p];
+  if (c == C_BORDER_WIDTH) {
+    let w = widthKeyword(v);
+    if (w >= 0) return w;
+    return walk(p, v);
+  }
+  if (c == C_SPACING && kwIs(v, 'normal')) return mkNum(U_PX, 0, 0.0);
+  if (c == C_OPACITY) return opacity(v);
+  if (c == C_FONT_STYLE) return fontStyle(p, v);
+  if (c == C_DISPLAY) return display(v);
+  return walk(p, v);
+}
+
+// ---- display (CSS Display 3) ----
+
+// The short form of a multi-keyword display: the outer type dropped where it is the default, `flow` dropped, and
+// the legacy inline-* keywords for inline flow-root, table, flex and grid.
+function display(v: i32): i32 {
+  if (valKind(v) != V_LIST) {
+    if (kwIs(v, 'flow')) return keyword('block');
+    return v;
+  }
+  let n = valWord(v, 1);
+  var outer = 0; // 0 none, 1 block, 2 inline, 3 run-in
+  var inner = 0; // 0 none, 1 flow, 2 flow-root, 3 table, 4 flex, 5 grid, 6 ruby, 7 other
+  var other = -1;
+  var item = false;
+  var i = 0;
+  while (i < n) {
+    let c = valWord(v, 2 + i);
+    if (kwIs(c, 'block')) {
+      outer = 1;
+    } else if (kwIs(c, 'inline')) {
+      outer = 2;
+    } else if (kwIs(c, 'run-in')) {
+      outer = 3;
+    } else if (kwIs(c, 'flow')) {
+      inner = 1;
+    } else if (kwIs(c, 'flow-root')) {
+      inner = 2;
+    } else if (kwIs(c, 'table')) {
+      inner = 3;
+    } else if (kwIs(c, 'flex')) {
+      inner = 4;
+    } else if (kwIs(c, 'grid')) {
+      inner = 5;
+    } else if (kwIs(c, 'ruby')) {
+      inner = 6;
+    } else if (kwIs(c, 'list-item')) {
+      item = true;
+    } else {
+      inner = 7;
+      other = c;
+    }
+    i = i + 1;
+  }
+  if (inner == 7) return v;
+  if (item) {
+    // list-item, with flow or flow-root inside.
+    if (outer == 2) {
+      if (inner == 2) return phrase('inline flow-root list-item');
+      return phrase('inline list-item');
+    }
+    if (outer == 3) {
+      if (inner == 2) return phrase('run-in flow-root list-item');
+      return phrase('run-in list-item');
+    }
+    if (inner == 2) return phrase('flow-root list-item');
+    return keyword('list-item');
+  }
+  if (outer == 2) {
+    if (inner == 0 || inner == 1) return keyword('inline');
+    if (inner == 2) return keyword('inline-block');
+    if (inner == 3) return keyword('inline-table');
+    if (inner == 4) return keyword('inline-flex');
+    if (inner == 5) return keyword('inline-grid');
+    return keyword('ruby');
+  }
+  if (outer == 3) {
+    if (inner == 0 || inner == 1) return keyword('run-in');
+    if (inner == 2) return phrase('run-in flow-root');
+    if (inner == 3) return phrase('run-in table');
+    if (inner == 4) return phrase('run-in flex');
+    if (inner == 5) return phrase('run-in grid');
+    return phrase('run-in ruby');
+  }
+  if (inner == 0 || inner == 1) return keyword('block');
+  if (inner == 2) return keyword('flow-root');
+  if (inner == 3) return keyword('table');
+  if (inner == 4) return keyword('flex');
+  if (inner == 5) return keyword('grid');
+  return phrase('block ruby');
+}
+
+// A space-separated list of the keywords in s.
+function phrase(s: String): i32 {
+  var parts = new FixedArray<i32>(4, -1);
+  var n = 0;
+  var i = 0;
+  let len = s.length;
+  while (i < len) {
+    var j = i;
+    while (j < len && s.getByteAt(j) != 32) j = j + 1;
+    ensureInput(j - i);
+    var k = 0;
+    while (k < j - i) {
+      setU8(IN_BASE + k, s.getByteAt(i + k));
+      k = k + 1;
+    }
+    parts[n] = putWord(V_KEYWORD, 0, atomLower(IN_BASE, j - i));
+    n = n + 1;
+    i = j + 1;
+  }
+  if (n == 1) return parts[0];
+  let d = valNew(8 + n * 4);
+  let a = valAddr(d);
+  setI32(a, header(V_LIST, 0, 0));
+  setI32(a + 4, n);
+  i = 0;
+  while (i < n) {
+    setI32(a + 8 + i * 4, parts[i]);
+    i = i + 1;
+  }
+  return d;
+}
+
+// ---- Initial values ----
+
+// Longhand p's computed initial value as a new R_VAL record, in the current element context (-1 for shorthands).
+// A width property's initial value is for a border style that hides it (the initial style, none): 0.
+export function computedInitial(p: i32): i32 {
+  computeInit();
+  let v = initialValue(p);
+  if (v < 0) return v;
+  if (p == P_FONT_SIZE) return mkNum(U_PX, 0, 16.0);
+  if (p == P_LINE_HEIGHT) return v;
+  if (p == P_FONT_WEIGHT) return mkNum(U_NONE, 0, fontWeightOf(v, 400.0));
+  if (isWidthProp(p)) return zeroWidth();
+  return computedValue(p, v);
+}
+
+// Longhand p's computed initial value in the default context (no parent: 16px font size, normal line height).
+export function defaultInitial(p: i32): i32 {
+  computeBegin(16.0, 16.0, 19.2, 19.2);
+  return computedInitial(p);
+}

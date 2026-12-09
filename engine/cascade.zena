@@ -32,13 +32,13 @@
 // depends on (the change log, engine/source.zena: tree changes when a selector reads structure, attribute names a
 // selector reads, state bits a selector reads, text when a selector uses :has()). cascadeCompute computes one element
 // on demand (getComputedStyle): its ancestors first, each only if it needs it.
-import { getI32, setI32 } from './mem.zena';
+import { getI32, setI32, getF64, setF64 } from './mem.zena';
 import { regBase, regLen, regPush, statusOf } from './region.zena';
-import { R_CNODE, R_CREC, R_VAL } from './layout.zena';
+import { R_CNODE, R_CREC, R_VAL, ENV, ENV_WIDTH, ENV_HEIGHT } from './layout.zena';
 import { getU8 } from './mem.zena';
 import { atomAddr, atomLen } from './atoms.zena';
 import {
-  propCount, propInherited, initialValue, compileValue, P_CUSTOM, W_INITIAL, W_INHERIT, W_UNSET, W_REVERT,
+  propCount, propInherited, compileValue, P_CUSTOM, W_INITIAL, W_INHERIT, W_UNSET, W_REVERT,
   W_REVERT_LAYER,
 } from './values.zena';
 import { V_WIDE, V_UNPARSED, V_KEYWORD, valKind, valSub, valWord, valMark, valReset } from './values-core.zena';
@@ -64,10 +64,26 @@ import {
   buildBegin, buildProp, buildCustom, buildWrite, intern, recRelease, recBody, recValue, recSameProp,
   recSameCustoms, recCompactDue, recCompactPlan, recForward, recCompactFinish, recReset,
 } from './cascade-record.zena';
+import {
+  computeInit, computeBegin, computedValue, computedInitial, fontSizeOf, lineHeightOf, lineHeightPx,
+  lineHeightRecord, fontWeightOf, isWidthProp, styleHidesAt, mediumWidth, lhKind, lhValue, widthPairs, nWidthPairs,
+  P_FONT_SIZE, P_LINE_HEIGHT, P_FONT_WEIGHT, defaultInitial,
+} from './cascade-compute.zena';
+import { mkNum, viewportUsed } from './cascade-compute-calc.zena';
+import { U_NONE, U_PX } from './values-core.zena';
 
-let CN_SIZE: i32 = 8;
+// Per node: its record, flags, and the font metrics its children's values resolve against: computed font size,
+// line-height (kind and value, cascade-compute.zena's lineHeightOf), the root's font size and line height in px, and
+// the computed font weight.
+let CN_SIZE: i32 = 56;
 let CN_REC: i32 = 0;
 let CN_FLAGS: i32 = 4;
+let CN_FS: i32 = 8;
+let CN_LHV: i32 = 16;
+let CN_RFS: i32 = 24;
+let CN_RLH: i32 = 32;
+let CN_FW: i32 = 40;
+let CN_LHK: i32 = 48;
 let F_READS_PARENT: i32 = 1;
 
 // Decision states.
@@ -90,6 +106,7 @@ var allPending: boolean = true;
 
 function init(): void {
   expandInit();
+  computeInit();
   if (resolve.length == 0) resolve = new FixedArray<i32>(propCount(), 0);
 }
 
@@ -135,6 +152,12 @@ function ensureNodes(): void {
     let p = regPush(R_CNODE, CN_SIZE);
     setI32(p + CN_REC, -1);
     setI32(p + CN_FLAGS, 0);
+    setF64(p + CN_FS, 0.0);
+    setF64(p + CN_LHV, 0.0);
+    setF64(p + CN_RFS, 0.0);
+    setF64(p + CN_RLH, 0.0);
+    setF64(p + CN_FW, 0.0);
+    setI32(p + CN_LHK, 0);
     have = have + CN_SIZE;
   }
 }
@@ -154,6 +177,23 @@ function flagsOf(n: i32): i32 {
 
 function setFlags(n: i32, f: i32): void {
   setI32(regBase(R_CNODE) + n * CN_SIZE + CN_FLAGS, f);
+}
+
+function metric(n: i32, f: i32): f64 {
+  return getF64(regBase(R_CNODE) + n * CN_SIZE + f);
+}
+
+function setMetric(n: i32, f: i32, v: f64): void {
+  setF64(regBase(R_CNODE) + n * CN_SIZE + f, v);
+}
+
+function lhKindOf(n: i32): i32 {
+  return getI32(regBase(R_CNODE) + n * CN_SIZE + CN_LHK);
+}
+
+// Whether two metrics are the same (NaN equal to NaN).
+function sameF(a: f64, b: f64): boolean {
+  return a == b || (a != a && b != b);
 }
 
 // The element whose computed style el inherits from, or -1.
@@ -185,6 +225,144 @@ var memoResult: i32 = 0;
 
 var curParentRec: i32 = -1;
 var curFlags: i32 = 0;
+
+// The element's font metrics (cascade-compute.zena), from which its font-size, line-height and font-weight records
+// are made.
+var mFs: f64 = 16.0;
+var mLhK: i32 = 0;
+var mLhV: f64 = 0.0;
+var mRfs: f64 = 16.0;
+var mRlh: f64 = 19.2;
+var mFw: f64 = 400.0;
+
+// Whether some element's values read the viewport (viewport or container query units), so a resize restyles.
+var vpUsed: boolean = false;
+var lastW: f64 = 0.0 / 0.0;
+var lastH: f64 = 0.0 / 0.0;
+
+function stateOf(p: i32): i32 {
+  if (p < 0 || dGen[p] != stamp) return 0;
+  return dState[p];
+}
+
+// Computes the element's font size, line height and weight from their decided states and the parent's metrics (the
+// initial ones at the top), then sets the context every other value computes in.
+function metrics(parent: i32): void {
+  var pfs = 16.0;
+  var plk = 0;
+  var plv = 0.0;
+  var prfs = 16.0;
+  var prlh = 19.2;
+  var pfw = 400.0;
+  let top = parent < 0;
+  if (!top) {
+    pfs = metric(parent, CN_FS);
+    plk = lhKindOf(parent);
+    plv = metric(parent, CN_LHV);
+    prfs = metric(parent, CN_RFS);
+    prlh = metric(parent, CN_RLH);
+    pfw = metric(parent, CN_FW);
+  }
+  let plh = lineHeightPx(plk, plv, pfs);
+  var fs = pfs;
+  let fst = stateOf(P_FONT_SIZE);
+  if (fst == S_VALUE) {
+    fs = fontSizeOf(dVal[P_FONT_SIZE], pfs, plh, prfs, prlh);
+  } else if (fst == S_INITIAL) {
+    fs = 16.0;
+  }
+  var rfs = prfs;
+  if (top) rfs = fs;
+  var lk = plk;
+  var lv = plv;
+  let lst = stateOf(P_LINE_HEIGHT);
+  if (lst == S_VALUE) {
+    var rlhCtx = prlh;
+    if (top) rlhCtx = lineHeightPx(0, 0.0, fs);
+    lineHeightOf(dVal[P_LINE_HEIGHT], fs, rfs, plh, rlhCtx);
+    lk = lhKind;
+    lv = lhValue;
+  } else if (lst == S_INITIAL) {
+    lk = 0;
+    lv = 0.0;
+  }
+  let lh = lineHeightPx(lk, lv, fs);
+  var rlh = prlh;
+  if (top) rlh = lh;
+  var fw = pfw;
+  let fwt = stateOf(P_FONT_WEIGHT);
+  if (fwt == S_VALUE) {
+    fw = fontWeightOf(dVal[P_FONT_WEIGHT], pfw);
+  } else if (fwt == S_INITIAL) {
+    fw = 400.0;
+  }
+  mFs = fs;
+  mLhK = lk;
+  mLhV = lv;
+  mRfs = rfs;
+  mRlh = rlh;
+  mFw = fw;
+  computeBegin(fs, rfs, lh, rlh);
+}
+
+function storeMetrics(el: i32): void {
+  setMetric(el, CN_FS, mFs);
+  setMetric(el, CN_LHV, mLhV);
+  setMetric(el, CN_RFS, mRfs);
+  setMetric(el, CN_RLH, mRlh);
+  setMetric(el, CN_FW, mFw);
+  setI32(regBase(R_CNODE) + el * CN_SIZE + CN_LHK, mLhK);
+}
+
+// Whether the metrics computeElement just stored for el differ from the given ones.
+function metricsDiffer(el: i32, fs: f64, lk: i32, lv: f64, rfs: f64, rlh: f64, fw: f64): boolean {
+  return !sameF(metric(el, CN_FS), fs) || lhKindOf(el) != lk || !sameF(metric(el, CN_LHV), lv) ||
+    !sameF(metric(el, CN_RFS), rfs) || !sameF(metric(el, CN_RLH), rlh) || !sameF(metric(el, CN_FW), fw);
+}
+
+// The computed value of decided longhand p's specified value v.
+function valueRec(p: i32, v: i32): i32 {
+  if (p == P_FONT_SIZE) return mkNum(U_PX, 0, mFs);
+  if (p == P_LINE_HEIGHT) return lineHeightRecord(mLhK, mLhV);
+  if (p == P_FONT_WEIGHT) return mkNum(U_NONE, 0, mFw);
+  return computedValue(p, v);
+}
+
+// Whether the style of a width pair hides the border: its decided value, the parent's when it inherits, or the
+// initial `none`.
+function styleHides(s: i32): boolean {
+  let st = stateOf(s);
+  if (st == S_VALUE) return styleHidesAt(regBase(R_VAL) + dVal[s]);
+  if (st == S_INHERIT) {
+    curFlags = curFlags | F_READS_PARENT;
+    if (curParentRec < 0) return true;
+    let pv = recValue(curParentRec, s);
+    if (pv < 0) return true;
+    return styleHidesAt(regBase(R_CREC) + recBody(curParentRec) + pv);
+  }
+  return true;
+}
+
+// Border and column-rule widths: 0 (absent, the initial value's computed form) when the style hides the
+// border; otherwise the decided value, or medium.
+function widthPass(): void {
+  var i = 0;
+  while (i < nWidthPairs) {
+    let w = widthPairs[i * 2];
+    let s = widthPairs[i * 2 + 1];
+    if (!styleHides(s)) {
+      let st = stateOf(w);
+      if (st == S_VALUE) {
+        buildProp(w, R_VAL, 0, computedValue(w, dVal[w]));
+      } else if (st == S_INHERIT && curParentRec >= 0) {
+        inherit(w);
+      } else {
+        buildProp(w, R_VAL, 0, mediumWidth());
+      }
+    }
+    i = i + 1;
+  }
+}
 
 // Computes element el's record (its parent's must be current) and returns it, with a reference for the caller.
 function computeElement(el: i32): i32 {
@@ -224,13 +402,15 @@ function computeElement(el: i32): i32 {
     }
     i = i + 1;
   }
+  metrics(parent);
   buildBegin(count);
   var k = 0;
   while (k < nDecided) {
     let p = decided[k];
-    finish(p, dState[p], dVal[p]);
+    if (!isWidthProp(p)) finish(p, dState[p], dVal[p]);
     k = k + 1;
   }
+  widthPass();
   var r = 0;
   while (r < nResolve) {
     let p = resolveList[r];
@@ -243,6 +423,8 @@ function computeElement(el: i32): i32 {
   valReset(vmark);
   cdTruncate(cmark);
   setFlags(el, curFlags);
+  storeMetrics(el);
+  if (viewportUsed) vpUsed = true;
   return id;
 }
 
@@ -380,7 +562,7 @@ function finish(p: i32, state: i32, v: i32): void {
     if (p == P_COLOR && isCurrentColor(v)) {
       s = S_INHERIT;
     } else {
-      buildProp(p, R_VAL, 0, v);
+      buildProp(p, R_VAL, 0, valueRec(p, v));
       return;
     }
   }
@@ -389,7 +571,7 @@ function finish(p: i32, state: i32, v: i32): void {
     if (propInherited(p)) s = S_INHERIT;
   }
   if (s == S_INITIAL) {
-    if (propInherited(p)) buildProp(p, R_VAL, 0, initialValue(p));
+    if (propInherited(p)) buildProp(p, R_VAL, 0, computedInitial(p));
     return;
   }
   inherit(p);
@@ -407,7 +589,7 @@ function inherit(p: i32): void {
       return;
     }
   }
-  if (inherited) buildProp(p, R_VAL, 0, initialValue(p));
+  if (inherited) buildProp(p, R_VAL, 0, computedInitial(p));
 }
 
 // Whether records a and b differ in what children inherit: custom properties and the resolved properties.
@@ -431,6 +613,11 @@ function escalate(): void {
   ensureNodes();
   if (sheetsRebuild()) allPending = true;
   if (sheetsEnvRefresh()) allPending = true;
+  let w = getF64(ENV + ENV_WIDTH);
+  let h = getF64(ENV + ENV_HEIGHT);
+  if (vpUsed && (!sameF(w, lastW) || !sameF(h, lastH))) allPending = true;
+  lastW = w;
+  lastH = h;
   let chg = changesOf();
   let deps = riDeps();
   if ((chg & CHG_OVERFLOW) != 0) allPending = true;
@@ -480,15 +667,23 @@ function drop(id: i32): void {
 // what children inherit.
 function recompute(el: i32): i32 {
   let old = recOf(el);
+  let fs = metric(el, CN_FS);
+  let lk = lhKindOf(el);
+  let lv = metric(el, CN_LHV);
+  let rfs = metric(el, CN_RFS);
+  let rlh = metric(el, CN_RLH);
+  let fw = metric(el, CN_FW);
   let made = computeElement(el);
+  let moved = metricsDiffer(el, fs, lk, lv, rfs, rlh, fw);
   if (made == old) {
     recRelease(made);
+    if (moved) return 2;
     return 0;
   }
   setRec(el, made);
   markDirty(el, D_BUILD);
   var result = 1;
-  if (inheritableDiffers(old, made)) result = 2;
+  if (moved || inheritableDiffers(old, made)) result = 2;
   recRelease(old);
   return result;
 }
@@ -617,12 +812,20 @@ export function cascadeCompute(el: i32): i32 {
 
 // Whether any condition in the live sheets reads the viewport, so a viewport resize may restyle.
 export function cascadeViewport(): boolean {
-  return sheetsViewport();
+  return sheetsViewport() || vpUsed;
+}
+
+// Longhand p's computed initial value, for an element without a parent, as a new R_VAL record (-1 for shorthands):
+// the value a record's absent non-inherited longhand has.
+export function cascadeInitial(p: i32): i32 {
+  init();
+  return defaultInitial(p);
 }
 
 // Forgets every record (the store was reset): the next pass computes everything.
 export function cascadeReset(): void {
   recReset();
+  vpUsed = false;
   var id = 0;
   while (id * CN_SIZE < regLen(R_CNODE)) {
     setRec(id, -1);

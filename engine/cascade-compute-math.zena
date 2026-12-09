@@ -1,0 +1,327 @@
+// Slice H: the f64 functions computed values need (CSS Values 4 §10's trigonometric and exponential functions). The
+// engine has no imports, so there is no host Math: these follow fdlibm (Sun's freely distributable libm, as musl
+// carries it), with its constants. Precision is within a few ulps, far below what CSSOM's six-decimal serialization
+// shows.
+
+@intrinsic('f64.sqrt')
+export declare function fsqrt(x: f64): f64;
+
+@intrinsic('f64.floor')
+export declare function ffloor(x: f64): f64;
+
+@intrinsic('f64.ceil')
+export declare function fceil(x: f64): f64;
+
+@intrinsic('f64.trunc')
+export declare function ftrunc(x: f64): f64;
+
+@intrinsic('f64.nearest')
+declare function fnearest(x: f64): f64;
+
+@intrinsic('f64.abs')
+export declare function fabs(x: f64): f64;
+
+@intrinsic('f64.copysign')
+export declare function fcopysign(x: f64, y: f64): f64;
+
+@intrinsic('i64.reinterpret_f64')
+declare function f64Bits(x: f64): i64;
+
+@intrinsic('f64.reinterpret_i64')
+declare function bitsF64(x: i64): f64;
+
+@intrinsic('i32.trunc_sat_f64_s')
+export declare function toI32(x: f64): i32;
+
+export let PI: f64 = 3.141592653589793;
+let PIO2: f64 = 1.5707963267948966;
+let PIO4: f64 = 0.7853981633974483;
+
+export function isNaN(x: f64): boolean {
+  return x != x;
+}
+
+export function isInf(x: f64): boolean {
+  return x == 1.0 / 0.0 || x == -1.0 / 0.0;
+}
+
+// Whether x is -0 or negative.
+export function signBit(x: f64): boolean {
+  return f64Bits(x) < 0;
+}
+
+// x * 2^k.
+function scalbn(x: f64, k: i32): f64 {
+  var y = x;
+  var n = k;
+  while (n > 1000) {
+    y = y * bitsF64(((1023 + 1000) as i64) << 52);
+    n = n - 1000;
+  }
+  while (n < -1000) {
+    y = y * bitsF64(((1023 - 1000) as i64) << 52);
+    n = n + 1000;
+  }
+  return y * bitsF64(((1023 + n) as i64) << 52);
+}
+
+// ---- sin, cos, tan (radians) ----
+
+function kSin(x: f64): f64 {
+  let z = x * x;
+  let v = z * x;
+  let r = 0.00833333333332248946124 + z * (-0.000198412698298579493134 + z * (0.00000275573137070700676789 +
+    z * (-0.0000000250507602534068634195 + z * 0.000000000158969099521155010221)));
+  return x + v * (-0.166666666666666324348 + z * r);
+}
+
+function kCos(x: f64): f64 {
+  let z = x * x;
+  let w = z * z;
+  let r = z * (0.0416666666666666019037 + z * (-0.00138888888888741095749 + z * 0.0000248015872894767294178)) +
+    w * w * (-0.000000275573143513906633035 + z * (0.00000000208757232129817482790 + z * -0.0000000000113596475577881948265));
+  let hz = 0.5 * z;
+  let ww = 1.0 - hz;
+  return ww + (((1.0 - ww) - hz) + z * r);
+}
+
+var reduced: f64 = 0.0;
+
+// Reduces x by multiples of pi/2 into [-pi/4, pi/4] (into `reduced`) and returns the multiple's last two bits.
+// Cody-Waite with pi/2 in three parts, exact enough for the arguments style sheets write.
+function reduce(x: f64): i32 {
+  let n = fnearest(x * 0.636619772367581382433);
+  reduced = ((x - n * 1.57079632673412561417) - n * 0.0000000000607710050630396597660) - n * 0.00000000000000000000202226624871116645580;
+  let m = n - ffloor(n / 4.0) * 4.0;
+  return toI32(m);
+}
+
+export function fsin(x: f64): f64 {
+  if (isNaN(x) || isInf(x)) return 0.0 / 0.0;
+  if (fabs(x) < 0.000000007450580596923828) return x;
+  let q = reduce(x);
+  let y = reduced;
+  if (q == 0) return kSin(y);
+  if (q == 1) return kCos(y);
+  if (q == 2) return -kSin(y);
+  return -kCos(y);
+}
+
+export function fcos(x: f64): f64 {
+  if (isNaN(x) || isInf(x)) return 0.0 / 0.0;
+  let q = reduce(x);
+  let y = reduced;
+  if (q == 0) return kCos(y);
+  if (q == 1) return -kSin(y);
+  if (q == 2) return -kCos(y);
+  return kSin(y);
+}
+
+export function ftan(x: f64): f64 {
+  if (isNaN(x) || isInf(x)) return 0.0 / 0.0;
+  if (fabs(x) < 0.000000007450580596923828) return x;
+  let q = reduce(x);
+  let y = reduced;
+  let s = kSin(y);
+  let c = kCos(y);
+  if ((q & 1) == 0) return s / c;
+  return -c / s;
+}
+
+// ---- atan, atan2, asin, acos ----
+
+export function fatan(x: f64): f64 {
+  if (isNaN(x)) return x;
+  let ax = fabs(x);
+  if (ax >= 73786976294838210000.0) return fcopysign(PIO2, x);
+  var id = -1;
+  var t = x;
+  if (ax < 0.4375) {
+    if (ax < 0.000000000000000000000000000010) return x;
+  } else {
+    t = ax;
+    if (ax < 1.1875) {
+      if (ax < 0.6875) {
+        id = 0;
+        t = (2.0 * t - 1.0) / (2.0 + t);
+      } else {
+        id = 1;
+        t = (t - 1.0) / (t + 1.0);
+      }
+    } else if (ax < 2.4375) {
+      id = 2;
+      t = (t - 1.5) / (1.0 + 1.5 * t);
+    } else {
+      id = 3;
+      t = -1.0 / t;
+    }
+  }
+  let z = t * t;
+  let w = z * z;
+  let s1 = z * (0.333333333333329318027 + w * (0.142857142725034663711 + w * (0.0909088713343650656196 +
+    w * (0.0666107313738753120669 + w * (0.0497687799461593236017 + w * 0.0162858201153657823623)))));
+  let s2 = w * (-0.199999999998764832476 + w * (-0.111111104054623557880 + w * (-0.0769187620504482999495 +
+    w * (-0.0583357013379057348645 + w * -0.0365315727442169155270))));
+  if (id < 0) return t - t * (s1 + s2);
+  var hi = 0.0;
+  var lo = 0.0;
+  if (id == 0) {
+    hi = 0.463647609000806093515;
+    lo = 0.0000000000000000226987774529616870924;
+  } else if (id == 1) {
+    hi = 0.785398163397448278999;
+    lo = 0.0000000000000000306161699786838301793;
+  } else if (id == 2) {
+    hi = 0.982793723247329054082;
+    lo = 0.0000000000000000139033110312309984516;
+  } else {
+    hi = 1.57079632679489655800;
+    lo = 0.0000000000000000612323399573676603587;
+  }
+  let r = hi - ((t * (s1 + s2) - lo) - t);
+  if (x < 0.0) return -r;
+  return r;
+}
+
+export function fatan2(y: f64, x: f64): f64 {
+  if (isNaN(x) || isNaN(y)) return 0.0 / 0.0;
+  if (y == 0.0) {
+    if (!signBit(x)) return y;
+    return fcopysign(PI, y);
+  }
+  if (x == 0.0) return fcopysign(PIO2, y);
+  if (isInf(x)) {
+    if (isInf(y)) {
+      if (x > 0.0) return fcopysign(PIO4, y);
+      return fcopysign(3.0 * PIO4, y);
+    }
+    if (x > 0.0) return fcopysign(0.0, y);
+    return fcopysign(PI, y);
+  }
+  if (isInf(y)) return fcopysign(PIO2, y);
+  let z = fatan(fabs(y / x));
+  if (x > 0.0) return fcopysign(z, y);
+  return fcopysign(PI - z, y);
+}
+
+export function fasin(x: f64): f64 {
+  if (isNaN(x) || x > 1.0 || x < -1.0) return 0.0 / 0.0;
+  if (x == 1.0) return PIO2;
+  if (x == -1.0) return -PIO2;
+  return fatan2(x, fsqrt((1.0 - x) * (1.0 + x)));
+}
+
+export function facos(x: f64): f64 {
+  if (isNaN(x) || x > 1.0 || x < -1.0) return 0.0 / 0.0;
+  if (x == 1.0) return 0.0;
+  return fatan2(fsqrt((1.0 - x) * (1.0 + x)), x);
+}
+
+// ---- exp, log, pow ----
+
+export function fexp(x: f64): f64 {
+  if (isNaN(x)) return x;
+  if (x > 709.782712893383973096) return 1.0 / 0.0;
+  if (x < -745.13321910194110842) return 0.0;
+  if (fabs(x) < 0.000000003725290298461914) return 1.0 + x;
+  let k = fnearest(x * 1.44269504088896338700);
+  let hi = x - k * 0.693147180369123816490;
+  let lo = k * 0.000000000190821492927058770002;
+  let r = hi - lo;
+  let z = r * r;
+  let c = r - z * (0.166666666666666019037 + z * (-0.00277777777770155933842 + z * (0.0000661375632143793436117 +
+    z * (-0.00000165339022054652515390 + z * 0.0000000413813679705723846039))));
+  let y = 1.0 - ((lo - (r * c) / (2.0 - c)) - hi);
+  return scalbn(y, toI32(k));
+}
+
+export function flog(x: f64): f64 {
+  if (isNaN(x) || x < 0.0) return 0.0 / 0.0;
+  if (x == 0.0) return -1.0 / 0.0;
+  if (isInf(x)) return x;
+  var v = x;
+  var k = 0;
+  if (v < 0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000022250738585072014) {
+    v = v * 18014398509481984.0;
+    k = -54;
+  }
+  let bits = f64Bits(v);
+  var hx = (bits >>> 32) as i32;
+  hx = hx + (0x3ff00000 - 0x3fe6a09e);
+  k = k + ((hx >>> 20) - 0x3ff);
+  hx = (hx & 0x000fffff) + 0x3fe6a09e;
+  let m = bitsF64(((hx as i64) << 32) | (bits & 0xffffffff));
+  let f = m - 1.0;
+  let hfsq = 0.5 * f * f;
+  let s = f / (2.0 + f);
+  let z = s * s;
+  let w = z * z;
+  let t1 = w * (0.3999999999940941908 + w * (0.2222219843214978396 + w * 0.1531383769920937332));
+  let t2 = z * (0.6666666666666735130 + w * (0.2857142874366239149 + w * (0.1818357216161805012 +
+    w * 0.1479819860511658591)));
+  let r = t2 + t1;
+  let dk = k as f64;
+  return s * (hfsq + r) + dk * 0.000000000190821492927058770002 - hfsq + f + dk * 0.693147180369123816490;
+}
+
+function isInteger(y: f64): boolean {
+  return !isInf(y) && ffloor(y) == y;
+}
+
+function isOdd(y: f64): boolean {
+  if (!isInteger(y) || fabs(y) >= 9007199254740992.0) return false;
+  let h = y / 2.0;
+  return ffloor(h) != h;
+}
+
+// IEEE 754's pow, with exact results for small integer exponents.
+export function fpow(x: f64, y: f64): f64 {
+  if (y == 0.0) return 1.0;
+  if (x == 1.0) return 1.0;
+  if (isNaN(x) || isNaN(y)) return 0.0 / 0.0;
+  if (isInf(y)) {
+    let ax = fabs(x);
+    if (ax == 1.0) return 1.0;
+    if ((ax > 1.0) == (y > 0.0)) return 1.0 / 0.0;
+    return 0.0;
+  }
+  if (x == 0.0) {
+    if (y > 0.0) {
+      if (isOdd(y)) return x;
+      return 0.0;
+    }
+    if (isOdd(y)) return fcopysign(1.0 / 0.0, x);
+    return 1.0 / 0.0;
+  }
+  if (isInf(x)) {
+    if (x > 0.0) {
+      if (y > 0.0) return x;
+      return 0.0;
+    }
+    if (y > 0.0) {
+      if (isOdd(y)) return x;
+      return 1.0 / 0.0;
+    }
+    if (isOdd(y)) return -0.0;
+    return 0.0;
+  }
+  if (isInteger(y) && fabs(y) <= 64.0) {
+    var n = toI32(fabs(y));
+    var b = x;
+    var acc = 1.0;
+    while (n > 0) {
+      if ((n & 1) != 0) acc = acc * b;
+      b = b * b;
+      n = n >> 1;
+    }
+    if (y < 0.0) return 1.0 / acc;
+    return acc;
+  }
+  if (x < 0.0) {
+    if (!isInteger(y)) return 0.0 / 0.0;
+    let r = fexp(y * flog(-x));
+    if (isOdd(y)) return -r;
+    return r;
+  }
+  return fexp(y * flog(x));
+}

@@ -1,6 +1,15 @@
-// getComputedStyle (https://drafts.csswg.org/cssom/#dom-window-getcomputedstyle) over slice H's records. H computes
-// specified values (it resolves no units, percentages or colors), so this resolves what CSSOM's resolved values need
-// most: colors to rgb(), absolute lengths and font-relative lengths to px, `currentcolor` to the color.
+// getComputedStyle (https://drafts.csswg.org/cssom/#dom-window-getcomputedstyle) over slice H's records. Records hold
+// computed values (engine/cascade-compute.zena): lengths in px, math simplified, keywords computed. This serializes
+// them as CSSOM's resolved values, which differ from computed values where the element's layout or a legacy rule
+// decides:
+//
+// - line-height: a number resolves to px (the used value, CSSOM's resolved value for line-height), normal stays;
+// - letter-spacing: 0 is `normal` (CSS Text 3's legacy resolved value);
+// - colors resolve to rgb() and `currentcolor` to the color.
+//
+// Properties whose resolved value is a used value that needs layout are serialized as their computed value: width,
+// height, the margins, paddings and insets (and their logical forms) with percentages, `auto` or intrinsic sizes;
+// transforms (a matrix); grid templates (the tracks); and the layout-dependent keywords of align and justify.
 import { CSSStyleDeclaration } from './declaration.ts';
 import type { Decl } from './compile.ts';
 import type { Engine } from './engine.ts';
@@ -21,7 +30,7 @@ export interface ComputeHost {
 interface Props {
 	names: string[];
 	inherited: boolean[];
-	/** Initial values per longhand id, null for shorthands and custom properties. */
+	/** Computed initial values per longhand id, null for shorthands and custom properties. */
 	initial: (Value | null)[];
 }
 
@@ -29,8 +38,7 @@ const props = new WeakMap<Engine, Props>();
 
 /**
  * The engine's longhands. Inheritance stays the host's: an inherited property that inherits is absent from a record
- * and takes the parent's computed value, which the cascade's copy of the specified value (`cascadeResolveProp`)
- * would get wrong for em lengths.
+ * and takes the parent's computed value.
  */
 export function prepareEngine(engine: Engine): void {
 	if (props.has(engine)) return;
@@ -39,63 +47,31 @@ export function prepareEngine(engine: Engine): void {
 	const inherited = names.map((_, p) => x.probePropInherited(p) === 1);
 	const initial = names.map((_, p) => {
 		if (p === 0) return null;
-		const r = x.probeInitial(p);
+		const r = x.cascadeInitialProbe(p);
 		return r < 0 ? null : decodeValue(engine, r);
 	});
 	props.set(engine, { names, inherited, initial });
 }
 
-const ABSOLUTE: Record<string, number> = {
-	px: 1,
-	cm: 96 / 2.54,
-	mm: 96 / 25.4,
-	q: 96 / 101.6,
-	in: 96,
-	pt: 4 / 3,
-	pc: 16,
-};
-const FONT_SIZES: Record<string, number> = {
-	'xx-small': 9,
-	'x-small': 10,
-	small: 13,
-	medium: 16,
-	large: 18,
-	'x-large': 24,
-	'xx-large': 32,
-	'xxx-large': 48,
-};
-
-interface Context {
-	/** The element's font size in px, for em; the parent's when resolving font-size itself. */
-	em: number;
-	rem: number;
-	color: ColorValue | null;
-}
-
-function resolve(v: Value, c: Context): Value {
-	switch (v.kind) {
-		case 'num': {
-			const abs = ABSOLUTE[v.unit];
-			if (abs !== undefined && v.unit !== 'px') return { ...v, value: v.value * abs, unit: 'px' };
-			if (v.unit === 'em') return { ...v, value: v.value * c.em, unit: 'px' };
-			if (v.unit === 'rem') return { ...v, value: v.value * c.rem, unit: 'px' };
-			return v;
-		}
-		case 'color':
-			return v;
-		case 'keyword':
-			if (v.name === 'currentcolor' && c.color) return c.color;
-			return v;
-		case 'list':
-			return { ...v, items: v.items.map((i) => resolve(i, c)) };
-	}
+/** The current color, for `currentcolor`. */
+function resolveColor(v: Value, color: ColorValue | null): Value {
+	if (v.kind === 'keyword' && v.name === 'currentcolor' && color) return color;
+	if (v.kind === 'list') return { ...v, items: v.items.map((i) => resolveColor(i, color)) };
 	return v;
 }
 
+/** A computed value as CSSOM serializes it. */
 function computedText(v: Value): string {
-	if (v.kind === 'color') return serializeColor(v, false);
-	if (v.kind === 'list') return v.items.map(computedText).join(v.sep === ',' ? ', ' : ' ');
-	if (v.kind === 'num' && v.unit === 'px') return `${serializeNumber(v.value)}px`;
+	switch (v.kind) {
+		case 'color':
+			return serializeColor(v, false);
+		case 'list':
+			return v.items.map(computedText).join(v.sep === ',' ? ', ' : ' ');
+		case 'func': {
+			const [open, close] = ['()', '[]', '()', '{}'][v.form]!;
+			return `${v.name}${open}${v.args.map(computedText).join(', ')}${close}`;
+		}
+	}
 	return serializeValue(v);
 }
 
@@ -104,9 +80,8 @@ class Computed {
 	readonly #engine: Engine;
 	readonly #host: ComputeHost;
 	readonly #props: Props;
-	readonly #fontSize = new Map<number, number>();
 	readonly #color = new Map<number, ColorValue | null>();
-	readonly #texts = new Map<number, string[]>();
+	readonly #values = new Map<number, (Value | null)[]>();
 
 	constructor(host: ComputeHost) {
 		this.#engine = host.engine;
@@ -126,31 +101,6 @@ class Computed {
 			: decodeValue(this.#engine, off, x.region(R_CREC) + x.cascadeRecordBody(rec));
 	}
 
-	#fontSizeOf(node: number): number {
-		if (node < 0) return 16;
-		const memo = this.#fontSize.get(node);
-		if (memo !== undefined) return memo;
-		const parentSize = this.#fontSizeOf(this.#host.parent(node));
-		const v = this.#own(node, this.#engine.propId('font-size'));
-		let px = parentSize;
-		if (v?.kind === 'num') {
-			if (v.unit === '%') px = (parentSize * v.value) / 100;
-			else if (v.unit === 'em') px = parentSize * v.value;
-			else if (v.unit === 'rem') px = this.#fontSizeOf(this.#root(node)) * v.value;
-			else if (ABSOLUTE[v.unit] !== undefined) px = v.value * ABSOLUTE[v.unit]!;
-		} else if (v?.kind === 'keyword') {
-			px =
-				FONT_SIZES[v.name] ??
-				(v.name === 'larger'
-					? parentSize * 1.2
-					: v.name === 'smaller'
-						? parentSize / 1.2
-						: parentSize);
-		}
-		this.#fontSize.set(node, px);
-		return px;
-	}
-
 	/** node's computed color, for currentcolor. */
 	#colorOf(node: number): ColorValue | null {
 		const memo = this.#color.get(node);
@@ -163,35 +113,38 @@ class Computed {
 		return color;
 	}
 
-	#root(node: number): number {
-		let n = node;
-		for (let p = this.#host.parent(n); p >= 0; p = this.#host.parent(n)) n = p;
-		return n;
-	}
-
-	/** node's computed value of every longhand, by property id ('' for properties without an initial value). */
-	#textsOf(node: number): string[] {
-		const memo = this.#texts.get(node);
+	/** node's computed value of every longhand, by property id (null for properties without an initial value). */
+	#valuesOf(node: number): (Value | null)[] {
+		const memo = this.#values.get(node);
 		if (memo) return memo;
 		const { names, inherited, initial } = this.#props;
 		const parent = this.#host.parent(node);
-		const parentTexts = parent < 0 ? null : this.#textsOf(parent);
-		const em = this.#fontSizeOf(node);
-		const ctx: Context = {
-			em,
-			rem: this.#fontSizeOf(this.#root(node)),
-			color: this.#colorOf(node),
-		};
-		const out = names.map((name, p) => {
-			if (p === 0 || !initial[p]) return '';
-			if (name === 'font-size') return `${serializeNumber(em)}px`;
-			if (name === 'color') return ctx.color ? serializeColor(ctx.color, false) : '';
+		const parentValues = parent < 0 ? null : this.#valuesOf(parent);
+		const out = names.map((_, p) => {
+			if (p === 0 || !initial[p]) return null;
 			const v = this.#own(node, p);
-			if (v === null && inherited[p] && parentTexts) return parentTexts[p]!;
-			return computedText(resolve(v ?? initial[p]!, ctx));
+			if (v === null && inherited[p] && parentValues) return parentValues[p]!;
+			return v ?? initial[p]!;
 		});
-		this.#texts.set(node, out);
+		this.#values.set(node, out);
 		return out;
+	}
+
+	/** The resolved value of longhand p as text, given node's computed values. */
+	#resolved(node: number, p: number): string {
+		const values = this.#valuesOf(node);
+		const v = values[p]!;
+		const name = this.#props.names[p]!;
+		if (name === 'color') {
+			const c = this.#colorOf(node);
+			return c ? serializeColor(c, false) : '';
+		}
+		if (name === 'line-height' && v.kind === 'num' && v.unit === '') {
+			const fs = values[this.#engine.propId('font-size')];
+			if (fs?.kind === 'num') return `${serializeNumber(v.value * fs.value)}px`;
+		}
+		if (name === 'letter-spacing' && v.kind === 'num' && v.value === 0) return 'normal';
+		return computedText(resolveColor(v, this.#colorOf(node)));
 	}
 
 	decls(node: number): Decl[] {
@@ -199,10 +152,12 @@ class Computed {
 		this.#host.flush();
 		this.#engine.check('cascadeCompute', x.cascadeComputeProbe(node));
 		const { names } = this.#props;
-		const texts = this.#textsOf(node);
+		const values = this.#valuesOf(node);
 		const out: Decl[] = [];
 		for (let p = 1; p < names.length; p++) {
-			if (texts[p]) out.push({ name: names[p]!, value: texts[p]!, important: false });
+			// A color the engine doesn't resolve yet (a system color) serializes as '' and is left out.
+			const value = values[p] ? this.#resolved(node, p) : '';
+			if (value) out.push({ name: names[p]!, value, important: false });
 		}
 		const rec = x.cascadeRecordOf(node);
 		if (rec >= 0) {
