@@ -711,14 +711,6 @@
 	"css/css-conditional/container-queries/pseudo-elements-003.html": [
 		"Originating element container for ::backdrop"
 	],
-	"css/css-conditional/container-queries/pseudo-elements-004.html": [
-		"Color for ::after depending on container",
-		"Color for ::backdrop depending on container",
-		"Color for ::before depending on container",
-		"Color for ::first-letter depending on container",
-		"Color for ::first-line depending on container",
-		"Color for ::marker depending on container"
-	],
 	"css/css-conditional/container-queries/pseudo-elements-006.html": [
 		"Originating element container for ::after",
 		"Originating element container for ::backdrop",
