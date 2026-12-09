@@ -5877,38 +5877,20 @@
 	],
 	"css/css-values/calc-size/calc-size-height.html": [
 		"calc-size() is indefinite when the intrinsic size is indefinite",
-		"resolved height for height in auto height container: calc-size(30px, 15em)",
 		"resolved height for height in auto height container: calc-size(31%, size)",
-		"resolved height for height in auto height container: calc-size(37px, 93px)",
-		"resolved height for height in auto height container: calc-size(83px, size * 3)",
 		"resolved height for height in auto height container: calc-size(any, 31% + 12px)",
 		"resolved height for height in auto height container: calc-size(any, 31%)",
-		"resolved height for height in auto height container: calc-size(any, 357px)",
 		"resolved height for height in auto height container: calc-size(auto, size * 1.5)",
-		"resolved height for height in auto height container: calc-size(calc-size(2in, 30px), 15em)",
-		"resolved height for height in auto height container: calc-size(calc-size(any, 300px), size * 2)",
-		"resolved height for height in auto height container: calc-size(calc-size(any, 30px), 15em)",
-		"resolved height for height in auto height container: calc-size(calc-size(min-content, 30px), 15em)",
 		"resolved height for height in auto height container: calc-size(calc-size(min-content, size), size)",
-		"resolved height for height in auto height container: calc-size(fit-content, 72px)",
 		"resolved height for height in auto height container: calc-size(fit-content, size / 2 + 30px)",
 		"resolved height for height in auto height container: calc-size(max-content, 31%)",
 		"resolved height for height in auto height container: calc-size(max-content, size * 1.2)",
 		"resolved height for height in auto height container: calc-size(min-content, size / 2)",
-		"resolved height for height in definite height container: calc-size(30px, 15em)",
 		"resolved height for height in definite height container: calc-size(31%, size)",
-		"resolved height for height in definite height container: calc-size(37px, 93px)",
-		"resolved height for height in definite height container: calc-size(83px, size * 3)",
 		"resolved height for height in definite height container: calc-size(any, 31% + 12px)",
 		"resolved height for height in definite height container: calc-size(any, 31%)",
-		"resolved height for height in definite height container: calc-size(any, 357px)",
 		"resolved height for height in definite height container: calc-size(auto, size * 1.5)",
-		"resolved height for height in definite height container: calc-size(calc-size(2in, 30px), 15em)",
-		"resolved height for height in definite height container: calc-size(calc-size(any, 300px), size * 2)",
-		"resolved height for height in definite height container: calc-size(calc-size(any, 30px), 15em)",
-		"resolved height for height in definite height container: calc-size(calc-size(min-content, 30px), 15em)",
 		"resolved height for height in definite height container: calc-size(calc-size(min-content, size), size)",
-		"resolved height for height in definite height container: calc-size(fit-content, 72px)",
 		"resolved height for height in definite height container: calc-size(fit-content, size / 2 + 30px)",
 		"resolved height for height in definite height container: calc-size(max-content, 31%)",
 		"resolved height for height in definite height container: calc-size(max-content, size * 1.2)",
@@ -6019,21 +6001,13 @@
 		"resolved width with styles {\"width\":\"calc-size(min-content, size * 2)\"}"
 	],
 	"css/css-values/calc-size/calc-size-width.html": [
-		"resolved width for width: calc-size(30px, 15em)",
-		"resolved width for width: calc-size(37px, 93px)",
-		"resolved width for width: calc-size(83px, size * 3)",
 		"resolved width for width: calc-size(any, 31%)",
-		"resolved width for width: calc-size(any, 357px)",
 		"resolved width for width: calc-size(auto, size * 0.6 + 23px)",
 		"resolved width for width: calc-size(auto, size)",
-		"resolved width for width: calc-size(calc-size(2in, 30px), 15em)",
-		"resolved width for width: calc-size(calc-size(any, 30px), 15em)",
-		"resolved width for width: calc-size(calc-size(min-content, 30px), 15em)",
 		"resolved width for width: calc-size(calc-size(min-content, size), size)",
 		"resolved width for width: calc-size(fit-content, 0.5 * size) with container width 300px",
 		"resolved width for width: calc-size(fit-content, 0.5 * size) with container width 500px",
 		"resolved width for width: calc-size(fit-content, 0.5 * size) with container width 700px",
-		"resolved width for width: calc-size(fit-content, 72px)",
 		"resolved width for width: calc-size(fit-content, size / 4 + 30px)",
 		"resolved width for width: calc-size(max-content, 31%)",
 		"resolved width for width: calc-size(max-content, size * 1.2)",
@@ -6072,13 +6046,6 @@
 		"WPT harness completion",
 		"dynamic-viewport-units-rule-cache"
 	],
-	"css/css-values/exp-log-compute.html": [
-		"calc(-1 * log(2, 1)) should be used-value-equivalent to calc(NaN)",
-		"calc(-1 * log(5, 1)) should be used-value-equivalent to calc(NaN)",
-		"calc(1 / log(1, 0.5)) should be used-value-equivalent to calc(infinity)",
-		"log(2, 1) should be used-value-equivalent to calc(NaN)",
-		"log(5, 1) should be used-value-equivalent to calc(NaN)"
-	],
 	"css/css-values/getComputedStyle-calc-mixed-units-001.html": [
 		"testing height: calc(60% - 50% + 3em)"
 	],
@@ -6095,26 +6062,10 @@
 		"testing width: calc(52px * 1px / 10%)"
 	],
 	"css/css-values/hypot-pow-sqrt-computed.html": [
-		"calc(-1 * hypot(NaN, infinity)) should be used-value-equivalent to calc(NaN)",
-		"calc(-1 * hypot(infinity, NaN)) should be used-value-equivalent to calc(NaN)",
-		"calc(-1 * pow(-1, -infinity)) should be used-value-equivalent to calc(NaN)",
-		"calc(-1 * pow(-1, infinity)) should be used-value-equivalent to calc(NaN)",
-		"calc(-1 * pow(1, -infinity)) should be used-value-equivalent to calc(NaN)",
-		"calc(-1 * pow(1, NaN)) should be used-value-equivalent to calc(NaN)",
-		"calc(-1 * pow(1, infinity)) should be used-value-equivalent to calc(NaN)",
-		"calc(-1 * pow(NaN, 0)) should be used-value-equivalent to calc(NaN)",
 		"hypot(0% + 3px, 0% + 4px) should be used-value-equivalent to 5px",
 		"hypot(0% + 600px, 0% + 800px) should be used-value-equivalent to 1000px",
 		"hypot(0% + 772.333px) should be used-value-equivalent to calc(0% + 772.333px)",
-		"hypot(0% + 772.35px) should be used-value-equivalent to calc(0% + 772.35px)",
-		"hypot(NaN, infinity) should be used-value-equivalent to calc(NaN)",
-		"hypot(infinity, NaN) should be used-value-equivalent to calc(NaN)",
-		"pow(-1, -infinity) should be used-value-equivalent to calc(NaN)",
-		"pow(-1, infinity) should be used-value-equivalent to calc(NaN)",
-		"pow(1, -infinity) should be used-value-equivalent to calc(NaN)",
-		"pow(1, NaN) should be used-value-equivalent to calc(NaN)",
-		"pow(1, infinity) should be used-value-equivalent to calc(NaN)",
-		"pow(NaN, 0) should be used-value-equivalent to calc(NaN)"
+		"hypot(0% + 772.35px) should be used-value-equivalent to calc(0% + 772.35px)"
 	],
 	"css/css-values/ident-function-computed.html": [
 		"Property view-transition-name value 'ident(\"--prop\" calc(1 + 2))'",
@@ -6446,46 +6397,40 @@
 		"'min(1px + 1%)' as a used value should serialize as '2px'.",
 		"'min(20px, 10%)' as a used value should serialize as '10px'."
 	],
+	"css/css-values/minmax-percentage-computed.html": [
+		"calc(max(10%, 20%) * 2) should be used-value-equivalent to 40%",
+		"calc(max(10%, 20%) + 5%) should be used-value-equivalent to 25%",
+		"calc(max(10%, 20%) - 5%) should be used-value-equivalent to 15%",
+		"calc(max(10%, 20%) / 2) should be used-value-equivalent to 10%",
+		"calc(min(10%, 20%) * 2) should be used-value-equivalent to 20%",
+		"calc(min(10%, 20%) + 5%) should be used-value-equivalent to 15%",
+		"calc(min(10%, 20%) + max(10%, 5%)) should be used-value-equivalent to 20%",
+		"calc(min(10%, 20%) - 5%) should be used-value-equivalent to 5%",
+		"calc(min(10%, 20%) / 2) should be used-value-equivalent to 5%",
+		"calc(min(11%, 20%) - max(10%, 5%)) should be used-value-equivalent to 1%",
+		"max(10%, min(20%, 15%)) should be used-value-equivalent to 15%",
+		"min(20%, max(10%, 15%)) should be used-value-equivalent to 15%"
+	],
 	"css/css-values/minmax-percentage-serialize.html": [
-		"'calc(min(1%, 2%) + max(3%, 4%) + 10%)' as a computed value should serialize as 'calc(10% + min(1%, 2%) + max(3%, 4%))'.",
 		"'calc(min(1%, 2%) + max(3%, 4%) + 10%)' as a used value should serialize as '15px'.",
-		"'max(-0%, 0%)' as a computed value should serialize as 'max(0%, 0%)'.",
 		"'max(-0%, 0%)' as a used value should serialize as '0px'.",
-		"'max(-1%, 1%)' as a computed value should serialize as 'max(-1%, 1%)'.",
 		"'max(-1%, 1%)' as a used value should serialize as '1px'.",
 		"'max(1%)' as a used value should serialize as '1px'.",
-		"'max(1%, 2%, 3%)' as a computed value should serialize as 'max(1%, 2%, 3%)'.",
 		"'max(1%, 2%, 3%)' as a used value should serialize as '3px'.",
-		"'max(3%, 2%, 1%)' as a computed value should serialize as 'max(3%, 2%, 1%)'.",
 		"'max(3%, 2%, 1%)' as a used value should serialize as '3px'.",
-		"'min(-0%, 0%)' as a computed value should serialize as 'min(0%, 0%)'.",
 		"'min(-0%, 0%)' as a used value should serialize as '0px'.",
-		"'min(-1%, 1%)' as a computed value should serialize as 'min(-1%, 1%)'.",
 		"'min(-1%, 1%)' as a used value should serialize as '-1px'.",
 		"'min(1%)' as a used value should serialize as '1px'.",
-		"'min(1%, 2%, 3%) 0px' as a computed value should serialize as 'min(1%, 2%, 3%) 0px'.",
-		"'min(1%, 2%, 3%)' as a computed value should serialize as 'min(1%, 2%, 3%)'.",
 		"'min(1%, 2%, 3%)' as a used value should serialize as '1px'.",
-		"'min(3%, 2%, 1%)' as a computed value should serialize as 'min(3%, 2%, 1%)'.",
 		"'min(3%, 2%, 1%)' as a used value should serialize as '1px'."
 	],
 	"css/css-values/progress-computed.html": [
 		"calc(50% - 0px * clamp(0, progress(0cqw, 0px, 0px), 1)) should be used-value-equivalent to 50px",
-		"calc(progress(50%, 0px, 100px) * 10px) should be used-value-equivalent to 5px",
-		"calc(progress(abs(5%), hypot(3%, 4%), 10%)) should be used-value-equivalent to 0",
-		"calc(progress(no-clamp abs(5%), hypot(3%, 4%), 10%)) should be used-value-equivalent to 0"
+		"calc(progress(50%, 0px, 100px) * 10px) should be used-value-equivalent to 5px"
 	],
 	"css/css-values/progress-serialize.html": [
 		"'calc(1px * progress(abs(10%), (10% - 10%), 100% / 10))' as a computed value should serialize as '1px'.",
-		"'calc(1px * progress(no-clamp abs(10%), (10% - 10%), 100% / 10))' as a computed value should serialize as '1px'.",
-		"'progress(1%, (10% - 10%), 100%)' as a computed value should serialize as '0.01'.",
-		"'progress(1%, (10% - 10%), 100%)' as a specified value should serialize as 'calc(0.01)'.",
-		"'progress(no-clamp 1%, (10% - 10%), 100%)' as a computed value should serialize as '0.01'.",
-		"'progress(no-clamp 1%, (10% - 10%), 100%)' as a specified value should serialize as 'calc(0.01)'.",
-		"'scale(progress(1%, (10% - 10%), 100%))' as a computed value should serialize as 'matrix(0.01, 0, 0, 0.01, 0, 0)'.",
-		"'scale(progress(1%, (10% - 10%), 100%))' as a specified value should serialize as 'scale(calc(0.01))'.",
-		"'scale(progress(no-clamp 1%, (10% - 10%), 100%))' as a computed value should serialize as 'matrix(0.01, 0, 0, 0.01, 0, 0)'.",
-		"'scale(progress(no-clamp 1%, (10% - 10%), 100%))' as a specified value should serialize as 'scale(calc(0.01))'."
+		"'calc(1px * progress(no-clamp abs(10%), (10% - 10%), 100% / 10))' as a computed value should serialize as '1px'."
 	],
 	"css/css-values/random-computed.tentative.html": [
 		"Custom property with random() inside transform() should have 'fixed'",
@@ -6498,15 +6443,6 @@
 		"Property color value 'rgb(random(30, 10) random(60, 10) random(90, 10))'",
 		"Property font-palette value 'palette-mix(in lch, --blue random(90%, 10%), --yellow 10%)'",
 		"Property math-depth value 'add(random(30, 10))'",
-		"Property scale value 'random(--foo property-index-scoped, 0, 1)' differs across documents",
-		"Property scale value 'random(--foo property-scoped, 0, 1)' differs across documents",
-		"Property scale value 'random(--foo ua-scale, 0, 1)' differs across documents",
-		"Property scale value 'random(--foo ua-scale-1, 0, 1)' differs across documents",
-		"Property scale value 'random(--foo, 0, 1)' differs across documents",
-		"Property scale value 'random(property-index-scoped, 0, 1)' differs across documents",
-		"Property scale value 'random(property-scoped, 0, 1)' differs across documents",
-		"Property scale value 'random(ua-scale, 0, 1)' differs across documents",
-		"Property scale value 'random(ua-scale-1, 0, 1)' differs across documents",
 		"Property translate value 'random(fixed random(-2, -1), 10%, 100%)'",
 		"Property view-transition-name value 'ident(\"myident\" random(30, 10))'",
 		"Property width value 'random(fixed random(1, 2), 10px, 100px)'",
@@ -6690,10 +6626,6 @@
 	],
 	"css/css-values/tree-counting/calc-sibling-function-in-shadow-dom.html": [
 		"Host children have sibling-index() and sibling-count() based on the DOM tree order"
-	],
-	"css/css-values/tree-counting/calc-sibling-function-parsing.html": [
-		"e.style['rotate'] = \"calc(sibling-count() * 1rad * pi)\" should set the property value",
-		"e.style['rotate'] = \"calc(sibling-index() * 2rad * pi)\" should set the property value"
 	],
 	"css/css-values/tree-counting/calc-sibling-function.html": [
 		"sibling-index() and sibling-count() on nested pseudo-element"

@@ -59,6 +59,8 @@ var ty: i32 = TY_NONE;
 // The base type percentages resolve against where the function is used (B_LENGTH for <length-percentage>), -1 when
 // they are allowed but resolve against nothing (or a number), -2 when they aren't allowed.
 var basis: i32 = -1;
+// Whether the parse is inside progress()'s arguments.
+var ratio: boolean = false;
 // Whether calc-size()'s `size` keyword is a value here.
 var sizeOk: boolean = false;
 // Whether the function is used where an <integer> is expected.
@@ -192,6 +194,7 @@ export function parseMath(i: i32, end: i32, pct: i32): i32 {
   let save = saveState();
   basis = basisOfT(pct);
   sizeOk = false;
+  ratio = false;
   var r = fn(i, end);
   if (r >= 0) r = finish(r, ty);
   restoreState(save);
@@ -339,6 +342,8 @@ function fn(i: i32, end: i32): i32 {
   var count = 0;
   var numbers = true;
   var typed = false;
+  let outerRatio = ratio;
+  if (op == M_PROGRESS) ratio = true;
   while (true) {
     ws();
     var arg = -1;
@@ -362,6 +367,7 @@ function fn(i: i32, end: i32): i32 {
     if (tokKind(pos) != K_COMMA) return -1;
     pos = pos + 1;
   }
+  ratio = outerRatio;
   // Arity.
   if (op == M_CLAMP || op == M_PROGRESS) {
     if (count != 3) return -1;
@@ -385,10 +391,11 @@ function fn(i: i32, end: i32): i32 {
   // progress()'s arguments must be one of CSS's types, not a product such as <length>².
   if (op == M_PROGRESS && tyCode(t) == T_OTHER) return -1;
   var result = t;
-  if (op == M_PROGRESS) {
-    // progress() is a plain <number>: percentages in its arguments are a ratio, so nothing resolves against it.
+  if (op == M_PROGRESS && tyCode(t) == T_PERCENT) {
+    // Percentages alone are a ratio: nothing resolves against the number progress() returns. Mixed with a length they
+    // would resolve against it, which keeps the hint and so the type that only a length-percentage context accepts.
     result = TY_NONE;
-  } else if (op == M_SIGN || numeric) {
+  } else if (op == M_SIGN || op == M_PROGRESS || numeric) {
     result = tyNumberOf(t);
   } else if (op == M_SIN || op == M_COS || op == M_TAN) {
     let c = tyCode(t) & 7;
@@ -765,8 +772,8 @@ function value(): i32 {
   let i = pos;
   if (k == K_NUMBER || k == K_PERCENTAGE || k == K_DIMENSION) {
     if (k == K_PERCENTAGE) {
-      // Where percentages aren't allowed they still type-check as percentages, so calc(10% / 10%) is a number and
-      // the caller's grammar rejects the ones that stay a percentage (CSS Values 4 §10.1).
+      // progress() takes its arguments as ratios, so percentages are fine in them wherever it is used.
+      if (basis == -2 && !ratio) return -1;
       if (basis < 0) {
         ty = tyPercent(-1);
       } else {

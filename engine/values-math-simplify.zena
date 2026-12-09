@@ -29,6 +29,7 @@
 import { getU8, getF64, setI32, divU } from './mem.zena';
 import { ENV, ENV_WIDTH, ENV_HEIGHT } from './layout.zena';
 import { atomAddr, atomLen } from './atoms.zena';
+import { seedWord } from './source-names.zena';
 import { UNITS } from './values-data.zena';
 import {
   V_NUM, V_MATH, V_KEYWORD, U_NONE, U_PERCENT, U_OTHER, U_PX, U_DEG, U_S, T_LENGTH, T_ANGLE, T_TIME, T_FREQ, T_RES,
@@ -1192,7 +1193,11 @@ function calcMix(off: i32, flags: i32): i32 {
       omitted = omitted + 1;
       wv[i] = -1.0;
     } else if (isOp(w, M_CALC)) {
+      // A weight is a percentage whatever the property does with percentages.
+      let outerPct = cPct;
+      cPct = 0;
       let inner = simplify(valWord(w, 2));
+      cPct = outerPct;
       wrec[i] = one(M_CALC, valFlags(w), inner);
       if (cSpecified || !isNum(inner) || valSub(inner) != U_PERCENT || isNaN(num(inner))) {
         known = false;
@@ -1335,6 +1340,11 @@ function baseOf(key: i32): f64 {
   }
   mixByte(0);
   if ((flags & RK_ELEMENT) != 0) mixInt(cNode);
+  // The random cache name includes the document (CSS Values 5 §9.4): the host's per-document seed stands for it.
+  mixInt(seedWord(0));
+  mixInt(seedWord(1));
+  mixInt(seedWord(2));
+  mixInt(seedWord(3));
   // MurmurHash3's finalizer.
   var h = hash;
   h = (h ^ (h >>> 16)) * -2048144789;
