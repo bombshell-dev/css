@@ -12,6 +12,7 @@ import {
 import type { Decl } from './compile.ts';
 import type { CSSRule } from './rules.ts';
 import { indexed } from './indexed.ts';
+import { differentMapping } from './logical.ts';
 import { declValue, longhandsOf, serializeBlock, shorthandValue } from './shorthands.ts';
 
 /** Where a declaration block's declarations come from and what a change notifies. */
@@ -140,6 +141,14 @@ export class CSSStyleDeclaration {
 		for (const d of list) {
 			const i = s.decls.findIndex((o) => o.name === d.name);
 			if (i < 0) {
+				s.decls.push(d);
+				updated = true;
+				continue;
+			}
+			// CSSOM's set a CSS declaration: a declaration followed by one of the same logical property group with a
+			// different mapping logic moves to the end, so it still wins the cascade.
+			if (s.decls.some((x, j) => j > i && differentMapping(x.name, d.name))) {
+				s.decls.splice(i, 1);
 				s.decls.push(d);
 				updated = true;
 				continue;
