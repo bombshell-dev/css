@@ -13,7 +13,9 @@
 //   medium 3px, thick 5px; border and column-rule widths are 0 when the matching style is none or hidden, outline
 //   widths are not, CSS UI 4), letter-spacing and word-spacing
 //   (normal is 0px, CSS Text 3), font-style (`oblique <angle>` in deg within [-90deg, 90deg]; `oblique 0deg` is
-//   normal), display (CSS Display 3's short forms).
+//   normal), display (CSS Display 3's short forms), writing-mode (SVG 1.1's values as Writing Modes 4 §3.1.1 computes
+//   them), text-orientation (sideways-right is sideways) and text-combine-upright (`digits` is `digits 2`; a math
+//   function in it rounds to an integer clamped to [2, 4], CSS Values 4 §10.9).
 //
 // Colors are left as they are: their computed values are another worker's.
 //
@@ -46,6 +48,9 @@ let C_SPACING: i32 = 5;
 let C_OPACITY: i32 = 6;
 let C_FONT_STYLE: i32 = 7;
 let C_DISPLAY: i32 = 8;
+let C_WRITING_MODE: i32 = 9;
+let C_TEXT_ORIENTATION: i32 = 10;
+let C_COMBINE: i32 = 11;
 
 var cls: FixedArray<i32> = new FixedArray<i32>(0, 0);
 // For a width property of C_BORDER_WIDTH, its style property.
@@ -122,6 +127,9 @@ export function computeInit(): void {
   P_FONT_WEIGHT = setCls('font-weight', C_FONT_WEIGHT);
   setCls('font-style', C_FONT_STYLE);
   setCls('display', C_DISPLAY);
+  setCls('writing-mode', C_WRITING_MODE);
+  setCls('text-orientation', C_TEXT_ORIENTATION);
+  setCls('text-combine-upright', C_COMBINE);
   setCls('letter-spacing', C_SPACING);
   setCls('word-spacing', C_SPACING);
   setCls('opacity', C_OPACITY);
@@ -546,7 +554,47 @@ export function computedValue(p: i32, v: i32): i32 {
   if (c == C_OPACITY) return opacity(v);
   if (c == C_FONT_STYLE) return fontStyle(p, v);
   if (c == C_DISPLAY) return display(v);
+  if (c == C_WRITING_MODE) return writingMode(v);
+  if (c == C_TEXT_ORIENTATION && kwIs(v, 'sideways-right')) return keyword('sideways');
+  if (c == C_COMBINE) return combine(v);
   return walk(p, v);
+}
+
+// ---- Writing modes (CSS Writing Modes 4) ----
+
+function writingMode(v: i32): i32 {
+  if (kwIs(v, 'lr') || kwIs(v, 'lr-tb') || kwIs(v, 'rl') || kwIs(v, 'rl-tb')) return keyword('horizontal-tb');
+  if (kwIs(v, 'tb') || kwIs(v, 'tb-rl')) return keyword('vertical-rl');
+  return v;
+}
+
+// text-combine-upright: the keyword, plus the integer for digits (2 when omitted).
+function combine(v: i32): i32 {
+  var n = -1;
+  if (kwIs(v, 'digits')) {
+    n = mkNum(U_NONE, 0, 2.0);
+  } else if (valKind(v) == V_LIST && valWord(v, 1) == 2 && kwIs(valWord(v, 2), 'digits')) {
+    n = valWord(v, 3);
+    if (valKind(n) == V_MATH) n = computeMath(n);
+    if (valKind(n) != V_NUM) return v;
+    var x = ffloor(valF64(n, 8) + 0.5);
+    if (x < 2.0) x = 2.0;
+    if (x > 4.0) x = 4.0;
+    if (x == valF64(n, 8) && valKind(valWord(v, 3)) == V_NUM) return v;
+    n = mkNum(U_NONE, 0, x);
+  } else {
+    return v;
+  }
+  let d = valNew(16);
+  let a = valAddr(d);
+  setI32(a, valWord(v, 0));
+  if (valKind(v) != V_LIST) setI32(a, header(V_LIST, 0, 0));
+  setI32(a + 4, 2);
+  var first = v;
+  if (valKind(v) == V_LIST) first = valWord(v, 2);
+  setI32(a + 8, first);
+  setI32(a + 12, n);
+  return d;
 }
 
 // ---- display (CSS Display 3) ----
