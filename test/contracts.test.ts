@@ -16,11 +16,14 @@ describe('probe engine', () => {
 		expect(w[(count - 1) * 6]! & 0xff).toBe(0);
 	});
 
-	it('parses to the sheet node in the stub parser', () => {
+	it('parses into R_RULE nodes', () => {
 		const x = probe();
 		const len = input(x, 'a{}');
-		expect(x.probeParse(len)).toBe(1);
-		expect(Array.from(words(x, R_RULE))).toEqual([0, -1, -1, -1, -1, 0, 3, -1]);
+		expect(x.probeParse(len)).toBe(2);
+		// The sheet, then a qualified rule with prelude [0, 1) and block token 1.
+		expect(Array.from(words(x, R_RULE))).toEqual([
+			0, -1, 1, -1, -1, 0, 3, -1, 1, 0, -1, -1, -1, 0, 1, 1,
+		]);
 	});
 });
 

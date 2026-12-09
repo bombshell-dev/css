@@ -112,11 +112,11 @@ Each node is 32 bytes (`NODE_*`):
 - Node 0 is `NK_SHEET`, and its range covers every token.
 - Nodes are written in document order, each parent before its children, so a pre-order walk is a scan.
 - Declarations set `NF_IMPORTANT` when they ended in `!important`.
-- `NK_NESTED_DECLS` wraps declarations that come after a nested rule in the same block (CSS Nesting's nested
-  declarations rule).
-- An at-rule's block is parsed as rules or declarations depending on the at-rule: style blocks like `@media` and
-  `@supports` hold rules and declarations, while `@font-face` and `@page` hold declarations. Unknown at-rules keep
-  their block as a range with no children.
+- `NK_NESTED_DECLS` wraps declarations that come after a rule in the same block (CSS Nesting's nested declarations
+  rule). Its name, range and block are -1.
+- Every block, an at-rule's included, is parsed the same way, as the spec's "consume a block's contents": rules and
+  declarations, whatever the at-rule. Which children an at-rule may hold (`@font-face` only declarations, an unknown
+  at-rule none) is its grammar's question, for the integration step.
 - The parser doesn't validate preludes or values. A qualified rule whose prelude later fails selector compilation
   is dropped by the integration step (wave 2, slice F), not here.
 
