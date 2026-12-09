@@ -511,6 +511,18 @@ export function fontWeightOf(v: i32, pfw: f64): f64 {
 
 // ---- Everything else ----
 
+// A border width as CSS Backgrounds 3 computes it: a length in px snapped to whole device pixels (one device pixel
+// per CSS pixel), widths under one pixel becoming one.
+function snapWidth(r: i32): i32 {
+  if (r < 0 || valKind(r) != V_NUM || valSub(r) != U_PX) return r;
+  let x = valF64(r, 8);
+  if (!(x > 0.0)) return r;
+  var y = ffloor(x);
+  if (y < 1.0) y = 1.0;
+  if (y == x) return r;
+  return mkNum(valSub(r), valWord(r, 1), y);
+}
+
 function widthKeyword(v: i32): i32 {
   if (kwIs(v, 'thin')) return mkNum(U_PX, 0, 1.0);
   if (kwIs(v, 'medium')) return mkNum(U_PX, 0, 3.0);
@@ -574,7 +586,7 @@ export function computedValue(p: i32, v: i32): i32 {
   if (c == C_BORDER_WIDTH) {
     let w = widthKeyword(v);
     if (w >= 0) return w;
-    return walk(p, v);
+    return snapWidth(walk(p, v));
   }
   if (c == C_SPACING && kwIs(v, 'normal')) return mkNum(U_PX, 0, 0.0);
   if (c == C_OPACITY) return opacity(v);
