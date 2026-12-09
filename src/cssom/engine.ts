@@ -36,6 +36,8 @@ export interface EngineExports extends StoreExports {
 	probeNamespaceClear(): number;
 	probeNamespace(len: number): number;
 	probePropertyCheck(synLen: number, iniLen: number): number;
+	// F: an @function prelude: 1 when valid, its name, return type and parameters as atoms in R_MOUT.
+	probeFunctionPrelude(len: number): number;
 
 	// G: matching against the store. `scope` is the node `:scope` stands for, -1 for `:root`.
 	probeMatches(list: number, node: number, scope: number): number;

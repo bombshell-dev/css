@@ -38,7 +38,7 @@ import {
   K_BAD_URL, K_SEMICOLON, K_DELIM, K_LPAREN, K_LBRACKET, K_LBRACE, K_RPAREN, K_RBRACKET, K_RBRACE,
 } from './tokenizer.zena';
 import { tokStart } from './tokens.zena';
-import { compileValue, propertyId } from './values.zena';
+import { compileValue, propertyId, substitutionAt } from './values.zena';
 import {
   V_NUM, V_KEYWORD, V_STRING, V_URL, V_MATH, V_LIST, V_FUNC, U_PX, U_NONE, T_NUMBER, T_LENGTH, T_PERCENT, T_PCT,
   T_ANGLE, T_TIME, T_RES, NUMF_INT, valMark, valReset, valKind, valSub, valFlags, valWord, valF64, putNum, putWord,
@@ -47,7 +47,7 @@ import {
 import { numToken, parseMath, mathOp, typeOf, setMathDeclaration, setMathRandomBase, randomsIn, elementDependent } from './values-math.zena';
 import { parseColor } from './values-color.zena';
 import { generic } from './values-grammar.zena';
-import { RESERVED, SUBSTITUTIONS } from './values-data.zena';
+import { RESERVED } from './values-data.zena';
 import { ensureInput, pidOf } from './cascade-expand.zena';
 import { computeMath } from './cascade-compute-calc.zena';
 import { canon, setPercent } from './values-math-simplify.zena';
@@ -765,7 +765,7 @@ function declarationValue(first: i32, end: i32): boolean {
 function hasSubstitution(first: i32, end: i32): boolean {
   var i = first;
   while (i < end) {
-    if (tokKind(i) == K_FUNCTION && wordIndex(SUBSTITUTIONS, tokValAddr(i), tokValLen(i)) >= 0) return true;
+    if (tokKind(i) == K_FUNCTION && substitutionAt(i)) return true;
     i = i + 1;
   }
   return false;
@@ -848,14 +848,20 @@ export let CR_CYCLE: i32 = -2;
 // value as text to the end of R_CSCR, after truncating R_CSCR to cut (-1: no truncation; the bytes may lie past cut).
 // Returns 0, -1 when the value doesn't parse, or CR_CYCLE.
 export function computeRegistered(r: i32, reg: i32, off: i32, n: i32, cut: i32): i32 {
+  return computeWith(rFirst[r], rCount[r], rName[r], reg, off, n, cut);
+}
+
+// computeRegistered against the count components from first, with random() keyed on the property named by atom
+// name (CSS Values 5 §9.4.1).
+function computeWith(first: i32, count: i32, name: i32, reg: i32, off: i32, n: i32, cut: i32): i32 {
   let e = tokenize(reg, off, n);
   if (cut >= 0) {
     regClear(R_CSCR);
     regPush(R_CSCR, cut);
   }
   let mark = valMark();
-  setMathDeclaration(rName[r], 0);
-  if (!parseTokens(rFirst[r], rCount[r], 0, e)) {
+  setMathDeclaration(name, 0);
+  if (!parseTokens(first, count, 0, e)) {
     valReset(mark);
     return -1;
   }
@@ -898,6 +904,61 @@ export function computeRegistered(r: i32, reg: i32, off: i32, n: i32, cut: i32):
   }
   valReset(mark);
   return 0;
+}
+
+// ---- Custom function types (CSS Functions and Mixins §2.1) ----
+
+// A parameter's or return type's syntax string as an atom (-1: the universal syntax) and a value, tokens [f, e) of
+// the token buffer (f -1: none), checked against it: returns 0 when the syntax isn't valid, else 1 | (its component
+// count << 2), plus 2 when the value parses against it. A CSS-wide keyword or an arbitrary substitution function
+// parses, as in a registered custom property's declaration. Registers nothing and leaves the tokens as they are.
+export function typeCheck(syntax: i32, f: i32, e: i32): i32 {
+  let saveComp = nComp;
+  let saveId = nId;
+  var first = nComp;
+  var count = 0;
+  if (syntax >= 0) {
+    first = compileSyntax(atomAddr(syntax), atomLen(syntax));
+    count = synCount;
+  }
+  var out = 0;
+  if (count >= 0) {
+    out = 1 | (count << 2);
+    if (f >= 0) {
+      var ok = count == 0 || wideTokens(f, e) || hasSubstitution(f, e);
+      if (!ok) {
+        let mark = valMark();
+        ok = parseTokens(first, count, f, e);
+        valReset(mark);
+      }
+      if (ok) out = out | 2;
+    }
+  }
+  nComp = saveComp;
+  nId = saveId;
+  return out;
+}
+
+// Computes the n bytes at offset off of reg against the syntax string atom syntax (not universal), as a registered
+// custom property's value, writing the computed value as text to the end of R_CSCR (after truncating it to cut, -1:
+// no truncation), with random() keyed on the name atom name. The unit guard doesn't apply: a custom function's typed
+// values compute in the calling property's context. Returns 0, or -1 when the value doesn't parse or the syntax isn't
+// valid.
+export function computeTyped(syntax: i32, name: i32, reg: i32, off: i32, n: i32, cut: i32): i32 {
+  let saveComp = nComp;
+  let saveId = nId;
+  let first = compileSyntax(atomAddr(syntax), atomLen(syntax));
+  let count = synCount;
+  var r = -1;
+  if (count > 0) {
+    let saveGuard = guard;
+    guard = 0;
+    r = computeWith(first, count, name, reg, off, n, cut);
+    guard = saveGuard;
+  }
+  nComp = saveComp;
+  nId = saveId;
+  return r;
 }
 
 // Writes registration r's initial value, computed for the element, to the end of R_CSCR. False when it has none.
