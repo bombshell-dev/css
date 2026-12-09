@@ -1,0 +1,4 @@
+// Slice D's static tables at T_VALUES (engine/layout.zena): property names, named colors and the like. STUB: no
+// tables yet. Replace this file with the output of a generator built on scripts/gen/table.mjs.
+
+export function loadValueTables(): void {}
