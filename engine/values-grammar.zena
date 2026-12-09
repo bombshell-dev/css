@@ -25,7 +25,7 @@ import {
   lower,
 } from './values-core.zena';
 import { mathOp, parseMath, typeOf, numToken } from './values-math.zena';
-import { parseColor } from './values-color.zena';
+import { parseColor, putLightDark } from './values-color.zena';
 import { PROPS, TYPES, IMAGES, RESERVED } from './values-data.zena';
 import { setI32 } from './mem.zena';
 
@@ -740,6 +740,7 @@ function typed(ty: i32, lo: i32, hi: i32, q: i32): i32 {
       if (s >= close || tokKind(s) != K_STRING || skipWS(s + 1, close) != close) return -1;
       return putText(V_URL, tokValAddr(s), tokValLen(s));
     }
+    if (ty == TY_IMAGE && tokIs(q, 'light-dark')) return lightDarkImage(q);
     if (ty == TY_URL || wordIndex(IMAGES, tokValAddr(q), tokValLen(q)) < 0) return -1;
     return generic(q, lim);
   }
@@ -758,6 +759,37 @@ function typed(ty: i32, lo: i32, hi: i32, q: i32): i32 {
   }
   if (ty == TY_FUNCTION && k != K_FUNCTION) return -1;
   return generic(q, lim);
+}
+
+// light-dark() of two images or `none` (CSS Color 5 §8), a V_LIGHT_DARK record (values-color.zena), or -1.
+function lightDarkImage(q: i32): i32 {
+  let saveLim = lim;
+  let close = closeOf(q, lim);
+  lim = close;
+  var light = -1;
+  var dark = -1;
+  var j = skipWS(q + 1, close);
+  var n = 0;
+  while (n < 2 && j < close) {
+    var r = -1;
+    if (tokKind(j) == K_IDENT && tokIs(j, 'none')) {
+      r = putWord(V_KEYWORD, 0, atomTokLower(j));
+    } else {
+      r = typed(TY_IMAGE, NO_MIN, NO_MAX, j);
+    }
+    if (r < 0) break;
+    if (n == 0) light = r;
+    if (n == 1) dark = r;
+    j = skipWS(compEnd(j, close), close);
+    n = n + 1;
+    if (n == 1) {
+      if (j >= close || tokKind(j) != K_COMMA) break;
+      j = skipWS(j + 1, close);
+    }
+  }
+  lim = saveLim;
+  if (dark < 0 || j != close) return -1;
+  return putLightDark(light, dark);
 }
 
 // The record for any component value at token q: what it looks like, without a grammar.

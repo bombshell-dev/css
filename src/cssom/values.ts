@@ -1,38 +1,26 @@
 /* oxlint-disable bombshell-dev/max-params -- decodeValue reads a record at (engine, offset, base) as test/values.ts does. */
 // Slice D's value records (engine/values.zena) read back as plain values, and serialized as CSSOM serializes
 // specified values. The record layout is documented in engine/values.zena, values-color.zena and values-math.zena.
+import type { ColorRecordValue } from './color.ts';
+import { decodeColorRecord, serializeColorRecord } from './color.ts';
 import type { Engine } from './engine.ts';
-import { R_VAL } from './engine.ts';
+import { R_CREC, R_VAL } from './engine.ts';
 import { serializeIdent, serializeNumber, serializeString, serializeUrl } from './serialize.ts';
+
+export type { ColorValue } from './color.ts';
+export { serializeColor } from './color.ts';
 
 // values-core.zena's UNITS, from index 2.
 const UNITS =
 	'px cm mm q in pt pc em rem ex rex cap rcap ch rch ic ric lh rlh vw vh vi vb vmin vmax svw svh svi svb svmin svmax lvw lvh lvi lvb lvmin lvmax dvw dvh dvi dvb dvmin dvmax cqw cqh cqi cqb cqmin cqmax deg grad rad turn s ms hz khz dpi dpcm dppx x fr'.split(
 		' ',
 	);
-const SPACES = [
-	'srgb',
-	'hsl',
-	'hwb',
-	'lab',
-	'lch',
-	'oklab',
-	'oklch',
-	'srgb-linear',
-	'display-p3',
-	'a98-rgb',
-	'prophoto-rgb',
-	'rec2020',
-	'xyz-d50',
-	'xyz-d65',
-];
 const OPS =
 	'calc sum negate product invert min max clamp round mod rem abs sign sin cos tan asin acos atan atan2 pow sqrt hypot log exp'.split(
 		' ',
 	);
 const WIDE = ['initial', 'inherit', 'unset', 'revert', 'revert-layer'];
 const CONSTS = ['', 'e', 'pi', 'infinity', '-infinity', 'NaN'];
-const HUES = ['shorter', 'longer', 'increasing', 'decreasing'];
 const ROUNDING = ['nearest', 'up', 'down', 'to-zero'];
 
 export type Value =
@@ -40,24 +28,11 @@ export type Value =
 	| { kind: 'keyword'; name: string; hash?: boolean }
 	| { kind: 'wide'; name: string }
 	| { kind: 'string' | 'url' | 'unparsed'; text: string }
-	| ColorValue
+	| ColorRecordValue
 	| { kind: 'list'; sep: ' ' | ','; items: Value[] }
 	| { kind: 'func'; name: string; form: number; args: Value[] }
 	| { kind: 'math'; op: string; type: number; strategy: number; args: (Value | null)[] }
-	| { kind: 'mix'; space: string; hue: string; items: { color: Value; pct: number | null }[] }
-	| { kind: 'light-dark'; light: Value; dark: Value }
 	| { kind: 'delim'; char: string };
-
-export interface ColorValue {
-	kind: 'color';
-	space: string;
-	channels: [number, number, number];
-	alpha: number;
-	/** Bit n set when channel n (3 is alpha) is `none`. */
-	none: number;
-	legacy: boolean;
-	name?: string;
-}
 
 /** A record the decoder doesn't know: the layout and this decoder disagree. */
 export class RecordError extends Error {
@@ -69,11 +44,12 @@ export class RecordError extends Error {
 
 /**
  * Decodes the value record at byte offset off in R_VAL, or in the bytes at `base` when given (a computed style
- * record's body).
+ * record's body in R_CREC, whose colors then carry their source for resolving).
  */
 export function decodeValue(engine: Engine, off: number, base?: number): Value {
 	const x = engine.x;
 	const at = base ?? x.region(R_VAL);
+	const body = base === undefined ? -1 : base - x.region(R_CREC);
 	const view = new DataView(x.memory.buffer);
 	const w = (o: number, i: number) => view.getInt32(at + o + i * 4, true);
 	const f = (o: number, b: number) => view.getFloat64(at + o + b, true);
@@ -103,18 +79,6 @@ export function decodeValue(engine: Engine, off: number, base?: number): Value {
 				return { kind: 'url', text: text(o) };
 			case 6:
 				return { kind: 'unparsed', text: text(o) };
-			case 7: {
-				const v: ColorValue = {
-					kind: 'color',
-					space: SPACES[sub]!,
-					channels: [f(o, 8), f(o, 16), f(o, 24)],
-					alpha: f(o, 32),
-					none: flags & 15,
-					legacy: (flags & 16) !== 0,
-				};
-				if (flags & 32) v.name = engine.atom(w(o, 1));
-				return v;
-			}
 			case 8:
 				return {
 					kind: 'list',
@@ -140,52 +104,17 @@ export function decodeValue(engine: Engine, off: number, base?: number): Value {
 						w(o, 2 + i) < 0 ? null : go(w(o, 2 + i)),
 					),
 				};
-			case 11:
-				return {
-					kind: 'mix',
-					space: SPACES[sub]!,
-					hue: HUES[flags]!,
-					items: Array.from({ length: w(o, 1) }, (_, i) => {
-						const pct = f(o, 8 + i * 16 + 8);
-						return { color: go(w(o, 2 + i * 4)), pct: Number.isNaN(pct) ? null : pct };
-					}),
-				};
-			case 12:
-				return { kind: 'light-dark', light: go(w(o, 1)), dark: go(w(o, 2)) };
 			case 13:
 				return { kind: 'delim', char: String.fromCharCode(w(o, 1)) };
+		}
+		const color = decodeColorRecord(engine, kind, o, w, f, go);
+		if (color) {
+			if (body >= 0) color.src = { reg: R_CREC, base: body, off: o };
+			return color;
 		}
 		throw new RecordError(kind, o);
 	};
 	return go(off);
-}
-
-// The epsilon keeps a channel computed as 127.49999999999999 from rounding down.
-const byte = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 255 + 1e-9);
-
-/** A color as CSS Color 4 serializes it (legacy sRGB forms as rgb()/rgba()). */
-export function serializeColor(v: ColorValue, keepName = true): string {
-	if (v.name && keepName) return v.name;
-	const [a, b, c] = v.channels;
-	const none = (i: number) => (v.none & (1 << i)) !== 0;
-	const channel = (x: number, i: number) => (none(i) ? 'none' : serializeNumber(x));
-	if (v.legacy && v.none === 0) {
-		const rgb = `${byte(a)}, ${byte(b)}, ${byte(c)}`;
-		return v.alpha >= 1 ? `rgb(${rgb})` : `rgba(${rgb}, ${serializeNumber(v.alpha)})`;
-	}
-	const alpha = none(3) ? ' / none' : v.alpha >= 1 ? '' : ` / ${serializeNumber(v.alpha)}`;
-	if (v.space === 'srgb' && v.legacy) {
-		// rgb() with `none`: modern syntax, channels as 0-255.
-		const ch = (x: number, i: number) => (none(i) ? 'none' : serializeNumber(x * 255));
-		return `rgb(${ch(a, 0)} ${ch(b, 1)} ${ch(c, 2)}${alpha})`;
-	}
-	if (v.space === 'hsl' || v.space === 'hwb') {
-		const pct = (x: number, i: number) => (none(i) ? 'none' : `${serializeNumber(x)}%`);
-		return `${v.space}(${channel(a, 0)} ${pct(b, 1)} ${pct(c, 2)}${alpha})`;
-	}
-	const chans = `${channel(a, 0)} ${channel(b, 1)} ${channel(c, 2)}`;
-	if (['lab', 'lch', 'oklab', 'oklch'].includes(v.space)) return `${v.space}(${chans}${alpha})`;
-	return `color(${v.space} ${chans}${alpha})`;
 }
 
 const MATH_SYMBOL: Record<string, string> = { sum: ' + ', product: ' * ' };
@@ -248,7 +177,11 @@ export function serializeValue(v: Value): string {
 		case 'unparsed':
 			return v.text.trim();
 		case 'color':
-			return serializeColor(v);
+		case 'color-fn':
+		case 'mix':
+		case 'light-dark':
+		case 'contrast':
+			return serializeColorRecord(v, serializeValue);
 		case 'list':
 			return v.items.map(serializeValue).join(v.sep === ',' ? ', ' : ' ');
 		case 'func': {
@@ -257,32 +190,6 @@ export function serializeValue(v: Value): string {
 		}
 		case 'math':
 			return mathText(v, true);
-		case 'mix': {
-			// Color 5: omitted percentages share what the given ones leave of 100%, and percentages that are all
-			// equal and sum to 100% are dropped. The default method, in oklab, is dropped.
-			const given = v.items.filter((i) => i.pct !== null);
-			const rest = Math.max(0, 100 - given.reduce((s, i) => s + i.pct!, 0));
-			const share = rest / (v.items.length - given.length);
-			let pcts = v.items.map((i) => i.pct ?? (given.length === 0 ? null : share));
-			const total = pcts.reduce((s: number, p) => s + (p ?? 0), 0);
-			if (
-				pcts.every((p) => p === null) ||
-				(pcts.every((p) => p === pcts[0]) && Math.abs(total - 100) < 1e-9)
-			) {
-				pcts = pcts.map(() => null);
-			}
-			const method =
-				v.space === 'oklab' && v.hue === 'shorter'
-					? ''
-					: `in ${v.space}${v.hue !== 'shorter' ? ` ${v.hue} hue` : ''}, `;
-			const items = v.items.map(
-				(i, k) =>
-					`${serializeValue(i.color)}${pcts[k] === null ? '' : ` ${serializeNumber(pcts[k]!)}%`}`,
-			);
-			return `color-mix(${method}${items.join(', ')})`;
-		}
-		case 'light-dark':
-			return `light-dark(${serializeValue(v.light)}, ${serializeValue(v.dark)})`;
 		case 'delim':
 			return v.char;
 	}

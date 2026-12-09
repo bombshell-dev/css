@@ -5,8 +5,10 @@ import { CSSStyleDeclaration } from './declaration.ts';
 import type { Decl } from './compile.ts';
 import type { Engine } from './engine.ts';
 import { R_CREC } from './engine.ts';
+import type { ResolvedColor } from './color.ts';
+import { isColorValue, resolveColor, resolvedColorText } from './color.ts';
 import { serializeNumber } from './serialize.ts';
-import type { ColorValue, Value } from './values.ts';
+import type { Value } from './values.ts';
 import { decodeValue, serializeColor, serializeValue } from './values.ts';
 
 /** What getComputedStyle needs from the document that owns the element. */
@@ -69,11 +71,42 @@ interface Context {
 	/** The element's font size in px, for em; the parent's when resolving font-size itself. */
 	em: number;
 	rem: number;
-	color: ColorValue | null;
+	color: ResolvedColor | null;
+	/** The used color scheme: 0 light, 1 dark. */
+	scheme: number;
+	/** A color value resolved and serialized (color.ts), null when it can't be resolved. */
+	colorText: (v: Value) => string | null;
+	/** Inside an image function, where named colors are keyword records. */
+	inImage?: boolean;
 }
 
+// Image functions whose arguments hold colors and images to resolve.
+const IMAGE_FUNCTIONS = /gradient$|^image$|^image-set$|cross-fade$/;
+
 function resolve(v: Value, c: Context): Value {
+	const inImage = c.inImage === true;
+	// Inside an image function a named color is a keyword record, resolved when it names a color.
+	if (isColorValue(v) || (inImage && v.kind === 'keyword')) {
+		const text = c.colorText(v);
+		if (text !== null) return { kind: 'unparsed', text };
+		// light-dark() of images (CSS Color 5 §8): the scheme's image, `none` as image(transparent).
+		if (v.kind === 'light-dark') {
+			const pick = c.scheme === 1 ? v.dark : v.light;
+			if (pick.kind === 'keyword' && pick.name === 'none') {
+				return { kind: 'unparsed', text: 'image(rgba(0, 0, 0, 0))' };
+			}
+			return resolve(pick, { ...c, inImage: true });
+		}
+		return v;
+	}
 	switch (v.kind) {
+		case 'func':
+			// light-dark() of images where the grammar is generic (image-set()) is a plain function record.
+			if (inImage && v.name === 'light-dark' && v.args.length === 2) {
+				return resolve({ kind: 'light-dark', light: v.args[0]!, dark: v.args[1]! }, c);
+			}
+			if (!IMAGE_FUNCTIONS.test(v.name)) return v;
+			return { ...v, args: v.args.map((a) => resolve(a, { ...c, inImage: true })) };
 		case 'num': {
 			const abs = ABSOLUTE[v.unit];
 			if (abs !== undefined && v.unit !== 'px') return { ...v, value: v.value * abs, unit: 'px' };
@@ -81,11 +114,6 @@ function resolve(v: Value, c: Context): Value {
 			if (v.unit === 'rem') return { ...v, value: v.value * c.rem, unit: 'px' };
 			return v;
 		}
-		case 'color':
-			return v;
-		case 'keyword':
-			if (v.name === 'currentcolor' && c.color) return c.color;
-			return v;
 		case 'list':
 			return { ...v, items: v.items.map((i) => resolve(i, c)) };
 	}
@@ -105,7 +133,8 @@ class Computed {
 	readonly #host: ComputeHost;
 	readonly #props: Props;
 	readonly #fontSize = new Map<number, number>();
-	readonly #color = new Map<number, ColorValue | null>();
+	readonly #color = new Map<number, ResolvedColor | null>();
+	readonly #scheme = new Map<number, number>();
 	readonly #texts = new Map<number, string[]>();
 
 	constructor(host: ComputeHost) {
@@ -151,16 +180,53 @@ class Computed {
 		return px;
 	}
 
-	/** node's computed color, for currentcolor. */
-	#colorOf(node: number): ColorValue | null {
+	/** node's computed color, for currentcolor: its `color` resolved against the parent's. */
+	#colorOf(node: number): ResolvedColor | null {
 		const memo = this.#color.get(node);
 		if (memo !== undefined) return memo;
 		const p = this.#engine.propId('color');
 		const parent = this.#host.parent(node);
+		const parentColor = parent < 0 ? null : this.#colorOf(parent);
 		const v = this.#own(node, p) ?? (parent < 0 ? (this.#props.initial[p] ?? null) : null);
-		const color = v === null ? this.#colorOf(parent) : v.kind === 'color' ? v : null;
+		const color =
+			v === null
+				? parentColor
+				: resolveColor(
+						this.#engine,
+						v,
+						{
+							current: parentColor,
+							scheme: this.#schemeOf(node),
+							em: this.#fontSizeOf(node),
+							rem: this.#fontSizeOf(this.#root(node)),
+						},
+						serializeValue,
+					);
 		this.#color.set(node, color);
 		return color;
+	}
+
+	/**
+	 * node's used color scheme (CSS Color Adjust 1): dark when its `color-scheme` lists dark and either not light or
+	 * the environment prefers dark.
+	 */
+	#schemeOf(node: number): number {
+		const memo = this.#scheme.get(node);
+		if (memo !== undefined) return memo;
+		const parent = this.#host.parent(node);
+		const v = this.#own(node, this.#engine.propId('color-scheme'));
+		let scheme = 0;
+		if (v === null) {
+			scheme = parent < 0 ? 0 : this.#schemeOf(parent);
+		} else {
+			const items = v.kind === 'list' ? v.items : [v];
+			const names = items.map((i) => (i.kind === 'keyword' ? i.name : ''));
+			const x = this.#engine.x;
+			const prefersDark = new DataView(x.memory.buffer).getInt32(x.env() + 24, true) === 1;
+			if (names.includes('dark') && (!names.includes('light') || prefersDark)) scheme = 1;
+		}
+		this.#scheme.set(node, scheme);
+		return scheme;
 	}
 
 	#root(node: number): number {
@@ -177,15 +243,28 @@ class Computed {
 		const parent = this.#host.parent(node);
 		const parentTexts = parent < 0 ? null : this.#textsOf(parent);
 		const em = this.#fontSizeOf(node);
+		const rem = this.#fontSizeOf(this.#root(node));
+		const color = this.#colorOf(node);
+		const scheme = this.#schemeOf(node);
 		const ctx: Context = {
 			em,
-			rem: this.#fontSizeOf(this.#root(node)),
-			color: this.#colorOf(node),
+			rem,
+			color,
+			scheme,
+			colorText: (v) => {
+				const r = resolveColor(
+					this.#engine,
+					v,
+					{ current: color, scheme, em, rem },
+					serializeValue,
+				);
+				return r ? resolvedColorText(r) : null;
+			},
 		};
 		const out = names.map((name, p) => {
 			if (p === 0 || !initial[p]) return '';
 			if (name === 'font-size') return `${serializeNumber(em)}px`;
-			if (name === 'color') return ctx.color ? serializeColor(ctx.color, false) : '';
+			if (name === 'color') return ctx.color ? resolvedColorText(ctx.color) : '';
 			const v = this.#own(node, p);
 			if (v === null && inherited[p] && parentTexts) return parentTexts[p]!;
 			return computedText(resolve(v ?? initial[p]!, ctx));
