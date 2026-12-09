@@ -390,6 +390,36 @@ describe('@custom-media', () => {
 	});
 });
 
+describe('attribute namespaces', () => {
+	it('matches attributes in a declared namespace, none or any', () => {
+		const e = new CascadeEngine();
+		e.env({});
+		e.sheet(
+			'author',
+			`@namespace x url(http://www.w3.org/1999/xlink);
+			@namespace e "";
+			@namespace o url(http://example.org/other);
+			[x|href="#x"] { color: green }
+			[e|id] { width: 1px }
+			[x|id] { height: 1px }
+			[o|href] { margin-top: 1px }
+			[*|href] { margin-left: 1px }`,
+		);
+		const a = el('svg:a', [
+			{ ns: 'none', name: 'id', value: 'a' },
+			{ ns: 'xlink', name: 'href', value: '#x' },
+		]);
+		const { id } = e.load(doc(el('body', {}, a)));
+		e.full();
+		const text = (prop: string) => e.text(e.record(id.get(a)!), prop);
+		expect(text('color')).toBe('green');
+		expect(text('width')).toBe('1px');
+		expect(text('height')).toBe(null);
+		expect(text('margin-top')).toBe(null);
+		expect(text('margin-left')).toBe('1px');
+	});
+});
+
 describe('inlined @import', () => {
 	it('puts an imported sheet where its @import stands, in its layer, after earlier @layer statements', () => {
 		const { p, text } = setup(`

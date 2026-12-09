@@ -166,7 +166,7 @@ Lower priority, because they are not properties or values:
 
 - At-rules skipped today: `@starting-style`, `@font-face`, `@keyframes`, `@page`.
 - Selectors the matcher doesn't support: media pseudo-classes (`:playing`, `:muted`, ...), `:autofill`, `:visited`
-  (never matches, by design), `:picture-in-picture`, `:state()`, `::cue`, attributes in other namespaces, XML
+  (never matches, by design), `:picture-in-picture`, `:state()`, `::cue`, XML
   documents. Pseudo-elements match through `::slotted()` and `::part()` and compute on demand, but nothing renders
   them, and `::first-line` / `::first-letter` don't inherit into their text. `:dir(auto)` approximates the bidi
   algorithm with a strong-character scan. Slots assign by name only (no manual assignment).

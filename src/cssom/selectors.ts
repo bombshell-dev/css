@@ -120,7 +120,21 @@ function serializeList(
 			case SK_ID:
 				return `#${serializeIdent(text(a))}`;
 			case SK_ATTR: {
-				let out = `[${ns === '|' ? '' : ns}${serializeIdent(text(c))}`;
+				// A namespaced attribute's record holds its name as written and the namespace URI, which is written
+				// back through a prefix declared for it (no namespace needs none; the default namespace doesn't apply).
+				let prefix = ns === '|' ? '' : ns;
+				let exact = c;
+				if (flags & NS_NAMED) {
+					exact = w[c + 1]!;
+					const u = text(w[c + 2]!);
+					prefix = '';
+					for (const [p, v] of namespaces.prefixes) {
+						if (u === '' || v !== u) continue;
+						prefix = `${serializeIdent(p)}|`;
+						break;
+					}
+				}
+				let out = `[${prefix}${serializeIdent(text(exact))}`;
 				if (aux !== 0) out += `${AO[aux]}${serializeString(text(b))}`;
 				if (flags & AF_I) out += ' i';
 				else if (flags & AF_S) out += ' s';

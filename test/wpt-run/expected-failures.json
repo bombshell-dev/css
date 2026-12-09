@@ -132,9 +132,6 @@
 		"WPT harness completion",
 		"setup"
 	],
-	"css/css-cascade/all-prop-revert-layer.html": [
-		"animation-name"
-	],
 	"css/css-cascade/declaration-context.html": [
 		"@keyframes inside @scope vs. in the stylesheet accepts the same properties set",
 		"@keyframes inside @scope vs. in the stylesheet parses the same declarations",
@@ -7914,6 +7911,10 @@
 	"css/cssom/cssom-getPropertyValue-common-checks.html": [
 		"All properties (except 'all') can serialize their initial value (computed)"
 	],
+	"css/cssom/cssom-setProperty-shorthand.html": [
+		"shorthand background can be set with setProperty",
+		"shorthand background can be set with setProperty and priority !important"
+	],
 	"css/cssom/cssstyledeclaration-csstext.html": [
 		"Shorthands aren't serialized if there are other properties with different logical groups in between"
 	],
@@ -7944,16 +7945,11 @@
 		"Media queries are not deduplicated",
 		"Media queries are not sorted lexicographically"
 	],
-	"css/cssom/selectorSerialize.html": [
-		"escaped character in attribute prefix",
-		"escaped character in both attribute prefix and name"
-	],
 	"css/cssom/serialize-media-rule.html": [
 		"type - omission of all"
 	],
 	"css/cssom/serialize-values.html": [
 		"content: counter(par-num, decimal)",
-		"font-family: 'Lucida Grande'",
 		"outline-color: invert"
 	],
 	"css/cssom/style-attr-stray-braces.tentative.html": [
@@ -8068,14 +8064,6 @@
 		"WPT harness completion"
 	],
 	"css/selectors/attribute-selectors/attribute-case/semantics.html": [
-		"@namespace x 'A'; [x|foo='' i] <div {a}foo=\"\"> in standards mode",
-		"@namespace x 'A'; [x|foo='' s] <div {a}foo=\"\"> in standards mode",
-		"@namespace x 'a'; [x|foo='' i] <div {A}foo=\"\"> in standards mode",
-		"@namespace x 'a'; [x|foo='' s] <div {A}foo=\"\"> in standards mode",
-		"@namespace x 'http://www.w3.org/XML/1998/namespace'; [x|lang='A' i] <div {http://www.w3.org/XML/1998/namespace}lang=\"a\"> in standards mode",
-		"@namespace x 'http://www.w3.org/XML/1998/namespace'; [x|lang='A' s] <div {http://www.w3.org/XML/1998/namespace}lang=\"A\"> in standards mode",
-		"@namespace x 'http://www.w3.org/XML/1998/namespace'; [x|lang='A' s] <div {http://www.w3.org/XML/1998/namespace}lang=\"a\"> in standards mode",
-		"@namespace x 'http://www.w3.org/XML/1998/namespace'; [x|lang='A'] /* sanity check (match) */ <div {http://www.w3.org/XML/1998/namespace}lang=\"A\"> in standards mode",
 		"@namespace x 'http://www.w3.org/XML/1998/namespace'; [x|lang='A'] /* sanity check (no match) */ <div {http://www.w3.org/XML/1998/namespace}lang=\"a\"> in standards mode",
 		"WPT harness completion",
 		"[*|lang='A'] /* sanity check (no match) */ <div {http://www.w3.org/XML/1998/namespace}lang=\"a\"> in standards mode",

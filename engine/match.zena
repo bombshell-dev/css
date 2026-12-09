@@ -54,7 +54,7 @@ import {
   NK_DOCUMENT, NK_ELEMENT, NK_TEXT, NS_HTML, NS_SVG, NS_MATHML, NS_NULL, ST_HOVER, ST_ACTIVE, ST_FOCUS, ST_FOCUS_VISIBLE, ST_FOCUS_WITHIN,
   ST_TARGET, ST_MODAL, ST_POPOVER_OPEN, ST_FULLSCREEN, ST_PICKER_OPEN, ST_DEFINED, ST_USER_INTERACTED, QM_QUIRKS,
   parentOf, firstChild, prevSibling, nextSibling, kindOf, qOf, stateOf, nameAddr, nameLen, dataLen, nsUriOf,
-  attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen, quirksMode, hostOf, shadowRootOf,
+  attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen, quirksMode, hostOf, shadowRootOf, attrUri,
 } from './source.zena';
 import { nameFind, nameHasUpper, nameEnd, namesEpoch } from './source-names.zena';
 import { HA_CLASS, HA_ID, HA_CI, HA_SLOT } from './source-atoms.zena';
@@ -299,7 +299,12 @@ function attrMatches(s: i32, el: i32): boolean {
   let flags = (head >> 8) & 255;
   let op = (head >> 16) & 0xffff;
   let la = w(s + SS_A);
-  let xa = w(s + SS_C);
+  var xa = w(s + SS_C);
+  var uri = -1;
+  if ((flags & NS_NAMED) != 0) {
+    uri = w(xa + 2);
+    xa = w(xa + 1);
+  }
   let html = isHtml(el);
   var ci = false;
   if ((flags & AF_I) != 0) {
@@ -310,7 +315,7 @@ function attrMatches(s: i32, el: i32): boolean {
   let count = attrCount(el);
   var i = 0;
   while (i < count) {
-    if (((flags & NS_ANY) != 0 || (attrQ(el, i) >> 16) == 0) && attrNamed(el, i, la, xa, html)) {
+    if (attrInNamespace(el, i, flags, uri) && attrNamed(el, i, la, xa, html)) {
       if (op == AO_EXISTS) return true;
       let va = w(s + SS_B);
       if (valueMatches(op, attrValueAddr(el, i), attrValueLen(el, i), atomAddr(va), atomLen(va), ci)) return true;
@@ -318,6 +323,21 @@ function attrMatches(s: i32, el: i32): boolean {
     i = i + 1;
   }
   return false;
+}
+
+// Whether el's attribute i is in the namespace an attribute selector names: any (NS_ANY), the one whose URI is the
+// atom uri (NS_NAMED; empty for none), else none.
+function attrInNamespace(el: i32, i: i32, flags: i32, uri: i32): boolean {
+  if ((flags & NS_ANY) != 0) return true;
+  let ans = attrQ(el, i) >> 16;
+  if ((flags & NS_NAMED) == 0) return ans == 0;
+  let p = atomAddr(uri);
+  let n = atomLen(uri);
+  if (ans == 0) return n == 0;
+  if (ans == 1) return isExact(p, n, 'http://www.w3.org/1999/xlink');
+  if (ans == 2) return isExact(p, n, 'http://www.w3.org/XML/1998/namespace');
+  if (ans == 3) return isExact(p, n, 'http://www.w3.org/2000/xmlns/');
+  return hid(uri) == attrUri(el, i);
 }
 
 function classMatches(s: i32, el: i32): boolean {

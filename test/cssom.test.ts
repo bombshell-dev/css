@@ -281,6 +281,16 @@ describe('test DOM', () => {
 	});
 });
 
+describe('attribute namespaces', () => {
+	it('serializes a namespaced attribute through its prefix', () => {
+		const s = createSheet(
+			'@namespace x url(http://www.w3.org/1999/xlink); @namespace url(http://www.w3.org/1999/xlink); [x|HREF="a" i], [*|b], [|c] {}',
+			{ node: null, changed() {} },
+		);
+		expect((s.cssRules[2] as CSSStyleRule).selectorText).toBe('[x|HREF="a" i], [*|b], [c]');
+	});
+});
+
 describe('@import', () => {
 	it('inlines imported sheets into the cascade text, stopping at cycles and false supports()', () => {
 		const files: Record<string, string> = {
