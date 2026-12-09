@@ -134,7 +134,7 @@ describe('CSSStyleDeclaration', () => {
 			[
 				'background',
 				'url(a) center / cover, red border-area',
-				'url("a") center center / cover, red border-area',
+				'url("a") center center / cover, border-area red',
 			],
 			['font', 'bold 12px/1.5 serif', 'bold 12px / 1.5 serif'],
 			['flex', '1', '1 1 0%'],

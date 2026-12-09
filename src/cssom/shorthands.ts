@@ -6,7 +6,7 @@ import { parser, propertyName } from './compile.ts';
 import type { Decl } from './compile.ts';
 import { R_MOUT } from './engine.ts';
 import { serializeIdent } from './serialize.ts';
-import { serializeShorthand } from './shorthand-serialize.ts';
+import { sameLonghand, serializeShorthand } from './shorthand-serialize.ts';
 import type { Parts } from './shorthand-serialize.ts';
 import { decodeValue, serializeValue } from './values.ts';
 
@@ -195,7 +195,7 @@ function roundTrips(name: string, text: string, values: Map<string, string>): bo
 	return (
 		again !== null &&
 		again.length === values.size &&
-		again.every((d) => !d.pending && values.get(d.name) === d.value)
+		again.every((d) => !d.pending && sameLonghand(d.name, values.get(d.name) ?? '', d.value))
 	);
 }
 
@@ -211,15 +211,18 @@ export function serializeBlock(decls: readonly Decl[]): string {
 	// `all` comes first in preferred order (it sets the most longhands), so it is tried once, up front.
 	const all = byName.size >= t.all.length ? allValue(byName, t) : '';
 	const inAll = new Set(all ? t.all : []);
-	for (const d of decls) {
+	for (const [at, d] of decls.entries()) {
 		if (done.has(d.name)) continue;
 		if (inAll.has(d.name)) {
 			out.push(`all: ${all}${d.important ? ' !important' : ''};`);
 			for (const l of t.all) done.add(l);
 			continue;
 		}
+		// A shorthand pending substitution is written where the last longhand it still sets is, so that what was set
+		// on its own between them keeps its place.
+		if (d.pending && decls.some((x, i) => i > at && samePending(x, d))) continue;
 		if (!d.name.startsWith('--')) {
-			const found = blockShorthand(d, byName, done);
+			const found = blockShorthand(d, byName, done) ?? pendingShorthand(d, decls, done);
 			if (found) {
 				out.push(found);
 				continue;
@@ -229,6 +232,36 @@ export function serializeBlock(decls: readonly Decl[]): string {
 		done.add(d.name);
 	}
 	return out.join(' ');
+}
+
+/**
+ * A longhand pending substitution whose shorthand's other longhands were since set on their own: the shorthand,
+ * written where the longhand is, when each longhand it no longer sets comes later in the block and so still wins.
+ */
+function pendingShorthand(d: Decl, decls: readonly Decl[], done: Set<string>): string | null {
+	if (!d.pending) return null;
+	const at = decls.indexOf(d);
+	const lhs = longhandsOf(d.pending) ?? [];
+	for (const l of lhs) {
+		const i = decls.findIndex((x) => x.name === l);
+		const x = decls[i];
+		if (!x || done.has(l)) return null;
+		if (!samePending(x, d) && (i < at || (d.important && !x.important))) return null;
+	}
+	for (const l of lhs)
+		if (
+			samePending(
+				decls.find((y) => y.name === l)!,
+				d,
+			)
+		)
+			done.add(l);
+	return `${d.pending}: ${d.value}${d.important ? ' !important' : ''};`;
+}
+
+/** Whether x was set by the same shorthand pending substitution as d. */
+function samePending(x: Decl, d: Decl): boolean {
+	return x.pending === d.pending && x.value === d.value && x.important === d.important;
 }
 
 function allValue(byName: Map<string, Decl>, t: Table): string {

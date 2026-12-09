@@ -242,6 +242,28 @@ def(
 	(p, lhs) => radius2(p, lhs),
 );
 
+/** A 1-4 sides value (with fill) or a repeat pair, with the sides that repeat others left out. */
+function shortSides(text: string): string {
+	const parts = splitTop(text, ' ');
+	const sides = parts.filter((x) => x !== 'fill');
+	const fill = sides.length < parts.length ? ' fill' : '';
+	if (sides.length === 4) return box(sides[0]!, sides[1]!, sides[2]!, sides[3]!) + fill;
+	if (sides.length === 3) return box(sides[0]!, sides[1]!, sides[2]!, sides[1]!) + fill;
+	if (sides.length === 2) return pair(sides[0]!, sides[1]!) + fill;
+	return text;
+}
+
+const SIDED = new Set(
+	['border-image', 'mask-border'].flatMap((s) =>
+		['slice', 'width', 'outset', 'repeat'].map((x) => `${s}-${x}`),
+	),
+);
+
+/** Whether a and b are the same value of longhand: as written, or with the sides that repeat others left out. */
+export function sameLonghand(longhand: string, a: string, b: string): boolean {
+	return a === b || (SIDED.has(longhand) && shortSides(a) === shortSides(b));
+}
+
 /** border-image and mask-border: a source, slice / width / outset, a repeat (and a mode). */
 const imageBorder: Serializer = (p, lhs) => {
 	const [source, slice, width, outset, ...rest] = lhs as [
@@ -252,11 +274,14 @@ const imageBorder: Serializer = (p, lhs) => {
 		...string[],
 	];
 	const out: string[] = [];
+	const v = (l: string) => shortSides(p.v(l));
 	if (!p.initial(source)) out.push(p.v(source));
-	if (!p.initial(outset)) out.push(`${p.v(slice)} / ${p.v(width)} / ${p.v(outset)}`);
-	else if (!p.initial(width)) out.push(`${p.v(slice)} / ${p.v(width)}`);
-	else if (!p.initial(slice)) out.push(p.v(slice));
-	for (const l of rest) if (!p.initial(l)) out.push(p.v(l));
+	if (!p.initial(outset)) {
+		const w = p.initial(width) ? '' : ` ${v(width)}`;
+		out.push(`${v(slice)} /${w} / ${v(outset)}`);
+	} else if (!p.initial(width)) out.push(`${v(slice)} / ${v(width)}`);
+	else if (!p.initial(slice)) out.push(v(slice));
+	for (const l of rest) if (!p.initial(l)) out.push(v(l));
 	return [
 		out.length > 0 ? out.join(' ') : p.v(source),
 		`${p.v(source)} ${p.v(slice)} / ${p.v(width)} / ${p.v(outset)} ${rest.map((l) => p.v(l)).join(' ')}`.trim(),
@@ -371,7 +396,6 @@ def('background', (p) => {
 		const at = (l: string) => m.get(l)![i]!;
 		const keep = (l: string) => !initialItem(p, l, at(l));
 		const parts: string[] = [];
-		if (i === n - 1 && !p.initial('background-color')) parts.push(p.v('background-color'));
 		if (keep('background-image')) parts.push(at('background-image'));
 		const sized = keep('background-size');
 		if (sized || keep('background-position-x') || keep('background-position-y')) {
@@ -388,6 +412,9 @@ def('background', (p) => {
 				parts.push(clip);
 			else parts.push(origin, clip);
 		}
+		// The color last, as Blink writes it: background-shorthand-serialization.html wants that, and
+		// background-valid.html takes it as well as the grammar's order.
+		if (i === n - 1 && !p.initial('background-color')) parts.push(p.v('background-color'));
 		out.push(parts.length > 0 ? parts.join(' ') : 'none');
 	}
 	return out.join(', ');
@@ -680,15 +707,14 @@ def('line-clamp', (p) => {
 	const cont = p.v('continue');
 	if (lines === 'auto' && ellipsis === 'no-ellipsis' && cont === 'normal') return 'none';
 	if (cont !== 'collapse' && cont !== '-webkit-legacy') return '';
-	// The integer, the ellipsis (when not the default, or between an integer and auto), auto.
+	// The integer, auto, then the ellipsis when it isn't the default. WPT's line-clamp-valid.html also wants
+	// `3 ellipsis auto` kept, though `8 auto` sets the same longhands.
 	const parts = splitTop(lines, ' ');
 	const count = parts.find((x) => x !== 'auto');
-	const auto = parts.includes('auto');
 	const out: string[] = [];
 	if (count) out.push(count);
-	if (auto && !count) out.push('auto');
-	if (ellipsis !== 'ellipsis' || (count && auto)) out.push(ellipsis);
-	if (auto && count) out.push('auto');
+	if (parts.includes('auto')) out.push('auto');
+	if (ellipsis !== 'ellipsis') out.push(ellipsis);
 	if (cont === '-webkit-legacy') out.push(cont);
 	return out.join(' ');
 });

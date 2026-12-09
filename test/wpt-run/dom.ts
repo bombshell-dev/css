@@ -1892,6 +1892,7 @@ export class Window extends EventTargetBase {
 				const p = doc._x.nodeParent(id);
 				return p >= 0 && doc._x.nodeKind(p) === K_ELEMENT ? p : -1;
 			},
+			connected: () => element.isConnected,
 		};
 		return computedStyle(host, element._id);
 	}

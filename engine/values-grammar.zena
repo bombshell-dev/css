@@ -860,6 +860,15 @@ function rest(p: i32): i32 {
   return lim;
 }
 
+// The search for another way through a `||` or `&&` tries at most REACH_BUDGET children in all, nested searches
+// included, so that an invalid value can't make it try every order; past that the first way through stands.
+let REACH_BUDGET: i32 = 256;
+var budget: i32 = 0;
+var searching = false;
+
+// The children greedy took, as a bit set.
+var greedyUsed: i32 = 0;
+
 // `||` (at least one child) and `&&` (every child; one that can match nothing may). Each child matches once, the
 // first that can taking each component. When that leaves the range unfinished with a child unused, the other ways
 // through are searched for the one that reaches farthest: in `list-style: none url(x)`, none goes to the type,
@@ -869,6 +878,40 @@ function some(b: i32, p: i32, every: boolean): i32 {
   let mark = valMark();
   let base = stackTop();
   let cap = ncap;
+  var q = greedy(b, p);
+  var used = greedyUsed;
+  let all = (1 << n) - 1;
+  if (used != all && skipWS(q, lim) < lim) {
+    // A nested search shares the outer one's budget.
+    let outer = searching;
+    if (!outer) budget = REACH_BUDGET;
+    searching = true;
+    let best = reach(b, 0, p, every);
+    var r = -1;
+    if (best > q) {
+      reset(mark, base, cap);
+      if (!outer) budget = REACH_BUDGET;
+      r = replay(b, p, every, best);
+    }
+    searching = outer;
+    if (r >= 0) return r;
+    if (best > q) {
+      // The budget ran out on the way back: the first way through stands.
+      reset(mark, base, cap);
+      q = greedy(b, p);
+      used = greedyUsed;
+    }
+  }
+  if (!finished(b, used, q, every)) {
+    reset(mark, base, cap);
+    return -1;
+  }
+  return q;
+}
+
+// Node b's children from p, each the first that can taking each component: where they end, with greedyUsed set.
+function greedy(b: i32, p: i32): i32 {
+  let n = pool[b + 2];
   var used = 0;
   var q = p;
   var progressed = true;
@@ -888,18 +931,7 @@ function some(b: i32, p: i32, every: boolean): i32 {
       i = i + 1;
     }
   }
-  let all = (1 << n) - 1;
-  if (used != all && skipWS(q, lim) < lim) {
-    let best = reach(b, 0, p, every);
-    if (best > q) {
-      reset(mark, base, cap);
-      return replay(b, p, every, best);
-    }
-  }
-  if (!finished(b, used, q, every)) {
-    reset(mark, base, cap);
-    return -1;
-  }
+  greedyUsed = used;
   return q;
 }
 
@@ -942,6 +974,8 @@ function reach(b: i32, used: i32, q: i32, every: boolean): i32 {
   var i = 0;
   while (i < n) {
     if ((used & (1 << i)) == 0) {
+      if (budget <= 0) return -1;
+      budget = budget - 1;
       let r = probeKid(b, i, q);
       if (r > q) {
         let x = reach(b, used | (1 << i), r, every);

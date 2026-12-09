@@ -511,18 +511,23 @@ export function expandLineClamp(prop: i32, v: i32): void {
   nbag = 0;
   var ellipsis = -1;
   var legacy = false;
+  var auto = -1;
   var i = 0;
   while (i < it.length) {
     let x = it[i];
     if (kwIs(x, '-webkit-legacy')) {
       legacy = true;
-    } else if (isNumber(x) || kwIs(x, 'auto')) {
+    } else if (isNumber(x)) {
       bagAdd(0, x);
+    } else if (kwIs(x, 'auto')) {
+      auto = x;
     } else {
       ellipsis = x;
     }
     i = i + 1;
   }
+  // max-lines in its grammar's order: the integer, then auto.
+  if (auto >= 0) bagAdd(0, auto);
   put(pMaxLines, bagOf(0));
   if (ellipsis < 0) ellipsis = word(pBlockEllipsis, 'ellipsis');
   put(pBlockEllipsis, ellipsis);

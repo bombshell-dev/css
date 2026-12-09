@@ -36,6 +36,8 @@ export interface ComputeHost {
 	flush(): void;
 	/** The element's parent element id, -1 at the root. */
 	parent(node: number): number;
+	/** Whether the element is in the document; a shorthand of one that isn't reads as ''. */
+	connected?(node: number): boolean;
 }
 
 interface Props {
@@ -221,6 +223,9 @@ function axisOffsets(v: Value): Value {
 		return offset ?? pct(0);
 	};
 	if (v.kind === 'list' && v.sep === ',') return { ...v, items: v.items.map(one) };
+	// WPT keeps a lone flow-relative keyword as written (background-position-x-computed.html), though it computes a
+	// list of them to offsets.
+	if (v.kind === 'keyword' && /^[xy]-(start|end)$/.test(v.name)) return v;
 	return one(v);
 }
 
@@ -520,6 +525,7 @@ class Computed {
 export function computedStyle(host: ComputeHost, node: number): CSSStyleDeclaration {
 	return new CSSStyleDeclaration([], {
 		computed: () => new Computed(host).decls(node),
-		computedShorthand: (name) => new Computed(host).shorthand(node, name),
+		computedShorthand: (name) =>
+			host.connected?.(node) === false ? '' : new Computed(host).shorthand(node, name),
 	});
 }
