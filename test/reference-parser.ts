@@ -33,8 +33,8 @@ export function referenceParse(tokens: Token[]): RefSheet {
 	let pos = 0;
 
 	const EOF = 'EOF';
-	const next = (): string => (pos < tokens.length ? tokens[pos].type : EOF);
-	const isWs = (i: number) => tokens[i].type === 'whitespace';
+	const next = (): string => (pos < tokens.length ? tokens[pos]!.type : EOF);
+	const isWs = (i: number) => tokens[i]!.type === 'whitespace';
 	/** Consumes or discards the next token. The EOF token is never used up: the stream keeps returning it. */
 	const advance = () => {
 		if (pos < tokens.length) pos++;
@@ -120,7 +120,7 @@ export function referenceParse(tokens: Token[]): RefSheet {
 					a0.type === 'ident' &&
 					a0.value.startsWith('--') &&
 					b &&
-					tokens[b.first].type === 'colon'
+					tokens[b.first]!.type === 'colon'
 				) {
 					if (nested) {
 						consumeRemnantsOfBadDeclaration(true);
@@ -224,10 +224,10 @@ export function referenceParse(tokens: Token[]): RefSheet {
 		let important = false;
 		const significant = value.filter((v) => !isWs(v.first));
 		if (significant.length >= 2) {
-			const bang = significant[significant.length - 2];
-			const imp = significant[significant.length - 1];
-			const bangToken = tokens[bang.first];
-			const impToken = tokens[imp.first];
+			const bang = significant[significant.length - 2]!;
+			const imp = significant[significant.length - 1]!;
+			const bangToken = tokens[bang.first]!;
+			const impToken = tokens[imp.first]!;
 			if (
 				bangToken.type === 'delim' &&
 				bangToken.value === '!' &&
@@ -240,11 +240,11 @@ export function referenceParse(tokens: Token[]): RefSheet {
 			}
 		}
 		const range = trim(first, end);
-		const nameToken = tokens[name];
+		const nameToken = tokens[name]!;
 		const isCustomProperty = nameToken.type === 'ident' && nameToken.value.startsWith('--');
 		if (isCustomProperty) {
 			// The original text is the value's source segment; values stay token ranges.
-		} else if (significant.some((v) => tokens[v.first].type === '{') && significant.length > 1) {
+		} else if (significant.some((v) => tokens[v.first]!.type === '{') && significant.length > 1) {
 			return undefined;
 		}
 		return { type: 'decl', name, value: range, important };
@@ -304,7 +304,7 @@ export function referenceParse(tokens: Token[]): RefSheet {
 	/** 5.5.9 Consume a simple block. */
 	function consumeSimpleBlock(): Value {
 		const first = pos;
-		const ending = MIRROR[tokens[pos].type];
+		const ending = MIRROR[tokens[pos]!.type];
 		advance();
 		while (true) {
 			const type = next();

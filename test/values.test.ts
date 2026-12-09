@@ -554,7 +554,7 @@ describe('declSupported', () => {
 
 	it('writes nothing', () => {
 		const y = valueProbe();
-		supports(y, 'color', 'color-mix(in srgb, red, blue)');
+		supports(y, 'color: color-mix(in srgb, red, blue)');
 		expect(y.regionLen(7)).toBe(0);
 	});
 });

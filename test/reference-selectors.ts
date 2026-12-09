@@ -437,7 +437,7 @@ function parseQName(items: CV[], at: { i: number; allowStar: boolean }): QName |
 /** `=`, or one of `~ | ^ $ *` immediately followed by `=`. */
 function parseMatcher(items: CV[], i: number): { op: string; next: number } | null {
 	const t = items[i];
-	if (isDelim(t, '=')) return { op: '=', next: i + 1 };
+	if (t?.type === 'delim' && t.value === '=') return { op: '=', next: i + 1 };
 	if (t?.type === 'delim' && '~|^$*'.includes(t.value) && isDelim(items[i + 1], '=')) {
 		return { op: `${t.value}=`, next: i + 2 };
 	}
