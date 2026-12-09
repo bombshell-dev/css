@@ -147,28 +147,6 @@
 	"css/css-cascade/scope-implicit.html": [
 		"WPT harness completion"
 	],
-	"css/css-cascade/scope-import-implicit.html": [
-		"Scope-imported rule applies within implicit scope"
-	],
-	"css/css-cascade/scope-import-inner-scope.html": [
-		"@scope within scope-imported stylesheet matches"
-	],
-	"css/css-cascade/scope-import-multiple.html": [
-		"A stylesheet may be imported multiple times, and scoped differently"
-	],
-	"css/css-cascade/scope-import-parent-pseudo.html": [
-		"The & selector behaves like :scope",
-		"The & selector matches the scoping root"
-	],
-	"css/css-cascade/scope-import-scope-end.html": [
-		"Scope-imported rule applies within scope, above limit"
-	],
-	"css/css-cascade/scope-import-scope-pseudo.html": [
-		"The :scope pseudo-class works in imported stylesheets"
-	],
-	"css/css-cascade/scope-import-scope-start.html": [
-		"Scope-imported rule applies within scope"
-	],
 	"css/css-cascade/scope-invalidation.html": [
 		"WPT harness completion"
 	],

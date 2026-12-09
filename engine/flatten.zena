@@ -535,10 +535,20 @@ function importBlock(n: i32, first: i32, end: i32): boolean {
     if (layerFirst == layerEnd) return false;
     i = skipSpace(close + 1, end);
   }
+  var scoped = false;
+  if (isImportScope(i, end)) {
+    i = importScope(n, i, end);
+    if (i < 0) return false;
+    scoped = true;
+  }
   if (i < end && tokKind(i) == K_FUNCTION && nameIs(i, 'supports')) {
     let close = closeOf(i, end);
     if (close < 0 || evalImportSupports(i + 1, close) != K3_TRUE) return false;
     i = skipSpace(close + 1, end);
+  }
+  if (!scoped && isImportScope(i, end)) {
+    i = importScope(n, i, end);
+    if (i < 0) return false;
   }
   if (i < end) cx[o + CX_COND] = emit4(FCK_MEDIA, compileMediaQueryList(i, end), cx[o + CX_COND], 0);
   if (layerFirst >= 0) {
@@ -549,6 +559,33 @@ function importBlock(n: i32, first: i32, end: i32): boolean {
   }
   cx[o + CX_ZONE] = ZONE_IMPORT;
   return true;
+}
+
+// Whether token i starts an @import's `scope` or `scope(...)`.
+function isImportScope(i: i32, end: i32): boolean {
+  if (i >= end) return false;
+  let k = tokKind(i);
+  return (k == K_IDENT || k == K_FUNCTION) && nameIs(i, 'scope');
+}
+
+// An @import's `scope` or `scope(<scope-start>? [to <scope-end>]?)` at token i (CSS Cascade 6 §2.4): the imported
+// rules are scoped as if inside an @scope rule with that prelude, but stay top-level style rules, so their selectors
+// aren't relative and `&` is :scope. Sets the import's scope and returns the token after it, or -1 when it's invalid.
+function importScope(n: i32, i: i32, end: i32): i32 {
+  let o = n * CX;
+  var close = -1;
+  if (tokKind(i) == K_FUNCTION) close = closeOf(i, end);
+  var sc = DROPPED;
+  if (tokKind(i) == K_FUNCTION) {
+    if (close < 0) return -1;
+    sc = scopeRecord(i + 1, close, -1, cx[o + CX_SCOPE]);
+  } else {
+    sc = scopeRecord(i + 1, i + 1, -1, cx[o + CX_SCOPE]);
+  }
+  if (sc == DROPPED) return -1;
+  cx[o + CX_SCOPE] = sc;
+  if (close < 0) return skipSpace(i + 1, end);
+  return skipSpace(close + 1, end);
 }
 
 // The token after an @import's <url> or <string> at token i, or -1 when there is none.
