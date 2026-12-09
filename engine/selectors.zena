@@ -927,6 +927,10 @@ function peFollows(pe: i32, id: i32): boolean {
   if (pe == PS_PART) return id != PS_PART && id != PS_SLOTTED;
   if (pe == PS_SLOTTED) return (INFO[id] & NI_TREE) != 0;
   if (pe == PS_BEFORE || pe == PS_AFTER) return id == PS_MARKER;
+  // ::details-content generates a box of its own, which the pseudo-elements of a box's content follow.
+  if (pe == PS_DETAILS_CONTENT) {
+    return id == PS_BEFORE || id == PS_AFTER || id == PS_FIRST_LINE || id == PS_FIRST_LETTER || id == PS_MARKER;
+  }
   return false;
 }
 
@@ -951,6 +955,8 @@ function pcAfter(pe: i32, id: i32, fn: boolean): boolean {
   if (pe >= PS_VIEW_TRANSITION_GROUP && pe <= PS_VIEW_TRANSITION_NEW) return id == PS_ONLY_CHILD;
   if (pe == PS_VIEW_TRANSITION) return false;
   if (pe == PS_SEARCH_TEXT) return id == PS_CURRENT;
+  // ::details-content takes the user action pseudo-classes and :lang(), not the structural ones.
+  if (pe == PS_DETAILS_CONTENT && id == PS_LANG) return true;
   // CSS Overflow 5 §3.1: ::scroll-button() takes :enabled and :disabled (whether its direction can be scrolled).
   if (pe == PS_SCROLL_BUTTON && (id == PS_ENABLED || id == PS_DISABLED)) return true;
   return (INFO[id] & NI_UA) != 0 && !fn;

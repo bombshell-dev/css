@@ -178,6 +178,8 @@ let STR_SLACK: i32 = 4096;
 let ATTR_SLACK: i32 = 256;
 
 var quirks: i32 = 0;
+// Whether the document is an XML document (1) or an HTML document (0): case folding of names follows it.
+var xmlDoc: i32 = 0;
 // Node ids handed out, freed ones included.
 var nodes: i32 = 0;
 var live: i32 = 0;
@@ -673,6 +675,7 @@ export function storeReset(rootKind: i32): void {
   attrRecs = 0;
   attrWaste = 0;
   quirks = QM_NO_QUIRKS;
+  xmlDoc = 0;
   changesReset();
   var k = rootKind;
   if (k != NK_FRAGMENT) k = NK_DOCUMENT;
@@ -683,6 +686,15 @@ export function storeReset(rootKind: i32): void {
 export function setQuirks(mode: i32): void {
   if (mode == quirks) return;
   quirks = mode;
+  markSubtree(0);
+}
+
+// Sets whether the document is an XML document (DOM §4.5: not an HTML document); a change marks the whole tree.
+export function setXml(on: i32): void {
+  var v = 0;
+  if (on != 0) v = 1;
+  if (v == xmlDoc) return;
+  xmlDoc = v;
   markSubtree(0);
 }
 
@@ -1097,6 +1109,10 @@ export function liveCount(): i32 {
 
 export function quirksMode(): i32 {
   return quirks;
+}
+
+export function xmlMode(): i32 {
+  return xmlDoc;
 }
 
 export function parentOf(id: i32): i32 {

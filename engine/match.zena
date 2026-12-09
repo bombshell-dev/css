@@ -2,8 +2,8 @@
 // store (engine/source.zena), right to left: a complex selector's subject compound first, then each compound to its
 // left through its combinator, backtracking over ancestors and earlier siblings.
 //
-// The document is an HTML document. Names follow Selectors 4 and HTML's case-sensitivity rules: type selectors and
-// attribute names match HTML elements ASCII case-insensitively and other elements exactly; class and ID selectors
+// The document is an HTML document unless the host says it is XML (setXml). Names follow Selectors 4 and HTML's case-sensitivity rules: type selectors and
+// attribute names match HTML elements of an HTML document ASCII case-insensitively and other elements exactly; class and ID selectors
 // match ASCII case-insensitively in quirks mode; attribute values follow the `i`/`s` modifiers, then HTML's list of
 // case-insensitive attributes. Class prefix selectors (Selectors 5) match a class that starts with the prefix and
 // goes on with something other than `-`; in quirks mode the class is lowercased first.
@@ -57,7 +57,7 @@ import {
   NK_DOCUMENT, NK_ELEMENT, NK_TEXT, NS_HTML, NS_SVG, NS_MATHML, NS_NULL, ST_HOVER, ST_ACTIVE, ST_FOCUS, ST_FOCUS_VISIBLE, ST_FOCUS_WITHIN,
   ST_TARGET, ST_MODAL, ST_POPOVER_OPEN, ST_FULLSCREEN, ST_PICKER_OPEN, ST_DEFINED, ST_USER_INTERACTED, QM_QUIRKS,
   parentOf, firstChild, prevSibling, nextSibling, kindOf, qOf, stateOf, nameAddr, nameLen, dataLen, nsUriOf,
-  attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen, quirksMode, hostOf, shadowRootOf, attrUri,
+  attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen, quirksMode, xmlMode, hostOf, shadowRootOf, attrUri,
   ST_PLAYING, ST_PAUSED, ST_SEEKING, ST_BUFFERING, ST_STALLED, ST_MUTED, ST_VOLUME_LOCKED, ST_AUTOFILL,
   ST_PICTURE_IN_PICTURE, customStatesAddr, customStatesLen,
 } from './source.zena';
@@ -77,6 +77,8 @@ var scopeNode: i32 = -1;
 // The :has() anchor while its relative selectors match.
 var anchor: i32 = -1;
 var quirky: boolean = false;
+// Whether the document is an XML document, where no name or value folds case (Selectors 4 §6.3 and §6.1).
+var xmlDoc: boolean = false;
 // The tree the selector matches in (its root node) and, for a shadow tree, its host (featureless), else -1.
 var ctxTree: i32 = -1;
 var ctxHost: i32 = -1;
@@ -115,6 +117,7 @@ function prepare(scope: i32): void {
   scopeNode = scope;
   anchor = -1;
   quirky = quirksMode() == QM_QUIRKS;
+  xmlDoc = xmlMode() != 0;
 }
 
 // Matches in the tree whose root is root.
@@ -239,9 +242,14 @@ export function idAttr(el: i32): i32 {
 
 // ---- Simple selectors ----
 
+// Whether names and the listed attribute values of el fold case: an HTML element in an HTML document.
+function folds(el: i32): boolean {
+  return !xmlDoc && isHtml(el);
+}
+
 function typeMatches(s: i32, el: i32): boolean {
   let ea = qOf(el) & 0xffff;
-  if (isHtml(el)) {
+  if (folds(el)) {
     let la = w(s + SS_A);
     if (hid(la) == ea) return true;
     return nameHasUpper(ea) && eq(atomAddr(la), atomLen(la), nameAddr(el), nameLen(el), true);
@@ -249,15 +257,14 @@ function typeMatches(s: i32, el: i32): boolean {
   return hid(w(s + SS_B)) == ea;
 }
 
-// Whether attribute i of el has the selector's name: la lowercase, xa as written.
+// Whether attribute i of el has the selector's name: la lowercase, xa as written. On an HTML element of an HTML
+// document the selector's name is lowercased and compared exactly (HTML §4.16.1): an attribute that kept capitals,
+// as setAttributeNS can leave one, isn't named by the lowercase selector.
 function attrNamed(el: i32, i: i32, la: i32, xa: i32, html: boolean): boolean {
   let q = attrQ(el, i);
   let a = q & 0xffff;
   if ((q >> 16) == 0) {
-    if (html) {
-      if (hid(la) == a) return true;
-      return nameHasUpper(a) && eq(atomAddr(la), atomLen(la), attrNameAddr(el, i), attrNameLen(el, i), true);
-    }
+    if (html) return hid(la) == a;
     return hid(xa) == a;
   }
   // A namespaced attribute: compare its local name, after the prefix.
@@ -269,7 +276,7 @@ function attrNamed(el: i32, i: i32, la: i32, xa: i32, html: boolean): boolean {
     p = p + k + 1;
     n = n - k - 1;
   }
-  if (html) return eq(atomAddr(la), atomLen(la), p, n, true);
+  if (html) return eq(atomAddr(la), atomLen(la), p, n, false);
   return eq(atomAddr(xa), atomLen(xa), p, n, false);
 }
 
@@ -312,19 +319,17 @@ function attrMatches(s: i32, el: i32): boolean {
     uri = w(xa + 2);
     xa = w(xa + 1);
   }
-  let html = isHtml(el);
-  var ci = false;
-  if ((flags & AF_I) != 0) {
-    ci = true;
-  } else if ((flags & AF_S) == 0) {
-    ci = html && (info(la) & AM_CI) != 0;
-  }
+  let html = folds(el);
+  var listed = false;
+  if ((flags & AF_I) == 0 && (flags & AF_S) == 0) listed = html && (info(la) & AM_CI) != 0;
   let count = attrCount(el);
   var i = 0;
   while (i < count) {
     if (attrInNamespace(el, i, flags, uri) && attrNamed(el, i, la, xa, html)) {
       if (op == AO_EXISTS) return true;
       let va = w(s + SS_B);
+      // HTML's list names attributes with no namespace: xml:lang isn't lang.
+      let ci = (flags & AF_I) != 0 || (listed && (attrQ(el, i) >> 16) == 0);
       if (valueMatches(op, attrValueAddr(el, i), attrValueLen(el, i), atomAddr(va), atomLen(va), ci)) return true;
     }
     i = i + 1;

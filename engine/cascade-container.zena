@@ -135,6 +135,7 @@ var P_CONTAINER_TYPE: i32 = -2;
 var P_CONTAINER_NAME: i32 = -1;
 var P_WRITING_MODE: i32 = -1;
 var P_DIRECTION: i32 = -1;
+var P_DISPLAY: i32 = -1;
 
 function props(): void {
   if (P_CONTAINER_TYPE != -2) return;
@@ -142,6 +143,7 @@ function props(): void {
   P_CONTAINER_NAME = pidOf('container-name');
   P_WRITING_MODE = pidOf('writing-mode');
   P_DIRECTION = pidOf('direction');
+  P_DISPLAY = pidOf('display');
 }
 
 function recOf(n: i32): i32 {
@@ -207,6 +209,45 @@ function typeWord(w: i32): i32 {
   if (atomIs(w, 'inline-size')) return T_INLINE;
   if (atomIs(w, 'scroll-state')) return T_SCROLL;
   return 0;
+}
+
+// Whether display keyword w gives no box that size containment applies to (CSS Containment 2 §size-containment:
+// not internal table boxes, internal ruby boxes or non-atomic inline-level boxes) or no box at all.
+function noContainingBox(w: i32): boolean {
+  return atomIs(w, 'none') || atomIs(w, 'contents') || atomIs(w, 'table') || atomIs(w, 'table-cell') ||
+    atomIs(w, 'table-row') || atomIs(w, 'table-row-group') || atomIs(w, 'table-header-group') ||
+    atomIs(w, 'table-footer-group') || atomIs(w, 'table-column') || atomIs(w, 'table-column-group') ||
+    atomIs(w, 'inline-table') || atomIs(w, 'ruby') || atomIs(w, 'ruby-base') || atomIs(w, 'ruby-text') ||
+    atomIs(w, 'ruby-base-container') || atomIs(w, 'ruby-text-container');
+}
+
+// Whether record rec's display makes its element unable to accept container size queries: no box, a box size
+// containment doesn't apply to, or an inline box (display: inline, or its `inline flow` form).
+function sizeIneligible(rec: i32): boolean {
+  let a = valueAt(rec, P_DISPLAY);
+  if (a < 0) return false;
+  let kind = getI32(a) & 0xff;
+  if (kind == V_KEYWORD) {
+    let w = getI32(a + 4);
+    return atomIs(w, 'inline') || noContainingBox(w);
+  }
+  if (kind != V_LIST) return false;
+  let n = getI32(a + 4);
+  let body = regBase(R_CREC) + recBody(rec);
+  var inlineLevel = false;
+  var flow = true;
+  var i = 0;
+  while (i < n) {
+    let item = body + getI32(a + 8 + i * 4);
+    if ((getI32(item) & 0xff) == V_KEYWORD) {
+      let w = getI32(item + 4);
+      if (noContainingBox(w)) return true;
+      if (atomIs(w, 'inline')) inlineLevel = true;
+      if (atomIs(w, 'flow-root') || atomIs(w, 'flex') || atomIs(w, 'grid')) flow = false;
+    }
+    i = i + 1;
+  }
+  return inlineLevel && flow;
 }
 
 // Whether record rec's container-name holds name (an atom).
@@ -322,7 +363,8 @@ function unitSizes(el: i32): void {
   var x = elementParent(el);
   while (x >= 0 && want != 0) {
     let t = typeBits(recOf(x));
-    if ((t & (T_SIZE | T_INLINE)) != 0) {
+    // A container that can't accept size queries is skipped (CSS Conditional 5 §container-lengths).
+    if ((t & (T_SIZE | T_INLINE)) != 0 && !sizeIneligible(recOf(x))) {
       let v = vertical(x);
       // Physical axes this container answers for: width and height, inline and block.
       var has = 0;

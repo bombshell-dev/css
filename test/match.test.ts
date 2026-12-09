@@ -260,7 +260,9 @@ describe('case sensitivity', () => {
 		expect(q('[viewbox]')).toEqual([]);
 		expect(q('mi, Thing')).toEqual(['mi', 'th']);
 		expect(q('thing')).toEqual([]);
-		expect(q('[data]')).toEqual(['up']);
+		// HTML §4.16.1 lowercases the selector's name, not the attribute's: DATA (setAttributeNS can keep capitals) isn't data.
+		expect(q('[data]')).toEqual([]);
+		expect(q('[DATA]')).toEqual([]);
 	});
 
 	it('namespaced attributes need *|', () => {

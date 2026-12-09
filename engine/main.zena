@@ -13,7 +13,7 @@ import { loadValueTables } from './values-data.zena';
 import { atomAddr as atomAddrImpl, atomLen as atomLenImpl } from './atoms.zena';
 import { compileSelectorList } from './selectors.zena';
 import {
-  storeReset as storeResetImpl, setQuirks, createElement, setElementNs, createText, createComment, createPI,
+  storeReset as storeResetImpl, setQuirks, setXml, xmlMode, createElement, setElementNs, createText, createComment, createPI,
   createDoctype, templateContents, insertAt, remove, moveChildren, release, setAttribute, addAttribute,
   setAttributeNs, removeAttribute, removeAttributeNs, setData, appendData, setState, markDirty, clearDirty,
   isLive, quirksMode, parentOf, firstChild, nextSibling, kindOf, qOf, stateOf, dirtyOf, nameAddr, nameLen,
@@ -83,6 +83,15 @@ export function storeReset(rootKind: i32): i32 {
 export function storeQuirks(mode: i32): i32 {
   return try {
     setQuirks(mode);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function storeXml(on: i32): i32 {
+  return try {
+    setXml(on);
     0
   } catch (e) {
     -statusOf(e)
@@ -331,6 +340,10 @@ export function storeClearDirty(node: i32, bits: i32): i32 {
 // The store's reads. Addresses are good until the next write.
 export function storeQuirksMode(): i32 {
   return quirksMode();
+}
+
+export function storeXmlMode(): i32 {
+  return xmlMode();
 }
 
 export function nodeIsLive(id: i32): i32 {

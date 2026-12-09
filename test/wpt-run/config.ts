@@ -45,6 +45,7 @@ import {
 	CSSFunctionRule,
 } from '../../src/cssom/function.ts';
 import { dispatch } from './events.ts';
+import { installInput, KeyboardEvent, MouseEvent, PointerEvent, UIEvent } from './input.ts';
 import {
 	CharacterData,
 	Comment,
@@ -53,6 +54,7 @@ import {
 	DocumentFragment,
 	DocumentType,
 	DOMImplementation,
+	DOMParser,
 	DOMTokenList,
 	Element,
 	FocusEvent,
@@ -103,7 +105,9 @@ const config: Config = {
 		// Node's own navigator global would shadow the window's.
 		const nav = Object.getOwnPropertyDescriptor(Window.prototype, 'navigator')!;
 		Object.defineProperty(win, 'navigator', { ...nav, configurable: true });
-		return Window.init(win, createHTMLDocument());
+		const document = createHTMLDocument();
+		installInput(win, document);
+		return Window.init(win, document);
 	},
 	dispatchEvent(target, { event, isTrusted, target: legacy }) {
 		Object.defineProperty(event, 'isTrusted', { value: isTrusted, configurable: true });
@@ -155,11 +159,16 @@ const config: Config = {
 		DocumentFragment,
 		DocumentType,
 		DOMImplementation,
+		DOMParser,
 		DOMTokenList,
 		Element,
 		FocusEvent,
 		HTMLCollection,
+		KeyboardEvent,
 		MathMLElement,
+		MouseEvent,
+		PointerEvent,
+		UIEvent,
 		MediaList,
 		MutationObserver,
 		MutationRecord,
