@@ -10,6 +10,7 @@ import { serializeIdent } from './serialize.ts';
 import { K, normalizeTokens, parseSheet, splitCommas, tokenize } from './syntax.ts';
 import type { RawItem, Token } from './syntax.ts';
 import { expandShorthand, longhandsOf } from './shorthands.ts';
+import { canonicalValue, legacyPerspective } from './transforms.ts';
 import { decodeValue, serializeValue } from './values.ts';
 
 let shared: Engine | undefined;
@@ -78,10 +79,10 @@ export function compileDecl(rawName: string, value: string, important: boolean):
 	const e = parser();
 	if (e.propId(name) < 0) return null;
 	if (longhandsOf(name)) return expandShorthand(name, value, important);
-	const len = e.input(`${serializeIdent(name)}:${value}`);
+	const len = e.input(`${serializeIdent(name)}:${legacyPerspective(rawName, value)}`);
 	const rec = e.check('compileValue', e.x.probeValue(len));
 	if (rec < 0) return null;
-	return [{ name, value: serializeValue(decodeValue(e, rec)), important }];
+	return [{ name, value: serializeValue(canonicalValue(name, decodeValue(e, rec))), important }];
 }
 
 /**
