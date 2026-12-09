@@ -1,36 +1,1213 @@
-// Slice B: selectors. STUB: every list is invalid.
+// Slice B: selectors (Selectors 4, CSS Nesting). Compiles token ranges into selector records in R_SEL.
 //
-// Contract (docs/contracts.md#b-selectors): compiles token ranges into selector records in R_SEL, per Selectors 4.
-// The record layout is this module's to define and document; other modules use only the functions below. Compiled
-// records are self-contained: names are atoms (engine/atoms.zena), never token ranges, because the token buffer is
-// scratch.
+// Contract (docs/contracts.md#slice-b-selectors): the exported functions below. Compiled records are self-contained:
+// names are atoms (engine/atoms.zena), never token ranges, because the token buffer is scratch.
+//
+// ## Records
+//
+// R_SEL is an array of i32 words. Every record is addressed by its word index (the byte offset from regBase(R_SEL)
+// over 4), and every link is a word index, -1 for none. The layout serves a matcher that walks right to left: a
+// complex selector points at its subject (rightmost) compound, and each compound points at the compound to its
+// left and says how the two are combined.
+//
+//   list      SL_SIZE words   SL_FIRST    first complex selector, -1 when empty (a forgiving list can be)
+//                             SL_COUNT    number of complex selectors
+//                             SL_SPEC     cached max specificity of the selectors without a pseudo-element, -1
+//                                         until specificity() computes it
+//                             SL_MODE     LM_*: how the list was parsed
+//   complex   SC_SIZE words   SC_NEXT     next complex selector in the list, -1 at the end
+//                             SC_SUBJECT  the rightmost compound
+//                             SC_COUNT    number of compounds
+//                             SC_FLAGS    0
+//   compound  SP_SIZE words, then SP_COUNT simple selectors of SS_SIZE words each, in source order
+//                             SP_LEFT     the compound to the left, -1 for the leftmost
+//                             SP_COMB     COMB_*: how this compound relates to SP_LEFT. The leftmost compound has
+//                                         COMB_NONE, except in a relative selector (inside :has()), where it is
+//                                         the combinator to the :has() anchor (COMB_DESC when none was written)
+//                             SP_COUNT    number of simple selectors
+//                             SP_FLAGS    PF_PSEUDO_ELEMENT when the compound holds a pseudo-element
+//   simple    SS_SIZE words   SS_HEAD     kind (SK_*) | flags << 8 | aux << 16
+//                             SS_A, SS_B, SS_C   per kind, below
+//   args      1 + n words     n, then n values (atoms or integers): the arguments of :lang(), ::part() etc.
+//
+// The compounds of one complex selector are contiguous, left to right, right after its header; records for
+// nested lists and arguments follow them. Simple selectors by kind:
+//
+//   SK_TYPE        A = name (atomLower)                      flags NS_ANY (`*|x`) or NS_NONE (`|x`)
+//   SK_UNIVERSAL   -                                         flags NS_ANY or NS_NONE
+//   SK_CLASS       A = name (atom)
+//   SK_ID          A = name (atom)
+//   SK_ATTR        A = name (atomLower), B = value (atom, exactly as written; -1 for AO_EXISTS)
+//                  aux AO_*; flags NS_ANY or NS_NONE, AF_I or AF_S for the `i`/`s` modifiers
+//   SK_PSEUDO      a pseudo-class without its own kind: A = name (atomLower), aux = PS_* id,
+//                  B = argument (-1 bare): a list for :host() and :host-context(), args for :lang() (atoms),
+//                  :dir() (atomLower), :state() (atom), :heading() (integers); flags SF_FUNC when written as
+//                  a function
+//   SK_PSEUDO_ELEMENT  A = name (atomLower), aux = PS_* id, B = argument as above: a list for ::slotted() and
+//                  ::cue(), args (atoms; `*` is the atom "*") for ::part(), ::highlight(), ::picker() and the
+//                  ::view-transition-*() names; flags SF_FUNC
+//   SK_IS, SK_WHERE, SK_NOT   A = argument list (LM_FORGIVING for :is and :where, may be empty)
+//   SK_HAS         A = argument list (LM_RELATIVE: each complex starts with its anchor combinator)
+//   SK_NTH         aux NTH_CHILD, NTH_LAST_CHILD, NTH_OF_TYPE or NTH_LAST_OF_TYPE; A, B of An+B (each
+//                  saturating at +-2147483647); C = the `of S` list, -1 for none
+//   SK_NEST        `&`: A = the enclosing rule's selector list (resolveNesting), -1 at top level, where it
+//                  matches like :scope. It matches as :is(A) would, so A's selectors with a pseudo-element
+//                  match nothing through it; flags SF_IMPLIED for the `&` CSS Nesting implies before a relative
+//                  nested selector (`.a` nested means `& .a`)
+//
+// A compound with a pseudo-element splits at it: simple selectors before the first SK_PSEUDO_ELEMENT apply to
+// the originating element, those after it to the pseudo-element (user-action pseudo-classes, or anything a
+// ::part() allows).
+//
+// Specificity is computed on demand and cached per list, so call specificity() after resolveNesting(), and
+// resolve a parent's list before its children's.
+import { getU8, getI32, setI32 } from './mem.zena';
+import { regBase, regLen, regPush } from './region.zena';
+import { IN_BASE, R_SEL } from './layout.zena';
+import { tokKind, tokFlags, tokStart, tokValAddr, tokValLen, tokNumAddr, tokNumLen } from './tokens.zena';
+import { atom, atomTok, atomTokLower } from './atoms.zena';
+import {
+  K_WHITESPACE, K_IDENT, K_FUNCTION, K_HASH, K_STRING, K_BAD_STRING, K_BAD_URL, K_DELIM, K_NUMBER, K_DIMENSION,
+  K_COLON, K_COMMA, K_LBRACKET, K_RBRACKET, K_LPAREN, K_RPAREN, K_LBRACE, K_RBRACE, F_ID, F_NUMBER,
+} from './tokenizer.zena';
+
+// ---- Record layout ----
+
+export let SL_SIZE: i32 = 4;
+export let SL_FIRST: i32 = 0;
+export let SL_COUNT: i32 = 1;
+export let SL_SPEC: i32 = 2;
+export let SL_MODE: i32 = 3;
+
+export let SC_SIZE: i32 = 4;
+export let SC_NEXT: i32 = 0;
+export let SC_SUBJECT: i32 = 1;
+export let SC_COUNT: i32 = 2;
+export let SC_FLAGS: i32 = 3;
+
+export let SP_SIZE: i32 = 4;
+export let SP_LEFT: i32 = 0;
+export let SP_COMB: i32 = 1;
+export let SP_COUNT: i32 = 2;
+export let SP_FLAGS: i32 = 3;
+export let PF_PSEUDO_ELEMENT: i32 = 1;
+
+export let SS_SIZE: i32 = 4;
+export let SS_HEAD: i32 = 0;
+export let SS_A: i32 = 1;
+export let SS_B: i32 = 2;
+export let SS_C: i32 = 3;
+
+// List modes.
+export let LM_PLAIN: i32 = 0;
+export let LM_FORGIVING: i32 = 1;
+export let LM_RELATIVE: i32 = 2;
+export let LM_NESTED: i32 = 3;
+
+export let COMB_NONE: i32 = 0;
+export let COMB_DESC: i32 = 1;
+export let COMB_CHILD: i32 = 2;
+export let COMB_NEXT: i32 = 3;
+export let COMB_LATER: i32 = 4;
+
+export let SK_TYPE: i32 = 1;
+export let SK_UNIVERSAL: i32 = 2;
+export let SK_CLASS: i32 = 3;
+export let SK_ID: i32 = 4;
+export let SK_ATTR: i32 = 5;
+export let SK_PSEUDO: i32 = 6;
+export let SK_PSEUDO_ELEMENT: i32 = 7;
+export let SK_IS: i32 = 8;
+export let SK_WHERE: i32 = 9;
+export let SK_NOT: i32 = 10;
+export let SK_HAS: i32 = 11;
+export let SK_NTH: i32 = 12;
+export let SK_NEST: i32 = 13;
+
+// Simple selector flags (SS_HEAD bits 8-15).
+export let NS_ANY: i32 = 1;
+export let NS_NONE: i32 = 2;
+export let AF_I: i32 = 4;
+export let AF_S: i32 = 8;
+export let SF_FUNC: i32 = 16;
+export let SF_IMPLIED: i32 = 32;
+
+// Attribute matchers (aux of SK_ATTR).
+export let AO_EXISTS: i32 = 0;
+export let AO_EQ: i32 = 1; // =
+export let AO_INCLUDES: i32 = 2; // ~=
+export let AO_DASH: i32 = 3; // |=
+export let AO_PREFIX: i32 = 4; // ^=
+export let AO_SUFFIX: i32 = 5; // $=
+export let AO_SUBSTR: i32 = 6; // *=
+
+// aux of SK_NTH.
+export let NTH_CHILD: i32 = 0;
+export let NTH_LAST_CHILD: i32 = 1;
+export let NTH_OF_TYPE: i32 = 2;
+export let NTH_LAST_OF_TYPE: i32 = 3;
+
+// Pseudo-class and pseudo-element ids (aux of SK_PSEUDO and SK_PSEUDO_ELEMENT): indices into NAMES below, which
+// lists them in this order. 0-7 have their own kinds and never appear as aux.
+export let PS_HOVER: i32 = 8;
+export let PS_ACTIVE: i32 = 9;
+export let PS_FOCUS: i32 = 10;
+export let PS_FOCUS_VISIBLE: i32 = 11;
+export let PS_FOCUS_WITHIN: i32 = 12;
+export let PS_ANY_LINK: i32 = 13;
+export let PS_LINK: i32 = 14;
+export let PS_VISITED: i32 = 15;
+export let PS_LOCAL_LINK: i32 = 16;
+export let PS_TARGET: i32 = 17;
+export let PS_TARGET_WITHIN: i32 = 18;
+export let PS_SCOPE: i32 = 19;
+export let PS_CURRENT: i32 = 20;
+export let PS_PAST: i32 = 21;
+export let PS_FUTURE: i32 = 22;
+export let PS_PLAYING: i32 = 23;
+export let PS_PAUSED: i32 = 24;
+export let PS_SEEKING: i32 = 25;
+export let PS_BUFFERING: i32 = 26;
+export let PS_STALLED: i32 = 27;
+export let PS_MUTED: i32 = 28;
+export let PS_VOLUME_LOCKED: i32 = 29;
+export let PS_OPEN: i32 = 30;
+export let PS_CLOSED: i32 = 31;
+export let PS_MODAL: i32 = 32;
+export let PS_FULLSCREEN: i32 = 33;
+export let PS_PICTURE_IN_PICTURE: i32 = 34;
+export let PS_POPOVER_OPEN: i32 = 35;
+export let PS_ENABLED: i32 = 36;
+export let PS_DISABLED: i32 = 37;
+export let PS_READ_ONLY: i32 = 38;
+export let PS_READ_WRITE: i32 = 39;
+export let PS_PLACEHOLDER_SHOWN: i32 = 40;
+export let PS_AUTOFILL: i32 = 41;
+export let PS_DEFAULT: i32 = 42;
+export let PS_CHECKED: i32 = 43;
+export let PS_INDETERMINATE: i32 = 44;
+export let PS_BLANK: i32 = 45;
+export let PS_VALID: i32 = 46;
+export let PS_INVALID: i32 = 47;
+export let PS_IN_RANGE: i32 = 48;
+export let PS_OUT_OF_RANGE: i32 = 49;
+export let PS_REQUIRED: i32 = 50;
+export let PS_OPTIONAL: i32 = 51;
+export let PS_USER_VALID: i32 = 52;
+export let PS_USER_INVALID: i32 = 53;
+export let PS_ROOT: i32 = 54;
+export let PS_EMPTY: i32 = 55;
+export let PS_FIRST_CHILD: i32 = 56;
+export let PS_LAST_CHILD: i32 = 57;
+export let PS_ONLY_CHILD: i32 = 58;
+export let PS_FIRST_OF_TYPE: i32 = 59;
+export let PS_LAST_OF_TYPE: i32 = 60;
+export let PS_ONLY_OF_TYPE: i32 = 61;
+export let PS_DEFINED: i32 = 62;
+export let PS_HOST: i32 = 63;
+export let PS_HOST_CONTEXT: i32 = 64;
+export let PS_HEADING: i32 = 65;
+export let PS_LANG: i32 = 66;
+export let PS_DIR: i32 = 67;
+export let PS_STATE: i32 = 68;
+export let PS_BEFORE: i32 = 69;
+export let PS_AFTER: i32 = 70;
+export let PS_FIRST_LINE: i32 = 71;
+export let PS_FIRST_LETTER: i32 = 72;
+export let PS_MARKER: i32 = 73;
+export let PS_PLACEHOLDER: i32 = 74;
+export let PS_SELECTION: i32 = 75;
+export let PS_BACKDROP: i32 = 76;
+export let PS_FILE_SELECTOR_BUTTON: i32 = 77;
+export let PS_GRAMMAR_ERROR: i32 = 78;
+export let PS_SPELLING_ERROR: i32 = 79;
+export let PS_TARGET_TEXT: i32 = 80;
+export let PS_VIEW_TRANSITION: i32 = 81;
+export let PS_DETAILS_CONTENT: i32 = 82;
+export let PS_CHECKMARK: i32 = 83;
+export let PS_PICKER_ICON: i32 = 84;
+export let PS_SCROLL_MARKER: i32 = 85;
+export let PS_SCROLL_MARKER_GROUP: i32 = 86;
+export let PS_CUE: i32 = 87;
+export let PS_PART: i32 = 88;
+export let PS_SLOTTED: i32 = 89;
+export let PS_HIGHLIGHT: i32 = 90;
+export let PS_VIEW_TRANSITION_GROUP: i32 = 91;
+export let PS_VIEW_TRANSITION_IMAGE_PAIR: i32 = 92;
+export let PS_VIEW_TRANSITION_OLD: i32 = 93;
+export let PS_VIEW_TRANSITION_NEW: i32 = 94;
+export let PS_PICKER: i32 = 95;
+
+let ID_NOT: i32 = 0;
+let ID_IS: i32 = 1;
+let ID_WHERE: i32 = 2;
+let ID_HAS: i32 = 3;
+let ID_NTH_CHILD: i32 = 4;
+let ID_NTH_LAST_CHILD: i32 = 5;
+let ID_NTH_OF_TYPE: i32 = 6;
+let ID_NTH_LAST_OF_TYPE: i32 = 7;
+
+// What each name is: NI_* bits, and the argument's grammar (A_*) from bit 8.
+let NI_PC: i32 = 1; // a pseudo-class
+let NI_PE: i32 = 2; // a pseudo-element
+let NI_LEGACY: i32 = 4; // a pseudo-element also written with one colon
+let NI_BARE: i32 = 8; // valid without arguments
+let NI_FUNC: i32 = 16; // valid as a function
+let NI_UA: i32 = 32; // a user-action pseudo-class, valid after a pseudo-element
+let NI_TREE: i32 = 64; // a pseudo-element valid after ::slotted()
+
+let A_NONE: i32 = 0;
+let A_IDENT: i32 = 1; // exactly one ident, kept as written
+let A_IDENT_LOWER: i32 = 2; // exactly one ident, lowercased
+let A_IDENT_STAR: i32 = 3; // exactly one ident or `*`
+let A_IDENTS: i32 = 4; // one or more idents, whitespace-separated
+let A_LANG: i32 = 5; // one or more idents or strings, comma-separated
+let A_INTS: i32 = 6; // one or more integers, comma-separated
+let A_COMPOUND: i32 = 7; // one compound selector
+let A_COMPOUNDS: i32 = 8; // compound selectors, comma-separated
+
+let PCB: i32 = 9; // NI_PC | NI_BARE
+let PCF: i32 = 17; // NI_PC | NI_FUNC
+let PEB: i32 = 10; // NI_PE | NI_BARE
+let PEF: i32 = 18; // NI_PE | NI_FUNC
+
+let NAMES = [
+  'not', 'is', 'where', 'has', 'nth-child', 'nth-last-child', 'nth-of-type', 'nth-last-of-type',
+  'hover', 'active', 'focus', 'focus-visible', 'focus-within', 'any-link', 'link', 'visited', 'local-link',
+  'target', 'target-within', 'scope', 'current', 'past', 'future', 'playing', 'paused', 'seeking', 'buffering',
+  'stalled', 'muted', 'volume-locked', 'open', 'closed', 'modal', 'fullscreen', 'picture-in-picture',
+  'popover-open', 'enabled', 'disabled', 'read-only', 'read-write', 'placeholder-shown', 'autofill', 'default',
+  'checked', 'indeterminate', 'blank', 'valid', 'invalid', 'in-range', 'out-of-range', 'required', 'optional',
+  'user-valid', 'user-invalid', 'root', 'empty', 'first-child', 'last-child', 'only-child', 'first-of-type',
+  'last-of-type', 'only-of-type', 'defined', 'host', 'host-context', 'heading', 'lang', 'dir', 'state',
+  'before', 'after', 'first-line', 'first-letter', 'marker', 'placeholder', 'selection', 'backdrop',
+  'file-selector-button', 'grammar-error', 'spelling-error', 'target-text', 'view-transition', 'details-content',
+  'checkmark', 'picker-icon', 'scroll-marker', 'scroll-marker-group', 'cue', 'part', 'slotted', 'highlight',
+  'view-transition-group', 'view-transition-image-pair', 'view-transition-old', 'view-transition-new', 'picker',
+];
+
+let INFO = [
+  // not is where has nth-*
+  PCF, PCF, PCF, PCF, PCF, PCF, PCF, PCF,
+  // hover active focus focus-visible focus-within
+  PCB | NI_UA, PCB | NI_UA, PCB | NI_UA, PCB | NI_UA, PCB | NI_UA,
+  // any-link .. defined: 50 plain pseudo-classes
+  PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB,
+  PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB, PCB,
+  PCB, PCB, PCB, PCB, PCB, PCB,
+  // host host-context heading lang dir state
+  PCB | NI_FUNC | (A_COMPOUND << 8), PCF | (A_COMPOUND << 8), PCB | NI_FUNC | (A_INTS << 8), PCF | (A_LANG << 8),
+  PCF | (A_IDENT_LOWER << 8), PCF | (A_IDENT << 8),
+  // before after first-line first-letter marker placeholder
+  PEB | NI_LEGACY | NI_TREE, PEB | NI_LEGACY | NI_TREE, PEB | NI_LEGACY, PEB | NI_LEGACY, PEB | NI_TREE,
+  PEB | NI_TREE,
+  // selection backdrop file-selector-button grammar-error spelling-error target-text view-transition
+  PEB, PEB, PEB | NI_TREE, PEB, PEB, PEB, PEB,
+  // details-content checkmark picker-icon scroll-marker scroll-marker-group
+  PEB, PEB, PEB, PEB, PEB,
+  // cue part slotted highlight
+  PEB | NI_FUNC | (A_COMPOUNDS << 8), PEF | (A_IDENTS << 8), PEF | (A_COMPOUND << 8), PEF | (A_IDENT << 8),
+  // view-transition-group view-transition-image-pair view-transition-old view-transition-new picker
+  PEF | (A_IDENT_STAR << 8), PEF | (A_IDENT_STAR << 8), PEF | (A_IDENT_STAR << 8), PEF | (A_IDENT_STAR << 8),
+  PEF | (A_IDENT << 8),
+];
+
+// Contexts a nested list inherits.
+let CX_NO_PE: i32 = 1; // pseudo-elements are invalid
+let CX_IN_HAS: i32 = 2; // :has() is invalid
+let CX_COMPOUND: i32 = 4; // only one compound per complex selector
+let CX_PART: i32 = 8; // after ::part(): compounds hold only pseudo-classes
+
+// Deeper block nesting than this makes a selector invalid, which bounds recursion everywhere below.
+let MAX_DEPTH: i32 = 256;
+
+// ---- Failure ----
+
+// Thrown for input the grammar rejects; caught per complex selector in forgiving lists and at the entry points.
+// fail()'s exception (engine/region.zena) passes through.
+class Invalid extends Error {
+  new() : super('') {}
+}
+let INVALID = new Invalid();
+
+function bad(): void {
+  throw INVALID;
+}
+
+function invalidOr(e: Error, v: i32): i32 {
+  if (e is Invalid) return v;
+  throw e;
+}
+
+// ---- Words ----
+
+function rd(i: i32): i32 {
+  return getI32(regBase(R_SEL) + (i << 2));
+}
+
+function wr(i: i32, v: i32): void {
+  setI32(regBase(R_SEL) + (i << 2), v);
+}
+
+function top(): i32 {
+  return regLen(R_SEL) >> 2;
+}
+
+// Reserves n words and returns the first one's index.
+function alloc(n: i32): i32 {
+  let i = top();
+  regPush(R_SEL, n << 2);
+  return i;
+}
+
+function emit4(a: i32, b: i32, c: i32, d: i32): i32 {
+  let i = alloc(4);
+  wr(i, a);
+  wr(i + 1, b);
+  wr(i + 2, c);
+  wr(i + 3, d);
+  return i;
+}
+
+// ---- Tokens ----
+
+// The parser's cursor and the end of the range it reads.
+var pos: i32 = 0;
+var lim: i32 = 0;
+
+function kindAt(i: i32): i32 {
+  if (i >= lim) return -1;
+  return tokKind(i);
+}
+
+function isDelim(i: i32, c: i32): boolean {
+  return i < lim && tokKind(i) == K_DELIM && getU8(IN_BASE + tokStart(i)) == c;
+}
+
+function skipWS(i: i32, end: i32): i32 {
+  var j = i;
+  while (j < end && tokKind(j) == K_WHITESPACE) j = j + 1;
+  return j;
+}
+
+function lower(c: i32): i32 {
+  if (c >= 65 && c <= 90) return c + 32;
+  return c;
+}
+
+// Whether token i's value is s, ASCII case-insensitively (s is lowercase).
+function valueIs(i: i32, s: String): boolean {
+  let n = tokValLen(i);
+  if (n != s.length) return false;
+  let p = tokValAddr(i);
+  var k = 0;
+  while (k < n) {
+    if (lower(getU8(p + k)) != s.getByteAt(k)) return false;
+    k = k + 1;
+  }
+  return true;
+}
+
+function isOpener(k: i32): boolean {
+  return k == K_FUNCTION || k == K_LPAREN || k == K_LBRACKET || k == K_LBRACE;
+}
+
+function isCloser(k: i32): boolean {
+  return k == K_RPAREN || k == K_RBRACKET || k == K_RBRACE;
+}
+
+function closerOf(k: i32): i32 {
+  if (k == K_LBRACKET) return K_RBRACKET;
+  if (k == K_LBRACE) return K_RBRACE;
+  return K_RPAREN;
+}
+
+// The index of the token closing the block opened at i, or end when the block runs to the end. Bad tokens and
+// unmatched closers anywhere inside make the selector invalid (CSS Syntax's <any-value> excludes them).
+function blockEnd(i: i32, end: i32, depth: i32): i32 {
+  if (depth > MAX_DEPTH) bad();
+  let want = closerOf(tokKind(i));
+  var j = i + 1;
+  while (j < end) {
+    let k = tokKind(j);
+    if (k == want) return j;
+    if (isOpener(k)) {
+      let c = blockEnd(j, end, depth + 1);
+      if (c >= end) return end;
+      j = c + 1;
+    } else {
+      if (isCloser(k) || k == K_BAD_STRING || k == K_BAD_URL) bad();
+      j = j + 1;
+    }
+  }
+  return end;
+}
+
+// The token after token i, past its whole block when it opens one.
+function skipToken(i: i32, end: i32): i32 {
+  let k = tokKind(i);
+  if (isOpener(k)) {
+    let c = blockEnd(i, end, 0);
+    if (c >= end) return end;
+    return c + 1;
+  }
+  if (isCloser(k) || k == K_BAD_STRING || k == K_BAD_URL) bad();
+  return i + 1;
+}
+
+// The `)` ending a function's arguments that start at i, or end when they run to the end.
+function argEnd(i: i32, end: i32): i32 {
+  var j = i;
+  while (j < end) {
+    if (tokKind(j) == K_RPAREN) return j;
+    j = skipToken(j, end);
+  }
+  return end;
+}
+
+// The integer value of numeric token i, its magnitude saturating at 2147483647.
+function intValue(i: i32): i32 {
+  let p = tokNumAddr(i);
+  let n = tokNumLen(i);
+  var k = 0;
+  var neg = false;
+  let s = getU8(p);
+  if (s == 43 || s == 45) {
+    neg = s == 45;
+    k = 1;
+  }
+  var v = 0;
+  while (k < n) {
+    let d = getU8(p + k) - 48;
+    if (v > 214748364 || (v == 214748364 && d > 7)) {
+      v = 2147483647;
+    } else {
+      v = v * 10 + d;
+    }
+    k = k + 1;
+  }
+  if (neg) return 0 - v;
+  return v;
+}
+
+function isInteger(i: i32): boolean {
+  return (tokFlags(i) & F_NUMBER) == 0;
+}
+
+function signed(i: i32): boolean {
+  let s = getU8(tokNumAddr(i));
+  return s == 43 || s == 45;
+}
+
+// The name table entry for token i's value (a function's name without `(`), or -1.
+function nameId(i: i32): i32 {
+  var id = 0;
+  while (id < NAMES.length) {
+    if (valueIs(i, NAMES[id])) return id;
+    id = id + 1;
+  }
+  return -1;
+}
+
+function argKind(id: i32): i32 {
+  return (INFO[id] >> 8) & 15;
+}
+
+// ---- An+B (CSS Syntax 3 §6) ----
+
+var nthA: i32 = 0;
+var nthB: i32 = 0;
+
+// Whether bytes [k, n) of the value at p are all digits, and at least one.
+function digitsFrom(p: i32, k: i32, n: i32): boolean {
+  if (k >= n) return false;
+  var j = k;
+  while (j < n) {
+    let c = getU8(p + j);
+    if (c < 48 || c > 57) return false;
+    j = j + 1;
+  }
+  return true;
+}
+
+// The magnitude of the digits [k, n) at p, saturating.
+function digitsValue(p: i32, k: i32, n: i32): i32 {
+  var v = 0;
+  var j = k;
+  while (j < n) {
+    let d = getU8(p + j) - 48;
+    if (v > 214748364 || (v == 214748364 && d > 7)) {
+      v = 2147483647;
+    } else {
+      v = v * 10 + d;
+    }
+    j = j + 1;
+  }
+  return v;
+}
+
+// Reads the part of an `n` form after the n: from offset k of token i's value (p, n), which is "" (then a
+// signed B may follow as tokens), "-" (then a signless integer must follow) or "-<digits>". Returns the next token.
+function nTail(i: i32, p: i32, k: i32, n: i32, end: i32): i32 {
+  if (k == n) return bTail(i + 1, end);
+  if (getU8(p + k) != 45) bad();
+  if (k + 1 == n) {
+    let j = skipWS(i + 1, end);
+    if (j >= end || tokKind(j) != K_NUMBER || !isInteger(j) || signed(j)) bad();
+    nthB = 0 - intValue(j);
+    return j + 1;
+  }
+  if (!digitsFrom(p, k + 1, n)) bad();
+  nthB = 0 - digitsValue(p, k + 1, n);
+  return i + 1;
+}
+
+// An optional B after An: a signed integer, or `+`/`-` then a signless integer. Returns the next token.
+function bTail(i: i32, end: i32): i32 {
+  nthB = 0;
+  let j = skipWS(i, end);
+  if (j >= end) return j;
+  let k = tokKind(j);
+  if (k == K_NUMBER && isInteger(j) && signed(j)) {
+    nthB = intValue(j);
+    return j + 1;
+  }
+  if (k == K_DELIM) {
+    let c = getU8(IN_BASE + tokStart(j));
+    if (c == 43 || c == 45) {
+      let m = skipWS(j + 1, end);
+      if (m >= end || tokKind(m) != K_NUMBER || !isInteger(m) || signed(m)) bad();
+      nthB = intValue(m);
+      if (c == 45) nthB = 0 - nthB;
+      return m + 1;
+    }
+  }
+  return i;
+}
+
+// Parses <an+b> from token i into nthA and nthB and returns the token after it.
+function anPlusB(i: i32, end: i32): i32 {
+  let t = skipWS(i, end);
+  if (t >= end) bad();
+  let k = tokKind(t);
+  nthB = 0;
+  if (k == K_NUMBER) {
+    if (!isInteger(t)) bad();
+    nthA = 0;
+    nthB = intValue(t);
+    return t + 1;
+  }
+  if (k == K_DIMENSION) {
+    if (!isInteger(t)) bad();
+    let p = tokValAddr(t);
+    let n = tokValLen(t);
+    if (n == 0 || lower(getU8(p)) != 110) bad();
+    nthA = intValue(t);
+    return nTail(t, p, 1, n, end);
+  }
+  var u = t;
+  // `+n...`: the + must touch the ident.
+  if (k == K_DELIM && getU8(IN_BASE + tokStart(t)) == 43) {
+    u = t + 1;
+    if (u >= end || tokKind(u) != K_IDENT) bad();
+  } else if (k != K_IDENT) {
+    bad();
+  }
+  let p = tokValAddr(u);
+  let n = tokValLen(u);
+  if (u == t) {
+    if (valueIs(u, 'odd')) {
+      nthA = 2;
+      nthB = 1;
+      return u + 1;
+    }
+    if (valueIs(u, 'even')) {
+      nthA = 2;
+      return u + 1;
+    }
+    if (n >= 2 && getU8(p) == 45 && lower(getU8(p + 1)) == 110) {
+      nthA = -1;
+      return nTail(u, p, 2, n, end);
+    }
+  }
+  if (n == 0 || lower(getU8(p)) != 110) bad();
+  nthA = 1;
+  return nTail(u, p, 1, n, end);
+}
+
+// ---- Compounds ----
+
+// Emits a simple selector into the compound being parsed.
+function simple(kind: i32, flags: i32, aux: i32, a: i32, b: i32, c: i32): void {
+  emit4(kind | (flags << 8) | (aux << 16), a, b, c);
+}
+
+// The combinator token i is, or COMB_NONE.
+function combAt(i: i32): i32 {
+  if (isDelim(i, 62)) return COMB_CHILD;
+  if (isDelim(i, 43)) return COMB_NEXT;
+  if (isDelim(i, 126)) return COMB_LATER;
+  return COMB_NONE;
+}
+
+// After `*|` or `|`: the type or universal selector that must follow, with namespace flag ns.
+function nsTail(ns: i32): void {
+  if (kindAt(pos) == K_IDENT) {
+    simple(SK_TYPE, ns, 0, atomTokLower(pos), 0, 0);
+  } else if (isDelim(pos, 42)) {
+    simple(SK_UNIVERSAL, ns, 0, 0, 0, 0);
+  } else {
+    bad();
+  }
+  pos = pos + 1;
+}
+
+// A type or universal selector at pos, if there is one.
+function typeSelector(): void {
+  if (kindAt(pos) == K_IDENT) {
+    // A prefix needs @namespace, which no stylesheet here declares.
+    if (isDelim(pos + 1, 124)) bad();
+    simple(SK_TYPE, 0, 0, atomTokLower(pos), 0, 0);
+    pos = pos + 1;
+  } else if (isDelim(pos, 42)) {
+    if (isDelim(pos + 1, 124)) {
+      pos = pos + 2;
+      nsTail(NS_ANY);
+    } else {
+      simple(SK_UNIVERSAL, 0, 0, 0, 0, 0);
+      pos = pos + 1;
+    }
+  } else if (isDelim(pos, 124)) {
+    pos = pos + 1;
+    nsTail(NS_NONE);
+  }
+}
+
+// The two-token matchers: ~= |= ^= $= *=, as AO_*, for the delim at i followed by `=`; or -1.
+function matcherAt(i: i32, end: i32): i32 {
+  if (i + 1 >= end || tokKind(i) != K_DELIM || tokKind(i + 1) != K_DELIM) return -1;
+  if (getU8(IN_BASE + tokStart(i + 1)) != 61) return -1;
+  let c = getU8(IN_BASE + tokStart(i));
+  if (c == 126) return AO_INCLUDES;
+  if (c == 124) return AO_DASH;
+  if (c == 94) return AO_PREFIX;
+  if (c == 36) return AO_SUFFIX;
+  if (c == 42) return AO_SUBSTR;
+  return -1;
+}
+
+// An attribute selector whose `[` is at pos.
+function attribute(): void {
+  let close = blockEnd(pos, lim, 0);
+  let end = close;
+  var i = skipWS(pos + 1, end);
+  var ns = 0;
+  if (i < end && tokKind(i) == K_DELIM) {
+    let c = getU8(IN_BASE + tokStart(i));
+    if (c == 42 && i + 1 < end && tokKind(i + 1) == K_DELIM && getU8(IN_BASE + tokStart(i + 1)) == 124) {
+      ns = NS_ANY;
+      i = i + 2;
+    } else if (c == 124 && matcherAt(i, end) < 0) {
+      ns = NS_NONE;
+      i = i + 1;
+    }
+  }
+  if (i >= end || tokKind(i) != K_IDENT) bad();
+  let name = atomTokLower(i);
+  i = i + 1;
+  // `ns|name`, with an undeclared prefix.
+  if (i < end && tokKind(i) == K_DELIM && getU8(IN_BASE + tokStart(i)) == 124 && matcherAt(i, end) < 0) bad();
+  i = skipWS(i, end);
+  var op = AO_EXISTS;
+  var value = -1;
+  var flags = ns;
+  if (i < end) {
+    if (tokKind(i) == K_DELIM && getU8(IN_BASE + tokStart(i)) == 61) {
+      op = AO_EQ;
+      i = i + 1;
+    } else {
+      op = matcherAt(i, end);
+      if (op < 0) bad();
+      i = i + 2;
+    }
+    i = skipWS(i, end);
+    if (i >= end || (tokKind(i) != K_IDENT && tokKind(i) != K_STRING)) bad();
+    value = atomTok(i);
+    i = skipWS(i + 1, end);
+    if (i < end) {
+      if (tokKind(i) != K_IDENT) bad();
+      if (valueIs(i, 'i')) {
+        flags = flags | AF_I;
+      } else if (valueIs(i, 's')) {
+        flags = flags | AF_S;
+      } else {
+        bad();
+      }
+      i = skipWS(i + 1, end);
+      if (i < end) bad();
+    }
+  }
+  simple(SK_ATTR, flags, op, name, value, 0);
+  if (close >= lim) {
+    pos = lim;
+  } else {
+    pos = close + 1;
+  }
+}
+
+// Whether the pseudo-element id may follow the pseudo-element pe in a compound.
+function peFollows(pe: i32, id: i32): boolean {
+  if (pe == PS_PART) return id != PS_PART && id != PS_SLOTTED;
+  if (pe == PS_SLOTTED) return (INFO[id] & NI_TREE) != 0;
+  if (pe == PS_BEFORE || pe == PS_AFTER) return id == PS_MARKER;
+  return false;
+}
+
+// A pseudo-class or pseudo-element whose first `:` is at pos. pe is the compound's last pseudo-element id, or -1;
+// returns the new one.
+function pseudo(pe: i32, cx: i32): i32 {
+  pos = pos + 1;
+  var element = false;
+  if (kindAt(pos) == K_COLON) {
+    element = true;
+    pos = pos + 1;
+  }
+  let t = pos;
+  let k = kindAt(t);
+  if (k != K_IDENT && k != K_FUNCTION) bad();
+  let id = nameId(t);
+  if (id < 0) bad();
+  let info = INFO[id];
+  if (element) {
+    if ((info & NI_PE) == 0) bad();
+  } else if ((info & NI_PE) != 0) {
+    if ((info & NI_LEGACY) == 0) bad();
+    element = true;
+  }
+  var close = -1;
+  if (k == K_IDENT) {
+    if ((info & NI_BARE) == 0) bad();
+    pos = t + 1;
+  } else {
+    if ((info & NI_FUNC) == 0) bad();
+    close = argEnd(t + 1, lim);
+    if (close >= lim) {
+      pos = lim;
+    } else {
+      pos = close + 1;
+    }
+  }
+  if (element) {
+    if ((cx & CX_NO_PE) != 0) bad();
+    if (pe >= 0 && !peFollows(pe, id)) bad();
+    simple(SK_PSEUDO_ELEMENT, if (close >= 0) SF_FUNC else 0, id, atomTokLower(t), t + 1, close);
+    return id;
+  }
+  // A pseudo-class after a pseudo-element.
+  if (pe == PS_SLOTTED) bad();
+  if (pe >= 0 && pe != PS_PART && ((info & NI_UA) == 0 || close >= 0)) bad();
+  if (id == ID_HAS && (pe >= 0 || (cx & (CX_IN_HAS | CX_PART)) != 0)) bad();
+  if (id == ID_NOT) {
+    simple(SK_NOT, 0, 0, t + 1, close, 0);
+  } else if (id == ID_IS) {
+    simple(SK_IS, 0, 0, t + 1, close, 0);
+  } else if (id == ID_WHERE) {
+    simple(SK_WHERE, 0, 0, t + 1, close, 0);
+  } else if (id == ID_HAS) {
+    simple(SK_HAS, 0, 0, t + 1, close, 0);
+  } else if (id >= ID_NTH_CHILD && id <= ID_NTH_LAST_OF_TYPE) {
+    var next = anPlusB(t + 1, close);
+    next = skipWS(next, close);
+    var ofList = -1;
+    if (next < close) {
+      if (id > ID_NTH_LAST_CHILD || tokKind(next) != K_IDENT || !valueIs(next, 'of')) bad();
+      ofList = next + 1;
+      if (skipWS(ofList, close) >= close) bad();
+    }
+    simple(SK_NTH, 0, id - ID_NTH_CHILD, nthA, nthB, ofList);
+  } else {
+    simple(SK_PSEUDO, if (close >= 0) SF_FUNC else 0, id, atomTokLower(t), t + 1, close);
+  }
+  return pe;
+}
+
+// Parses the compound at pos, emitting its record with SP_LEFT left and SP_COMB comb, and returns its index.
+function compound(left: i32, comb: i32, cx: i32): i32 {
+  let h = emit4(left, comb, 0, 0);
+  let start = pos;
+  if ((cx & CX_PART) == 0) typeSelector();
+  var pe = -1;
+  while (pos < lim) {
+    let k = tokKind(pos);
+    let subclass = k == K_HASH || k == K_LBRACKET || isDelim(pos, 46) || isDelim(pos, 38);
+    if (subclass && (pe >= 0 || (cx & CX_PART) != 0)) bad();
+    if (k == K_HASH) {
+      if ((tokFlags(pos) & F_ID) == 0) bad();
+      simple(SK_ID, 0, 0, atomTok(pos), 0, 0);
+      pos = pos + 1;
+    } else if (k == K_LBRACKET) {
+      attribute();
+    } else if (isDelim(pos, 46)) {
+      if (kindAt(pos + 1) != K_IDENT) bad();
+      simple(SK_CLASS, 0, 0, atomTok(pos + 1), 0, 0);
+      pos = pos + 2;
+    } else if (isDelim(pos, 38)) {
+      simple(SK_NEST, 0, 0, -1, 0, 0);
+      pos = pos + 1;
+    } else if (k == K_COLON) {
+      pe = pseudo(pe, cx);
+    } else if (k == K_IDENT || isDelim(pos, 42) || isDelim(pos, 124)) {
+      // A type selector or `*` that is not first.
+      bad();
+    } else {
+      break;
+    }
+  }
+  if (pos == start) bad();
+  wr(h + SP_COUNT, (top() - h - SP_SIZE) >> 2);
+  if (pe >= 0) wr(h + SP_FLAGS, PF_PSEUDO_ELEMENT);
+  return h;
+}
+
+// ---- Complex selectors and lists ----
+
+function hasAmp(a: i32, b: i32): boolean {
+  var i = a;
+  while (i < b) {
+    if (tokKind(i) == K_DELIM && getU8(IN_BASE + tokStart(i)) == 38) return true;
+    i = i + 1;
+  }
+  return false;
+}
+
+// Compiles the arguments a function's simple selector deferred: nested lists and argument records come after the
+// complex selector's compounds, so its compounds stay contiguous. end bounds the complex selector.
+function compileDeferred(first: i32, last: i32, cx: i32, end: i32): void {
+  var p = first;
+  while (p < last) {
+    let n = rd(p + SP_COUNT);
+    var after = 0;
+    var s = p + SP_SIZE;
+    let e = s + n * SS_SIZE;
+    while (s < e) {
+      let head = rd(s);
+      let kind = head & 255;
+      let id = (head >> 16) & 0xffff;
+      if (kind == SK_IS || kind == SK_WHERE || kind == SK_NOT) {
+        var mode = LM_FORGIVING;
+        if (kind == SK_NOT) mode = LM_PLAIN;
+        let l = compileList(rd(s + SS_A), rd(s + SS_B), cx | after | CX_NO_PE, mode);
+        wr(s + SS_A, l);
+        wr(s + SS_B, 0);
+      } else if (kind == SK_HAS) {
+        let l = compileList(rd(s + SS_A), rd(s + SS_B), CX_IN_HAS | CX_NO_PE, LM_RELATIVE);
+        wr(s + SS_A, l);
+        wr(s + SS_B, 0);
+      } else if (kind == SK_NTH) {
+        let ofList = rd(s + SS_C);
+        if (ofList >= 0) wr(s + SS_C, compileList(ofList, argEnd(ofList, end), cx | after | CX_NO_PE, LM_PLAIN));
+      } else if (kind == SK_PSEUDO || kind == SK_PSEUDO_ELEMENT) {
+        let a0 = rd(s + SS_B);
+        let a1 = rd(s + SS_C);
+        var arg = -1;
+        if (a1 >= 0) arg = compileArg(id, a0, a1, cx);
+        wr(s + SS_B, arg);
+        wr(s + SS_C, 0);
+        if (id == PS_PART) after = CX_PART;
+      }
+      s = s + SS_SIZE;
+    }
+    p = e;
+  }
+}
+
+// Compiles tokens [a, b) as one complex selector (relative ones too, for modes LM_RELATIVE and LM_NESTED) and
+// returns its record. Throws Invalid.
+function complex(a: i32, b: i32, cx: i32, mode: i32): i32 {
+  let hdr = emit4(-1, -1, 0, 0);
+  pos = a;
+  lim = b;
+  var comb = COMB_NONE;
+  var prev = -1;
+  var count = 0;
+  if (mode == LM_RELATIVE || mode == LM_NESTED) {
+    comb = combAt(pos);
+    if (comb != COMB_NONE) {
+      pos = skipWS(pos + 1, lim);
+      if (pos >= lim) bad();
+    }
+    if (mode == LM_NESTED) {
+      if (comb != COMB_NONE || !hasAmp(a, b)) {
+        prev = emit4(-1, COMB_NONE, 1, 0);
+        simple(SK_NEST, SF_IMPLIED, 0, -1, 0, 0);
+        count = 1;
+        if (comb == COMB_NONE) comb = COMB_DESC;
+      }
+    } else if (comb == COMB_NONE) {
+      comb = COMB_DESC;
+    }
+  }
+  let first = hdr + SC_SIZE;
+  while (true) {
+    prev = compound(prev, comb, cx);
+    count = count + 1;
+    if (pos >= lim) break;
+    let ws = tokKind(pos) == K_WHITESPACE;
+    pos = skipWS(pos, lim);
+    if (pos >= lim) break;
+    comb = combAt(pos);
+    if (comb != COMB_NONE) {
+      pos = skipWS(pos + 1, lim);
+      if (pos >= lim) bad();
+    } else if (ws) {
+      comb = COMB_DESC;
+    } else {
+      bad();
+    }
+    if ((cx & CX_COMPOUND) != 0 || (rd(prev + SP_FLAGS) & PF_PSEUDO_ELEMENT) != 0) bad();
+  }
+  wr(hdr + SC_SUBJECT, prev);
+  wr(hdr + SC_COUNT, count);
+  compileDeferred(first, top(), cx, b);
+  return hdr;
+}
+
+// Compiles tokens [a, b) as one piece of a list: a complex selector, or -1 when a forgiving list drops it.
+function piece(a: i32, b: i32, cx: i32, mode: i32): i32 {
+  let s = skipWS(a, b);
+  var e = b;
+  while (e > s && tokKind(e - 1) == K_WHITESPACE) e = e - 1;
+  if (mode == LM_FORGIVING) {
+    if (s >= e) return -1;
+    return try {
+      complex(s, e, cx, mode)
+    } catch (err) {
+      invalidOr(err, -1)
+    };
+  }
+  if (s >= e) bad();
+  return complex(s, e, cx, mode);
+}
+
+// Compiles tokens [first, end) as a comma-separated list and returns its record. Throws Invalid.
+function compileList(first: i32, end: i32, cx: i32, mode: i32): i32 {
+  let list = emit4(-1, 0, -1, mode);
+  var last = -1;
+  var count = 0;
+  var start = first;
+  var i = first;
+  while (true) {
+    if (i >= end || tokKind(i) == K_COMMA) {
+      let c = piece(start, i, cx, mode);
+      if (c >= 0) {
+        if (last < 0) {
+          wr(list + SL_FIRST, c);
+        } else {
+          wr(last + SC_NEXT, c);
+        }
+        last = c;
+        count = count + 1;
+      }
+      if (i >= end) break;
+      i = i + 1;
+      start = i;
+    } else {
+      i = skipToken(i, end);
+    }
+  }
+  wr(list + SL_COUNT, count);
+  return list;
+}
+
+// ---- Arguments ----
+
+function compileArg(id: i32, a: i32, b: i32, cx: i32): i32 {
+  let kind = argKind(id);
+  if (kind == A_COMPOUND || kind == A_COMPOUNDS) {
+    let l = compileList(a, b, (cx & CX_IN_HAS) | CX_NO_PE | CX_COMPOUND, LM_PLAIN);
+    if (kind == A_COMPOUND && rd(l + SL_COUNT) != 1) bad();
+    return l;
+  }
+  let hdr = alloc(1);
+  var n = 0;
+  var i = skipWS(a, b);
+  if (i >= b) bad();
+  while (true) {
+    let k = tokKind(i);
+    var v = 0;
+    if (kind == A_INTS) {
+      if (k != K_NUMBER || !isInteger(i)) bad();
+      v = intValue(i);
+    } else if (k == K_IDENT) {
+      if (kind == A_IDENT_LOWER) {
+        v = atomTokLower(i);
+      } else {
+        v = atomTok(i);
+      }
+    } else if (kind == A_LANG && k == K_STRING) {
+      v = atomTok(i);
+    } else if (kind == A_IDENT_STAR && k == K_DELIM && getU8(IN_BASE + tokStart(i)) == 42) {
+      v = atom(IN_BASE + tokStart(i), 1);
+    } else {
+      bad();
+    }
+    wr(alloc(1), v);
+    n = n + 1;
+    let j = skipWS(i + 1, b);
+    if (j >= b) break;
+    if (kind == A_IDENTS) {
+      if (j == i + 1) bad();
+      i = j;
+    } else if (kind == A_LANG || kind == A_INTS) {
+      if (tokKind(j) != K_COMMA) bad();
+      i = skipWS(j + 1, b);
+      if (i >= b) bad();
+    } else {
+      bad();
+    }
+  }
+  wr(hdr, n);
+  return hdr;
+}
+
+// ---- Entry points ----
+
+function compileTop(first: i32, end: i32, mode: i32): i32 {
+  return try {
+    compileList(first, end, 0, mode)
+  } catch (e) {
+    invalidOr(e, -1)
+  };
+}
 
 // Compiles tokens [first, end) as a <selector-list> and returns the list's record, or -1 when it is invalid.
 export function compileSelectorList(first: i32, end: i32): i32 {
-  return -1;
+  return compileTop(first, end, LM_PLAIN);
 }
 
 // Compiles tokens [first, end) as the prelude of a style rule nested in another (CSS Nesting): a
 // <relative-selector-list> where a selector without `&` is relative to an implied `&`. -1 when invalid.
 export function compileNestedSelectorList(first: i32, end: i32): i32 {
-  return -1;
+  return compileTop(first, end, LM_NESTED);
+}
+
+// Whether pseudo id's argument (SS_B) is a selector list.
+function argIsList(id: i32): boolean {
+  let k = argKind(id);
+  return k == A_COMPOUND || k == A_COMPOUNDS;
 }
 
 // Points every `&` in list sel at list parent, the enclosing style rule's selector list; parent -1 means top level,
 // where `&` matches like :scope.
-export function resolveNesting(sel: i32, parent: i32): void {}
+export function resolveNesting(sel: i32, parent: i32): void {
+  if (sel < 0) return;
+  wr(sel + SL_SPEC, -1);
+  var c = rd(sel + SL_FIRST);
+  while (c >= 0) {
+    var p = rd(c + SC_SUBJECT);
+    while (p >= 0) {
+      var s = p + SP_SIZE;
+      let e = s + rd(p + SP_COUNT) * SS_SIZE;
+      while (s < e) {
+        let head = rd(s);
+        let kind = head & 255;
+        if (kind == SK_NEST) {
+          wr(s + SS_A, parent);
+        } else if (kind == SK_IS || kind == SK_WHERE || kind == SK_NOT || kind == SK_HAS) {
+          resolveNesting(rd(s + SS_A), parent);
+        } else if (kind == SK_NTH) {
+          resolveNesting(rd(s + SS_C), parent);
+        } else if ((kind == SK_PSEUDO || kind == SK_PSEUDO_ELEMENT) && argIsList((head >> 16) & 0xffff)) {
+          resolveNesting(rd(s + SS_B), parent);
+        }
+        s = s + SS_SIZE;
+      }
+      p = rd(p + SP_LEFT);
+    }
+    c = rd(c + SC_NEXT);
+  }
+}
 
 // The list's first complex selector, and the one after complex c; -1 past the end.
 export function selFirst(list: i32): i32 {
-  return -1;
+  if (list < 0) return -1;
+  return rd(list + SL_FIRST);
 }
 
 export function selNext(c: i32): i32 {
-  return -1;
+  if (c < 0) return -1;
+  return rd(c + SC_NEXT);
+}
+
+// ---- Specificity ----
+
+function sat(v: i32): i32 {
+  if (v > 1023) return 1023;
+  return v;
+}
+
+// x + y, field by field, each saturating at 1023.
+function addSpec(x: i32, y: i32): i32 {
+  let a = sat((x >> 20) + (y >> 20));
+  let b = sat(((x >> 10) & 1023) + ((y >> 10) & 1023));
+  let c = sat((x & 1023) + (y & 1023));
+  return (a << 20) | (b << 10) | c;
+}
+
+// The largest specificity among the list's complex selectors, 0 when it is empty or absent. Selectors with a
+// pseudo-element don't count: only a rule's own list can hold them, and `&` refers to that list as :is() would,
+// where they are invalid (CSS Nesting: they match nothing and add no specificity). Argument lists never hold them.
+function listSpec(list: i32): i32 {
+  if (list < 0) return 0;
+  let cached = rd(list + SL_SPEC);
+  if (cached >= 0) return cached;
+  var best = 0;
+  var c = rd(list + SL_FIRST);
+  while (c >= 0) {
+    if ((rd(rd(c + SC_SUBJECT) + SP_FLAGS) & PF_PSEUDO_ELEMENT) == 0) {
+      let s = specificity(c);
+      if (s > best) best = s;
+    }
+    c = rd(c + SC_NEXT);
+  }
+  wr(list + SL_SPEC, best);
+  return best;
+}
+
+function simpleSpec(s: i32): i32 {
+  let head = rd(s);
+  let kind = head & 255;
+  if (kind == SK_ID) return 1 << 20;
+  if (kind == SK_CLASS || kind == SK_ATTR) return 1 << 10;
+  if (kind == SK_TYPE) return 1;
+  if (kind == SK_PSEUDO || kind == SK_PSEUDO_ELEMENT) {
+    var base = 1 << 10;
+    if (kind == SK_PSEUDO_ELEMENT) base = 1;
+    let id = (head >> 16) & 0xffff;
+    // :host(), :host-context() and ::slotted() add their argument; ::cue() doesn't.
+    if (id == PS_HOST || id == PS_HOST_CONTEXT || id == PS_SLOTTED) return addSpec(base, listSpec(rd(s + SS_B)));
+    return base;
+  }
+  if (kind == SK_IS || kind == SK_NOT || kind == SK_HAS) return listSpec(rd(s + SS_A));
+  if (kind == SK_NTH) return addSpec(1 << 10, listSpec(rd(s + SS_C)));
+  if (kind == SK_NEST) return listSpec(rd(s + SS_A));
+  return 0;
 }
 
 // Complex selector c's specificity, packed a << 20 | b << 10 | c with each field saturating at 1023. Call it after
 // resolveNesting: `&` counts as its parent list's most specific selector.
 export function specificity(c: i32): i32 {
-  return 0;
+  if (c < 0) return 0;
+  var total = 0;
+  var p = rd(c + SC_SUBJECT);
+  while (p >= 0) {
+    var s = p + SP_SIZE;
+    let e = s + rd(p + SP_COUNT) * SS_SIZE;
+    while (s < e) {
+      total = addSpec(total, simpleSpec(s));
+      s = s + SS_SIZE;
+    }
+    p = rd(p + SP_LEFT);
+  }
+  return total;
 }
