@@ -147,6 +147,35 @@ describe('defaulting', () => {
 		expect(text(span, 'color')).toBe('canvastext');
 		expect(text(span, 'direction')).toBe('rtl');
 	});
+
+	it('resets what a shorthand leaves out, layer by layer', () => {
+		const {
+			e,
+			p,
+			span,
+			text: own,
+		} = setup(`
+			#d { border-image-width: 2; font-kerning: none }
+			p {
+				border-image-width: 3; border: 1px solid; font-kerning: none; font: bold 10px serif;
+				background: url(a) no-repeat, red; list-style: none; grid-template: "a" 1fr / auto
+			}
+			span { animation: x 1s, y 2s 3s; place-content: baseline; white-space: pre-line }
+		`);
+		// A value reset to its initial value may be left out of the record.
+		const text = (n: typeof p, prop: string) => own(n, prop) ?? e.initial[e.id(prop)];
+		expect(text(p, 'border-image-width')).toBe('1');
+		expect(text(p, 'font-kerning')).toBe('auto');
+		expect(text(p, 'font-weight')).toBe('700');
+		expect(text(p, 'background-repeat')).toBe('no-repeat, repeat');
+		expect(text(p, 'background-color')).toBe('red');
+		expect(text(p, 'list-style-type')).toBe('none');
+		expect(text(p, 'list-style-image')).toBe('none');
+		expect(text(p, 'grid-template-areas')).toBe('"a"');
+		expect(text(span, 'animation-delay')).toBe('0s, 3s');
+		expect(text(span, 'justify-content')).toBe('start');
+		expect(text(span, 'white-space-collapse')).toBe('preserve-breaks');
+	});
 });
 
 describe('custom properties', () => {

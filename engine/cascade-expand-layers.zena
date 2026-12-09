@@ -1,0 +1,740 @@
+// Slice H: the comma-separated shorthands (engine/cascade-expand.zena explains the expansion). Each layer's
+// components are sorted into the longhands as the shorthand's grammar orders them; a longhand then takes a comma list
+// with one piece per layer, a layer that omits it taking its initial value. A single layer's omitted longhands
+// simply reset.
+//
+// - background (Backgrounds 3 and 4): an image, a position (split into background-position-x and -y) with `/ size`,
+//   a repeat style, an attachment, then boxes: one box sets background-origin and -clip, two set them in that order,
+//   and a clip-only value (border-area, text) sets the origin to border-box. The final layer's color sets
+//   background-color, one value for all layers. background-blend-mode resets.
+// - background-position: the -x and -y halves of each <bg-position>.
+// - mask (Masking 1): a mask reference, a position with `/ size`, a repeat style, boxes as background's (and no-clip
+//   for mask-clip), a compositing operator and a masking mode. mask-border resets.
+// - animation (Animations 1 and 2): the first time is the duration and the second the delay, keywords go to the
+//   first longhand (in the grammar's order) that takes them, and an identifier or string no other longhand takes is
+//   the name. The range and trigger longhands reset.
+// - transition (Transitions 1 and 2): the first time is the duration and the second the delay.
+// - scroll-timeline, view-timeline, pointer-timeline: a name, then an axis (and view-timeline's inset).
+// - animation-range and the trigger ranges: a start then an end; an omitted end is the start's range name, or normal.
+// - timeline-trigger-range: an activation range, then `/` and an active range; timeline-trigger: a name, a source and
+//   a range. environment: a map, an intensity and a rotation.
+import {
+  CDV_INITIAL, lhCount, lhAt, pidOf, put, putRest, outCount, itemsOf, listItems, isPosition, layersOf, groupOf,
+  commaOf, isSlash, kwIs, kwAccepts, isKeyword, isNumeric, isLengthPct, isTime, isNumber, isImageRecord, isString,
+  funcIs, isDashed, isLightDarkColor, initial, compileWord,
+} from './cascade-expand-core.zena';
+import { V_NUM, valKind, valF64 } from './values-core.zena';
+
+var ready: boolean = false;
+var pBgColor: i32 = -1;
+var pBgImage: i32 = -1;
+var pBgX: i32 = -1;
+var pBgY: i32 = -1;
+var pBgSize: i32 = -1;
+var pBgRepeat: i32 = -1;
+var pBgAttach: i32 = -1;
+var pBgOrigin: i32 = -1;
+var pBgClip: i32 = -1;
+var pMaskImage: i32 = -1;
+var pMaskPos: i32 = -1;
+var pMaskSize: i32 = -1;
+var pMaskRepeat: i32 = -1;
+var pMaskOrigin: i32 = -1;
+var pMaskClip: i32 = -1;
+var pMaskComposite: i32 = -1;
+var pMaskMode: i32 = -1;
+var pAnimName: i32 = -1;
+var pAnimDuration: i32 = -1;
+var pAnimEasing: i32 = -1;
+var pAnimDelay: i32 = -1;
+var pAnimCount: i32 = -1;
+var pAnimDirection: i32 = -1;
+var pAnimFill: i32 = -1;
+var pAnimPlay: i32 = -1;
+var pAnimTimeline: i32 = -1;
+var pTransProp: i32 = -1;
+var pTransDuration: i32 = -1;
+var pTransEasing: i32 = -1;
+var pTransDelay: i32 = -1;
+var pTransBehavior: i32 = -1;
+
+function init(): void {
+  if (ready) return;
+  ready = true;
+  pBgColor = pidOf('background-color');
+  pBgImage = pidOf('background-image');
+  pBgX = pidOf('background-position-x');
+  pBgY = pidOf('background-position-y');
+  pBgSize = pidOf('background-size');
+  pBgRepeat = pidOf('background-repeat');
+  pBgAttach = pidOf('background-attachment');
+  pBgOrigin = pidOf('background-origin');
+  pBgClip = pidOf('background-clip');
+  pMaskImage = pidOf('mask-image');
+  pMaskPos = pidOf('mask-position');
+  pMaskSize = pidOf('mask-size');
+  pMaskRepeat = pidOf('mask-repeat');
+  pMaskOrigin = pidOf('mask-origin');
+  pMaskClip = pidOf('mask-clip');
+  pMaskComposite = pidOf('mask-composite');
+  pMaskMode = pidOf('mask-mode');
+  pAnimName = pidOf('animation-name');
+  pAnimDuration = pidOf('animation-duration');
+  pAnimEasing = pidOf('animation-timing-function');
+  pAnimDelay = pidOf('animation-delay');
+  pAnimCount = pidOf('animation-iteration-count');
+  pAnimDirection = pidOf('animation-direction');
+  pAnimFill = pidOf('animation-fill-mode');
+  pAnimPlay = pidOf('animation-play-state');
+  pAnimTimeline = pidOf('animation-timeline');
+  pTransProp = pidOf('transition-property');
+  pTransDuration = pidOf('transition-duration');
+  pTransEasing = pidOf('transition-timing-function');
+  pTransDelay = pidOf('transition-delay');
+  pTransBehavior = pidOf('transition-behavior');
+}
+
+// ---- Cells: per layer, per longhand slot, a piece ----
+
+var cells: FixedArray<i32> = new FixedArray<i32>(64, CDV_INITIAL);
+var width: i32 = 0;
+
+function cellsBegin(layers: i32, slots: i32): void {
+  width = slots;
+  if (cells.length < layers * slots) cells = new FixedArray<i32>(layers * slots * 2, CDV_INITIAL);
+  var i = 0;
+  while (i < layers * slots) {
+    cells[i] = CDV_INITIAL;
+    i = i + 1;
+  }
+}
+
+function cell(layer: i32, slot: i32): i32 {
+  return cells[layer * width + slot];
+}
+
+function setCell(layer: i32, slot: i32, v: i32): void {
+  cells[layer * width + slot] = v;
+}
+
+// Puts longhand l's pieces from slot: one per layer as a comma list, a missing one as l's initial value; a single
+// layer's piece as it is.
+function putSlot(l: i32, slot: i32, layers: i32): void {
+  if (l <= 0) return;
+  if (layers == 1) {
+    put(l, cell(0, slot));
+    return;
+  }
+  var out = new FixedArray<i32>(layers, 0);
+  var i = 0;
+  while (i < layers) {
+    var c = cell(i, slot);
+    if (c == CDV_INITIAL) c = initial(l);
+    out[i] = c;
+    i = i + 1;
+  }
+  put(l, commaOf(out, layers));
+}
+
+// ---- Positions ----
+
+function isSideX(v: i32): boolean {
+  return kwIs(v, 'left') || kwIs(v, 'right') || kwIs(v, 'x-start') || kwIs(v, 'x-end');
+}
+
+function isSideY(v: i32): boolean {
+  return kwIs(v, 'top') || kwIs(v, 'bottom') || kwIs(v, 'y-start') || kwIs(v, 'y-end');
+}
+
+var posX: i32 = -1;
+var posY: i32 = -1;
+
+// Splits position items [from, to) of it (a <position>'s, values-image.zena's) into posX and posY (Backgrounds 4's
+// background-position-x and -y).
+function splitPosition(it: FixedArray<i32>, from: i32, to: i32): void {
+  let n = to - from;
+  posX = -1;
+  posY = -1;
+  if (n == 1) {
+    let a = it[from];
+    if (isSideY(a)) {
+      posX = centerKw(pBgX);
+      posY = a;
+    } else {
+      posX = a;
+      posY = centerKw(pBgY);
+    }
+    return;
+  }
+  if (n == 2) {
+    let a = it[from];
+    let b = it[from + 1];
+    if (isSideY(a) || isSideX(b)) {
+      posX = b;
+      posY = a;
+    } else {
+      posX = a;
+      posY = b;
+    }
+    return;
+  }
+  // Three or four items: sides, each with an optional offset after it, and center.
+  var i = from;
+  var first = -1;
+  var firstEnd = -1;
+  var second = -1;
+  var secondEnd = -1;
+  while (i < to) {
+    var e = i + 1;
+    if (!kwIs(it[i], 'center') && e < to && isLengthPct(it[e])) e = e + 1;
+    if (first < 0) {
+      first = i;
+      firstEnd = e;
+    } else {
+      second = i;
+      secondEnd = e;
+    }
+    i = e;
+  }
+  let g1 = groupOf(it, first, firstEnd);
+  var g2 = -1;
+  if (second >= 0) g2 = groupOf(it, second, secondEnd);
+  if (isSideY(it[first]) || (second >= 0 && isSideX(it[second]))) {
+    posX = g2;
+    posY = g1;
+  } else {
+    posX = g1;
+    posY = g2;
+  }
+}
+
+function centerKw(l: i32): i32 {
+  return compileWord(l, 'center');
+}
+
+// The end of the size after a `/` at item i of it: one or two items.
+function sizeEnd(it: FixedArray<i32>, i: i32, to: i32): i32 {
+  var e = i + 1;
+  if (e < to && (kwIs(it[e], 'cover') || kwIs(it[e], 'contain'))) return e + 1;
+  var k = 0;
+  while (e < to && k < 2 && (isLengthPct(it[e]) || kwIs(it[e], 'auto'))) {
+    e = e + 1;
+    k = k + 1;
+  }
+  return e;
+}
+
+function isRepeat(v: i32): boolean {
+  return kwIs(v, 'repeat-x') || kwIs(v, 'repeat-y') || kwIs(v, 'repeat-block') || kwIs(v, 'repeat-inline') ||
+    kwIs(v, 'repeat') || kwIs(v, 'space') || kwIs(v, 'round') || kwIs(v, 'no-repeat');
+}
+
+// The end of the repeat style starting at item i: two <repetition> keywords, or one.
+function repeatEnd(it: FixedArray<i32>, i: i32, to: i32): i32 {
+  let a = it[i];
+  if (kwIs(a, 'repeat-x') || kwIs(a, 'repeat-y') || kwIs(a, 'repeat-block') || kwIs(a, 'repeat-inline')) {
+    return i + 1;
+  }
+  if (i + 1 < to && (kwIs(it[i + 1], 'repeat') || kwIs(it[i + 1], 'space') || kwIs(it[i + 1], 'round') ||
+    kwIs(it[i + 1], 'no-repeat'))) return i + 2;
+  return i + 1;
+}
+
+function isVisualBox(v: i32): boolean {
+  return kwIs(v, 'content-box') || kwIs(v, 'padding-box') || kwIs(v, 'border-box');
+}
+
+function isGeometryBox(v: i32): boolean {
+  return isVisualBox(v) || kwIs(v, 'margin-box') || kwIs(v, 'fill-box') || kwIs(v, 'stroke-box') ||
+    kwIs(v, 'view-box') || kwIs(v, 'half-border-box');
+}
+
+// ---- background ----
+
+// Slots: image, position-x, position-y, size, repeat, attachment, origin, clip.
+let B_IMAGE: i32 = 0;
+let B_X: i32 = 1;
+let B_Y: i32 = 2;
+let B_SIZE: i32 = 3;
+let B_REPEAT: i32 = 4;
+let B_ATTACH: i32 = 5;
+let B_ORIGIN: i32 = 6;
+let B_CLIP: i32 = 7;
+
+export function expandBackground(prop: i32, v: i32): void {
+  init();
+  let layers = layersOf(v);
+  let n = layers.length;
+  cellsBegin(n, 8);
+  var color = CDV_INITIAL;
+  var l = 0;
+  while (l < n) {
+    let it = itemsOf(layers[l]);
+    let to = it.length;
+    var boxes = 0;
+    var clipOnly = -1;
+    var i = 0;
+    while (i < to) {
+      let x = it[i];
+      if (isPosition(x) && cell(l, B_X) == CDV_INITIAL) {
+        let pos = listItems(x);
+        splitPosition(pos, 0, pos.length);
+        setCell(l, B_X, posX);
+        setCell(l, B_Y, posY);
+        i = i + 1;
+        if (i < to && isSlash(it[i])) {
+          let se = sizeEnd(it, i, to);
+          setCell(l, B_SIZE, groupOf(it, i + 1, se));
+          i = se;
+        }
+      } else if (isRepeat(x)) {
+        let e = repeatEnd(it, i, to);
+        setCell(l, B_REPEAT, groupOf(it, i, e));
+        i = e;
+      } else if (kwIs(x, 'scroll') || kwIs(x, 'fixed') || kwIs(x, 'local')) {
+        setCell(l, B_ATTACH, x);
+        i = i + 1;
+      } else if (isVisualBox(x)) {
+        if (boxes == 0) {
+          setCell(l, B_ORIGIN, x);
+        } else {
+          setCell(l, B_CLIP, x);
+        }
+        boxes = boxes + 1;
+        i = i + 1;
+      } else if (kwIs(x, 'border-area') || kwIs(x, 'text')) {
+        var e = i + 1;
+        if (e < to && (kwIs(it[e], 'border-area') || kwIs(it[e], 'text'))) e = e + 1;
+        clipOnly = groupOf(it, i, e);
+        i = e;
+      } else if (kwIs(x, 'none') || (isImageRecord(x) && !isLightDarkColor(x))) {
+        setCell(l, B_IMAGE, x);
+        i = i + 1;
+      } else {
+        color = x;
+        i = i + 1;
+      }
+    }
+    if (clipOnly >= 0) {
+      setCell(l, B_CLIP, clipOnly);
+      if (boxes == 0) setCell(l, B_ORIGIN, compileWord(pBgOrigin, 'border-box'));
+    } else if (boxes == 1) {
+      setCell(l, B_CLIP, cell(l, B_ORIGIN));
+    }
+    l = l + 1;
+  }
+  let mark = outCount();
+  putSlot(pBgImage, B_IMAGE, n);
+  putSlot(pBgX, B_X, n);
+  putSlot(pBgY, B_Y, n);
+  putSlot(pBgSize, B_SIZE, n);
+  putSlot(pBgRepeat, B_REPEAT, n);
+  putSlot(pBgAttach, B_ATTACH, n);
+  putSlot(pBgOrigin, B_ORIGIN, n);
+  putSlot(pBgClip, B_CLIP, n);
+  put(pBgColor, color);
+  putRest(prop, mark);
+}
+
+// background-position: each layer's <bg-position> split into -x and -y.
+export function expandBgPosition(prop: i32, v: i32): void {
+  init();
+  let layers = layersOf(v);
+  let n = layers.length;
+  cellsBegin(n, 2);
+  var l = 0;
+  while (l < n) {
+    let it = listItems(layers[l]);
+    splitPosition(it, 0, it.length);
+    setCell(l, 0, posX);
+    setCell(l, 1, posY);
+    l = l + 1;
+  }
+  putSlot(lhAt(prop, 0), 0, n);
+  putSlot(lhAt(prop, 1), 1, n);
+}
+
+// ---- mask ----
+
+let M_IMAGE: i32 = 0;
+let M_POS: i32 = 1;
+let M_SIZE: i32 = 2;
+let M_REPEAT: i32 = 3;
+let M_ORIGIN: i32 = 4;
+let M_CLIP: i32 = 5;
+let M_COMPOSITE: i32 = 6;
+let M_MODE: i32 = 7;
+
+export function expandMask(prop: i32, v: i32): void {
+  init();
+  let layers = layersOf(v);
+  let n = layers.length;
+  cellsBegin(n, 8);
+  var l = 0;
+  while (l < n) {
+    let it = itemsOf(layers[l]);
+    let to = it.length;
+    var boxes = 0;
+    var i = 0;
+    while (i < to) {
+      let x = it[i];
+      if (isPosition(x) && cell(l, M_POS) == CDV_INITIAL) {
+        setCell(l, M_POS, x);
+        i = i + 1;
+        if (i < to && isSlash(it[i])) {
+          let se = sizeEnd(it, i, to);
+          setCell(l, M_SIZE, groupOf(it, i + 1, se));
+          i = se;
+        }
+      } else if (isRepeat(x)) {
+        let e = repeatEnd(it, i, to);
+        setCell(l, M_REPEAT, groupOf(it, i, e));
+        i = e;
+      } else if (isGeometryBox(x)) {
+        if (boxes == 0) {
+          setCell(l, M_ORIGIN, x);
+        } else {
+          setCell(l, M_CLIP, x);
+        }
+        boxes = boxes + 1;
+        i = i + 1;
+      } else if (kwIs(x, 'no-clip')) {
+        setCell(l, M_CLIP, x);
+        boxes = boxes + 2;
+        i = i + 1;
+      } else if (kwIs(x, 'add') || kwIs(x, 'subtract') || kwIs(x, 'intersect') || kwIs(x, 'exclude')) {
+        setCell(l, M_COMPOSITE, x);
+        i = i + 1;
+      } else if (kwIs(x, 'alpha') || kwIs(x, 'luminance') || kwIs(x, 'match-source')) {
+        setCell(l, M_MODE, x);
+        i = i + 1;
+      } else {
+        setCell(l, M_IMAGE, x);
+        i = i + 1;
+      }
+    }
+    if (boxes == 1) setCell(l, M_CLIP, cell(l, M_ORIGIN));
+    l = l + 1;
+  }
+  let mark = outCount();
+  putSlot(pMaskImage, M_IMAGE, n);
+  putSlot(pMaskPos, M_POS, n);
+  putSlot(pMaskSize, M_SIZE, n);
+  putSlot(pMaskRepeat, M_REPEAT, n);
+  putSlot(pMaskOrigin, M_ORIGIN, n);
+  putSlot(pMaskClip, M_CLIP, n);
+  putSlot(pMaskComposite, M_COMPOSITE, n);
+  putSlot(pMaskMode, M_MODE, n);
+  putRest(prop, mark);
+}
+
+// ---- animation ----
+
+let A_NAME: i32 = 0;
+let A_DURATION: i32 = 1;
+let A_EASING: i32 = 2;
+let A_DELAY: i32 = 3;
+let A_COUNT: i32 = 4;
+let A_DIRECTION: i32 = 5;
+let A_FILL: i32 = 6;
+let A_PLAY: i32 = 7;
+let A_TIMELINE: i32 = 8;
+
+function isEasingKeyword(v: i32): boolean {
+  return kwIs(v, 'linear') || kwIs(v, 'ease') || kwIs(v, 'ease-in') || kwIs(v, 'ease-out') ||
+    kwIs(v, 'ease-in-out') || kwIs(v, 'step-start') || kwIs(v, 'step-end');
+}
+
+function isEasingFunc(v: i32): boolean {
+  return funcIs(v, 'cubic-bezier') || funcIs(v, 'steps') || funcIs(v, 'linear');
+}
+
+function negative(v: i32): boolean {
+  return valKind(v) == V_NUM && valF64(v, 8) < 0.0;
+}
+
+function free(l: i32, slot: i32): boolean {
+  return cell(l, slot) == CDV_INITIAL;
+}
+
+export function expandAnimation(prop: i32, v: i32): void {
+  init();
+  let layers = layersOf(v);
+  let n = layers.length;
+  cellsBegin(n, 9);
+  var l = 0;
+  while (l < n) {
+    let it = itemsOf(layers[l]);
+    var i = 0;
+    while (i < it.length) {
+      let x = it[i];
+      if (isTime(x)) {
+        if (free(l, A_DURATION) && !negative(x)) {
+          setCell(l, A_DURATION, x);
+        } else {
+          setCell(l, A_DELAY, x);
+        }
+      } else if (isEasingFunc(x)) {
+        setCell(l, A_EASING, x);
+      } else if (funcIs(x, 'scroll') || funcIs(x, 'view')) {
+        setCell(l, A_TIMELINE, x);
+      } else if (isNumber(x)) {
+        setCell(l, A_COUNT, x);
+      } else if (isString(x)) {
+        setCell(l, A_NAME, x);
+      } else if (kwIs(x, 'auto') && free(l, A_DURATION)) {
+        setCell(l, A_DURATION, x);
+      } else if (isEasingKeyword(x) && free(l, A_EASING)) {
+        setCell(l, A_EASING, x);
+      } else if (kwIs(x, 'infinite') && free(l, A_COUNT)) {
+        setCell(l, A_COUNT, x);
+      } else if ((kwIs(x, 'normal') || kwIs(x, 'reverse') || kwIs(x, 'alternate') ||
+        kwIs(x, 'alternate-reverse')) && free(l, A_DIRECTION)) {
+        setCell(l, A_DIRECTION, x);
+      } else if ((kwIs(x, 'none') || kwIs(x, 'forwards') || kwIs(x, 'backwards') || kwIs(x, 'both')) &&
+        free(l, A_FILL)) {
+        setCell(l, A_FILL, x);
+      } else if ((kwIs(x, 'running') || kwIs(x, 'paused')) && free(l, A_PLAY)) {
+        setCell(l, A_PLAY, x);
+      } else if (free(l, A_NAME)) {
+        setCell(l, A_NAME, x);
+      } else {
+        setCell(l, A_TIMELINE, x);
+      }
+      i = i + 1;
+    }
+    l = l + 1;
+  }
+  let mark = outCount();
+  putSlot(pAnimName, A_NAME, n);
+  putSlot(pAnimDuration, A_DURATION, n);
+  putSlot(pAnimEasing, A_EASING, n);
+  putSlot(pAnimDelay, A_DELAY, n);
+  putSlot(pAnimCount, A_COUNT, n);
+  putSlot(pAnimDirection, A_DIRECTION, n);
+  putSlot(pAnimFill, A_FILL, n);
+  putSlot(pAnimPlay, A_PLAY, n);
+  putSlot(pAnimTimeline, A_TIMELINE, n);
+  putRest(prop, mark);
+}
+
+// ---- transition ----
+
+export function expandTransition(prop: i32, v: i32): void {
+  init();
+  let layers = layersOf(v);
+  let n = layers.length;
+  cellsBegin(n, 5);
+  var l = 0;
+  while (l < n) {
+    let it = itemsOf(layers[l]);
+    var times = 0;
+    var i = 0;
+    while (i < it.length) {
+      let x = it[i];
+      if (isTime(x)) {
+        if (times == 0) setCell(l, 1, x);
+        if (times == 1) setCell(l, 3, x);
+        times = times + 1;
+      } else if (isEasingFunc(x) || isEasingKeyword(x)) {
+        setCell(l, 2, x);
+      } else if (kwIs(x, 'normal') || kwIs(x, 'allow-discrete')) {
+        setCell(l, 4, x);
+      } else {
+        setCell(l, 0, x);
+      }
+      i = i + 1;
+    }
+    l = l + 1;
+  }
+  putSlot(pTransProp, 0, n);
+  putSlot(pTransDuration, 1, n);
+  putSlot(pTransEasing, 2, n);
+  putSlot(pTransDelay, 3, n);
+  putSlot(pTransBehavior, 4, n);
+}
+
+// ---- Timelines ----
+
+// scroll-timeline, view-timeline and pointer-timeline: per layer, a name, then an axis keyword and (view-timeline)
+// an inset of one or two values.
+export function expandTimeline(prop: i32, v: i32): void {
+  init();
+  let layers = layersOf(v);
+  let n = layers.length;
+  let count = lhCount(prop);
+  cellsBegin(n, 3);
+  var l = 0;
+  while (l < n) {
+    let it = itemsOf(layers[l]);
+    setCell(l, 0, it[0]);
+    var i = 1;
+    var insetFrom = -1;
+    var insetTo = -1;
+    while (i < it.length) {
+      let x = it[i];
+      if (isKeyword(x) && kwAccepts(lhAt(prop, 1), x)) {
+        setCell(l, 1, x);
+      } else {
+        if (insetFrom < 0) insetFrom = i;
+        insetTo = i + 1;
+      }
+      i = i + 1;
+    }
+    if (insetFrom >= 0) setCell(l, 2, groupOf(it, insetFrom, insetTo));
+    l = l + 1;
+  }
+  var s = 0;
+  while (s < count && s < 3) {
+    putSlot(lhAt(prop, s), s, n);
+    s = s + 1;
+  }
+}
+
+// ---- Ranges ----
+
+var rangeStart: i32 = -1;
+var rangeEnd: i32 = -1;
+
+// Splits range items [from, to) of it into rangeStart and rangeEnd for the end longhand endProp: each part `normal`,
+// a <length-percentage>, or a range name with an optional offset. An omitted end is the start's range name, or -1.
+function splitRange(it: FixedArray<i32>, from: i32, to: i32, endProp: i32): void {
+  var e = from + 1;
+  if (isKeyword(it[from]) && !kwIs(it[from], 'normal') && e < to && isLengthPct(it[e])) e = e + 1;
+  rangeStart = groupOf(it, from, e);
+  rangeEnd = CDV_INITIAL;
+  if (e < to) {
+    rangeEnd = groupOf(it, e, to);
+  } else if (isKeyword(it[from]) && !kwIs(it[from], 'normal')) {
+    rangeEnd = it[from];
+  }
+}
+
+// animation-range and the trigger ranges: per layer, a start and an end.
+export function expandRange(prop: i32, v: i32): void {
+  init();
+  let layers = layersOf(v);
+  let n = layers.length;
+  cellsBegin(n, 2);
+  var l = 0;
+  while (l < n) {
+    let it = itemsOf(layers[l]);
+    splitRange(it, 0, it.length, lhAt(prop, 1));
+    setCell(l, 0, rangeStart);
+    setCell(l, 1, rangeEnd);
+    l = l + 1;
+  }
+  putSlot(lhAt(prop, 0), 0, n);
+  putSlot(lhAt(prop, 1), 1, n);
+}
+
+// timeline-trigger-range: per layer, an activation range, then `/` and an active range.
+export function expandTriggerRange(prop: i32, v: i32): void {
+  init();
+  let layers = layersOf(v);
+  let n = layers.length;
+  cellsBegin(n, 4);
+  var l = 0;
+  while (l < n) {
+    let it = itemsOf(layers[l]);
+    var slash = it.length;
+    var i = 0;
+    while (i < it.length) {
+      if (isSlash(it[i])) slash = i;
+      i = i + 1;
+    }
+    splitRange(it, 0, slash, lhAt(prop, 1));
+    setCell(l, 0, rangeStart);
+    setCell(l, 1, rangeEnd);
+    if (slash + 1 < it.length) {
+      splitRange(it, slash + 1, it.length, lhAt(prop, 3));
+      setCell(l, 2, rangeStart);
+      setCell(l, 3, rangeEnd);
+    }
+    l = l + 1;
+  }
+  var s = 0;
+  while (s < 4) {
+    putSlot(lhAt(prop, s), s, n);
+    s = s + 1;
+  }
+}
+
+// timeline-trigger: `none`, or per layer a name, a source and a range (activation, then `/` and active).
+export function expandTrigger(prop: i32, v: i32): void {
+  init();
+  let mark = outCount();
+  let layers = layersOf(v);
+  let n = layers.length;
+  if (n == 1 && kwIs(layers[0], 'none')) {
+    put(lhAt(prop, 0), layers[0]);
+    putRest(prop, mark);
+    return;
+  }
+  cellsBegin(n, 6);
+  var l = 0;
+  while (l < n) {
+    let it = itemsOf(layers[l]);
+    setCell(l, 0, it[0]);
+    if (it.length > 1) setCell(l, 1, it[1]);
+    if (it.length > 2) {
+      var slash = it.length;
+      var i = 2;
+      while (i < it.length) {
+        if (isSlash(it[i])) slash = i;
+        i = i + 1;
+      }
+      splitRange(it, 2, slash, lhAt(prop, 3));
+      setCell(l, 2, rangeStart);
+      setCell(l, 3, rangeEnd);
+      if (slash + 1 < it.length) {
+        splitRange(it, slash + 1, it.length, lhAt(prop, 5));
+        setCell(l, 4, rangeStart);
+        setCell(l, 5, rangeEnd);
+      }
+    }
+    l = l + 1;
+  }
+  var s = 0;
+  while (s < 6 && s < lhCount(prop)) {
+    putSlot(lhAt(prop, s), s, n);
+    s = s + 1;
+  }
+}
+
+// environment: `auto` or `none` for the map, or per layer a dashed-ident map, an intensity and a rotation.
+export function expandEnvironment(prop: i32, v: i32): void {
+  init();
+  let mark = outCount();
+  let layers = layersOf(v);
+  let n = layers.length;
+  cellsBegin(n, 3);
+  var l = 0;
+  while (l < n) {
+    let it = itemsOf(layers[l]);
+    var i = 0;
+    while (i < it.length) {
+      let x = it[i];
+      if (isKeyword(x) && (isDashed(x) || kwIs(x, 'auto') || kwIs(x, 'none'))) {
+        setCell(l, 0, x);
+      } else if (free(l, 1) && isNumeric(x) && kwAcceptsAny(lhAt(prop, 1), x)) {
+        setCell(l, 1, x);
+      } else {
+        setCell(l, 2, x);
+      }
+      i = i + 1;
+    }
+    l = l + 1;
+  }
+  var s = 0;
+  while (s < 3 && s < lhCount(prop)) {
+    putSlot(lhAt(prop, s), s, n);
+    s = s + 1;
+  }
+  putRest(prop, mark);
+}
+
+// An environment intensity is a number or percentage; a rotation an angle.
+function kwAcceptsAny(l: i32, x: i32): boolean {
+  return isNumber(x) || isLengthPct(x);
+}

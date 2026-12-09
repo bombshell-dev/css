@@ -61,14 +61,14 @@ appearance;-;none;;none | auto | base | base-select | <compat-auto> | <compat-sp
 aspect-ratio;-;auto;;auto || <ratio>
 backdrop-filter;-;none;;none | <filter-value-list>
 backface-visibility;-;visible;;visible | hidden
-background;-;;- background-image background-position background-size background-repeat background-attachment background-origin background-clip background-color background-blend-mode;<bg-layer>#? , <final-bg-layer>
+background;-;;- background-image background-position-x background-position-y background-size background-repeat background-attachment background-origin background-clip background-color background-blend-mode;<bg-layer>#? , <final-bg-layer>
 background-attachment;-;scroll;;<attachment>#
 background-blend-mode;-;normal;;<'mix-blend-mode'>#
 background-clip;-;border-box;;<bg-clip>#
 background-color;-;transparent;;<color>
 background-image;-;none;;<bg-image>#
 background-origin;-;padding-box;;<visual-box>#
-background-position;-;0% 0%;;<bg-position>#
+background-position;-;;- background-position-x background-position-y;<bg-position>#
 background-position-block;-;0%;;[ center | [ [ start | end ]? <length-percentage>? ]! ]#
 background-position-inline;-;0%;;[ center | [ [ start | end ]? <length-percentage>? ]! ]#
 background-position-x;-;0%;;[ center | [ [ left | right | x-start | x-end ]? <length-percentage>? ]! ]#
@@ -124,7 +124,7 @@ border-collapse;i;separate;;separate | collapse
 border-color;-;;4 border-top-color border-right-color border-bottom-color border-left-color;[ <color> | <image-1d> ]{1,4}
 border-end-end-radius;-;0;;<border-radius>
 border-end-start-radius;-;0;;<border-radius>
-border-image;-;;- border-image-source border-image-slice border-image-width border-image-outset border-image-repeat;<'border-image-source'> || <'border-image-slice'> [ / <'border-image-width'> | / <'border-image-width'>? / <'border-image-outset'> ]? || <'border-image-repeat'>
+border-image;-;;c border-image-source border-image-slice border-image-width border-image-outset border-image-repeat;<'border-image-source'> || <'border-image-slice'> [ / <'border-image-width'> | / <'border-image-width'>? / <'border-image-outset'> ]? || <'border-image-repeat'>
 border-image-outset;-;0;;[ <length [0,inf]> | <number [0,inf]> ]{1,4}
 border-image-repeat;-;stretch;;[ stretch | repeat | round | space ]{1,2}
 border-image-slice;-;100%;;[ <number [0,inf]> | <percentage [0,inf]> ]{1,4} && fill?
@@ -209,7 +209,7 @@ column-height;-;auto;;auto | <length [0,inf]>
 column-rule;-;;- column-rule-width column-rule-style column-rule-color;<gap-rule-list> | <gap-auto-rule-list>
 column-rule-break;-;normal;;none | normal | intersection
 column-rule-color;-;currentcolor;;<line-color-list> | <auto-line-color-list>
-column-rule-inset;-;;- column-rule-inset-cap-start column-rule-inset-cap-end column-rule-inset-junction-start column-rule-inset-junction-end;<'column-rule-inset-cap'> [ / <'column-rule-inset-junction'> ]?
+column-rule-inset;-;;c column-rule-inset-cap-start column-rule-inset-cap-end column-rule-inset-junction-start column-rule-inset-junction-end;<'column-rule-inset-cap'> [ / <'column-rule-inset-junction'> ]?
 column-rule-inset-cap;-;;- column-rule-inset-cap-start column-rule-inset-cap-end;<inset-value> <inset-value>?
 column-rule-inset-cap-end;-;0;;<inset-value>
 column-rule-inset-cap-start;-;0;;<inset-value>
@@ -238,7 +238,7 @@ content;-;normal;;normal | none | [ <content-replacement> | <content-list> ] [ /
 content-visibility;-;visible;;visible | auto | hidden
 continue;-;normal;;normal | discard | collapse | -webkit-legacy | overflow | paginate | fragments
 copy-into;-;none;;none | [ [ <custom-ident> <content-level> ] [ , <custom-ident> <content-level> ]* ]?
-corner;-;;- corner-top-left-shape corner-top-right-shape corner-bottom-right-shape corner-bottom-left-shape border-top-left-radius border-top-right-radius border-bottom-right-radius border-bottom-left-radius;<'corner-shape'> || <'border-radius'>
+corner;-;;c corner-top-left-shape corner-top-right-shape corner-bottom-right-shape corner-bottom-left-shape border-top-left-radius border-top-right-radius border-bottom-right-radius border-bottom-left-radius;<'corner-shape'> || <'border-radius'>
 corner-block-end;-;;- border-end-start-radius border-end-end-radius corner-end-start-shape corner-end-end-shape;<'corner-top-shape'> || <'border-top-radius'>
 corner-block-end-shape;-;;2 corner-end-start-shape corner-end-end-shape;<'corner-top-left-shape'>{1,2}
 corner-block-start;-;;- border-start-start-radius border-start-end-radius corner-start-start-shape corner-start-end-shape;<'corner-top-shape'> || <'border-top-radius'>
@@ -266,7 +266,7 @@ corner-start-end;-;;- border-start-end-radius corner-start-end-shape;<'corner-to
 corner-start-end-shape;-;round;;<corner-shape-value>
 corner-start-start;-;;- border-start-start-radius corner-start-start-shape;<'corner-top-left-shape'> || <'border-top-left-radius'>
 corner-start-start-shape;-;round;;<corner-shape-value>
-corner-top;-;;- border-top-left-radius border-top-right-radius corner-top-left-shape corner-top-right-shape;<'corner-top-shape'> || <'border-top-radius'>
+corner-top;-;;c border-top-left-radius border-top-right-radius corner-top-left-shape corner-top-right-shape;<'corner-top-shape'> || <'border-top-radius'>
 corner-top-left;-;;c border-top-left-radius corner-top-left-shape;<'corner-top-left-shape'> || <'border-top-left-radius'>
 corner-top-left-shape;-;round;;<corner-shape-value>
 corner-top-right;-;;- border-top-right-radius corner-top-right-shape;<'corner-top-left-shape'> || <'border-top-left-radius'>
@@ -323,7 +323,7 @@ flood-color;-;black;;<color>
 flood-opacity;-;1;;<'opacity'>
 flow-from;-;none;;<custom-ident> | none
 flow-into;-;none;;none | <custom-ident> [ element | content ]?
-font;i;;- font-style font-variant font-weight font-width font-size line-height font-family font-feature-settings font-kerning font-language-override font-optical-sizing font-size-adjust font-variation-settings;[ <'font-style'> || <font-variant-css2> || <'font-weight'> || <font-width-css3> ]? <'font-size'> [ / <'line-height'> ]? <'font-family'># | <system-font-family-name>
+font;i;;- font-style font-variant-ligatures font-variant-caps font-variant-alternates font-variant-numeric font-variant-east-asian font-variant-position font-variant-emoji font-weight font-width font-size line-height font-family font-feature-settings font-kerning font-language-override font-optical-sizing font-size-adjust font-variation-settings;[ <'font-style'> || <font-variant-css2> || <'font-weight'> || <font-width-css3> ]? <'font-size'> [ / <'line-height'> ]? <'font-family'># | <system-font-family-name>
 font-family;i;monospace;;[ <font-family-name> | <generic-font-family> ]#
 font-feature-settings;i;normal;;normal | <feature-tag-value>#
 font-kerning;i;auto;;auto | normal | none
@@ -333,12 +333,12 @@ font-palette;i;normal;;normal | light | dark | <palette-identifier> | <palette-m
 font-size;i;medium;;<absolute-size> | <relative-size> | <length-percentage [0,inf]> | math
 font-size-adjust;i;none;;none | [ ex-height | cap-height | ch-width | ic-width | ic-height ]? [ from-font | <number [0,inf]> ]
 font-style;i;normal;;normal | italic | left | right | oblique <angle [-90,90]>?
-font-synthesis;i;;- font-synthesis-weight font-synthesis-style font-synthesis-small-caps;none | weight || style || small-caps || position
+font-synthesis;i;;- font-synthesis-weight font-synthesis-style font-synthesis-small-caps font-synthesis-position;none | weight || [ style | oblique-only ] || small-caps || position
 font-synthesis-position;i;auto;;auto | none
 font-synthesis-small-caps;i;auto;;auto | none
 font-synthesis-style;i;auto;;auto | none | oblique-only
 font-synthesis-weight;i;auto;;auto | none
-font-variant;i;normal;;normal | none | [ <common-lig-values> || <discretionary-lig-values> || <historical-lig-values> || <contextual-alt-values> ] || [ small-caps | all-small-caps | petite-caps | all-petite-caps | unicase | titling-caps ] || [ stylistic( <font-feature-value-name> ) || historical-forms || styleset( <font-feature-value-name># ) || character-variant( <font-feature-value-name># ) || swash( <font-feature-value-name> ) || ornaments( <font-feature-value-name> ) || annotation( <font-feature-value-name> ) ] || [ <numeric-figure-values> || <numeric-spacing-values> || <numeric-fraction-values> || ordinal || slashed-zero ] || [ <east-asian-variant-values> || <east-asian-width-values> || ruby ] || [ sub | super ] || [ text | emoji | unicode ]
+font-variant;i;;- font-variant-ligatures font-variant-caps font-variant-alternates font-variant-numeric font-variant-east-asian font-variant-position font-variant-emoji;normal | none | [ <common-lig-values> || <discretionary-lig-values> || <historical-lig-values> || <contextual-alt-values> ] || [ small-caps | all-small-caps | petite-caps | all-petite-caps | unicase | titling-caps ] || [ stylistic( <font-feature-value-name> ) || historical-forms || styleset( <font-feature-value-name># ) || character-variant( <font-feature-value-name># ) || swash( <font-feature-value-name> ) || ornaments( <font-feature-value-name> ) || annotation( <font-feature-value-name> ) ] || [ <numeric-figure-values> || <numeric-spacing-values> || <numeric-fraction-values> || ordinal || slashed-zero ] || [ <east-asian-variant-values> || <east-asian-width-values> || ruby ] || [ sub | super ] || [ text | emoji | unicode ]
 font-variant-alternates;i;normal;;normal | stylistic( <font-feature-value-name> ) || historical-forms || styleset( <font-feature-value-name># ) || character-variant( <font-feature-value-name># ) || swash( <font-feature-value-name> ) || ornaments( <font-feature-value-name> ) || annotation( <font-feature-value-name> )
 font-variant-caps;i;normal;;normal | small-caps | all-small-caps | petite-caps | all-petite-caps | unicase | titling-caps
 font-variant-east-asian;i;normal;;normal | <east-asian-variant-values> || <east-asian-width-values> || ruby
@@ -357,14 +357,14 @@ front-limit;i;max;;<length [0,inf]> | max
 gap;-;;2 row-gap column-gap;<'row-gap'> <'column-gap'>?
 glyph-orientation-vertical;i;auto;;auto | 0deg | 90deg | 0 | 90
 grid;-;;- grid-template-rows grid-template-columns grid-template-areas grid-auto-rows grid-auto-columns grid-auto-flow;<'grid-template'> | <'grid-template-rows'> / [ auto-flow && dense? ] <'grid-auto-columns'>? | [ auto-flow && dense? ] <'grid-auto-rows'>? / <'grid-template-columns'>
-grid-area;-;auto;;<grid-line> [ / <grid-line> ]{0,3}
+grid-area;-;;- grid-row-start grid-column-start grid-row-end grid-column-end;<grid-line> [ / <grid-line> ]{0,3}
 grid-auto-columns;-;auto;;<track-size>+
 grid-auto-flow;-;row;;[ row | column ] || dense
 grid-auto-rows;-;auto;;<track-size>+
-grid-column;-;auto;;<grid-line> [ / <grid-line> ]?
+grid-column;-;;- grid-column-start grid-column-end;<grid-line> [ / <grid-line> ]?
 grid-column-end;-;auto;;<grid-line>
 grid-column-start;-;auto;;<grid-line>
-grid-row;-;auto;;<grid-line> [ / <grid-line> ]?
+grid-row;-;;- grid-row-start grid-row-end;<grid-line> [ / <grid-line> ]?
 grid-row-end;-;auto;;<grid-line>
 grid-row-start;-;auto;;<grid-line>
 grid-template;-;;- grid-template-rows grid-template-columns grid-template-areas;none | <'grid-template-rows'> / <'grid-template-columns'> | [ <line-names>? <string> <track-size>? <line-names>? ]+ [ / <explicit-track-list> ]?
@@ -687,13 +687,13 @@ stroke-size;i;auto;;<bg-size>#
 stroke-width;i;1px;;[ <length-percentage> | <line-width> | <number> ]#
 tab-size;i;8;;<number [0,inf]> | <length [0,inf]>
 table-layout;-;auto;;auto | fixed
-text-align;i;start;;start | end | left | right | center | <string> | justify | match-parent | justify-all
+text-align;i;;- text-align-all text-align-last;start | end | left | right | center | <string> | justify | match-parent | justify-all
 text-align-all;i;start;;start | end | left | right | center | <string> | justify | match-parent
 text-align-last;i;auto;;auto | start | end | left | right | center | justify | match-parent
 text-anchor;i;start;;start | middle | end
 text-autospace;i;normal;;normal | <autospace> | auto
 text-autospace-size;i;0.125;;<number [0,inf]>
-text-box;-;normal;;normal | <'text-box-trim'> || <'text-box-edge'>
+text-box;-;;- text-box-trim text-box-edge;normal | <'text-box-trim'> || <'text-box-edge'>
 text-box-edge;i;auto;;auto | <text-edge>
 text-box-trim;-;none;;none | trim-start | trim-end | trim-both
 text-combine-upright;i;none;;none | all | digits <integer [2,4]>?
@@ -758,8 +758,8 @@ trigger-scope;-;none;;none | all | <dashed-ident>#
 unicode-bidi;-;normal;;normal | embed | isolate | bidi-override | isolate-override | plaintext
 user-select;-;auto;;auto | text | none | contain | all
 vector-effect;-;none;;none | non-scaling-stroke | non-scaling-size | non-rotation | fixed-position
-vertical-align;-;baseline;;[ first | last ] || <'alignment-baseline'> || <'baseline-shift'>
-view-timeline;-;;- view-timeline-name view-timeline-axis;[ <'view-timeline-name'> [ <'view-timeline-axis'> || <'view-timeline-inset'> ]? ]#
+vertical-align;-;;- alignment-baseline baseline-shift baseline-source;[ first | last ] || <'alignment-baseline'> || <'baseline-shift'>
+view-timeline;-;;- view-timeline-name view-timeline-axis view-timeline-inset;[ <'view-timeline-name'> [ <'view-timeline-axis'> || <'view-timeline-inset'> ]? ]#
 view-timeline-axis;-;block;;[ block | inline | x | y ]#
 view-timeline-inset;-;auto;;[ auto | <length-percentage> ]{1,2}#
 view-timeline-name;-;none;;[ none | <dashed-ident> ]#
@@ -776,7 +776,7 @@ voice-range;i;medium;;<frequency [0,inf]> && absolute | [ x-low | low | medium |
 voice-rate;i;normal;;[ normal | x-slow | slow | medium | fast | x-fast ] || <percentage [0,inf]>
 voice-stress;i;normal;;normal | strong | moderate | none | reduced
 voice-volume;i;medium;;silent | [ x-soft | soft | medium | loud | x-loud ] || <decibel>
-white-space;i;normal;;normal | pre | pre-wrap | pre-line | <'white-space-collapse'> || <'text-wrap-mode'> || <'white-space-trim'>
+white-space;-;;- white-space-collapse text-wrap-mode;normal | pre | pre-wrap | pre-line | <'white-space-collapse'> || <'text-wrap-mode'> || <'white-space-trim'>
 white-space-collapse;i;collapse;;collapse | discard | preserve | preserve-breaks | preserve-spaces | break-spaces
 white-space-trim;-;none;;none | discard-before || discard-after || discard-inner
 widows;i;2;;<integer [1,inf]>
