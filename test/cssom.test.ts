@@ -126,6 +126,48 @@ describe('CSSStyleDeclaration', () => {
 		expect(d.item(0)).toBe('margin-top');
 	});
 
+	it('expands shorthands into longhands and serializes them back', () => {
+		const d = new CSSStyleDeclaration();
+		const cases: [string, string, string][] = [
+			['margin', '1px 2px 1px 2px', '1px 2px'],
+			['border', 'red 1px solid', '1px solid red'],
+			[
+				'background',
+				'url(a) center / cover, red border-area',
+				'url("a") center center / cover, border-area red',
+			],
+			['font', 'bold 12px/1.5 serif', 'bold 12px / 1.5 serif'],
+			['flex', '1', '1 1 0%'],
+			['list-style', 'none inside', 'inside none'],
+			['grid-template', '[a] "x" [b] [c] "y" 1fr / auto', '[a] "x" [b c] "y" 1fr / auto'],
+			['grid-area', 'a / 2', 'a / 2'],
+			['animation', '1s -3s, a', '1s -3s, a'],
+			['transition', 'opacity 1s, color 2s 3s ease-in', 'opacity 1s, color 2s ease-in 3s'],
+			['white-space', 'preserve nowrap', 'pre'],
+			['text-box', 'trim-both cap alphabetic', 'cap alphabetic'],
+			['place-content', 'baseline', 'baseline start'],
+			['column-rule', 'repeat(2, thin, red)', 'repeat(2, thin, red)'],
+			['rule-inset', '1px / 2px', '1px 1px / 2px 2px'],
+		];
+		for (const [name, value, text] of cases) {
+			d.cssText = '';
+			d.setProperty(name, value);
+			expect([name, d.getPropertyValue(name)]).toEqual([name, text]);
+			expect(d.cssText).toBe(`${name}: ${text};`);
+		}
+		d.cssText = 'border: 1px solid; border-image-slice: 2';
+		expect(d.getPropertyValue('border')).toBe('');
+		expect(d.getPropertyValue('border-width')).toBe('1px');
+		expect(d.getPropertyValue('border-image-source')).toBe('none');
+		d.cssText = 'margin: var(--a)';
+		expect(d.getPropertyValue('margin')).toBe('var(--a)');
+		expect(d.getPropertyValue('margin-top')).toBe('');
+		d.cssText = 'font: caption';
+		expect(d.getPropertyValue('font')).toBe('caption');
+		expect(d.removeProperty('font')).toBe('caption');
+		expect(d.length).toBe(0);
+	});
+
 	it('has camelCase and dashed accessors', () => {
 		const d = new CSSStyleDeclaration();
 		(d as unknown as Record<string, string>).backgroundColor = '#000';

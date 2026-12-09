@@ -9,6 +9,7 @@ import { serializeSelectorList } from './selectors.ts';
 import { serializeIdent } from './serialize.ts';
 import { K, normalizeTokens, parseSheet, splitCommas, tokenize } from './syntax.ts';
 import type { RawItem, Token } from './syntax.ts';
+import { expandShorthand, longhandsOf } from './shorthands.ts';
 import { decodeValue, serializeValue } from './values.ts';
 
 let shared: Engine | undefined;
@@ -19,11 +20,16 @@ export function parser(): Engine {
 	return shared;
 }
 
-/** A declaration as the CSSOM keeps it: the property name and the serialized value. */
+/**
+ * A declaration as the CSSOM keeps it: the property name and the serialized value. Blocks hold longhands (and custom
+ * properties) only. A longhand set by a shorthand whose value is pending substitution names that shorthand in
+ * `pending` and holds its value, which it serializes as the empty string.
+ */
 export interface Decl {
 	name: string;
 	value: string;
 	important: boolean;
+	pending?: string;
 }
 
 /** Parses text as a stylesheet into raw rules, clearing the parser's compiled records first. */
@@ -63,15 +69,19 @@ export function propertyNames(): readonly string[] {
 	return [...parser().propNames.slice(1), ...parser().aliasNames];
 }
 
-/** The declaration compiled, or null when the property is unknown or the value invalid. */
-export function compileDecl(rawName: string, value: string, important: boolean): Decl | null {
+/**
+ * The declaration compiled, as the longhand declarations it sets (a shorthand's expanded), or null when the property
+ * is unknown or the value invalid.
+ */
+export function compileDecl(rawName: string, value: string, important: boolean): Decl[] | null {
 	const name = propertyName(rawName);
 	const e = parser();
 	if (e.propId(name) < 0) return null;
+	if (longhandsOf(name)) return expandShorthand(name, value, important);
 	const len = e.input(`${serializeIdent(name)}:${value}`);
 	const rec = e.check('compileValue', e.x.probeValue(len));
 	if (rec < 0) return null;
-	return { name, value: serializeValue(decodeValue(e, rec)), important };
+	return [{ name, value: serializeValue(decodeValue(e, rec)), important }];
 }
 
 /**
@@ -88,7 +98,7 @@ export function parseDecls(text: string): Decl[] {
 	);
 	for (const d of raw) {
 		const c = compileDecl(d.name, d.value, d.important);
-		if (c) setDecl(out, c);
+		if (c) for (const x of c) setDecl(out, x);
 	}
 	return out;
 }

@@ -1,0 +1,137 @@
+// Slice H: the gap decoration shorthands (engine/cascade-expand.zena explains the expansion), as Gaps 1 says.
+//
+// - column-rule, row-rule: a comma list of rules and repeat()s. Each rule's width, style and color go to the width,
+//   style and color longhands (an omitted one as its initial value), and a repeat() becomes a repeat() of each
+//   longhand's pieces with the same count; a longhand takes the list of its pieces, one per item.
+// - column-rule-inset, row-rule-inset: one or two cap insets (start, then end, defaulting to the start), then `/` and
+//   one or two junction insets, which default to the caps.
+import {
+  CDV_INITIAL, lhAt, put, itemsOf, layersOf, groupOf, commaOf, funcOf, slashIn, kwAccepts, isKeyword, isNumeric,
+  initial, pidOf,
+} from './cascade-expand-core.zena';
+import { V_FUNC, valKind, valWord, push, stackTop, putList } from './values-core.zena';
+
+var ready: boolean = false;
+var pLineWidth: i32 = -1;
+var pLineStyle: i32 = -1;
+
+function init(): void {
+  if (ready) return;
+  ready = true;
+  pLineWidth = pidOf('border-top-width');
+  pLineStyle = pidOf('border-top-style');
+}
+
+var rw: i32 = -1;
+var rs: i32 = -1;
+var rc: i32 = -1;
+
+// Splits <gap-rule> v into rw, rs and rc, each a record or CDV_INITIAL.
+function splitRule(v: i32): void {
+  let it = itemsOf(v);
+  rw = CDV_INITIAL;
+  rs = CDV_INITIAL;
+  rc = CDV_INITIAL;
+  var i = 0;
+  while (i < it.length) {
+    let x = it[i];
+    if (isNumeric(x) || (isKeyword(x) && kwAccepts(pLineWidth, x))) {
+      rw = x;
+    } else if (isKeyword(x) && kwAccepts(pLineStyle, x)) {
+      rs = x;
+    } else {
+      rc = x;
+    }
+    i = i + 1;
+  }
+}
+
+function orInitial(v: i32, l: i32): i32 {
+  if (v == CDV_INITIAL) return initial(l);
+  return v;
+}
+
+export function expandRule(prop: i32, v: i32): void {
+  init();
+  let lw = lhAt(prop, 0);
+  let lst = lhAt(prop, 1);
+  let lc = lhAt(prop, 2);
+  let items = layersOf(v);
+  let n = items.length;
+  var ws = new FixedArray<i32>(n, 0);
+  var ss = new FixedArray<i32>(n, 0);
+  var cs = new FixedArray<i32>(n, 0);
+  var i = 0;
+  while (i < n) {
+    let x = items[i];
+    if (valKind(x) == V_FUNC) {
+      // repeat(<count>, <gap-rule>#): its arguments' comma list.
+      let args = valWord(x, 2);
+      let k = valWord(args, 1);
+      var aw = new FixedArray<i32>(k, 0);
+      var as = new FixedArray<i32>(k, 0);
+      var ac = new FixedArray<i32>(k, 0);
+      aw[0] = valWord(args, 2);
+      as[0] = aw[0];
+      ac[0] = aw[0];
+      var j = 1;
+      while (j < k) {
+        splitRule(valWord(args, 2 + j));
+        aw[j] = orInitial(rw, lw);
+        as[j] = orInitial(rs, lst);
+        ac[j] = orInitial(rc, lc);
+        j = j + 1;
+      }
+      ws[i] = funcOf(0, valWord(x, 1), listOf(aw, k));
+      ss[i] = funcOf(0, valWord(x, 1), listOf(as, k));
+      cs[i] = funcOf(0, valWord(x, 1), listOf(ac, k));
+    } else {
+      splitRule(x);
+      if (n == 1) {
+        ws[i] = rw;
+        ss[i] = rs;
+        cs[i] = rc;
+      } else {
+        ws[i] = orInitial(rw, lw);
+        ss[i] = orInitial(rs, lst);
+        cs[i] = orInitial(rc, lc);
+      }
+    }
+    i = i + 1;
+  }
+  put(lw, commaOf(ws, n));
+  put(lst, commaOf(ss, n));
+  put(lc, commaOf(cs, n));
+}
+
+// A comma list of the k records in a (a list even of one).
+function listOf(a: FixedArray<i32>, k: i32): i32 {
+  let s = stackTop();
+  var i = 0;
+  while (i < k) {
+    push(a[i]);
+    i = i + 1;
+  }
+  return putList(1, s, false);
+}
+
+// Longhands: cap-start cap-end junction-start junction-end.
+export function expandRuleInset(prop: i32, v: i32): void {
+  init();
+  let it = itemsOf(v);
+  let slash = slashIn(it, 0, it.length);
+  let capStart = it[0];
+  var capEnd = capStart;
+  if (slash > 1) capEnd = it[1];
+  var jStart = capStart;
+  var jEnd = capEnd;
+  if (slash < it.length) {
+    jStart = it[slash + 1];
+    jEnd = jStart;
+    if (slash + 2 < it.length) jEnd = it[slash + 2];
+  }
+  put(lhAt(prop, 0), capStart);
+  put(lhAt(prop, 1), capEnd);
+  put(lhAt(prop, 2), jStart);
+  put(lhAt(prop, 3), jEnd);
+}
