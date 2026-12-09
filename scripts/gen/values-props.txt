@@ -194,7 +194,7 @@ caret-animation;i;auto;;auto | manual
 caret-color;i;auto;;auto | <color> [ auto | <color> ]?
 caret-shape;i;auto;;auto | bar | block | underscore
 clear;-;none;;inline-start | inline-end | block-start | block-end | left | right | top | bottom | both-inline | both-block | both | none
-clip;-;auto;;<rect()> | auto
+clip;-;auto;;rect( [ <length> | auto ]#{4,4} ) | rect( [ <length> | auto ]{4} ) | auto
 clip-path;-;none;;<clip-source> | <basic-shape> || <geometry-box> | none
 clip-rule;i;nonzero;;nonzero | evenodd
 color;i;CanvasText;;<color>

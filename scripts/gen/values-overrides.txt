@@ -178,3 +178,8 @@ writing-mode;syntax;horizontal-tb | vertical-rl | vertical-lr | sideways-rl | si
 
 # Writing Modes 4 §5.1: UAs may accept sideways-right as a value that computes to sideways, as browsers do.
 text-orientation;syntax;mixed | upright | sideways | sideways-right
+
+# Masking 1 §7.1 defines clip's rect() with commas, `rect(<top>, <right>, <bottom>, <left>)`, and keeps the space-separated
+# form for compatibility; webref names both that and Shapes 1's rect() `<rect()>`, so clip got the shape's grammar,
+# which has no commas and takes percentages.
+clip;syntax;rect( [ <length> | auto ]#{4,4} ) | rect( [ <length> | auto ]{4} ) | auto

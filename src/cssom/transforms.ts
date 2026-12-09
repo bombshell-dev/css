@@ -3,6 +3,7 @@
 // the engine records (engine/values-grammar.zena keeps them as written), and the resolved values that only need the
 // element's own width and height: origins in px and a transform list as one matrix (CSS Transforms 1 §3.2).
 import { filterValue } from './effects.ts';
+import { bgSize, clipValue, offsetRotate, repeatStyle, shapeValue, threshold } from './shapes.ts';
 import type { Value } from './values.ts';
 
 type Num = Extract<Value, { kind: 'num' }>;
@@ -136,6 +137,22 @@ function origin(v: Value): Value {
 /** The canonical form of a specified or computed value of property `name`. */
 export function canonicalValue(name: string, v: Value, computed = false): Value {
 	switch (name) {
+		case 'clip-path':
+		case 'shape-outside':
+		case 'offset-path':
+			return shapeValue(name, v, computed);
+		case 'background-repeat':
+		case 'mask-repeat':
+			return repeatStyle(v);
+		case 'background-size':
+		case 'mask-size':
+			return bgSize(v);
+		case 'shape-image-threshold':
+			return threshold(v);
+		case 'clip':
+			return clipValue(v);
+		case 'offset-rotate':
+			return offsetRotate(v, computed);
 		case 'filter':
 		case 'backdrop-filter':
 			return filterValue(v, computed);

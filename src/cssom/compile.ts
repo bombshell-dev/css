@@ -10,6 +10,7 @@ import { serializeIdent } from './serialize.ts';
 import { K, normalizeTokens, parseSheet, splitCommas, tokenize } from './syntax.ts';
 import type { RawItem, Token } from './syntax.ts';
 import { expandShorthand, longhandsOf } from './shorthands.ts';
+import { hasInvalidPath } from './shapes.ts';
 import { canonicalValue, legacyPerspective } from './transforms.ts';
 import { decodeValue, serializeValue } from './values.ts';
 
@@ -70,6 +71,9 @@ export function propertyNames(): readonly string[] {
 	return [...parser().propNames.slice(1), ...parser().aliasNames];
 }
 
+/** Properties that take a path(), whose data the grammar doesn't check. */
+const PATH_PROPERTIES = new Set(['clip-path', 'shape-outside', 'offset-path']);
+
 /**
  * The declaration compiled, as the longhand declarations it sets (a shorthand's expanded), or null when the property
  * is unknown or the value invalid.
@@ -82,7 +86,9 @@ export function compileDecl(rawName: string, value: string, important: boolean):
 	const len = e.input(`${serializeIdent(name)}:${legacyPerspective(rawName, value)}`);
 	const rec = e.check('compileValue', e.x.probeValue(len));
 	if (rec < 0) return null;
-	return [{ name, value: serializeValue(canonicalValue(name, decodeValue(e, rec))), important }];
+	const decoded = decodeValue(e, rec);
+	if (PATH_PROPERTIES.has(name) && hasInvalidPath(decoded)) return null;
+	return [{ name, value: serializeValue(canonicalValue(name, decoded)), important }];
 }
 
 /**
