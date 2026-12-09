@@ -129,13 +129,13 @@ Left:
   container's writing mode.
 - `@scope`: an implicit scope in a `<style>` element is rooted at the document, not the element's parent; `:scope`
   against the document matches `:root`; a scoping root's attribute changes aren't in the dependency summary.
-- `@import` isn't loaded, so its `layer()` and `supports()` conditions do nothing.
+- `scope()` on `@import` (CSS Cascade 6) isn't read; imported sheets otherwise cascade in place (docs/contracts.md#imported-sheets).
 
 ## 8. Other at-rules and selectors
 
 Lower priority, because they are not properties or values:
 
-- At-rules skipped today: `@starting-style`, `@font-face`, `@keyframes`, `@page`, `@import`.
+- At-rules skipped today: `@starting-style`, `@font-face`, `@keyframes`, `@page`.
 - Selectors the matcher doesn't support: media pseudo-classes (`:playing`, `:muted`, ...), `:autofill`, `:visited`
   (never matches, by design), `:picture-in-picture`, `:state()`, `::cue`, attributes in other namespaces, XML
   documents. Pseudo-elements match through `::slotted()` and `::part()` and compute on demand, but nothing renders

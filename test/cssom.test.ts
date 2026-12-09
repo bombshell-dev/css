@@ -4,18 +4,22 @@ import { describe, expect, it } from 'vitest';
 import { CSS } from '../src/cssom/css.ts';
 import { CSSStyleDeclaration, CSSStyleProperties } from '../src/cssom/declaration.ts';
 import {
+	createSheet,
 	CSSContainerRule,
 	CSSMediaRule,
 	CSSNestedDeclarations,
 	CSSStyleSheet,
+	setSheetHost,
+	sheetText,
 } from '../src/cssom/rules.ts';
 import type {
+	CSSImportRule,
 	CSSLayerBlockRule,
 	CSSLayerStatementRule,
 	CSSStyleRule,
 	CSSSupportsRule,
 } from '../src/cssom/rules.ts';
-import { createHTMLDocument, Window } from './wpt-run/dom.ts';
+import { createHTMLDocument, loadSheet, Window } from './wpt-run/dom.ts';
 
 function sheet(text: string): CSSStyleSheet {
 	const s = new CSSStyleSheet();
@@ -274,5 +278,41 @@ describe('test DOM', () => {
 		expect(cs.getPropertyValue('height')).toBe('min(10%, 20px)');
 		expect(cs.getPropertyValue('font-weight')).toBe('700');
 		expect(cs.getPropertyValue('border-top-width')).toBe('0px');
+	});
+});
+
+describe('@import', () => {
+	it('inlines imported sheets into the cascade text, stopping at cycles and false supports()', () => {
+		const files: Record<string, string> = {
+			'http://x/a.css': '@import "b.css" layer(l); a { color: red }',
+			'http://x/b.css': '@import url(a.css); b { color: blue }',
+		};
+		setSheetHost({ base: () => 'http://x/', load: (h) => files[h] ?? null });
+		try {
+			const s = createSheet(
+				'@layer z; @import "a.css" supports(display: block) screen; @import "c.css" supports(foo: bar); p { color: green }',
+				{ node: null, changed() {} },
+			);
+			expect((s.cssRules[2] as CSSImportRule).styleSheet).toBe(null);
+			expect(sheetText(s)).toBe(
+				[
+					'@layer z;',
+					'@import url("a.css") supports(display: block) screen {',
+					'@import url("b.css") layer(l) {',
+					'@import url("a.css") {}',
+					'b { color: blue; }',
+					'}',
+					'a { color: red; }',
+					'}',
+					'@import url("c.css") supports(foo: bar) {}',
+					'p { color: green; }',
+				].join('\n'),
+			);
+		} finally {
+			setSheetHost({
+				base: () => (globalThis as { location?: { href: string } }).location?.href ?? 'about:blank',
+				load: loadSheet,
+			});
+		}
 	});
 });

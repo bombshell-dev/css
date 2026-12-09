@@ -35,6 +35,9 @@
 // checked and compiled by the cascade (engine/cascade-property.zena). Any other at-rule, and any other at-rule
 // without a block, is skipped with its contents: flattenAt is where a later wave adds one.
 //
+// An @import with a block is an imported sheet the host inlined where its @import stands (importBlock,
+// docs/contracts.md#imported-sheets). It and the sheet are containers, each with its own @import and @namespace zone.
+//
 // Declarations compile with propertyId and compileValue; an unknown property or an invalid value is dropped, and
 // !important and source order are kept.
 //
@@ -111,7 +114,7 @@ import {
 } from './layout.zena';
 import {
   K_IDENT, K_DELIM, K_WHITESPACE, K_COMMA, K_STRING, K_SEMICOLON, K_BAD_STRING, K_BAD_URL, K_FUNCTION, K_LPAREN,
-  K_LBRACKET, K_LBRACE, K_RPAREN, K_RBRACKET, K_RBRACE, K_COLON,
+  K_LBRACKET, K_LBRACE, K_RPAREN, K_RBRACKET, K_RBRACE, K_COLON, K_URL,
 } from './tokenizer.zena';
 import { tokKind, tokStart, tokValAddr, tokValLen } from './tokens.zena';
 import { atom, atomTok, atomTokLower } from './atoms.zena';
@@ -121,7 +124,7 @@ import {
   LM_NESTED, COMB_NONE, SK_NEST, SF_IMPLIED, selNamespaceClear, selNamespaceRule,
 } from './selectors.zena';
 import {
-  compileMediaQueryList, compileContainer, evalSupports, compileCustomMedia, customMediaName,
+  compileMediaQueryList, compileContainer, evalSupports, evalImportSupports, compileCustomMedia, customMediaName,
 } from './conditions.zena';
 import { propertyId, compileValue, P_CUSTOM } from './values.zena';
 import { valMark, valReset, srcAddr, srcLen } from './values-core.zena';
@@ -234,7 +237,12 @@ function kindOf(n: i32): i32 {
 // while that rule can still take the declarations of a later nested declarations rule (see adopt), else -1.
 //
 // An @scope rule is an owner too: its list is -1, so `&` in it, implied or written, is :where(:scope).
-let CX: i32 = 7;
+//
+// A sheet, the root node 0, and an inlined imported sheet (an @import with a block, see importBlock) are containers:
+// CX_ZONE holds where a container's rules are (ZONE_IMPORT while @import may still come, ZONE_NAMESPACE while
+// @namespace may, ZONE_RULES after), -1 for any other node. CX_NS is the container whose @namespace rules apply to
+// a node's selectors.
+let CX: i32 = 9;
 let CX_OWNER: i32 = 0;
 let CX_COND: i32 = 1;
 let CX_LAYER: i32 = 2;
@@ -242,7 +250,16 @@ let CX_LIST: i32 = 3;
 let CX_NEST: i32 = 4;
 let CX_OWN: i32 = 5;
 let CX_SCOPE: i32 = 6;
+let CX_ZONE: i32 = 7;
+let CX_NS: i32 = 8;
 let DROPPED: i32 = -2;
+
+let ZONE_IMPORT: i32 = 0;
+let ZONE_NAMESPACE: i32 = 1;
+let ZONE_RULES: i32 = 2;
+
+// The container whose @namespace rules the selector namespace table holds.
+var nsOwner: i32 = 0;
 
 var cx: FixedArray<i32> = new FixedArray<i32>(256, 0);
 
@@ -290,6 +307,9 @@ function run(): i32 {
   cx[CX_COND] = -1;
   cx[CX_LAYER] = -1;
   cx[CX_SCOPE] = -1;
+  cx[CX_ZONE] = ZONE_IMPORT;
+  cx[CX_NS] = 0;
+  nsOwner = 0;
   var n = 1;
   while (n < count) {
     let p = node(n, NODE_PARENT) * CX;
@@ -299,6 +319,7 @@ function run(): i32 {
     cx[o + CX_COND] = cx[p + CX_COND];
     cx[o + CX_LAYER] = cx[p + CX_LAYER];
     cx[o + CX_SCOPE] = cx[p + CX_SCOPE];
+    enterNamespaces(n);
     if (owner != DROPPED) {
       let k = kindOf(n);
       if (k == NK_QUALIFIED) {
@@ -314,11 +335,48 @@ function run(): i32 {
       } else if (k == NK_AT) {
         flattenAt(n, owner);
       }
+      leaveZone(n);
     }
     n = n + 1;
   }
   selNamespaceClear();
   return rd(base + FH_COUNT);
+}
+
+// Sets node n's namespace container, and when it differs from the table's, empties the table: an imported sheet's
+// @namespace rules apply only inside it, and its container's come after every @import, so they aren't declared yet
+// when it starts.
+function enterNamespaces(n: i32): void {
+  let o = n * CX;
+  let p = node(n, NODE_PARENT);
+  cx[o + CX_ZONE] = -1;
+  var c = p;
+  if (cx[p * CX + CX_ZONE] < 0) c = cx[p * CX + CX_NS];
+  cx[o + CX_NS] = c;
+  if (c == nsOwner) return;
+  selNamespaceClear();
+  nsOwner = c;
+}
+
+// After node n, a child of a container, was flattened: a kept style rule or at-rule other than @import, @namespace,
+// an @layer statement or @charset ends the container's @import and @namespace rules (CSS Cascade 5 §2, CSS
+// Namespaces 3 §3).
+function leaveZone(n: i32): void {
+  let p = node(n, NODE_PARENT) * CX;
+  if (cx[p + CX_ZONE] < 0 || cx[n * CX + CX_OWNER] == DROPPED) return;
+  if (kindOf(n) == NK_AT) {
+    let name = node(n, NODE_NAME);
+    if (nameIs(name, 'import') || nameIs(name, 'namespace') || nameIs(name, 'charset')) return;
+    if (nameIs(name, 'layer') && node(n, NODE_BLOCK) < 0) return;
+  } else if (kindOf(n) != NK_QUALIFIED) {
+    return;
+  }
+  cx[p + CX_ZONE] = ZONE_RULES;
+}
+
+// The zone of node n's parent, or -1 when the parent isn't a container.
+function zoneOf(n: i32): i32 {
+  return cx[node(n, NODE_PARENT) * CX + CX_ZONE];
 }
 
 // Style rule n inside the style rule owner (-1: at top level).
@@ -385,10 +443,9 @@ function flattenAt(n: i32, owner: i32): void {
     // A statement: `@layer a, b;` declares layers; `@import ...;` and the rest are skipped.
     if (nameIs(name, 'layer') && owner < 0) layerStatement(first, end, cx[o + CX_LAYER], cx[o + CX_COND]);
     if (nameIs(name, 'custom-media') && owner < 0) customMedia(first, end);
-    // `@namespace` declares a namespace for the selectors after it, while no style rule has come first.
-    if (nameIs(name, 'namespace') && node(n, NODE_PARENT) == 0 && rd(base + FH_COUNT) == 0) {
-      selNamespaceRule(first, end);
-    }
+    if (nameIs(name, 'namespace')) namespaceRule(n, first, end);
+  } else if (nameIs(name, 'import')) {
+    keep = owner < 0 && zoneOf(n) == ZONE_IMPORT && importBlock(n, first, end);
   } else if (nameIs(name, 'media')) {
     cx[o + CX_COND] = emit4(FCK_MEDIA, compileMediaQueryList(first, end), cx[o + CX_COND], 0);
   } else if (nameIs(name, 'container')) {
@@ -437,6 +494,76 @@ function flattenAt(n: i32, owner: i32): void {
   } else if (owner >= 0) {
     rule(n, owner, true);
   }
+}
+
+// ---- Imported sheets ----
+
+// `@namespace` declares a namespace for the selectors after it in its sheet, while only @import, @namespace and
+// @layer statements have come before it.
+function namespaceRule(n: i32, first: i32, end: i32): void {
+  let p = node(n, NODE_PARENT) * CX;
+  if (cx[p + CX_ZONE] < 0 || cx[p + CX_ZONE] == ZONE_RULES) return;
+  if (selNamespaceRule(first, end)) cx[p + CX_ZONE] = ZONE_NAMESPACE;
+}
+
+// An imported sheet, inlined where its @import stands (docs/contracts.md#imported-sheets): `@import <url>
+// [layer | layer(<layer-name>)]? [supports(...)]? <media-query-list>? { <the sheet> }`, prelude [first, end), as the
+// host writes it. The block is a container: its rules come after its own @import rules and use its own @namespace
+// rules. It applies under the media query list, inside the import's layer (a new anonymous one for `layer`), and only
+// when the supports() condition holds; the layer is declared under the media query list, as if by an @layer rule
+// inside an @media one (CSS Cascade 5 §2.1, §6.4.3). Returns false when the prelude is invalid or supports() is
+// false, which drops the block.
+function importBlock(n: i32, first: i32, end: i32): boolean {
+  let o = n * CX;
+  var i = importUrlEnd(skipSpace(first, end), end);
+  if (i < 0) return false;
+  i = skipSpace(i, end);
+  var layerFirst = -1;
+  var layerEnd = -1;
+  if (i < end && tokKind(i) == K_IDENT && nameIs(i, 'layer')) {
+    layerFirst = i;
+    layerEnd = i;
+    i = skipSpace(i + 1, end);
+  } else if (i < end && tokKind(i) == K_FUNCTION && nameIs(i, 'layer')) {
+    let close = closeOf(i, end);
+    if (close < 0) return false;
+    layerFirst = skipSpace(i + 1, close);
+    layerEnd = trimEnd(layerFirst, close);
+    if (layerFirst == layerEnd) return false;
+    i = skipSpace(close + 1, end);
+  }
+  if (i < end && tokKind(i) == K_FUNCTION && nameIs(i, 'supports')) {
+    let close = closeOf(i, end);
+    if (close < 0 || evalImportSupports(i + 1, close) != K3_TRUE) return false;
+    i = skipSpace(close + 1, end);
+  }
+  if (i < end) cx[o + CX_COND] = emit4(FCK_MEDIA, compileMediaQueryList(i, end), cx[o + CX_COND], 0);
+  if (layerFirst >= 0) {
+    let l = layerBlock(layerFirst, layerEnd, cx[o + CX_LAYER]);
+    if (l == DROPPED) return false;
+    cx[o + CX_LAYER] = l;
+    mark(l, cx[o + CX_COND]);
+  }
+  cx[o + CX_ZONE] = ZONE_IMPORT;
+  return true;
+}
+
+// The token after an @import's <url> or <string> at token i, or -1 when there is none.
+function importUrlEnd(i: i32, end: i32): i32 {
+  if (i >= end) return -1;
+  let k = tokKind(i);
+  if (k == K_URL || k == K_STRING) return i + 1;
+  if (k != K_FUNCTION || !nameIs(i, 'url')) return -1;
+  let close = closeOf(i, end);
+  if (close < 0) return -1;
+  return close + 1;
+}
+
+// The end of [first, end) without its trailing whitespace.
+function trimEnd(first: i32, end: i32): i32 {
+  var e = end;
+  while (e > first && tokKind(e - 1) == K_WHITESPACE) e = e - 1;
+  return e;
 }
 
 // ---- @scope ----

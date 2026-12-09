@@ -357,24 +357,12 @@
 		"WPT harness completion"
 	],
 	"css/css-cascade/import-conditions.html": [
-		"layer supports(selector(a)) is a valid import condition",
 		"layer(A.B) supports(font-format(opentype)) is a valid import condition",
-		"supports((display:block) and (display:flex)) is a valid import condition",
-		"supports((display:block) or (display:flex)) is a valid import condition",
-		"supports((display:block) or (foo:bar)) is a valid import condition",
-		"supports((display:flex)) is a valid import condition",
 		"supports(at-rule(@import)) is a valid import condition",
 		"supports(at-rule(@media) or at-rule(@doesnotexist)) is a valid import condition",
-		"supports(display: block !important) is a valid import condition",
-		"supports(display:block) (width >= 0px) is a valid import condition",
-		"supports(display:block) is a valid import condition",
 		"supports(font-format(opentype)) is a valid import condition",
 		"supports(font-format(woff)) is a valid import condition",
-		"supports(font-tech(color-COLRv1)) is a valid import condition",
-		"supports(selector(a)) is a valid import condition",
-		"supports(selector(p + a)) is a valid import condition",
-		"supports(selector(p > a)) is a valid import condition",
-		"supports(selector(p a)) is a valid import condition"
+		"supports(font-tech(color-COLRv1)) is a valid import condition"
 	],
 	"css/css-cascade/import-mime-type-quirks.html": [
 		"WPT harness completion"
@@ -388,24 +376,6 @@
 		"@font-face override update with appended sheet 1",
 		"@font-face override update with appended sheet 2",
 		"@font-face unlayered overrides layered"
-	],
-	"css/css-cascade/layer-import.html": [
-		"A1 Layer rules with import",
-		"A3 Layer rules with import",
-		"A4 Layer rules with import",
-		"B2 Anonymous imports",
-		"B4 Anonymous imports",
-		"C2 Named imports",
-		"C6 Named imports",
-		"C7 Named imports",
-		"C8 Named imports",
-		"C9 Named imports",
-		"D1 Layer statement with imports",
-		"D2 Layer statement with imports",
-		"D3 Layer statement with imports",
-		"D4 Layer statement with imports",
-		"D5 Layer statement with imports",
-		"E1 Named imports establish layer even with network errors"
 	],
 	"css/css-cascade/layer-keyframes-override.html": [
 		"@keyframes override between layers",
@@ -423,9 +393,6 @@
 		"C3 Reordering",
 		"C4 Reordering",
 		"WPT harness completion"
-	],
-	"css/css-cascade/layer-statement-before-import.html": [
-		"insertRule before imports"
 	],
 	"css/css-cascade/parsing/supports-import-parsing.html": [
 		"@import \"nonexist.css\" supports(display:block); should be a valid supports() import rule",
