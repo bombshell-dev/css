@@ -105,10 +105,6 @@
 		"e.style['align-self'] = \"unsafe flow-end\" should set the property value",
 		"e.style['align-self'] = \"unsafe normal\" should set the property value"
 	],
-	"css/css-align/parsing/column-gap-computed.html": [
-		"Property column-gap value 'calc(10px + 0.5em)'",
-		"Property column-gap value 'calc(10px - 0.5em)'"
-	],
 	"css/css-align/parsing/gap-computed.html": [
 		"Property gap value '10px 20%'",
 		"Property gap value '10px'",
@@ -448,10 +444,6 @@
 		"e.style['place-self'] = \"safe self-end safe self-end\" should set the property value",
 		"e.style['place-self'] = \"unsafe normal unsafe normal\" should set the property value"
 	],
-	"css/css-align/parsing/row-gap-computed.html": [
-		"Property row-gap value 'calc(-0.5em + 10px)'",
-		"Property row-gap value 'calc(0.5em + 10px)'"
-	],
 	"css/css-anchor-position/parsing/anchor-scope-computed.html": [
 		"Property anchor-scope does not inherit",
 		"Property anchor-scope has initial value none",
@@ -678,16 +670,12 @@
 		"Property animation value 'reverse'"
 	],
 	"css/css-animations/parsing/animation-delay-computed.html": [
-		"Property animation-delay value '-500ms'",
-		"Property animation-delay value 'calc(10s + (sign(2cqw - 10px) * 5s))'",
-		"Property animation-delay value 'calc(2 * 3s)'"
+		"Property animation-delay value 'calc(10s + (sign(2cqw - 10px) * 5s))'"
 	],
 	"css/css-animations/parsing/animation-duration-computed.html": [
-		"Property animation-duration value '500ms'",
 		"Property animation-duration value 'auto'",
 		"Property animation-duration value 'auto, auto'",
 		"Property animation-duration value 'calc(10s + (sign(2cqw - 10px) * 5s))'",
-		"Property animation-duration value 'calc(2 * 3s)'",
 		"Resolved value of animation-duration:auto with animation-timeline:auto"
 	],
 	"css/css-animations/parsing/animation-invalid.html": [
@@ -1112,8 +1100,6 @@
 		"Property background-position value 'bottom center'",
 		"Property background-position value 'bottom right 19%'",
 		"Property background-position value 'bottom'",
-		"Property background-position value 'calc(10px + 0.5em) calc(10px - 0.5em)'",
-		"Property background-position value 'calc(10px - 0.5em) calc(10px + 0.5em)'",
 		"Property background-position value 'center 6px'",
 		"Property background-position value 'center bottom'",
 		"Property background-position value 'center center'",
@@ -1265,9 +1251,7 @@
 		"Property background-size value '100%' multiple base values",
 		"Property background-size value '1px'",
 		"Property background-size value 'auto auto'",
-		"Property background-size value 'auto, 100%' multiple base values",
-		"Property background-size value 'calc(10px + 0.5em) calc(10px - 0.5em)'",
-		"Property background-size value 'calc(10px - 0.5em) calc(10px + 0.5em)'"
+		"Property background-size value 'auto, 100%' multiple base values"
 	],
 	"css/css-backgrounds/parsing/background-size-valid.html": [
 		"e.style['background-size'] = \"1px\" should set the property value",
@@ -1445,7 +1429,6 @@
 		"e.style['border-image-width'] = \"auto\" should set the property value"
 	],
 	"css/css-backgrounds/parsing/border-radius-computed.html": [
-		"Property border-bottom-right-radius value 'calc(0.5em + 10px) 40%'",
 		"Property border-radius value '1px 1px 1px 1px / 1px 1px 2% 1px'",
 		"Property border-radius value '1px 1px 1px 2% / 1px 2% 1px 2%'",
 		"Property border-radius value '1px 1px 2% 2%'",
@@ -1454,8 +1437,7 @@
 		"Property border-radius value '1px 2% 3px 4% / 5em'",
 		"Property border-radius value '1px 2% 3px 4%'",
 		"Property border-radius value '1px'",
-		"Property border-radius value '5em / 1px 2% 3px 4%'",
-		"Property border-top-left-radius value 'calc(-0.5em + 10px)'"
+		"Property border-radius value '5em / 1px 2% 3px 4%'"
 	],
 	"css/css-backgrounds/parsing/border-radius-valid.html": [
 		"e.style['border-radius'] = \"1px 1px 1px 1px / 1px 1px 2% 1px\" should set the property value",
@@ -1530,15 +1512,12 @@
 		"e.style['border'] = \"green double thin\" should set the property value"
 	],
 	"css/css-backgrounds/parsing/border-width-computed.html": [
-		"Property border-bottom-width value 'calc(-0.5em + 10px)'",
-		"Property border-left-width value 'calc(0.5em + 10px)'",
 		"Property border-width value '0.5em'",
 		"Property border-width value '1px 2px 3px 4px'",
 		"Property border-width value '1px 2px 3px'",
 		"Property border-width value '1px 2px'",
 		"Property border-width value '1px'",
-		"Property border-width value '2px thin medium thick'",
-		"thin ≤ medium ≤ thick"
+		"Property border-width value '2px thin medium thick'"
 	],
 	"css/css-backgrounds/parsing/border-width-shorthand.html": [
 		"e.style['border-width'] = \"1px 2px 3px 4px\" should not set unrelated longhands",
@@ -1669,8 +1648,6 @@
 		"Property padding value '10px 20px 30px 40px'",
 		"Property padding value '10px'",
 		"Property padding value '20%'",
-		"Property padding-bottom value 'calc(10px - 0.5em)'",
-		"Property padding-left value 'calc(10px + 0.5em)'",
 		"Property padding-right value '20%'",
 		"Property padding-right value 'calc(10% + 40px)'",
 		"Property padding-top value 'calc(10% - 40px)'"
@@ -1777,12 +1754,6 @@
 		"e.style['break-inside'] = \"avoid-column\" should set the property value",
 		"e.style['break-inside'] = \"avoid-page\" should set the property value",
 		"e.style['break-inside'] = \"avoid-region\" should set the property value"
-	],
-	"css/css-break/parsing/orphans-computed.html": [
-		"Property orphans value 'calc(1 + 234)'"
-	],
-	"css/css-break/parsing/widows-computed.html": [
-		"Property widows value 'calc(1 + 234)'"
 	],
 	"css/css-cascade/all-prop-initial-xml.html": [
 		"WPT harness completion",
@@ -7778,35 +7749,6 @@
 		"Property background-color value 'contrast-color(color(srgb calc(1 + (sign(20cqw - 10px) * 1)) calc(1 + (sign(20cqw - 10px) * 1)) calc(1 + (sign(20cqw - 10px) * 1))))'",
 		"e.style['background-color'] = \"contrast-color(color(srgb calc(0.5) calc(1 + (sign(20cqw - 10px) * 0.5)) 1 / .5))\" should set the property value"
 	],
-	"css/css-color/parsing/opacity-computed.html": [
-		"Property opacity value '-100%'",
-		"Property opacity value '-2'",
-		"Property opacity value '3'",
-		"Property opacity value '300%'",
-		"Property opacity value '50%'",
-		"Property opacity value 'calc(-0.5 - 0.5)'",
-		"Property opacity value 'calc(-50% - 50%)'",
-		"Property opacity value 'calc(0.25 * 2)'",
-		"Property opacity value 'calc(1 + 1)'",
-		"Property opacity value 'calc(100% + 100%)'",
-		"Property opacity value 'calc(25% * 2)'",
-		"Property opacity value 'clamp(0.5, 0, 0.7)'",
-		"Property opacity value 'clamp(0.5, 0.6, 0.7)'",
-		"Property opacity value 'clamp(0.5, 0.8, 0.7)'",
-		"Property opacity value 'clamp(50%, 0%, 70%)'",
-		"Property opacity value 'clamp(50%, 60%, 70%)'",
-		"Property opacity value 'clamp(50%, 80%, 70%)'",
-		"Property opacity value 'max(0%, 50%)'",
-		"Property opacity value 'max(0, 0.5)'",
-		"Property opacity value 'max(0.5, 0)'",
-		"Property opacity value 'max(50%, 0%)'",
-		"Property opacity value 'min(-0.4, 0.5)'",
-		"Property opacity value 'min(-40%, 50%)'",
-		"Property opacity value 'min(0%, 50%)'",
-		"Property opacity value 'min(0, 0.5)'",
-		"Property opacity value 'min(0.5, 0)'",
-		"Property opacity value 'min(50%, 0%)'"
-	],
 	"css/css-color/parsing/opacity-valid.html": [
 		"e.style['opacity'] = \"-100%\" should set the property value",
 		"e.style['opacity'] = \"300%\" should set the property value",
@@ -9333,78 +9275,6 @@
 		"e.style['content'] = \"counters(counter-name, \\\".\\\", dECiMaL)\" should set the property value"
 	],
 	"css/css-display/parsing/display-computed.html": [
-		"Property display value 'block flex'",
-		"Property display value 'block flow list-item'",
-		"Property display value 'block flow'",
-		"Property display value 'block flow-root list-item'",
-		"Property display value 'block flow-root'",
-		"Property display value 'block grid'",
-		"Property display value 'block list-item flow'",
-		"Property display value 'block list-item flow-root'",
-		"Property display value 'block list-item'",
-		"Property display value 'block table'",
-		"Property display value 'flex block'",
-		"Property display value 'flex inline'",
-		"Property display value 'flex run-in'",
-		"Property display value 'flow block list-item'",
-		"Property display value 'flow block'",
-		"Property display value 'flow inline list-item'",
-		"Property display value 'flow inline'",
-		"Property display value 'flow list-item block'",
-		"Property display value 'flow list-item inline'",
-		"Property display value 'flow list-item run-in'",
-		"Property display value 'flow list-item'",
-		"Property display value 'flow run-in list-item'",
-		"Property display value 'flow run-in'",
-		"Property display value 'flow'",
-		"Property display value 'flow-root block list-item'",
-		"Property display value 'flow-root block'",
-		"Property display value 'flow-root inline list-item'",
-		"Property display value 'flow-root inline'",
-		"Property display value 'flow-root list-item block'",
-		"Property display value 'flow-root list-item inline'",
-		"Property display value 'flow-root list-item run-in'",
-		"Property display value 'flow-root run-in list-item'",
-		"Property display value 'flow-root run-in'",
-		"Property display value 'grid block'",
-		"Property display value 'grid inline'",
-		"Property display value 'grid run-in'",
-		"Property display value 'inline flex'",
-		"Property display value 'inline flow list-item'",
-		"Property display value 'inline flow'",
-		"Property display value 'inline flow-root'",
-		"Property display value 'inline grid'",
-		"Property display value 'inline list-item flow'",
-		"Property display value 'inline list-item flow-root'",
-		"Property display value 'inline ruby'",
-		"Property display value 'inline table'",
-		"Property display value 'list-item block flow'",
-		"Property display value 'list-item block flow-root'",
-		"Property display value 'list-item block'",
-		"Property display value 'list-item flow block'",
-		"Property display value 'list-item flow inline'",
-		"Property display value 'list-item flow run-in'",
-		"Property display value 'list-item flow'",
-		"Property display value 'list-item flow-root block'",
-		"Property display value 'list-item flow-root inline'",
-		"Property display value 'list-item flow-root run-in'",
-		"Property display value 'list-item flow-root'",
-		"Property display value 'list-item inline flow'",
-		"Property display value 'list-item inline flow-root'",
-		"Property display value 'list-item inline'",
-		"Property display value 'list-item run-in flow'",
-		"Property display value 'list-item run-in flow-root'",
-		"Property display value 'list-item run-in'",
-		"Property display value 'ruby block'",
-		"Property display value 'ruby inline'",
-		"Property display value 'ruby run-in'",
-		"Property display value 'run-in flow list-item'",
-		"Property display value 'run-in flow'",
-		"Property display value 'run-in list-item flow'",
-		"Property display value 'run-in list-item flow-root'",
-		"Property display value 'table block'",
-		"Property display value 'table inline'",
-		"Property display value 'table run-in'",
 		"float left affects computed display",
 		"float right affects computed display",
 		"position absolute affects computed display",
@@ -9505,10 +9375,7 @@
 		"e.style['display'] = \"inline-grid-lanes\" should set the property value"
 	],
 	"css/css-flexbox/parsing/flex-basis-computed.html": [
-		"Property flex-basis value 'calc(10% + 0px)'",
-		"Property flex-basis value 'calc(10%)'",
-		"Property flex-basis value 'calc(10px + 0.5em)'",
-		"Property flex-basis value 'calc(10px - 0.5em)'"
+		"Property flex-basis value 'calc(10% + 0px)'"
 	],
 	"css/css-flexbox/parsing/flex-computed.html": [
 		"Property flex value '1 1 calc(-10em)'",
@@ -10319,24 +10186,13 @@
 		"<font size=\"4\"> is font-size: large",
 		"<font size=\"5\"> is font-size: x-large",
 		"<font size=\"6\"> is font-size: xx-large",
-		"<font size=\"7\"> is font-size: xxx-large",
-		"Property font-size value 'calc(10px + 0.5em)'",
-		"Property font-size value 'calc(10px - 0.5em)'",
-		"Property font-size value 'calc(30% + 40px)'",
-		"Property font-size value 'calc(30% - 40px)'"
+		"<font size=\"7\"> is font-size: xxx-large"
 	],
 	"css/css-fonts/parsing/font-stretch-alias.html": [
 		"font-stretch is a legacy name alias for font-width"
 	],
 	"css/css-fonts/parsing/font-style-computed.html": [
-		"Property font-style value 'oblique 0deg'",
-		"Property font-style value 'oblique 10grad'",
-		"Property font-style value 'oblique calc(-100deg)'",
-		"Property font-style value 'oblique calc(100deg)'",
-		"Property font-style value 'oblique calc(10deg - 10deg)'",
-		"Property font-style value 'oblique calc(30deg * 2)'",
-		"Property font-style value 'oblique calc(30deg + (sign(20cqw - 10px) * 5deg))'",
-		"Property font-style value 'oblique calc(90deg)'"
+		"Property font-style value 'oblique calc(30deg + (sign(20cqw - 10px) * 5deg))'"
 	],
 	"css/css-fonts/parsing/font-style-valid.html": [
 		"e.style['font-style'] = \"oblique 0deg\" should set the property value",
@@ -10889,62 +10745,14 @@
 		"e.style['font-variation-settings'] = \"normal\" should set the property value"
 	],
 	"css/css-fonts/parsing/font-weight-computed.html": [
-		"1 made bolder computes to 400",
-		"1 made lighter computes to 1",
-		"100 made bolder computes to 400",
-		"100 made lighter computes to 100",
-		"1000 made bolder computes to 1000",
-		"1000 made lighter computes to 700",
-		"200 made bolder computes to 400",
-		"200 made lighter computes to 100",
-		"300 made bolder computes to 400",
-		"300 made lighter computes to 100",
-		"349 made bolder computes to 400",
-		"349 made lighter computes to 100",
-		"350 made bolder computes to 700",
-		"350 made lighter computes to 100",
-		"400 made bolder computes to 700",
-		"400 made lighter computes to 100",
-		"50 made bolder computes to 400",
-		"50 made lighter computes to 50",
-		"500 made bolder computes to 700",
-		"500 made lighter computes to 100",
-		"549 made bolder computes to 700",
-		"549 made lighter computes to 100",
-		"550 made bolder computes to 900",
-		"550 made lighter computes to 400",
-		"600 made bolder computes to 900",
-		"600 made lighter computes to 400",
-		"700 made bolder computes to 900",
-		"700 made lighter computes to 400",
-		"749 made bolder computes to 900",
-		"749 made lighter computes to 400",
-		"750 made bolder computes to 900",
-		"750 made lighter computes to 700",
-		"800 made bolder computes to 900",
-		"800 made lighter computes to 700",
-		"900 made bolder computes to 900",
-		"900 made lighter computes to 700",
-		"950 made bolder computes to 950",
-		"950 made lighter computes to 700",
-		"Property font-weight value 'bold'",
-		"Property font-weight value 'calc(-100)'",
-		"Property font-weight value 'calc(0)'",
-		"Property font-weight value 'calc(100 + (sign(20cqw - 10px) * 5))'",
-		"Property font-weight value 'calc(100 + 100)'",
-		"Property font-weight value 'calc(100)'",
-		"Property font-weight value 'normal'"
+		"Property font-weight value 'calc(100 + (sign(20cqw - 10px) * 5))'"
 	],
 	"css/css-fonts/parsing/font-weight-valid.html": [
 		"e.style['font-weight'] = \"calc(100 + (sign(20cqw - 10px) * 5))\" should set the property value",
 		"e.style['font-weight'] = \"calc(100 + 100)\" should set the property value"
 	],
 	"css/css-fonts/parsing/font-width-computed.html": [
-		"Property font-stretch value 'calc(-100%)'",
-		"Property font-stretch value 'calc(0%)'",
 		"Property font-stretch value 'calc(100% + (sign(20cqw - 10px) * 5%))'",
-		"Property font-stretch value 'calc(100% + 100%)'",
-		"Property font-stretch value 'calc(100%)'",
 		"Property font-stretch value 'condensed'",
 		"Property font-stretch value 'expanded'",
 		"Property font-stretch value 'extra-condensed'",
@@ -12667,9 +12475,7 @@
 		"Property grid-column-end value '\\31 st'",
 		"Property grid-column-end value '\\31st'",
 		"Property grid-column-start value 'span 1 i'",
-		"Property grid-row-start value 'calc(1.1) -a-'",
 		"Property grid-row-start value 'calc(10 + (sign(2cqw - 10px) * 5)) -a-'",
-		"Property grid-row-start value 'calc(10) -a-'",
 		"Property grid-row-start value 'span calc(-1)'",
 		"Property grid-row-start value 'span calc(sibling-index() - 2)'"
 	],
@@ -12763,13 +12569,9 @@
 		"e.style['grid-row-end'] = \"2 i span\" should set the property value"
 	],
 	"css/css-grid/parsing/grid-auto-columns-computed.html": [
-		"Property grid-auto-columns value 'calc(10px + 0.5em)'",
 		"Property grid-auto-columns value 'calc(10px - 0.5em)'",
-		"Property grid-auto-columns value 'fit-content(calc(10px + 0.5em))'",
 		"Property grid-auto-columns value 'fit-content(calc(10px - 0.5em))'",
-		"Property grid-auto-columns value 'minmax(calc(10px + 0.5em), max-content)'",
-		"Property grid-auto-columns value 'minmax(calc(10px - 0.5em), max-content)'",
-		"Property grid-auto-columns value 'minmax(min-content, calc(10px + 0.5em))'"
+		"Property grid-auto-columns value 'minmax(calc(10px - 0.5em), max-content)'"
 	],
 	"css/css-grid/parsing/grid-auto-columns-invalid.html": [
 		"e.style['grid-auto-columns'] = \"-1fr\" should not set the property value",
@@ -12800,13 +12602,9 @@
 		"e.style['grid-auto-flow'] = \"row dense\" should set the property value"
 	],
 	"css/css-grid/parsing/grid-auto-rows-computed.html": [
-		"Property grid-auto-rows value 'calc(10px + 0.5em)'",
 		"Property grid-auto-rows value 'calc(10px - 0.5em)'",
-		"Property grid-auto-rows value 'fit-content(calc(10px + 0.5em))'",
 		"Property grid-auto-rows value 'fit-content(calc(10px - 0.5em))'",
-		"Property grid-auto-rows value 'minmax(calc(10px + 0.5em), max-content)'",
-		"Property grid-auto-rows value 'minmax(calc(10px - 0.5em), max-content)'",
-		"Property grid-auto-rows value 'minmax(min-content, calc(10px + 0.5em))'"
+		"Property grid-auto-rows value 'minmax(calc(10px - 0.5em), max-content)'"
 	],
 	"css/css-grid/parsing/grid-auto-rows-invalid.html": [
 		"e.style['grid-auto-rows'] = \"-1fr\" should not set the property value",
@@ -12902,7 +12700,6 @@
 		"Test getting grid-template-columns and grid-template-rows set through CSS for element 'gridWithAutoInsideMinMax' : grid-template-columns = '0px 30px', grid-template-rows = '132px 60px'",
 		"Test getting grid-template-columns and grid-template-rows set through CSS for element 'gridWithCalcAndFixed' : grid-template-columns = '400px 80px', grid-template-rows = '88px 150px'",
 		"Test getting grid-template-columns and grid-template-rows set through CSS for element 'gridWithCalcAndMinMax' : grid-template-columns = '190px 80px', grid-template-rows = '150px 53px'",
-		"Test getting grid-template-columns and grid-template-rows set through CSS for element 'gridWithCalcCalc' : grid-template-columns = '200px 100px', grid-template-rows = '150px 75px'",
 		"Test getting grid-template-columns and grid-template-rows set through CSS for element 'gridWithCalcInsideMinMax' : grid-template-columns = '400px 120px', grid-template-rows = '150px 175px'",
 		"Test getting grid-template-columns and grid-template-rows set through CSS for element 'gridWithFitContentAndFitAvailable' : grid-template-columns = 'none', grid-template-rows = 'none'",
 		"Test getting grid-template-columns and grid-template-rows set through CSS for element 'gridWithFractionFraction' : grid-template-columns = '320px 480px', grid-template-rows = '225px 375px'",
@@ -13297,11 +13094,6 @@
 		"Property grid-template-columns value '[a] 1px' computes to '10px [a] 1px'",
 		"Property grid-template-columns value 'none' computes to '10px'"
 	],
-	"css/css-grid/parsing/grid-template-columns-computed-nogrid.html": [
-		"Property grid-template-columns value '[a] 1em repeat(1, 2em [b] 3em) 4em [d]'",
-		"Property grid-template-columns value '[a] 1em repeat(auto-fill, 2em [b] 3em) 4em [d]'",
-		"Property grid-template-columns value '[a] 1em repeat(auto-fit, 2em [b] 3em) 4em [d]'"
-	],
 	"css/css-grid/parsing/grid-template-columns-computed-withcontent.html": [
 		"Property grid-template-columns value '20%'",
 		"Property grid-template-columns value '5fr'",
@@ -13312,7 +13104,6 @@
 		"Property grid-template-columns value '[one] repeat(2, minmax(50px, auto)) [two] 30px [three] repeat(auto-fill, 10px) 40px [four five] repeat(2, minmax(200px, auto)) [six]'",
 		"Property grid-template-columns value 'auto'",
 		"Property grid-template-columns value 'calc(-0.5em + 10px)'",
-		"Property grid-template-columns value 'calc(0.5em + 10px)'",
 		"Property grid-template-columns value 'calc(30% + 40px)'",
 		"Property grid-template-columns value 'fit-content(20%)'",
 		"Property grid-template-columns value 'fit-content(70px)'",
@@ -13517,11 +13308,6 @@
 		"Property grid-template-rows value '[a] 1px' computes to '10px [a] 1px'",
 		"Property grid-template-rows value 'none' computes to '10px'"
 	],
-	"css/css-grid/parsing/grid-template-rows-computed-nogrid.html": [
-		"Property grid-template-rows value '[a] 1em repeat(1, 2em [b] 3em) 4em [d]'",
-		"Property grid-template-rows value '[a] 1em repeat(auto-fill, 2em [b] 3em) 4em [d]'",
-		"Property grid-template-rows value '[a] 1em repeat(auto-fit, 2em [b] 3em) 4em [d]'"
-	],
 	"css/css-grid/parsing/grid-template-rows-computed-withcontent.html": [
 		"Property grid-template-rows value '20%'",
 		"Property grid-template-rows value '5fr'",
@@ -13529,7 +13315,6 @@
 		"Property grid-template-rows value '[one] repeat(2, minmax(50px, auto)) [two] 30px [three] repeat(auto-fill, 10px) 40px [four five] repeat(2, minmax(200px, auto)) [six]'",
 		"Property grid-template-rows value 'auto'",
 		"Property grid-template-rows value 'calc(-0.5em + 10px)'",
-		"Property grid-template-rows value 'calc(0.5em + 10px)'",
 		"Property grid-template-rows value 'calc(30% + 40px)'",
 		"Property grid-template-rows value 'fit-content(20%)'",
 		"Property grid-template-rows value 'fit-content(70px)'",
@@ -16084,16 +15869,9 @@
 		"e.style['dominant-baseline'] = \"text-top\" should set the property value"
 	],
 	"css/css-inline/parsing/line-height-computed.html": [
-		"Property line-height value '0%'",
-		"Property line-height value '0'",
-		"Property line-height value '2'",
-		"Property line-height value '200%'",
 		"Property line-height value 'calc(10 + (sign(2cqw - 10px) * 5))'",
 		"Property line-height value 'calc(10% + (sign(2cqw - 10px) * 5%))'",
-		"Property line-height value 'calc(10px + (sign(2cqw - 10px) * 5px))'",
-		"Property line-height value 'calc(10px + 0.5em)'",
-		"Property line-height value 'calc(10px - 0.5em)'",
-		"Property line-height value 'calc(200% + 10px)'"
+		"Property line-height value 'calc(10px + (sign(2cqw - 10px) * 5px))'"
 	],
 	"css/css-inline/parsing/vertical-align-computed.html": [
 		"Property vertical-align value '0'",
@@ -16101,7 +15879,6 @@
 		"Property vertical-align value '0px'",
 		"Property vertical-align value 'alphabetic'",
 		"Property vertical-align value 'baseline 0'",
-		"Property vertical-align value 'calc(10px - 0.5em)'",
 		"Property vertical-align value 'center'",
 		"Property vertical-align value 'central'",
 		"Property vertical-align value 'first'",
@@ -16239,8 +16016,6 @@
 	"css/css-logical/parsing/block-size-computed.html": [
 		"Property block-size value '20%'",
 		"Property block-size value 'auto'",
-		"Property block-size value 'calc(-0.5em + 10px)'",
-		"Property block-size value 'calc(0.5em + 10px)'",
 		"Property block-size value 'max-content'",
 		"Property block-size value 'min-content'"
 	],
@@ -16266,10 +16041,6 @@
 		"e.style['border-block-start'] = \"green double thin\" should set the property value"
 	],
 	"css/css-logical/parsing/border-block-width-computed.html": [
-		"Property border-block-end-width value 'calc(10px + 0.5em)'",
-		"Property border-block-end-width value 'calc(10px - 0.5em)'",
-		"Property border-block-start-width value 'calc(10px + 0.5em)'",
-		"Property border-block-start-width value 'calc(10px - 0.5em)'",
 		"Property border-block-width value '10px 10px'",
 		"Property border-block-width value '10px 20px'",
 		"Property border-block-width value '10px'",
@@ -16303,10 +16074,6 @@
 		"e.style['border-inline-start'] = \"green double thin\" should set the property value"
 	],
 	"css/css-logical/parsing/border-inline-width-computed.html": [
-		"Property border-inline-end-width value 'calc(10px + 0.5em)'",
-		"Property border-inline-end-width value 'calc(10px - 0.5em)'",
-		"Property border-inline-start-width value 'calc(10px + 0.5em)'",
-		"Property border-inline-start-width value 'calc(10px - 0.5em)'",
 		"Property border-inline-width value '10px 10px'",
 		"Property border-inline-width value '10px 20px'",
 		"Property border-inline-width value '10px'",
@@ -16321,8 +16088,6 @@
 	"css/css-logical/parsing/inline-size-computed.html": [
 		"Property inline-size value '20%'",
 		"Property inline-size value 'auto'",
-		"Property inline-size value 'calc(-0.5em + 10px)'",
-		"Property inline-size value 'calc(0.5em + 10px)'",
 		"Property inline-size value 'max-content'",
 		"Property inline-size value 'min-content'"
 	],
@@ -16334,8 +16099,7 @@
 		"Property inset-inline value '-10px auto'",
 		"Property inset-inline value '-20%'",
 		"Property inset-inline value 'auto calc(10px + 0.5em)'",
-		"Property inset-inline value 'calc(10px - 0.5em)'",
-		"Property inset-inline-end value 'calc(10px - 0.5em)'"
+		"Property inset-inline value 'calc(10px - 0.5em)'"
 	],
 	"css/css-logical/parsing/inset-block-inline-shorthand.html": [
 		"e.style['inset-block'] = \"10px\" should not set unrelated longhands",
@@ -16399,12 +16163,10 @@
 		"Property margin-block value '10px 20px'",
 		"Property margin-block value '10px'",
 		"Property margin-block-end value '10%'",
-		"Property margin-block-end value 'calc(10px + 0.5em)'",
 		"Property margin-block-start value 'calc(10% + 40px)'",
 		"Property margin-inline value '30px 40px'",
 		"Property margin-inline value '30px'",
-		"Property margin-inline-end value 'calc(10% + 40px)'",
-		"Property margin-inline-start value 'calc(10px + 0.5em)'"
+		"Property margin-inline-end value 'calc(10% + 40px)'"
 	],
 	"css/css-logical/parsing/margin-block-inline-shorthand.html": [
 		"e.style['margin-block'] = \"10px\" should not set unrelated longhands",
@@ -16423,38 +16185,22 @@
 	"css/css-logical/parsing/margin-block-inline-valid.html": [
 		"e.style['margin-block'] = \"auto auto\" should set the property value"
 	],
-	"css/css-logical/parsing/max-block-size-computed.html": [
-		"Property max-block-size value 'calc(10px + 0.5em)'",
-		"Property max-block-size value 'calc(10px - 0.5em)'"
-	],
-	"css/css-logical/parsing/max-inline-size-computed.html": [
-		"Property max-inline-size value 'calc(10px + 0.5em)'",
-		"Property max-inline-size value 'calc(10px - 0.5em)'"
-	],
 	"css/css-logical/parsing/min-block-size-computed.html": [
-		"Property min-block-size value 'auto'",
-		"Property min-block-size value 'calc(10px + 0.5em)'",
-		"Property min-block-size value 'calc(10px - 0.5em)'"
+		"Property min-block-size value 'auto'"
 	],
 	"css/css-logical/parsing/min-inline-size-computed.html": [
-		"Property min-inline-size value 'auto'",
-		"Property min-inline-size value 'calc(10px + 0.5em)'",
-		"Property min-inline-size value 'calc(10px - 0.5em)'"
+		"Property min-inline-size value 'auto'"
 	],
 	"css/css-logical/parsing/padding-block-inline-computed.html": [
 		"Property padding-block value '10px 20px'",
 		"Property padding-block value '10px'",
 		"Property padding-block-end value '10%'",
 		"Property padding-block-end value 'calc(10% - 40px)'",
-		"Property padding-block-end value 'calc(10px + 0.5em)'",
 		"Property padding-block-start value 'calc(10% + 40px)'",
-		"Property padding-block-start value 'calc(10px - 0.5em)'",
 		"Property padding-inline value '30px 40px'",
 		"Property padding-inline value '30px'",
 		"Property padding-inline-end value 'calc(10% + 40px)'",
-		"Property padding-inline-end value 'calc(10px - 0.5em)'",
-		"Property padding-inline-start value 'calc(10% - 40px)'",
-		"Property padding-inline-start value 'calc(10px + 0.5em)'"
+		"Property padding-inline-start value 'calc(10% - 40px)'"
 	],
 	"css/css-logical/parsing/padding-block-inline-shorthand.html": [
 		"e.style['padding-block'] = \"0% 10px\" should not set unrelated longhands",
@@ -17413,43 +17159,11 @@
 	"css/css-paint-api/parsing/paint-function-valid.https.html": [
 		"WPT harness completion"
 	],
-	"css/css-position/parsing/bottom-computed.html": [
-		"Property bottom value 'calc(10px + 0.5em)'",
-		"Property bottom value 'calc(10px - 0.5em)'"
-	],
-	"css/css-position/parsing/inset-computed.html": [
-		"Property inset-block-end value 'calc(10px + 0.5em)'",
-		"Property inset-block-end value 'calc(10px - 0.5em)'",
-		"Property inset-block-start value 'calc(10px + 0.5em)'",
-		"Property inset-block-start value 'calc(10px - 0.5em)'",
-		"Property inset-inline-end value 'calc(10px + 0.5em)'",
-		"Property inset-inline-end value 'calc(10px - 0.5em)'",
-		"Property inset-inline-start value 'calc(10px + 0.5em)'",
-		"Property inset-inline-start value 'calc(10px - 0.5em)'"
-	],
 	"css/css-position/parsing/inset-valid.html": [
 		"e.style['inset-block'] = \"100px 100px\" should set the property value",
 		"e.style['inset-block'] = \"auto auto\" should set the property value",
 		"e.style['inset-inline'] = \"100px 100px\" should set the property value",
 		"e.style['inset-inline'] = \"auto auto\" should set the property value"
-	],
-	"css/css-position/parsing/left-computed.html": [
-		"Property left value 'calc(10px + 0.5em)'",
-		"Property left value 'calc(10px - 0.5em)'"
-	],
-	"css/css-position/parsing/right-computed.html": [
-		"Property right value 'calc(10px + 0.5em)'",
-		"Property right value 'calc(10px - 0.5em)'"
-	],
-	"css/css-position/parsing/top-computed.html": [
-		"Property top value 'calc(10px + 0.5em)'",
-		"Property top value 'calc(10px - 0.5em)'"
-	],
-	"css/css-position/parsing/z-index-computed.html": [
-		"Property z-index value 'calc(3 - 2)'"
-	],
-	"css/css-position/parsing/z-index-positioned-computed.html": [
-		"Property z-index value 'calc(3 - 2)'"
 	],
 	"css/css-pseudo/parsing/highlight-pseudos-search-text.tentative.html": [
 		"\".a::search-text\" should be a valid selector",
@@ -18171,11 +17885,6 @@
 		"e.style['text-size-adjust'] = \"calc(10% + 5%)\" should set the property value",
 		"e.style['text-size-adjust'] = \"none\" should set the property value"
 	],
-	"css/css-sizing/parsing/max-height-computed.html": [
-		"Property max-height value 'calc(10px + 0.5em)'",
-		"Property max-height value 'calc(10px - 0.5em)'",
-		"Property max-height value 'fit-content(calc(10px + 0.5em))'"
-	],
 	"css/css-sizing/parsing/max-size-shorthand.html": [
 		"e.style['max-size'] = \"100px 100px\" should not set unrelated longhands",
 		"e.style['max-size'] = \"100px 100px\" should set max-height",
@@ -18209,16 +17918,6 @@
 		"e.style['max-size'] = \"revert-layer\" should set the property value",
 		"e.style['max-size'] = \"unset\" should set the property value"
 	],
-	"css/css-sizing/parsing/max-width-computed.html": [
-		"Property max-width value 'calc(10px + 0.5em)'",
-		"Property max-width value 'calc(10px - 0.5em)'",
-		"Property max-width value 'fit-content(calc(10px + 0.5em))'"
-	],
-	"css/css-sizing/parsing/min-height-computed.html": [
-		"Property min-height value 'calc(10px + 0.5em)'",
-		"Property min-height value 'calc(10px - 0.5em)'",
-		"Property min-height value 'fit-content(calc(10px + 0.5em))'"
-	],
 	"css/css-sizing/parsing/min-size-shorthand.html": [
 		"e.style['min-size'] = \"100px 100px\" should not set unrelated longhands",
 		"e.style['min-size'] = \"100px 100px\" should set min-height",
@@ -18251,11 +17950,6 @@
 		"e.style['min-size'] = \"revert\" should set the property value",
 		"e.style['min-size'] = \"revert-layer\" should set the property value",
 		"e.style['min-size'] = \"unset\" should set the property value"
-	],
-	"css/css-sizing/parsing/min-width-computed.html": [
-		"Property min-width value 'calc(10px + 0.5em)'",
-		"Property min-width value 'calc(10px - 0.5em)'",
-		"Property min-width value 'fit-content(calc(10px + 0.5em))'"
 	],
 	"css/css-sizing/parsing/size-shorthand.html": [
 		"e.style['size'] = \"100px 100px\" should not set unrelated longhands",
@@ -18461,10 +18155,6 @@
 		"In-block var() with trailing token",
 		"Leading block, trailing var()",
 		"Trailing block, leading var()"
-	],
-	"css/css-tables/parsing/border-spacing-computed.html": [
-		"Property border-spacing value 'calc(10px + 0.5em) calc(10px - 0.5em)'",
-		"Property border-spacing value 'calc(10px - 0.5em) calc(10px + 0.5em)'"
 	],
 	"css/css-tables/parsing/border-spacing-valid.html": [
 		"e.style['border-spacing'] = \"calc(10px + 0.5em) calc(10px - 0.5em)\" should set the property value"
@@ -18743,12 +18433,6 @@
 		"e.style['hyphenate-limit-lines'] = \"4\" should set the property value",
 		"e.style['hyphenate-limit-lines'] = \"no-limit\" should set the property value"
 	],
-	"css/css-text/parsing/letter-spacing-computed.html": [
-		"Property letter-spacing value '0px'",
-		"Property letter-spacing value 'calc(10% - 20%)'",
-		"Property letter-spacing value 'calc(10px - (5% + 10%)'",
-		"Property letter-spacing value 'calc(10px - 0.5em)'"
-	],
 	"css/css-text/parsing/letter-spacing-valid.html": [
 		"e.style['letter-spacing'] = \"calc(2ch - 30%)\" should set the property value"
 	],
@@ -18768,9 +18452,7 @@
 	],
 	"css/css-text/parsing/tab-size-computed.html": [
 		"Property tab-size value 'calc(10 + (sign(2cqw - 10px) * 5))'",
-		"Property tab-size value 'calc(10px + (sign(2cqw - 10px) * 5px))'",
-		"Property tab-size value 'calc(10px + 0.5em)'",
-		"Property tab-size value 'calc(10px - 0.5em)'"
+		"Property tab-size value 'calc(10px + (sign(2cqw - 10px) * 5px))'"
 	],
 	"css/css-text/parsing/text-align-all-valid.html": [
 		"e.style['text-align-all'] = \"center\" should set the property value",
@@ -18909,7 +18591,6 @@
 		"e.style['text-group-align'] = \"unset\" should set the property value"
 	],
 	"css/css-text/parsing/text-indent-computed.html": [
-		"Property text-indent value 'calc(10px - 0.5em)'",
 		"Property text-indent value 'each-line hanging calc(10px + 0.5em)'"
 	],
 	"css/css-text/parsing/text-indent-valid.html": [
@@ -19150,12 +18831,6 @@
 		"e.style['word-space-transform'] = \"none\" should set the property value",
 		"e.style['word-space-transform'] = \"space auto-phrase\" should set the property value",
 		"e.style['word-space-transform'] = \"space\" should set the property value"
-	],
-	"css/css-text/parsing/word-spacing-computed.html": [
-		"Property word-spacing value 'calc(10% - 20%)'",
-		"Property word-spacing value 'calc(10px - (5% + 10%)'",
-		"Property word-spacing value 'calc(10px - 0.5em)'",
-		"Property word-spacing value 'normal'"
 	],
 	"css/css-text/parsing/word-spacing-valid.html": [
 		"e.style['word-spacing'] = \"calc(2ch - 30%)\" should set the property value"
@@ -19551,13 +19226,6 @@
 		"Property transition value 'top'",
 		"Transition with a delay but no duration"
 	],
-	"css/css-transitions/parsing/transition-delay-computed.html": [
-		"Property transition-delay value '-500ms, calc(2 * 3s)'"
-	],
-	"css/css-transitions/parsing/transition-duration-computed.html": [
-		"Property transition-duration value '500ms'",
-		"Property transition-duration value 'calc(2 * 3s)'"
-	],
 	"css/css-transitions/parsing/transition-invalid.html": [
 		"e.style['transition'] = \"-1s -2s\" should not set the property value"
 	],
@@ -19747,8 +19415,6 @@
 		"auto computes to itself or to currentColor depending on the value of outline-style"
 	],
 	"css/css-ui/parsing/outline-offset-computed.html": [
-		"Property outline-offset value 'calc(10px + 0.5em)'",
-		"Property outline-offset value 'calc(10px - 0.5em)'",
 		"Property outline-offset value 'inset'"
 	],
 	"css/css-ui/parsing/outline-offset-valid.html": [
@@ -19767,9 +19433,7 @@
 		"e.style['outline'] = \"dashed thin\" should set the property value"
 	],
 	"css/css-ui/parsing/outline-width-computed.html": [
-		"Property outline-width value '2.5px'",
-		"Property outline-width value 'calc(10px + 0.5em)'",
-		"Property outline-width value 'calc(10px - 0.5em)'"
+		"Property outline-width value '2.5px'"
 	],
 	"css/css-ui/parsing/resize-computed.html": [
 		"Property resize value 'both' in ::before"
@@ -19923,7 +19587,6 @@
 		"Testing 'font-family'.",
 		"Testing 'font-size-adjust'.",
 		"Testing 'font-stretch'.",
-		"Testing 'font-weight'.",
 		"Testing 'glyph-orientation-vertical'.",
 		"Testing 'kerning'.",
 		"Testing 'lighting-color'.",
@@ -19943,7 +19606,6 @@
 		"Testing 'stroke-width' on '#box3'.",
 		"Testing 'stroke-width'.",
 		"Testing 'text-anchor'.",
-		"Testing 'word-spacing'.",
 		"Testing 'writing-mode'."
 	],
 	"css/css-variables/variable-pseudo-element.html": [
@@ -19982,14 +19644,6 @@
 	"css/css-variables/variable-substitution-background-properties.html": [
 		"background-image-linear-gradient",
 		"background-image-radial-gradient"
-	],
-	"css/css-variables/variable-substitution-replaced-size.html": [
-		"height on CANVAS",
-		"height on IFRAME",
-		"height on INPUT",
-		"width on CANVAS",
-		"width on IFRAME",
-		"width on INPUT"
 	],
 	"css/css-variables/variable-substitution-shadow-properties.html": [
 		"box-shadow",
@@ -20803,11 +20457,8 @@
 		"Number of arguments"
 	],
 	"css/cssom/getComputedStyle-calc.html": [
-		"getComputedStyle() returns computed value for calc(-1 * 8px)",
 		"getComputedStyle() returns computed value for calc(100% - 40px)",
-		"getComputedStyle() returns computed value for calc(608px - env(safe-area-inset-top))",
-		"getComputedStyle() returns computed value for calc(8px * 2)",
-		"getComputedStyle() returns computed value for calc(var(--gap) - 4px)"
+		"getComputedStyle() returns computed value for calc(608px - env(safe-area-inset-top))"
 	],
 	"css/cssom/getComputedStyle-detached-subtree.html": [
 		"WPT harness completion",
@@ -21072,14 +20723,12 @@
 	"css/filter-effects/parsing/filter-computed.html": [
 		"Property filter value 'blur()'",
 		"Property filter value 'blur(calc(100px + (sign(2cqw - 10px) * 50px)))'",
-		"Property filter value 'blur(calc(100px))'",
 		"Property filter value 'brightness()'",
 		"Property filter value 'brightness(300%)'",
 		"Property filter value 'brightness(calc(-10%))'",
 		"Property filter value 'brightness(calc(-10))'",
 		"Property filter value 'brightness(calc(10 + (sign(2cqw - 10px) * 5)))'",
 		"Property filter value 'brightness(calc(100% + (sign(2cqw - 10px) * 50%)))'",
-		"Property filter value 'brightness(calc(3))'",
 		"Property filter value 'brightness(calc(300%))'",
 		"Property filter value 'contrast()'",
 		"Property filter value 'contrast(300%)'",
@@ -21087,11 +20736,9 @@
 		"Property filter value 'contrast(calc(-10))'",
 		"Property filter value 'contrast(calc(10 + (sign(2cqw - 10px) * 5)))'",
 		"Property filter value 'contrast(calc(100% + (sign(2cqw - 10px) * 50%)))'",
-		"Property filter value 'contrast(calc(3))'",
 		"Property filter value 'contrast(calc(300%))'",
 		"Property filter value 'drop-shadow(1px 2px)'",
 		"Property filter value 'drop-shadow(rgb(4, 5, 6) calc(10px + (sign(2cqw - 10px) * 5px)) 2px 0px)'",
-		"Property filter value 'drop-shadow(rgb(4, 5, 6) calc(1px) 2px 0px)'",
 		"Property filter value 'grayscale()'",
 		"Property filter value 'grayscale(2)'",
 		"Property filter value 'grayscale(50%)'",
@@ -21106,7 +20753,6 @@
 		"Property filter value 'hue-rotate()'",
 		"Property filter value 'hue-rotate(0)'",
 		"Property filter value 'hue-rotate(calc(90deg + (sign(2cqw - 10px) * 45deg)))'",
-		"Property filter value 'hue-rotate(calc(90deg))'",
 		"Property filter value 'invert()'",
 		"Property filter value 'invert(100%)'",
 		"Property filter value 'invert(2)'",
@@ -21131,7 +20777,6 @@
 		"Property filter value 'saturate(calc(-10))'",
 		"Property filter value 'saturate(calc(10 + (sign(2cqw - 10px) * 5)))'",
 		"Property filter value 'saturate(calc(100% + (sign(2cqw - 10px) * 50%)))'",
-		"Property filter value 'saturate(calc(3))'",
 		"Property filter value 'saturate(calc(300%))'",
 		"Property filter value 'sepia()'",
 		"Property filter value 'sepia(100%)'",

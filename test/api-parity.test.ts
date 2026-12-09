@@ -51,10 +51,11 @@ const bytes = (x: Exports, rec: number) =>
 	Buffer.from(new Uint8Array(x.memory.buffer, x.recordAddr(rec), x.recordSize(rec))).toString(
 		'hex',
 	);
-const packed = (x: Exports, rec: number) =>
-	Buffer.from(new Uint8Array(x.memory.buffer, x.packed(), check(x.pack(rec), 'pack'))).toString(
-		'hex',
-	);
+const packed = (x: Exports, rec: number) => {
+	// Packing can grow memory, so read the buffer after it.
+	const n = check(x.pack(rec), 'pack');
+	return Buffer.from(new Uint8Array(x.memory.buffer, x.packed(), n)).toString('hex');
+};
 
 describe('shipped engine and probe', () => {
 	it(`agree on records, packed bytes and queries over ${CASES} random cases`, () => {

@@ -50,6 +50,8 @@ export interface EngineExports extends StoreExports {
 	probePropName(p: number): number;
 	probePropInherited(p: number): number;
 	probeInitial(p: number): number;
+	// H: computed initial values.
+	cascadeInitialProbe(p: number): number;
 
 	// H: sheets, on-demand compute, and the records it leaves.
 	cascadeSheetAdd(len: number, origin: number): number;

@@ -20,8 +20,9 @@ export type ColorSpace =
 	| 'xyz-d65';
 
 /**
- * A CSS value as the engine stores it. Values are specified values: units, percentages, colors and math are kept as
- * written, not resolved.
+ * A CSS value as the engine stores it. Computed styles hold computed values (CSS Values 4): lengths in px, angles in
+ * deg, times in s, math simplified with what can't resolve kept (percentages), keywords computed. Colors are as
+ * written.
  */
 export type CssValue =
 	/** A number, percentage (`unit` `%`) or dimension. `unit` is `''` for a plain number. */
@@ -241,16 +242,43 @@ function mix(v: Extract<CssValue, { type: 'color-mix' }>): string {
 	return `color-mix(${method}${items.join(', ')})`;
 }
 
-const MATH_SYMBOL: Record<string, string> = { sum: ' + ', product: ' * ' };
+type MathValue = Extract<CssValue, { type: 'math' }>;
 
-function math(v: Extract<CssValue, { type: 'math' }>): string {
-	const args = v.args.map((a) => (a === null ? 'none' : serializeValue(a)));
-	if (v.op === 'calc') return `calc(${args[0]})`;
-	if (v.op === 'negate') return `(-1 * ${args[0]})`;
-	if (v.op === 'invert') return `(1 / ${args[0]})`;
-	if (MATH_SYMBOL[v.op]) return `(${args.join(MATH_SYMBOL[v.op])})`;
+/** CSS Values 4 §10.13's serialization of a math function; `top` is false for a nested calculation. */
+function math(v: MathValue, top = true): string {
+	const arg = (a: CssValue | null) =>
+		a === null ? 'none' : a.type === 'math' ? math(a, false) : serializeValue(a);
+	switch (v.op) {
+		case 'calc': {
+			const a = v.args[0]!;
+			const inner = a.type === 'math' ? math(a).replace(/^calc\((.*)\)$/s, '$1') : arg(a);
+			return top ? `calc(${inner})` : `(${inner})`;
+		}
+		case 'negate':
+			return `-1 * ${arg(v.args[0]!)}`;
+		case 'invert':
+			return `1 / ${arg(v.args[0]!)}`;
+		case 'sum': {
+			let out = arg(v.args[0]!);
+			for (const a of v.args.slice(1)) {
+				if (a?.type === 'math' && a.op === 'negate') out += ` - ${arg(a.args[0]!)}`;
+				else if (a?.type === 'number' && a.value < 0)
+					out += ` - ${serializeValue({ ...a, value: -a.value })}`;
+				else out += ` + ${arg(a)}`;
+			}
+			return top ? `calc(${out})` : `(${out})`;
+		}
+		case 'product': {
+			let out = arg(v.args[0]!);
+			for (const a of v.args.slice(1)) {
+				if (a?.type === 'math' && a.op === 'invert') out += ` / ${arg(a.args[0]!)}`;
+				else out += ` * ${arg(a)}`;
+			}
+			return top ? `calc(${out})` : out;
+		}
+	}
 	const rounding = v.rounding && v.rounding !== 'nearest' ? `${v.rounding}, ` : '';
-	return `${v.op}(${rounding}${args.join(', ')})`;
+	return `${v.op}(${rounding}${v.args.map(arg).join(', ')})`;
 }
 
 /** A value as CSS text, close to CSSOM's serialization. */

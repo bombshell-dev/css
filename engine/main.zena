@@ -21,9 +21,11 @@ import {
 } from './source.zena';
 import { loadHtmlAtoms, nameSeed, nameFind, nameIntern, nameAddrOf, nameLenOf } from './source-names.zena';
 import { matches, closest, querySelectorAll } from './match.zena';
-import { propCount, propInherited, propName, initialValue } from './values.zena';
+import { propCount, propInherited, propName } from './values.zena';
 import { sheetAdd as sheetAddImpl, sheetReplace as sheetReplaceImpl, sheetRemove as sheetRemoveImpl } from './cascade-sheets.zena';
-import { cascadeResolve, cascadeUpdate, cascadeCompute, cascadeReset, cascadeViewport, recOf } from './cascade.zena';
+import {
+  cascadeResolve, cascadeUpdate, cascadeCompute, cascadeReset, cascadeViewport, recOf, cascadeInitial,
+} from './cascade.zena';
 import { recBody, recSize } from './cascade-record.zena';
 import { packRecord } from './pack.zena';
 
@@ -581,10 +583,10 @@ export function propertyInherited(p: i32): i32 {
   return if (propInherited(p)) 1 else 0;
 }
 
-// Property p's initial value, compiled anew at an offset from values(); -1 for shorthands.
+// Property p's computed initial value, compiled anew at an offset from values(); -1 for shorthands.
 export function propertyInitial(p: i32): i32 {
   return try {
-    initialValue(p)
+    cascadeInitial(p)
   } catch (e) {
     -statusOf(e)
   };

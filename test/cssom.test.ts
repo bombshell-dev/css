@@ -169,4 +169,22 @@ describe('test DOM', () => {
 		style.remove();
 		expect(win.getComputedStyle(p).getPropertyValue('margin-left')).toBe('0px');
 	});
+
+	it('serializes resolved values: line-height in px, letter-spacing 0 as normal, math per CSS Values 4', () => {
+		const doc = createHTMLDocument();
+		const win = Window.init(Object.create(Window.prototype) as Window, doc);
+		const style = doc.createElement('style');
+		style.textContent =
+			'p { font-size: 10px; line-height: 1.5; width: calc(10% - 1em); height: min(10%, 2em); font-weight: bolder }';
+		doc.head!.appendChild(style);
+		const p = doc.createElement('p');
+		doc.body!.appendChild(p);
+		const cs = win.getComputedStyle(p);
+		expect(cs.getPropertyValue('line-height')).toBe('15px');
+		expect(cs.getPropertyValue('letter-spacing')).toBe('normal');
+		expect(cs.getPropertyValue('width')).toBe('calc(10% - 10px)');
+		expect(cs.getPropertyValue('height')).toBe('min(10%, 20px)');
+		expect(cs.getPropertyValue('font-weight')).toBe('700');
+		expect(cs.getPropertyValue('border-top-width')).toBe('0px');
+	});
 });
