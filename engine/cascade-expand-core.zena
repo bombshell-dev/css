@@ -1,0 +1,483 @@
+// Slice H: what every shorthand expansion shares (engine/cascade-expand.zena explains the expansion): the shorthand
+// table, the pieces an expansion puts out, a value's components, and component tests.
+//
+// An expansion puts out (longhand, piece) pairs with put(); cascade-expand.zena turns them into R_CDECL entries. A
+// piece is a value record, or CDV_INITIAL for a longhand the shorthand resets to its initial value.
+import { getU8, memMove } from './mem.zena';
+import { IN_BASE } from './layout.zena';
+import { fillTokens } from './tokens.zena';
+import { atomAddr, atomLen } from './atoms.zena';
+import { compileValue, initialValue, propCount, ensureInput } from './values.zena';
+import { propAddr, propLen, propByName } from './values-grammar.zena';
+import {
+  V_NUM, V_KEYWORD, V_LIST, V_FUNC, V_MATH, V_DELIM, V_COLOR, V_MIX, V_LIGHT_DARK, V_CFN, V_CONTRAST, V_STRING,
+  V_URL, U_NONE, U_PERCENT, U_S, T_NUMBER, T_LENGTH, T_TIME, T_PERCENT, T_PCT, valKind, valSub, valFlags, valWord,
+  valMark, valReset, valNew, valAddr, header, push, stackTop, putList,
+} from './values-core.zena';
+import { setI32, setU8 } from './mem.zena';
+
+export let CDV_INITIAL: i32 = -1;
+
+let U_MS: i32 = 56;
+
+// ---- The shorthand table ----
+
+// Per property id: its shorthand kind (0 for a longhand), and its longhands' run in lh.
+var kinds: FixedArray<i32> = new FixedArray<i32>(0, 0);
+var firsts: FixedArray<i32> = new FixedArray<i32>(0, 0);
+var counts: FixedArray<i32> = new FixedArray<i32>(0, 0);
+var lh: FixedArray<i32> = new FixedArray<i32>(256, 0);
+var nlh: i32 = 0;
+
+// Whether the table is filled, and makes it (empty) when it isn't.
+export function tableReady(): boolean {
+  if (kinds.length > 0) return true;
+  let count = propCount();
+  kinds = new FixedArray<i32>(count, 0);
+  firsts = new FixedArray<i32>(count, 0);
+  counts = new FixedArray<i32>(count, 0);
+  return false;
+}
+
+export function kindOf(prop: i32): i32 {
+  if (prop <= 0 || prop >= kinds.length) return 0;
+  return kinds[prop];
+}
+
+export function setKind(prop: i32, k: i32): void {
+  kinds[prop] = k;
+}
+
+export function lhCount(prop: i32): i32 {
+  return counts[prop];
+}
+
+export function lhAt(prop: i32, i: i32): i32 {
+  return lh[firsts[prop] + i];
+}
+
+// The index in shorthand prop's longhands of longhand l, or -1.
+export function lhIndex(prop: i32, l: i32): i32 {
+  var i = 0;
+  while (i < counts[prop]) {
+    if (lh[firsts[prop] + i] == l) return i;
+    i = i + 1;
+  }
+  return -1;
+}
+
+function addLonghand(id: i32): void {
+  if (nlh == lh.length) {
+    let bigger = new FixedArray<i32>(lh.length * 2, 0);
+    var c = 0;
+    while (c < nlh) {
+      bigger[c] = lh[c];
+      c = c + 1;
+    }
+    lh = bigger;
+  }
+  lh[nlh] = id;
+  nlh = nlh + 1;
+}
+
+// Property names hashed to ids (open addressing; 0 is empty, as id 0 is no property), built on first use.
+let NAME_SLOTS: i32 = 4096;
+var nameIds: FixedArray<i32> = new FixedArray<i32>(0, 0);
+
+// FNV-1a of the n bytes at p.
+function hashAt(p: i32, n: i32): i32 {
+  var h = -2128831035;
+  var k = 0;
+  while (k < n) {
+    h = (h ^ getU8(p + k)) * 16777619;
+    k = k + 1;
+  }
+  return h;
+}
+
+function hashOf(s: String, from: i32, to: i32): i32 {
+  var h = -2128831035;
+  var k = from;
+  while (k < to) {
+    h = (h ^ s.getByteAt(k)) * 16777619;
+    k = k + 1;
+  }
+  return h;
+}
+
+function buildNames(): void {
+  nameIds = new FixedArray<i32>(NAME_SLOTS, 0);
+  let count = propCount();
+  var id = 1;
+  while (id < count) {
+    var slot = hashAt(propAddr(id, 0), propLen(id, 0)) & (NAME_SLOTS - 1);
+    while (nameIds[slot] != 0) slot = (slot + 1) & (NAME_SLOTS - 1);
+    nameIds[slot] = id;
+    id = id + 1;
+  }
+}
+
+// The id of the property named by bytes [from, to) of s, or -1.
+export function pidRange(s: String, from: i32, to: i32): i32 {
+  if (nameIds.length == 0) buildNames();
+  let n = to - from;
+  var slot = hashOf(s, from, to) & (NAME_SLOTS - 1);
+  while (nameIds[slot] != 0) {
+    let id = nameIds[slot];
+    if (propLen(id, 0) == n) {
+      let p = propAddr(id, 0);
+      var k = 0;
+      while (k < n && getU8(p + k) == s.getByteAt(from + k)) k = k + 1;
+      if (k == n) return id;
+    }
+    slot = (slot + 1) & (NAME_SLOTS - 1);
+  }
+  return -1;
+}
+
+export function pidOf(s: String): i32 {
+  return pidRange(s, 0, s.length);
+}
+
+// Records shorthand name of kind k with the space-separated longhands, in that order.
+export function def(k: i32, name: String, longhands: String): void {
+  let id = pidOf(name);
+  if (id < 0) return;
+  kinds[id] = k;
+  firsts[id] = nlh;
+  var i = 0;
+  let n = longhands.length;
+  while (i < n) {
+    var j = i;
+    while (j < n && longhands.getByteAt(j) != 32) j = j + 1;
+    let l = pidRange(longhands, i, j);
+    if (l > 0) addLonghand(l);
+    i = j + 1;
+  }
+  counts[id] = nlh - firsts[id];
+}
+
+// Records shorthand id of kind k with the longhands the property table's expansion field names (a kind byte, then
+// names).
+export function defTable(k: i32, id: i32, p: i32, n: i32): void {
+  kinds[id] = k;
+  firsts[id] = nlh;
+  var i = 2;
+  while (i < n) {
+    var j = i;
+    while (j < n && getU8(p + j) != 32) j = j + 1;
+    let l = propByName(p + i, j - i);
+    if (l > 0) addLonghand(l);
+    i = j + 1;
+  }
+  counts[id] = nlh - firsts[id];
+}
+
+// ---- Output ----
+
+var outProp: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var outVal: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var nout: i32 = 0;
+
+export function put(l: i32, v: i32): void {
+  if (l <= 0) return;
+  if (nout == outProp.length) {
+    let p2 = new FixedArray<i32>(nout * 2, 0);
+    let v2 = new FixedArray<i32>(nout * 2, 0);
+    var i = 0;
+    while (i < nout) {
+      p2[i] = outProp[i];
+      v2[i] = outVal[i];
+      i = i + 1;
+    }
+    outProp = p2;
+    outVal = v2;
+  }
+  outProp[nout] = l;
+  outVal[nout] = v;
+  nout = nout + 1;
+}
+
+// Every longhand of shorthand prop that nothing was put for yet (since output mark), reset.
+export function putRest(prop: i32, mark: i32): void {
+  var i = 0;
+  while (i < counts[prop]) {
+    let l = lh[firsts[prop] + i];
+    if (findOut(l, mark) < 0) put(l, CDV_INITIAL);
+    i = i + 1;
+  }
+}
+
+// The output index of longhand l's piece since mark, or -1.
+export function findOut(l: i32, mark: i32): i32 {
+  var i = mark;
+  while (i < nout) {
+    if (outProp[i] == l) return i;
+    i = i + 1;
+  }
+  return -1;
+}
+
+export function outCount(): i32 {
+  return nout;
+}
+
+export function outPropAt(i: i32): i32 {
+  return outProp[i];
+}
+
+export function outValAt(i: i32): i32 {
+  return outVal[i];
+}
+
+export function outSet(i: i32, v: i32): void {
+  outVal[i] = v;
+}
+
+export function outTruncate(n: i32): void {
+  nout = n;
+}
+
+// ---- Components ----
+
+// Components of a value: a space-separated list's items, or the value itself. A <position> or gradient prelude list
+// (values-image.zena's LISTF_POSITION and LISTF_PRELUDE) is one component.
+export function itemsOf(v: i32): FixedArray<i32> {
+  if (v >= 0 && valKind(v) == V_LIST && (valFlags(v) & 6) != 0) {
+    var one = new FixedArray<i32>(1, v);
+    return one;
+  }
+  return listItems(v);
+}
+
+// A space-separated list's items, whatever its flags, or the value itself.
+export function listItems(v: i32): FixedArray<i32> {
+  if (v >= 0 && valKind(v) == V_LIST && valSub(v) == 0) {
+    let n = valWord(v, 1);
+    var out = new FixedArray<i32>(n, 0);
+    var i = 0;
+    while (i < n) {
+      out[i] = valWord(v, 2 + i);
+      i = i + 1;
+    }
+    return out;
+  }
+  var single = new FixedArray<i32>(1, v);
+  return single;
+}
+
+// Whether v is a <position> (values-image.zena's LISTF_POSITION list).
+export function isPosition(v: i32): boolean {
+  return v >= 0 && valKind(v) == V_LIST && (valFlags(v) & 2) != 0;
+}
+
+// The groups of a comma-separated value: a comma list's items, or the value itself.
+export function layersOf(v: i32): FixedArray<i32> {
+  if (v >= 0 && valKind(v) == V_LIST && valSub(v) == 1) {
+    let n = valWord(v, 1);
+    var out = new FixedArray<i32>(n, 0);
+    var i = 0;
+    while (i < n) {
+      out[i] = valWord(v, 2 + i);
+      i = i + 1;
+    }
+    return out;
+  }
+  var one = new FixedArray<i32>(1, v);
+  return one;
+}
+
+// One value of items [from, to) of a: the item itself, or a space-separated list of them; -1 when empty.
+export function groupOf(a: FixedArray<i32>, from: i32, to: i32): i32 {
+  if (to <= from) return -1;
+  if (to - from == 1) return a[from];
+  let s = stackTop();
+  var i = from;
+  while (i < to) {
+    push(a[i]);
+    i = i + 1;
+  }
+  return putList(0, s, false);
+}
+
+// A comma-separated list of the n pieces in a from 0 (one piece stands for itself).
+export function commaOf(a: FixedArray<i32>, n: i32): i32 {
+  if (n == 1) return a[0];
+  let s = stackTop();
+  var i = 0;
+  while (i < n) {
+    push(a[i]);
+    i = i + 1;
+  }
+  return putList(1, s, false);
+}
+
+// A V_FUNC record of the given form (0 function, 1 `[]` block) and name atom, its arguments' comma list args.
+export function funcOf(form: i32, name: i32, args: i32): i32 {
+  let off = valNew(12);
+  let a = valAddr(off);
+  setI32(a, header(V_FUNC, form, 0));
+  setI32(a + 4, name);
+  setI32(a + 8, args);
+  return off;
+}
+
+// The index of the first `/` delimiter in items [from, to) of a, or to.
+export function slashIn(a: FixedArray<i32>, from: i32, to: i32): i32 {
+  var i = from;
+  while (i < to) {
+    if (isSlash(a[i])) return i;
+    i = i + 1;
+  }
+  return to;
+}
+
+export function isSlash(v: i32): boolean {
+  return v >= 0 && valKind(v) == V_DELIM && valWord(v, 1) == 47;
+}
+
+// ---- Component tests ----
+
+// Whether value v is keyword s (keyword atoms are lowercase).
+export function kwIs(v: i32, s: String): boolean {
+  if (v < 0 || valKind(v) != V_KEYWORD) return false;
+  let a = valWord(v, 1);
+  let n = atomLen(a);
+  if (n != s.length) return false;
+  let p = atomAddr(a);
+  var k = 0;
+  while (k < n) {
+    if (getU8(p + k) != s.getByteAt(k)) return false;
+    k = k + 1;
+  }
+  return true;
+}
+
+// Whether longhand prop accepts keyword record v on its own. Overwrites the input and the token buffer.
+export function kwAccepts(prop: i32, v: i32): boolean {
+  if (prop <= 0 || v < 0 || valKind(v) != V_KEYWORD) return false;
+  let a = valWord(v, 1);
+  let n = atomLen(a);
+  ensureInput(n);
+  memMove(IN_BASE, atomAddr(a), n);
+  let count = fillTokens(n);
+  let mark = valMark();
+  let r = compileValue(prop, 0, count - 1);
+  valReset(mark);
+  return r >= 0;
+}
+
+export function isKeyword(v: i32): boolean {
+  return v >= 0 && valKind(v) == V_KEYWORD;
+}
+
+// A number, dimension, percentage or math function.
+export function isNumeric(v: i32): boolean {
+  if (v < 0) return false;
+  let k = valKind(v);
+  return k == V_NUM || k == V_MATH;
+}
+
+export function isNumber(v: i32): boolean {
+  if (v < 0) return false;
+  let k = valKind(v);
+  if (k == V_NUM) return valSub(v) == U_NONE;
+  if (k == V_MATH) return (valFlags(v) & 0xff) == T_NUMBER;
+  return false;
+}
+
+export function isTime(v: i32): boolean {
+  if (v < 0) return false;
+  let k = valKind(v);
+  if (k == V_NUM) return valSub(v) == U_S || valSub(v) == U_MS;
+  if (k == V_MATH) return (valFlags(v) & 0xff) == T_TIME;
+  return false;
+}
+
+// A length or percentage (a bare 0 included, which the grammar takes as a length).
+export function isLengthPct(v: i32): boolean {
+  if (v < 0) return false;
+  let k = valKind(v);
+  if (k == V_NUM) {
+    let u = valSub(v);
+    if (u == U_NONE) return valF64Zero(v);
+    return u == U_PERCENT || (u >= 2 && u <= 50);
+  }
+  if (k == V_MATH) {
+    let t = valFlags(v) & 0xff;
+    return t == T_LENGTH || t == T_PERCENT || t == T_LENGTH + T_PCT;
+  }
+  return false;
+}
+
+function valF64Zero(v: i32): boolean {
+  return valWord(v, 2) == 0 && valWord(v, 3) == 0;
+}
+
+// A color record (named colors and hex included); keywords like currentcolor are told apart by kwAccepts.
+export function isColorRecord(v: i32): boolean {
+  if (v < 0) return false;
+  let k = valKind(v);
+  return k == V_COLOR || k == V_MIX || k == V_LIGHT_DARK || k == V_CFN || k == V_CONTRAST;
+}
+
+// An image-like record: a url, a function (gradients, image(), image-set(), ...), or a string.
+export function isImageRecord(v: i32): boolean {
+  if (v < 0) return false;
+  let k = valKind(v);
+  return k == V_URL || k == V_FUNC || k == V_LIGHT_DARK;
+}
+
+export function isString(v: i32): boolean {
+  return v >= 0 && valKind(v) == V_STRING;
+}
+
+export function isFunc(v: i32): boolean {
+  return v >= 0 && valKind(v) == V_FUNC;
+}
+
+// Longhand prop's initial value as a record.
+export function initial(prop: i32): i32 {
+  return initialValue(prop);
+}
+
+// Compiles the text s as property prop's value; -1 when invalid. Overwrites the input and the token buffer.
+export function compileWord(prop: i32, s: String): i32 {
+  let n = s.length;
+  ensureInput(n);
+  var i = 0;
+  while (i < n) {
+    setU8(IN_BASE + i, s.getByteAt(i));
+    i = i + 1;
+  }
+  let count = fillTokens(n);
+  return compileValue(prop, 0, count - 1);
+}
+
+// Whether v is a function named s (lowercase).
+export function funcIs(v: i32, s: String): boolean {
+  if (v < 0 || valKind(v) != V_FUNC || valSub(v) != 0) return false;
+  let a = valWord(v, 1);
+  if (a < 0 || atomLen(a) != s.length) return false;
+  let p = atomAddr(a);
+  var k = 0;
+  while (k < s.length) {
+    if (getU8(p + k) != s.getByteAt(k)) return false;
+    k = k + 1;
+  }
+  return true;
+}
+
+// Whether keyword v is a dashed ident (`--name`).
+export function isDashed(v: i32): boolean {
+  if (!isKeyword(v)) return false;
+  let a = valWord(v, 1);
+  return atomLen(a) > 2 && getU8(atomAddr(a)) == 45 && getU8(atomAddr(a) + 1) == 45;
+}
+
+// A light-dark() of two colors (a color), not of two images.
+export function isLightDarkColor(v: i32): boolean {
+  if (v < 0 || valKind(v) != V_LIGHT_DARK) return false;
+  let l = valWord(v, 2);
+  return isColorRecord(l) || isKeyword(l);
+}

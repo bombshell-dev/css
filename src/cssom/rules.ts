@@ -504,7 +504,7 @@ function decls(items: RawItem[]): Decl[] {
 	for (const i of items) {
 		if (i.type !== 'decl') continue;
 		const d = compileDecl(i.name, i.value, i.important);
-		if (d) setDecl(out, d);
+		if (d) for (const x of d) setDecl(out, x);
 	}
 	return out;
 }

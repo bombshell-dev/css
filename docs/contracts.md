@@ -325,12 +325,11 @@ of appearance. `initial`, `inherit`, `unset`, `revert`, `revert-layer`; `all` (e
 themselves substitutions, escapes), `env()` (always its fallback) and `attr()` (as a string). A value with `var()` is
 substituted when it wins and recompiled with `compileValue`. `@media` conditions are evaluated against `ENV`;
 `@container` conditions are unknown, so their rules never apply. Candidates come from the rule index (payload: the flat
-rule) and `riMatches`. Shorthands expand into longhands as `engine/cascade-expand.zena` says.
+rule) and `riMatches`. Shorthands expand into longhands as `engine/cascade-expand.zena` says; the CSSOM expands
+through the probe's `probeExpand`, `probeLonghandCount` and `probeLonghandAt`.
 
 Gaps: `@layer` statements (wave 3); an `@layer` block inside an `@media` that doesn't apply still takes its place in
-layer order; logical and physical properties are separate; `background` sets only `background-color`; `font` system
-fonts are dropped; shorthands whose table expansion is `-` (`animation`, `grid`, `grid-template`, `mask`, ...) expand
-only CSS-wide keywords and substitutions, and drop any other value; typed
+layer order; logical and physical properties are separate; typed
 `attr()`, `inherit()` and `if()` are invalid. Values are computed values (`engine/cascade-compute.zena`): lengths in px
 against the element's font size, line height and the root's (each node keeps them in `R_CNODE`) and the viewport
 (`ENV`), math simplified by CSS Values 4 §10.10 with percentages kept, integers rounded and values clamped to the

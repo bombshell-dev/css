@@ -141,6 +141,8 @@ export function computeInit(): void {
   // CSS UI 4: outline-width is not zeroed by outline-style.
   setCls('outline-width', C_BORDER_WIDTH);
   pair('column-rule-width', 'column-rule-style');
+  // CSS Gaps 1: row-rule-width computes as column-rule-width does.
+  pair('row-rule-width', 'row-rule-style');
 }
 
 export function isWidthProp(p: i32): boolean {

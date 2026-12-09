@@ -46,6 +46,7 @@ import { customsEnvSetInput } from './cascade-var.zena';
 import {
   cascadeResolve, cascadeUpdate, cascadeFull, cascadeCompute, cascadeReset, cascadeViewport, recOf, cascadeInitial,
 } from './cascade.zena';
+import { expandInit, expandOut, isShorthand, longhandCount, longhandAt } from './cascade-expand.zena';
 import {
   recBody, recSize, recValue, recCustomCount, recCustomName, recCustomValue, recLive, recWaste,
 } from './cascade-record.zena';
@@ -930,6 +931,36 @@ export function cascadeInitialProbe(p: i32): i32 {
   } catch (e) {
     -statusOf(e)
   };
+}
+
+// Shorthands (cascade-expand.zena): tokenizes the input as `name: value`, compiles the value and expands it as the
+// cascade does. Writes (property, value) pairs to R_MOUT, each value an R_VAL record or -1 (the longhand's initial
+// value), and returns the pair count; -1 when the property is unknown or the value invalid.
+export function probeExpand(len: i32): i32 {
+  if (!inputFits(len)) return -ST_INPUT;
+  return try {
+    fillTokens(len);
+    let prop = propertyId(atomTokLower(0));
+    var r = -1;
+    if (prop > 0) {
+      let v = compileValue(prop, 2, tokCount() - 1);
+      if (v >= 0) r = expandOut(prop, v);
+    }
+    r
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// The longhands shorthand p sets (0 for a longhand), and the i-th of them. `all` counts as a longhand here.
+export function probeLonghandCount(p: i32): i32 {
+  expandInit();
+  if (!isShorthand(p)) return 0;
+  return longhandCount(p);
+}
+
+export function probeLonghandAt(p: i32, i: i32): i32 {
+  return longhandAt(p, i);
 }
 
 // Packs record rec as tty property groups into region R_CPACK; returns the byte length.

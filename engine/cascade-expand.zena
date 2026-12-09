@@ -8,55 +8,67 @@
 //   CD_SRC    the shorthand whose value is pending substitution (CSS Values 5: every longhand holds the shorthand's
 //             V_UNPARSED value until var() is substituted, then the shorthand is compiled and expanded), else -1
 //
-// D's grammar decides whether a shorthand's value is valid; this file decides which longhand each component goes to.
-// Components are the items of the shorthand's record (a space-separated V_LIST, or one record), classified per
-// shorthand by their kind and, for keywords, by whether a longhand accepts them (kwAccepts compiles the keyword
-// against the longhand's grammar). The policy, shared with test/reference-cascade.ts:
+// D's grammar decides whether a shorthand's value is valid; the expansions decide which longhand each component goes
+// to, as each shorthand's spec says. Components are the items of the shorthand's record (a space-separated V_LIST, or
+// one record), and its layers the groups of a comma-separated one. A longhand the value doesn't mention resets to its
+// initial value, reset-only longhands included. The expansions live in this file and its families:
 //
-// - margin, padding, inset, border-width/-style/-color: 1-4 values, top right bottom left. Their block/inline forms,
-//   gap and overflow: 1-2 values, the second defaulting to the first.
-// - border, border-top/right/bottom/left, border-block/inline(-start/-end): width, style and color, each component
-//   the first of those that accepts it; the rest reset.
-// - border-radius: four corners as 1-4 values, and when `/` is present each corner is the list `h v`.
-// - place-content/-items/-self: one group for both longhands, or align then justify. A group is one component, or a
-//   two-word form (`first baseline`, `safe center`, `legacy left`).
-// - flex-flow, flex (`none` is 0 0 auto; omitted grow and shrink are 1, omitted basis 0%), text-decoration (every
-//   line keyword goes to text-decoration-line), container (`name / type`).
-// - background sets background-color from its last layer and resets every other background longhand: images,
-//   positions and the rest are not expanded.
-// - font: style, variant, weight and width before the size, `/ line-height`, then the family. A system font
-//   (`font: caption`) is dropped.
-// - transition: one layer per comma, each longhand a comma list (or one value for one layer).
+// - here: margin, padding, inset, border-width/-style/-color and the other 1-4 value boxes; their block/inline forms,
+//   gap and overflow (1-2 values, the second defaulting to the first); border, border-top/... and border-block/...
+//   (width, style and color; `border` also resets border-image); border-radius and its two-corner forms; place-*
+//   (one group for both, or align then justify; a lone <baseline-position> sets justify-content to start); flex
+//   (`none` is 0 0 auto; omitted grow and shrink are 1, omitted basis 0%); contain-intrinsic-size;
+//   -webkit-text-stroke; the corner-* shorthands for one or two corners whose grammar names the top ones'
+//   longhands (radii, then shapes); the bidirectional gap decoration shorthands (rule, rule-inset, ...), which set
+//   the column and row longhands alike;
+// - cascade-expand-layers.zena: background (background-position split into -x and -y), mask, animation, transition,
+//   the scroll, view and pointer timelines and the animation and trigger ranges, one layer per comma;
+// - cascade-expand-text.zena: font (system fonts, the font-variant-* and reset-only longhands), font-variant,
+//   font-synthesis, white-space, text-align, vertical-align, text-box, text-decoration-skip, text-spacing,
+//   line-clamp, -webkit-line-clamp and list-style;
+// - cascade-expand-grid.zena: grid, grid-template, grid-area, grid-row and grid-column;
+// - cascade-expand-gaps.zena: column-rule, row-rule and the rule insets.
 //
 // Every other shorthand expands as the property table says (values-props.txt's expansion field, from the specs'
 // longhands and grammars; scripts/gen/values.mjs's expansionKind):
 //
-// - `c` (list-style, outline, text-wrap, columns, ...): each longhand takes the components its own grammar matched
-//   in the shorthand's (values-grammar.zena's captured slots); the rest, reset-only longhands included, reset.
+// - `c` (outline, text-wrap, columns, corner, ...): each longhand takes the components its own grammar matched in
+//   the shorthand's (values-grammar.zena's captured slots), or the piece a captured shorthand of it expands to; the
+//   rest reset.
 // - `4` and `2`: as margin and margin-block above.
 // - `=`: every longhand takes the whole value.
-// - `-` (animation, grid, grid-template, mask, ...): only a CSS-wide keyword or a value pending substitution expands,
+// - `-` without an expansion here (background-tbd): only a CSS-wide keyword or a value pending substitution expands,
 //   into every longhand; any other value is dropped, and a substituted one is invalid at computed-value time.
-import { getU8, getI32, setI32, memMove } from './mem.zena';
+import { getI32, getU8, setI32 } from './mem.zena';
 import { regBase, regLen, regClear, regPush } from './region.zena';
-import { R_CDECL, IN_BASE } from './layout.zena';
-import { fillTokens } from './tokens.zena';
-import { atomAddr, atomLen } from './atoms.zena';
-import { compileValue, initialValue, propCount, P_CUSTOM, ensureInput as ensureInputImpl } from './values.zena';
+import { R_CDECL, R_MOUT } from './layout.zena';
+import { initialValue, propCount, P_CUSTOM, ensureInput as ensureInputImpl } from './values.zena';
+import { propAddr, propLen, propExpandKind, slotsOf, PART_EXPANSION } from './values-grammar.zena';
 import {
-  propAddr, propLen, propByName, propExpandKind, slotsOf, PART_NAME, PART_EXPANSION,
-} from './values-grammar.zena';
-import {
-  V_NUM, V_KEYWORD, V_WIDE, V_UNPARSED, V_STRING, V_LIST, V_FUNC, V_MATH, V_DELIM, U_NONE, U_PERCENT, U_S,
-  T_NUMBER, T_TIME, NUMF_INT, valKind, valSub, valFlags, valWord, valMark, valReset, putNum, push, stackTop, putList,
+  V_WIDE, V_UNPARSED, U_NONE, U_PERCENT, NUMF_INT, valKind, valWord, putNum, push, stackTop, putList,
 } from './values-core.zena';
+import {
+  CDV_INITIAL as CDV_INITIAL_CORE, tableReady, kindOf, setKind, lhCount, lhAt, lhIndex, pidOf as pidOfCore, def,
+  defTable, put, putRest, findOut, outCount, outPropAt, outValAt, outTruncate, itemsOf, groupOf, slashIn, kwIs,
+  kwAccepts, isKeyword, isNumeric, isNumber, funcIs, compileWord,
+} from './cascade-expand-core.zena';
+import {
+  expandBackground, expandBgPosition, expandMask, expandAnimation, expandTransition, expandTimeline, expandRange,
+  expandTriggerRange, expandTrigger, expandEnvironment,
+} from './cascade-expand-layers.zena';
+import {
+  expandFont, expandFontVariant, expandSynthesis, expandWhiteSpace, expandTextAlign, expandVerticalAlign,
+  expandTextBox, expandDecoSkip, expandTextSpacing, expandLineClamp, expandListStyle,
+} from './cascade-expand-text.zena';
+import { expandGridLine, expandGridArea, expandGridTemplate, expandGrid } from './cascade-expand-grid.zena';
+import { expandRule, expandRuleInset } from './cascade-expand-gaps.zena';
 
 export let CD_SIZE: i32 = 16;
 export let CD_PROP: i32 = 0;
 export let CD_VALUE: i32 = 4;
 export let CD_NAME: i32 = 8;
 export let CD_SRC: i32 = 12;
-export let CDV_INITIAL: i32 = -1;
+export let CDV_INITIAL: i32 = CDV_INITIAL_CORE;
 
 // Shorthand kinds.
 let SK_BOX4: i32 = 1;
@@ -64,130 +76,68 @@ let SK_BOX2: i32 = 2;
 let SK_LINE: i32 = 3;
 let SK_RADIUS: i32 = 4;
 let SK_PLACE: i32 = 5;
-let SK_FLOW: i32 = 6;
 let SK_FLEX: i32 = 7;
-let SK_DECO: i32 = 8;
 let SK_BG: i32 = 9;
 let SK_FONT: i32 = 10;
 let SK_TRANS: i32 = 11;
-let SK_CONTAINER: i32 = 12;
 let SK_ALL: i32 = 14;
 let SK_SLOTS: i32 = 15;
 let SK_SAME: i32 = 16;
 let SK_WIDE: i32 = 17;
+let SK_MASK: i32 = 18;
+let SK_ANIM: i32 = 19;
+let SK_TIMELINE: i32 = 20;
+let SK_RANGE: i32 = 21;
+let SK_TRIGGER_RANGE: i32 = 22;
+let SK_TRIGGER: i32 = 23;
+let SK_FVARIANT: i32 = 24;
+let SK_SYNTH: i32 = 25;
+let SK_WS: i32 = 26;
+let SK_TALIGN: i32 = 27;
+let SK_VALIGN: i32 = 28;
+let SK_TEXTBOX: i32 = 29;
+let SK_DECOSKIP: i32 = 30;
+let SK_TSPACING: i32 = 31;
+let SK_CLAMP: i32 = 32;
+let SK_STROKE: i32 = 34;
+let SK_CIS: i32 = 35;
+let SK_RULE: i32 = 36;
+let SK_MIRROR: i32 = 37;
+let SK_RULE_INSET: i32 = 38;
+let SK_RADIUS2: i32 = 40;
+let SK_GRID_LINE: i32 = 41;
+let SK_GRID_AREA: i32 = 42;
+let SK_GRID_TEMPLATE: i32 = 43;
+let SK_GRID: i32 = 44;
+let SK_BGPOS: i32 = 45;
+let SK_LIST: i32 = 46;
+let SK_ENV: i32 = 47;
+let SK_CORNER: i32 = 48;
 
-let U_MS: i32 = 56;
-
-// Per property id: its shorthand kind (0 for a longhand), and its longhands' run in lh.
-var shKind: FixedArray<i32> = new FixedArray<i32>(0, 0);
-var shFirst: FixedArray<i32> = new FixedArray<i32>(0, 0);
-var shCount: FixedArray<i32> = new FixedArray<i32>(0, 0);
-var lh: FixedArray<i32> = new FixedArray<i32>(256, 0);
-var nlh: i32 = 0;
-
-// Longhands the classifiers test components against.
+// Longhands the expansions here test components against.
 export var P_ALL: i32 = -1;
 export var P_COLOR: i32 = -1;
 export var P_DIRECTION: i32 = -1;
 export var P_UNICODE_BIDI: i32 = -1;
 var pTopWidth: i32 = -1;
 var pTopStyle: i32 = -1;
-var pFlexDir: i32 = -1;
-var pDecoStyle: i32 = -1;
-var pDecoThick: i32 = -1;
-var pBgColor: i32 = -1;
-var pFontStyle: i32 = -1;
-var pFontWeight: i32 = -1;
-var pFontStretch: i32 = -1;
-var pFontSize: i32 = -1;
-var pFontVariant: i32 = -1;
-var pEasing: i32 = -1;
 var pFlexBasis: i32 = -1;
+var pAlignContent: i32 = -1;
+
+// Per mirror shorthand: the column shorthand it applies to rows too (`rule-inset` to `column-rule-inset`).
+var mirrorOf: FixedArray<i32> = new FixedArray<i32>(0, 0);
 
 // ---- Property names ----
 
-// The id of the property named by bytes [from, to) of s, or -1.
-function pidRange(s: String, from: i32, to: i32): i32 {
-  let n = to - from;
-  let count = propCount();
-  var id = 1;
-  while (id < count) {
-    if (propLen(id, PART_NAME) == n) {
-      let p = propAddr(id, PART_NAME);
-      var k = 0;
-      while (k < n && getU8(p + k) == s.getByteAt(from + k)) k = k + 1;
-      if (k == n) return id;
-    }
-    id = id + 1;
-  }
-  return -1;
-}
-
 export function pidOf(s: String): i32 {
-  return pidRange(s, 0, s.length);
-}
-
-function addLonghand(id: i32): void {
-  if (nlh == lh.length) {
-    let bigger = new FixedArray<i32>(lh.length * 2, 0);
-    var c = 0;
-    while (c < nlh) {
-      bigger[c] = lh[c];
-      c = c + 1;
-    }
-    lh = bigger;
-  }
-  lh[nlh] = id;
-  nlh = nlh + 1;
-}
-
-// Records shorthand name of kind k with the space-separated longhands.
-function def(k: i32, name: String, longhands: String): void {
-  let id = pidOf(name);
-  if (id < 0) return;
-  shKind[id] = k;
-  shFirst[id] = nlh;
-  var i = 0;
-  let n = longhands.length;
-  while (i < n) {
-    var j = i;
-    while (j < n && longhands.getByteAt(j) != 32) j = j + 1;
-    addLonghand(pidRange(longhands, i, j));
-    i = j + 1;
-  }
-  shCount[id] = nlh - shFirst[id];
-}
-
-// Records shorthand id as the property table's expansion says: a kind byte, then its longhands' names.
-function defFromTable(id: i32): void {
-  let c = propExpandKind(id);
-  var k = SK_WIDE;
-  if (c == 99) k = SK_SLOTS;
-  if (c == 52) k = SK_BOX4;
-  if (c == 50) k = SK_BOX2;
-  if (c == 61) k = SK_SAME;
-  shKind[id] = k;
-  shFirst[id] = nlh;
-  let p = propAddr(id, PART_EXPANSION);
-  let n = propLen(id, PART_EXPANSION);
-  var i = 2;
-  while (i < n) {
-    var j = i;
-    while (j < n && getU8(p + j) != 32) j = j + 1;
-    let l = propByName(p + i, j - i);
-    if (l > 0) addLonghand(l);
-    i = j + 1;
-  }
-  shCount[id] = nlh - shFirst[id];
+  return pidOfCore(s);
 }
 
 // Fills the shorthand table on first use.
 export function expandInit(): void {
-  if (shKind.length > 0) return;
+  if (tableReady()) return;
   let count = propCount();
-  shKind = new FixedArray<i32>(count, 0);
-  shFirst = new FixedArray<i32>(count, 0);
-  shCount = new FixedArray<i32>(count, 0);
+  mirrorOf = new FixedArray<i32>(count, -1);
   def(SK_BOX4, 'margin', 'margin-top margin-right margin-bottom margin-left');
   def(SK_BOX4, 'padding', 'padding-top padding-right padding-bottom padding-left');
   def(SK_BOX4, 'inset', 'top right bottom left');
@@ -212,7 +162,8 @@ export function expandInit(): void {
     SK_LINE, 'border',
     'border-top-width border-top-style border-top-color border-right-width border-right-style border-right-color ' +
       'border-bottom-width border-bottom-style border-bottom-color border-left-width border-left-style ' +
-      'border-left-color',
+      'border-left-color border-image-source border-image-slice border-image-width border-image-outset ' +
+      'border-image-repeat',
   );
   def(SK_LINE, 'border-top', 'border-top-width border-top-style border-top-color');
   def(SK_LINE, 'border-right', 'border-right-width border-right-style border-right-color');
@@ -238,63 +189,136 @@ export function expandInit(): void {
     SK_RADIUS, 'border-radius',
     'border-top-left-radius border-top-right-radius border-bottom-right-radius border-bottom-left-radius',
   );
+  def(SK_RADIUS2, 'border-top-radius', 'border-top-left-radius border-top-right-radius');
+  def(SK_RADIUS2, 'border-right-radius', 'border-top-right-radius border-bottom-right-radius');
+  def(SK_RADIUS2, 'border-bottom-radius', 'border-bottom-left-radius border-bottom-right-radius');
+  def(SK_RADIUS2, 'border-left-radius', 'border-top-left-radius border-bottom-left-radius');
+  def(SK_RADIUS2, 'border-block-start-radius', 'border-start-start-radius border-start-end-radius');
+  def(SK_RADIUS2, 'border-block-end-radius', 'border-end-start-radius border-end-end-radius');
+  def(SK_RADIUS2, 'border-inline-start-radius', 'border-start-start-radius border-end-start-radius');
+  def(SK_RADIUS2, 'border-inline-end-radius', 'border-start-end-radius border-end-end-radius');
   def(SK_PLACE, 'place-content', 'align-content justify-content');
   def(SK_PLACE, 'place-items', 'align-items justify-items');
   def(SK_PLACE, 'place-self', 'align-self justify-self');
-  def(SK_FLOW, 'flex-flow', 'flex-direction flex-wrap');
   def(SK_FLEX, 'flex', 'flex-grow flex-shrink flex-basis');
+  def(SK_CIS, 'contain-intrinsic-size', 'contain-intrinsic-width contain-intrinsic-height');
+  def(SK_STROKE, '-webkit-text-stroke', '-webkit-text-stroke-width -webkit-text-stroke-color');
+  def(SK_BGPOS, 'background-position', 'background-position-x background-position-y');
+  def(SK_LIST, 'list-style', 'list-style-type list-style-position list-style-image');
   def(
-    SK_DECO, 'text-decoration',
-    'text-decoration-line text-decoration-style text-decoration-color text-decoration-thickness',
+    SK_RULE_INSET, 'column-rule-inset',
+    'column-rule-inset-cap-start column-rule-inset-cap-end column-rule-inset-junction-start ' +
+      'column-rule-inset-junction-end',
   );
   def(
-    SK_BG, 'background',
-    'background-color background-attachment background-clip background-image background-origin ' +
-      'background-position background-repeat background-size',
+    SK_RULE_INSET, 'row-rule-inset',
+    'row-rule-inset-cap-start row-rule-inset-cap-end row-rule-inset-junction-start row-rule-inset-junction-end',
   );
-  def(SK_FONT, 'font', 'font-style font-variant font-weight font-width font-size line-height font-family');
-  def(
-    SK_TRANS, 'transition',
-    'transition-property transition-duration transition-timing-function transition-delay transition-behavior',
-  );
-  def(SK_CONTAINER, 'container', 'container-name container-type');
   P_ALL = pidOf('all');
-  if (P_ALL >= 0) shKind[P_ALL] = SK_ALL;
+  if (P_ALL >= 0) setKind(P_ALL, SK_ALL);
   var id = 1;
   while (id < count) {
-    if (shKind[id] == 0 && propExpandKind(id) != 0) defFromTable(id);
+    if (kindOf(id) == 0 && propExpandKind(id) != 0) {
+      defTable(tableKind(id), id, propAddr(id, PART_EXPANSION), propLen(id, PART_EXPANSION));
+    }
     id = id + 1;
   }
+  mirror('rule', 'column-rule');
+  mirror('rule-inset', 'column-rule-inset');
+  mirror('rule-inset-cap', 'column-rule-inset-cap');
+  mirror('rule-inset-junction', 'column-rule-inset-junction');
+  mirror('rule-inset-start', 'column-rule-inset-start');
+  mirror('rule-inset-end', 'column-rule-inset-end');
   P_COLOR = pidOf('color');
   P_DIRECTION = pidOf('direction');
   P_UNICODE_BIDI = pidOf('unicode-bidi');
   pTopWidth = pidOf('border-top-width');
   pTopStyle = pidOf('border-top-style');
-  pFlexDir = pidOf('flex-direction');
-  pDecoStyle = pidOf('text-decoration-style');
-  pDecoThick = pidOf('text-decoration-thickness');
-  pBgColor = pidOf('background-color');
-  pFontStyle = pidOf('font-style');
-  pFontWeight = pidOf('font-weight');
-  pFontStretch = pidOf('font-width');
-  pFontSize = pidOf('font-size');
-  pFontVariant = pidOf('font-variant');
-  pEasing = pidOf('transition-timing-function');
   pFlexBasis = pidOf('flex-basis');
+  pAlignContent = pidOf('align-content');
+}
+
+function mirror(name: String, column: String): void {
+  let id = pidOf(name);
+  let c = pidOf(column);
+  if (id < 0 || c < 0) return;
+  setKind(id, SK_MIRROR);
+  mirrorOf[id] = c;
+}
+
+// The kind of shorthand id without a definition above: by name for the shorthands the families expand, else as the
+// property table's expansion says.
+function tableKind(id: i32): i32 {
+  let k = namedKind(id);
+  if (k != 0) return k;
+  let c = propExpandKind(id);
+  if (c == 99) return SK_SLOTS;
+  if (c == 52) return SK_BOX4;
+  if (c == 50) return SK_BOX2;
+  if (c == 61) return SK_SAME;
+  return SK_WIDE;
+}
+
+function namedKind(id: i32): i32 {
+  if (id == pidOf('background')) return SK_BG;
+  if (id == pidOf('mask')) return SK_MASK;
+  if (id == pidOf('animation')) return SK_ANIM;
+  if (id == pidOf('transition')) return SK_TRANS;
+  if (id == pidOf('scroll-timeline') || id == pidOf('view-timeline') || id == pidOf('pointer-timeline')) {
+    return SK_TIMELINE;
+  }
+  if (id == pidOf('animation-range') || id == pidOf('timeline-trigger-activation-range') ||
+    id == pidOf('timeline-trigger-active-range')) return SK_RANGE;
+  if (id == pidOf('timeline-trigger-range')) return SK_TRIGGER_RANGE;
+  if (id == pidOf('timeline-trigger')) return SK_TRIGGER;
+  if (id == pidOf('environment')) return SK_ENV;
+  if (id == pidOf('font')) return SK_FONT;
+  if (id == pidOf('font-variant')) return SK_FVARIANT;
+  if (id == pidOf('font-synthesis')) return SK_SYNTH;
+  if (id == pidOf('white-space')) return SK_WS;
+  if (id == pidOf('text-align')) return SK_TALIGN;
+  if (id == pidOf('vertical-align')) return SK_VALIGN;
+  if (id == pidOf('text-box')) return SK_TEXTBOX;
+  if (id == pidOf('text-decoration-skip')) return SK_DECOSKIP;
+  if (id == pidOf('text-spacing')) return SK_TSPACING;
+  if (id == pidOf('line-clamp') || id == pidOf('-webkit-line-clamp')) return SK_CLAMP;
+  if (id == pidOf('grid-row') || id == pidOf('grid-column')) return SK_GRID_LINE;
+  if (id == pidOf('grid-area')) return SK_GRID_AREA;
+  if (id == pidOf('grid-template')) return SK_GRID_TEMPLATE;
+  if (id == pidOf('grid')) return SK_GRID;
+  if (id == pidOf('column-rule') || id == pidOf('row-rule')) return SK_RULE;
+  if (id == pidOf('column-rule-inset-cap') || id == pidOf('column-rule-inset-junction') ||
+    id == pidOf('row-rule-inset-cap') || id == pidOf('row-rule-inset-junction')) return SK_BOX2;
+  if (id == pidOf('column-rule-inset-start') || id == pidOf('column-rule-inset-end') ||
+    id == pidOf('row-rule-inset-start') || id == pidOf('row-rule-inset-end')) return SK_SAME;
+  if (cornerSide(id)) return SK_CORNER;
+  if (id == pidOf('overflow-clip-margin') || id == pidOf('overflow-clip-margin-block') ||
+    id == pidOf('overflow-clip-margin-inline') || id == pidOf('marker') || id == pidOf('border-block-clip') ||
+    id == pidOf('border-inline-clip')) return SK_SAME;
+  return 0;
+}
+
+// Whether id is one of the corner-* shorthands for one or two corners whose grammar names the top-left or top ones'
+// longhands (corner-top-right, corner-bottom, ...): its expansion says which of its own longhands they stand for.
+function cornerSide(id: i32): boolean {
+  if (propExpandKind(id) != 45) return false;
+  let p = propAddr(id, 0);
+  let n = propLen(id, 0);
+  return n > 7 && getU8(p) == 99 && getU8(p + 6) == 45 && getU8(p + 1) == 111 && getU8(p + 2) == 114;
 }
 
 // Whether prop is a shorthand (the cascade never stores one) or `all`.
 export function isShorthand(prop: i32): boolean {
-  return prop > 0 && prop < shKind.length && shKind[prop] != 0;
+  return kindOf(prop) != 0;
 }
 
 // The longhands shorthand prop sets: count, and each by index.
 export function longhandCount(prop: i32): i32 {
-  return shCount[prop];
+  return lhCount(prop);
 }
 
 export function longhandAt(prop: i32, i: i32): i32 {
-  return lh[shFirst[prop] + i];
+  return lhAt(prop, i);
 }
 
 // ---- Scratch input ----
@@ -302,34 +326,6 @@ export function longhandAt(prop: i32, i: i32): i32 {
 // Makes the input buffer hold n bytes. It moves the regions, so callers re-derive addresses after it.
 export function ensureInput(n: i32): void {
   ensureInputImpl(n);
-}
-
-// Whether longhand prop accepts keyword atom a on its own. Overwrites the input and the token buffer.
-function kwAccepts(prop: i32, a: i32): boolean {
-  if (prop < 0) return false;
-  let n = atomLen(a);
-  ensureInput(n);
-  memMove(IN_BASE, atomAddr(a), n);
-  let count = fillTokens(n);
-  let mark = valMark();
-  let r = compileValue(prop, 0, count - 1);
-  valReset(mark);
-  return r >= 0;
-}
-
-// Whether value v is keyword s (keyword atoms are lowercase).
-function kwIs(v: i32, s: String): boolean {
-  if (v < 0 || valKind(v) != V_KEYWORD) return false;
-  let a = valWord(v, 1);
-  let n = atomLen(a);
-  if (n != s.length) return false;
-  let p = atomAddr(a);
-  var k = 0;
-  while (k < n) {
-    if (getU8(p + k) != s.getByteAt(k)) return false;
-    k = k + 1;
-  }
-  return true;
 }
 
 // ---- Entries ----
@@ -378,7 +374,7 @@ export function expandDecl(prop: i32, value: i32, name: i32): void {
     emit(prop, value, -1, -1);
     return;
   }
-  let k = shKind[prop];
+  let k = kindOf(prop);
   if (k == SK_ALL) {
     var src = -1;
     if (valKind(value) == V_UNPARSED) src = prop;
@@ -390,223 +386,240 @@ export function expandDecl(prop: i32, value: i32, name: i32): void {
     var src2 = -1;
     if (vk == V_UNPARSED) src2 = prop;
     var i = 0;
-    while (i < shCount[prop]) {
-      emit(lh[shFirst[prop] + i], value, -1, src2);
+    while (i < lhCount(prop)) {
+      emit(lhAt(prop, i), value, -1, src2);
       i = i + 1;
     }
     return;
   }
+  let mark = outCount();
   expandValue(prop, value);
+  var e = mark;
+  let end = outCount();
+  while (e < end) {
+    emit(outPropAt(e), outValAt(e), -1, -1);
+    e = e + 1;
+  }
+  outTruncate(mark);
 }
 
-// Expands shorthand prop's value v (compiled, after any substitution) and returns longhand's piece: a record,
-// CDV_INITIAL, or -2 when the shorthand drops the value. Leaves R_CDECL as it was.
-export function expandPick(prop: i32, v: i32, longhand: i32): i32 {
-  expandInit();
-  let k = shKind[prop];
-  if (k == SK_WIDE) return -2;
+// Expands a declaration of prop with value record value for the CSSOM: writes (property, value) pairs to R_MOUT, the
+// value an R_VAL record or CDV_INITIAL, and returns the pair count. Leaves R_CDECL as it was.
+export function expandOut(prop: i32, value: i32): i32 {
   let mark = cdCount();
-  expandValue(prop, v);
-  var r = -2;
-  var e = mark;
+  expandDecl(prop, value, -1);
   let end = cdCount();
+  regClear(R_MOUT);
+  var e = mark;
   while (e < end) {
-    if (cdProp(e) == longhand) r = cdValue(e);
+    let p = regPush(R_MOUT, 8);
+    setI32(p, cdProp(e));
+    setI32(p + 4, cdValue(e));
     e = e + 1;
   }
   cdTruncate(mark);
+  return end - mark;
+}
+
+// Expands shorthand prop's value v (compiled, after any substitution) and returns longhand's piece: a record,
+// CDV_INITIAL, or -2 when the shorthand drops the value.
+export function expandPick(prop: i32, v: i32, longhand: i32): i32 {
+  expandInit();
+  if (kindOf(prop) == SK_WIDE) return -2;
+  let mark = outCount();
+  expandValue(prop, v);
+  let i = findOut(longhand, mark);
+  var r = -2;
+  if (i >= 0) r = outValAt(i);
+  outTruncate(mark);
   return r;
 }
 
-// ---- Components ----
+// ---- Expansions ----
 
-var it: FixedArray<i32> = new FixedArray<i32>(64, 0);
-var nit: i32 = 0;
-
-// Loads the components of v into it: a space-separated list's items, or v itself.
-function load(v: i32): void {
-  nit = 0;
-  if (valKind(v) == V_LIST && valSub(v) == 0) {
-    let n = valWord(v, 1);
-    if (n > it.length) it = new FixedArray<i32>(n * 2, 0);
-    var i = 0;
-    while (i < n) {
-      it[i] = valWord(v, 2 + i);
-      i = i + 1;
-    }
-    nit = n;
-    return;
-  }
-  it[0] = v;
-  nit = 1;
-}
-
-// One value of components [from, to) of it: the component itself, or a space-separated list of them.
-function group(from: i32, to: i32): i32 {
-  if (to - from == 1) return it[from];
-  let s = stackTop();
-  var i = from;
-  while (i < to) {
-    push(it[i]);
-    i = i + 1;
-  }
-  return putList(0, s, false);
-}
-
-function isLengthish(v: i32): boolean {
-  let k = valKind(v);
-  return k == V_NUM || k == V_MATH;
-}
-
-function isNumber(v: i32): boolean {
-  let k = valKind(v);
-  if (k == V_NUM) return valSub(v) == U_NONE;
-  if (k == V_MATH) return (valFlags(v) & 0xff) == T_NUMBER;
-  return false;
-}
-
-function isTime(v: i32): boolean {
-  let k = valKind(v);
-  if (k == V_NUM) return valSub(v) == U_S || valSub(v) == U_MS;
-  if (k == V_MATH) return (valFlags(v) & 0xff) == T_TIME;
-  return false;
-}
-
-function emitRun(prop: i32, a: i32, b: i32, c: i32, d: i32): void {
-  let f = shFirst[prop];
-  let n = shCount[prop];
-  if (n > 0) emit(lh[f], a, -1, -1);
-  if (n > 1) emit(lh[f + 1], b, -1, -1);
-  if (n > 2) emit(lh[f + 2], c, -1, -1);
-  if (n > 3) emit(lh[f + 3], d, -1, -1);
-}
-
+// Puts the pieces for shorthand prop's value v (neither a CSS-wide keyword nor pending substitution).
 function expandValue(prop: i32, v: i32): void {
-  let k = shKind[prop];
+  let k = kindOf(prop);
   if (k == SK_BOX4) {
-    load(v);
+    let it = itemsOf(v);
+    let n = slashIn(it, 0, it.length);
     let t = it[0];
     var r = t;
-    if (nit > 1) r = it[1];
+    if (n > 1) r = it[1];
     var b = t;
-    if (nit > 2) b = it[2];
+    if (n > 2) b = it[2];
     var l = r;
-    if (nit > 3) l = it[3];
-    emitRun(prop, t, r, b, l);
+    if (n > 3) l = it[3];
+    putRun(prop, t, r, b, l);
   } else if (k == SK_BOX2) {
-    load(v);
+    let it = itemsOf(v);
     var second = it[0];
-    if (nit > 1) second = it[1];
-    emitRun(prop, it[0], second, -1, -1);
+    if (it.length > 1) second = it[1];
+    putRun(prop, it[0], second, -1, -1);
+  } else if (k == SK_SAME) {
+    var i = 0;
+    while (i < lhCount(prop)) {
+      put(lhAt(prop, i), v);
+      i = i + 1;
+    }
+  } else if (k == SK_SLOTS) {
+    expandSlots(prop, v);
   } else if (k == SK_LINE) {
     expandLine(prop, v);
   } else if (k == SK_RADIUS) {
     expandRadius(prop, v);
+  } else if (k == SK_RADIUS2) {
+    expandRadius2(prop, v);
   } else if (k == SK_PLACE) {
     expandPlace(prop, v);
-  } else if (k == SK_FLOW) {
-    load(v);
-    var dir = CDV_INITIAL;
-    var wrap = CDV_INITIAL;
-    var i = 0;
-    while (i < nit) {
-      if (valKind(it[i]) == V_KEYWORD && kwAccepts(pFlexDir, valWord(it[i], 1))) {
-        dir = it[i];
-      } else {
-        wrap = it[i];
-      }
-      i = i + 1;
-    }
-    emitRun(prop, dir, wrap, -1, -1);
   } else if (k == SK_FLEX) {
     expandFlex(prop, v);
-  } else if (k == SK_DECO) {
-    expandDeco(prop, v);
+  } else if (k == SK_CIS) {
+    expandIntrinsic(prop, v);
+  } else if (k == SK_CORNER) {
+    expandCorner(prop, v);
+  } else if (k == SK_STROKE) {
+    expandStroke(prop, v);
+  } else if (k == SK_MIRROR) {
+    expandMirror(prop, v);
   } else if (k == SK_BG) {
     expandBackground(prop, v);
-  } else if (k == SK_FONT) {
-    expandFont(prop, v);
+  } else if (k == SK_BGPOS) {
+    expandBgPosition(prop, v);
+  } else if (k == SK_MASK) {
+    expandMask(prop, v);
+  } else if (k == SK_ANIM) {
+    expandAnimation(prop, v);
   } else if (k == SK_TRANS) {
     expandTransition(prop, v);
-  } else if (k == SK_SLOTS) {
-    expandSlots(prop, v);
-  } else if (k == SK_SAME) {
-    var i3 = 0;
-    while (i3 < shCount[prop]) {
-      emit(lh[shFirst[prop] + i3], v, -1, -1);
-      i3 = i3 + 1;
-    }
-  } else if (k == SK_CONTAINER) {
-    load(v);
-    var slash = nit;
-    var i2 = 0;
-    while (i2 < nit) {
-      if (valKind(it[i2]) == V_DELIM) slash = i2;
-      i2 = i2 + 1;
-    }
-    let name = group(0, slash);
-    var ctype = CDV_INITIAL;
-    if (slash < nit) ctype = group(slash + 1, nit);
-    emitRun(prop, name, ctype, -1, -1);
+  } else if (k == SK_TIMELINE) {
+    expandTimeline(prop, v);
+  } else if (k == SK_RANGE) {
+    expandRange(prop, v);
+  } else if (k == SK_TRIGGER_RANGE) {
+    expandTriggerRange(prop, v);
+  } else if (k == SK_TRIGGER) {
+    expandTrigger(prop, v);
+  } else if (k == SK_ENV) {
+    expandEnvironment(prop, v);
+  } else if (k == SK_FONT) {
+    expandFont(prop, v);
+  } else if (k == SK_FVARIANT) {
+    expandFontVariant(prop, v);
+  } else if (k == SK_SYNTH) {
+    expandSynthesis(prop, v);
+  } else if (k == SK_WS) {
+    expandWhiteSpace(prop, v);
+  } else if (k == SK_TALIGN) {
+    expandTextAlign(prop, v);
+  } else if (k == SK_VALIGN) {
+    expandVerticalAlign(prop, v);
+  } else if (k == SK_TEXTBOX) {
+    expandTextBox(prop, v);
+  } else if (k == SK_DECOSKIP) {
+    expandDecoSkip(prop, v);
+  } else if (k == SK_TSPACING) {
+    expandTextSpacing(prop, v);
+  } else if (k == SK_CLAMP) {
+    expandLineClamp(prop, v);
+  } else if (k == SK_LIST) {
+    expandListStyle(prop, v);
+  } else if (k == SK_GRID_LINE) {
+    expandGridLine(prop, v);
+  } else if (k == SK_GRID_AREA) {
+    expandGridArea(prop, v);
+  } else if (k == SK_GRID_TEMPLATE) {
+    expandGridTemplate(prop, v);
+  } else if (k == SK_GRID) {
+    expandGrid(prop, v);
+  } else if (k == SK_RULE) {
+    expandRule(prop, v);
+  } else if (k == SK_RULE_INSET) {
+    expandRuleInset(prop, v);
   }
 }
 
-// Each longhand takes the piece its grammar matched (values-grammar.zena's slots), or resets.
+function putRun(prop: i32, a: i32, b: i32, c: i32, d: i32): void {
+  let n = lhCount(prop);
+  if (n > 0) put(lhAt(prop, 0), a);
+  if (n > 1) put(lhAt(prop, 1), b);
+  if (n > 2) put(lhAt(prop, 2), c);
+  if (n > 3) put(lhAt(prop, 3), d);
+}
+
+// Each longhand takes the piece its grammar matched (values-grammar.zena's slots), or the piece a matched shorthand
+// of it expands to, or resets.
 function expandSlots(prop: i32, v: i32): void {
   let slots = slotsOf(v);
   var count = 0;
   if (slots >= 0) count = valWord(slots, 1);
-  var i = 0;
-  while (i < shCount[prop]) {
-    let l = lh[shFirst[prop] + i];
-    var piece = CDV_INITIAL;
-    var j = 0;
-    while (j < count) {
-      if (valWord(slots, 2 + j * 2) == l) piece = valWord(slots, 3 + j * 2);
-      j = j + 1;
+  let mark = outCount();
+  var j = 0;
+  while (j < count) {
+    let p = valWord(slots, 2 + j * 2);
+    let piece = valWord(slots, 3 + j * 2);
+    if (lhIndex(prop, p) >= 0) {
+      put(p, piece);
+    } else if (isShorthand(p)) {
+      expandValue(p, piece);
     }
-    emit(l, piece, -1, -1);
-    i = i + 1;
+    j = j + 1;
+  }
+  putRest(prop, mark);
+}
+
+// The bidirectional gap decoration shorthands: the column shorthand's expansion, for the row longhands too.
+function expandMirror(prop: i32, v: i32): void {
+  let c = mirrorOf[prop];
+  let half = lhCount(prop) >> 1;
+  let mark = outCount();
+  expandValue(c, v);
+  let end = outCount();
+  var e = mark;
+  while (e < end) {
+    let i = lhIndex(prop, outPropAt(e));
+    if (i >= 0 && i < half) put(lhAt(prop, i + half), outValAt(e));
+    e = e + 1;
   }
 }
 
 function expandLine(prop: i32, v: i32): void {
-  load(v);
+  let it = itemsOf(v);
   var w = CDV_INITIAL;
   var s = CDV_INITIAL;
   var c = CDV_INITIAL;
   var i = 0;
-  while (i < nit) {
+  while (i < it.length) {
     let x = it[i];
-    let k = valKind(x);
-    if (k == V_KEYWORD) {
-      let a = valWord(x, 1);
-      if (kwAccepts(pTopWidth, a)) {
+    if (isKeyword(x)) {
+      if (kwAccepts(pTopWidth, x)) {
         w = x;
-      } else if (kwAccepts(pTopStyle, a)) {
+      } else if (kwAccepts(pTopStyle, x)) {
         s = x;
       } else {
         c = x;
       }
-    } else if (isLengthish(x)) {
+    } else if (isNumeric(x)) {
       w = x;
     } else {
       c = x;
     }
     i = i + 1;
   }
-  let f = shFirst[prop];
+  let mark = outCount();
   var j = 0;
-  while (j < shCount[prop]) {
-    emit(lh[f + j], w, -1, -1);
-    emit(lh[f + j + 1], s, -1, -1);
-    emit(lh[f + j + 2], c, -1, -1);
+  // Sides come in (width, style, color) triples; `border` has the border-image longhands after them, reset.
+  while (j + 2 < lhCount(prop) && j < 12) {
+    put(lhAt(prop, j), w);
+    put(lhAt(prop, j + 1), s);
+    put(lhAt(prop, j + 2), c);
     j = j + 3;
   }
+  putRest(prop, mark);
 }
 
-// Corner i (top-left, top-right, bottom-right, bottom-left) of components [from, to) of it, by CSS Box 4's 1-4 rule.
-function corner(from: i32, to: i32, i: i32): i32 {
+// Corner i (top-left, top-right, bottom-right, bottom-left) of items [from, to) of it, by CSS Box 4's 1-4 rule.
+function corner(it: FixedArray<i32>, from: i32, to: i32, i: i32): i32 {
   let n = to - from;
   if (i == 0 || n == 1) return it[from];
   if (i == 1) return it[from + 1];
@@ -618,34 +631,47 @@ function corner(from: i32, to: i32, i: i32): i32 {
   return it[from + 1];
 }
 
-function expandRadius(prop: i32, v: i32): void {
-  load(v);
-  var slash = nit;
-  var i = 0;
-  while (i < nit) {
-    if (valKind(it[i]) == V_DELIM) slash = i;
-    i = i + 1;
-  }
-  var out = new FixedArray<i32>(4, 0);
-  var c = 0;
-  while (c < 4) {
-    let h = corner(0, slash, c);
-    if (slash == nit) {
-      out[c] = h;
-    } else {
-      let s = stackTop();
-      push(h);
-      push(corner(slash + 1, nit, c));
-      out[c] = putList(0, s, false);
-    }
-    c = c + 1;
-  }
-  emitRun(prop, out[0], out[1], out[2], out[3]);
+function radiusPair(h: i32, v: i32): i32 {
+  if (v < 0) return h;
+  let s = stackTop();
+  push(h);
+  push(v);
+  return putList(0, s, false);
 }
 
-// Whether components i and i + 1 of it form one alignment value.
-function pairs(i: i32): boolean {
-  if (i + 1 >= nit) return false;
+function expandRadius(prop: i32, v: i32): void {
+  let it = itemsOf(v);
+  let slash = slashIn(it, 0, it.length);
+  var c = 0;
+  while (c < 4) {
+    let h = corner(it, 0, slash, c);
+    var vv = -1;
+    if (slash < it.length) vv = corner(it, slash + 1, it.length, c);
+    put(lhAt(prop, c), radiusPair(h, vv));
+    c = c + 1;
+  }
+}
+
+// border-top-radius and the other two-corner forms: 1-2 horizontal radii, then `/` and 1-2 vertical ones.
+function expandRadius2(prop: i32, v: i32): void {
+  let it = itemsOf(v);
+  let slash = slashIn(it, 0, it.length);
+  var h2 = it[0];
+  if (slash > 1) h2 = it[1];
+  var v1 = -1;
+  var v2 = -1;
+  if (slash < it.length) {
+    v1 = it[slash + 1];
+    v2 = v1;
+    if (slash + 2 < it.length) v2 = it[slash + 2];
+  }
+  put(lhAt(prop, 0), radiusPair(it[0], v1));
+  put(lhAt(prop, 1), radiusPair(h2, v2));
+}
+
+// Whether items i and i + 1 of it form one alignment value.
+function pairs(it: FixedArray<i32>, i: i32): boolean {
+  if (i + 1 >= it.length) return false;
   let a = it[i];
   let b = it[i + 1];
   if ((kwIs(a, 'first') || kwIs(a, 'last')) && kwIs(b, 'baseline')) return true;
@@ -657,29 +683,36 @@ function pairs(i: i32): boolean {
 }
 
 function expandPlace(prop: i32, v: i32): void {
-  load(v);
+  let it = itemsOf(v);
+  // place-items and place-self may end in `/ <z-align>`, which sets no longhand of theirs.
+  let n = slashIn(it, 0, it.length);
   var end = 1;
-  if (pairs(0)) end = 2;
-  let align = group(0, end);
+  if (pairs(it, 0)) end = 2;
+  let align = groupOf(it, 0, end);
   var justify = align;
-  if (end < nit) justify = group(end, nit);
-  emitRun(prop, align, justify, -1, -1);
+  if (end < n) {
+    justify = groupOf(it, end, n);
+  } else if (lhAt(prop, 0) == pAlignContent && kwIs(it[end - 1], 'baseline')) {
+    // Box Alignment 3: a lone <baseline-position> in place-content sets justify-content to start.
+    justify = compileWord(lhAt(prop, 1), 'start');
+  }
+  putRun(prop, align, justify, -1, -1);
 }
 
 function expandFlex(prop: i32, v: i32): void {
-  load(v);
-  if (nit == 1 && kwIs(it[0], 'none')) {
-    emitRun(prop, putNum(U_NONE, 0, 0.0, NUMF_INT), putNum(U_NONE, 0, 0.0, NUMF_INT), initialValue(pFlexBasis), -1);
+  let it = itemsOf(v);
+  if (it.length == 1 && kwIs(it[0], 'none')) {
+    putRun(prop, putNum(U_NONE, 0, 0.0, NUMF_INT), putNum(U_NONE, 0, 0.0, NUMF_INT), initialValue(pFlexBasis), -1);
     return;
   }
   var grow = -1;
-  var shrink = CDV_INITIAL;
+  var shrink = -1;
   var basis = -1;
   var i = 0;
-  while (i < nit) {
+  while (i < it.length) {
     if (grow < 0 && isNumber(it[i])) {
       grow = it[i];
-      if (i + 1 < nit && isNumber(it[i + 1])) {
+      if (i + 1 < it.length && isNumber(it[i + 1])) {
         shrink = it[i + 1];
         i = i + 1;
       }
@@ -689,261 +722,86 @@ function expandFlex(prop: i32, v: i32): void {
     i = i + 1;
   }
   if (grow < 0) grow = putNum(U_NONE, 0, 1.0, NUMF_INT);
+  if (shrink < 0) shrink = putNum(U_NONE, 0, 1.0, NUMF_INT);
   if (basis < 0) basis = putNum(U_PERCENT, 0, 0.0, NUMF_INT);
-  emitRun(prop, grow, shrink, basis, -1);
+  putRun(prop, grow, shrink, basis, -1);
 }
 
-function isDecoLine(x: i32): boolean {
-  return kwIs(x, 'none') || kwIs(x, 'underline') || kwIs(x, 'overline') || kwIs(x, 'line-through') ||
-    kwIs(x, 'blink');
+// contain-intrinsic-size: 1-2 groups of `auto? [ none | <length> ]`, the second defaulting to the first.
+function expandIntrinsic(prop: i32, v: i32): void {
+  let it = itemsOf(v);
+  var end = 1;
+  if (kwIs(it[0], 'auto') && it.length > 1) end = 2;
+  let w = groupOf(it, 0, end);
+  var h = w;
+  if (end < it.length) h = groupOf(it, end, it.length);
+  putRun(prop, w, h, -1, -1);
 }
 
-function expandDeco(prop: i32, v: i32): void {
-  load(v);
-  var style = CDV_INITIAL;
-  var color = CDV_INITIAL;
-  var thick = CDV_INITIAL;
-  var lines = 0;
+// -webkit-text-stroke: <line-width> || <color>.
+function expandStroke(prop: i32, v: i32): void {
+  let it = itemsOf(v);
+  var w = CDV_INITIAL;
+  var c = CDV_INITIAL;
   var i = 0;
-  while (i < nit) {
+  while (i < it.length) {
     let x = it[i];
-    if (isDecoLine(x)) {
-      lines = lines + 1;
-    } else if (valKind(x) == V_KEYWORD) {
-      let a = valWord(x, 1);
-      if (kwAccepts(pDecoStyle, a)) {
-        style = x;
-      } else if (kwAccepts(pDecoThick, a)) {
-        thick = x;
-      } else {
-        color = x;
-      }
-    } else if (isLengthish(x)) {
-      thick = x;
+    if (isNumeric(x) || kwAccepts(pTopWidth, x)) {
+      w = x;
     } else {
-      color = x;
+      c = x;
     }
     i = i + 1;
   }
-  var line = CDV_INITIAL;
-  if (lines > 0) {
-    let s = stackTop();
-    var j = 0;
-    while (j < nit) {
-      if (isDecoLine(it[j])) push(it[j]);
-      j = j + 1;
-    }
-    line = putList(0, s, true);
-  }
-  emitRun(prop, line, style, color, thick);
+  putRun(prop, w, c, -1, -1);
 }
 
-function expandBackground(prop: i32, v: i32): void {
-  var layer = v;
-  if (valKind(v) == V_LIST && valSub(v) == 1) layer = valWord(v, 1 + valWord(v, 1));
-  load(layer);
-  var color = CDV_INITIAL;
+// corner-top-right, corner-bottom and the other corner-* shorthands for one or two corners: radii (as
+// border-top-left-radius's or border-top-radius's) and one or two shapes (the second defaulting to the first), for
+// their radius longhands, then their shape longhands.
+function expandCorner(prop: i32, v: i32): void {
+  let it = itemsOf(v);
+  var radii = new FixedArray<i32>(it.length, 0);
+  var nr = 0;
+  var s1 = CDV_INITIAL;
+  var s2 = CDV_INITIAL;
   var i = 0;
-  while (i < nit) {
+  while (i < it.length) {
     let x = it[i];
-    let k = valKind(x);
-    if (k == V_KEYWORD) {
-      if (kwAccepts(pBgColor, valWord(x, 1))) color = x;
-    } else if (k == 7 || k == 11 || k == 12 || k == 14 || k == 15) {
-      // V_COLOR, V_MIX, V_LIGHT_DARK, V_CFN, V_CONTRAST
-      color = x;
-    }
-    i = i + 1;
-  }
-  let f = shFirst[prop];
-  emit(lh[f], color, -1, -1);
-  var j = 1;
-  while (j < shCount[prop]) {
-    emit(lh[f + j], CDV_INITIAL, -1, -1);
-    j = j + 1;
-  }
-}
-
-// ---- font ----
-
-var fStyle: i32 = -1;
-var fVariant: i32 = -1;
-var fWeight: i32 = -1;
-var fStretch: i32 = -1;
-
-// Classifies components [0, end) of it as font's prefix (style, variant, weight, stretch). False when one is none of
-// them.
-function fontPrefix(end: i32): boolean {
-  fStyle = CDV_INITIAL;
-  fVariant = CDV_INITIAL;
-  fWeight = CDV_INITIAL;
-  fStretch = CDV_INITIAL;
-  var i = 0;
-  while (i < end) {
-    let x = it[i];
-    let k = valKind(x);
-    if (kwIs(x, 'normal')) {
-      // every prefix longhand's initial value
-    } else if (kwIs(x, 'small-caps')) {
-      fVariant = x;
-    } else if (kwIs(x, 'oblique') && i + 1 < end && valKind(it[i + 1]) == V_NUM && valSub(it[i + 1]) != U_NONE) {
-      fStyle = group(i, i + 2);
-      i = i + 1;
-    } else if (k == V_KEYWORD) {
-      let a = valWord(x, 1);
-      if (kwAccepts(pFontStyle, a)) {
-        fStyle = x;
-      } else if (kwAccepts(pFontWeight, a)) {
-        fWeight = x;
-      } else if (kwAccepts(pFontStretch, a)) {
-        fStretch = x;
+    if (isKeyword(x) || funcIs(x, 'superellipse')) {
+      if (s1 == CDV_INITIAL) {
+        s1 = x;
+        s2 = x;
       } else {
-        return false;
+        s2 = x;
       }
-    } else if (isNumber(x)) {
-      fWeight = x;
-    } else if (k == V_NUM && valSub(x) == U_PERCENT) {
-      fStretch = x;
     } else {
-      return false;
+      radii[nr] = x;
+      nr = nr + 1;
     }
     i = i + 1;
   }
-  return true;
-}
-
-function fontSize(x: i32): boolean {
-  let k = valKind(x);
-  if (k == V_KEYWORD) return kwAccepts(pFontSize, valWord(x, 1));
-  return isLengthish(x) && !isNumber(x);
-}
-
-function lineHeight(x: i32): boolean {
-  return isLengthish(x) || kwIs(x, 'normal');
-}
-
-function expandFont(prop: i32, v: i32): void {
-  var first = v;
-  var rest = 0;
-  if (valKind(v) == V_LIST && valSub(v) == 1) {
-    first = valWord(v, 2);
-    rest = valWord(v, 1) - 1;
-  }
-  if (rest == 0 && valKind(first) == V_KEYWORD) {
-    if (kwIs(first, 'caption') || kwIs(first, 'icon') || kwIs(first, 'menu') || kwIs(first, 'message-box') ||
-      kwIs(first, 'small-caption') || kwIs(first, 'status-bar')) return;
-  }
-  load(first);
-  var size = 0;
-  while (size < nit) {
-    if (fontPrefix(size) && fontSize(it[size])) {
-      var lhv = CDV_INITIAL;
-      var j = size + 1;
-      var ok = true;
-      if (j < nit && valKind(it[j]) == V_DELIM) {
-        if (j + 1 < nit && lineHeight(it[j + 1])) {
-          lhv = it[j + 1];
-          j = j + 2;
-        } else {
-          ok = false;
-        }
+  let mark = outCount();
+  if (lhCount(prop) == 2) {
+    if (nr > 0) put(lhAt(prop, 0), groupOf(radii, 0, nr));
+    put(lhAt(prop, 1), s1);
+  } else {
+    if (nr > 0) {
+      let slash = slashIn(radii, 0, nr);
+      var h2 = radii[0];
+      if (slash > 1) h2 = radii[1];
+      var v1 = -1;
+      var v2 = -1;
+      if (slash < nr) {
+        v1 = radii[slash + 1];
+        v2 = v1;
+        if (slash + 2 < nr) v2 = radii[slash + 2];
       }
-      if (ok && j < nit && familyOk(j)) {
-        // Prefix records go first: group() pushes, and the family list must be built last.
-        let style = fStyle;
-        let variant = fVariant;
-        let weight = fWeight;
-        let stretch = fStretch;
-        var fam = group(j, nit);
-        if (rest > 0) {
-          let s = stackTop();
-          push(fam);
-          var r = 0;
-          while (r < rest) {
-            push(valWord(v, 3 + r));
-            r = r + 1;
-          }
-          fam = putList(1, s, false);
-        }
-        let f = shFirst[prop];
-        emit(lh[f], style, -1, -1);
-        emit(lh[f + 1], variant, -1, -1);
-        emit(lh[f + 2], weight, -1, -1);
-        emit(lh[f + 3], stretch, -1, -1);
-        emit(lh[f + 4], it[size], -1, -1);
-        emit(lh[f + 5], lhv, -1, -1);
-        emit(lh[f + 6], fam, -1, -1);
-        return;
-      }
+      put(lhAt(prop, 0), radiusPair(radii[0], v1));
+      put(lhAt(prop, 1), radiusPair(h2, v2));
     }
-    size = size + 1;
+    put(lhAt(prop, 2), s1);
+    put(lhAt(prop, 3), s2);
   }
-}
-
-// Whether components [from, nit) of it are a family: one string, or keywords.
-function familyOk(from: i32): boolean {
-  if (nit - from == 1 && valKind(it[from]) == V_STRING) return true;
-  var i = from;
-  while (i < nit) {
-    if (valKind(it[i]) != V_KEYWORD) return false;
-    i = i + 1;
-  }
-  return true;
-}
-
-// ---- transition ----
-
-function expandTransition(prop: i32, v: i32): void {
-  var layers = 1;
-  if (valKind(v) == V_LIST && valSub(v) == 1) layers = valWord(v, 1);
-  let f = shFirst[prop];
-  // Per layer and longhand: property, duration, timing function, delay, behavior.
-  var cells = new FixedArray<i32>(layers * 5, CDV_INITIAL);
-  var l = 0;
-  while (l < layers) {
-    var layer = v;
-    if (layers > 1 || (valKind(v) == V_LIST && valSub(v) == 1)) layer = valWord(v, 2 + l);
-    load(layer);
-    var times = 0;
-    var i = 0;
-    while (i < nit) {
-      let x = it[i];
-      let k = valKind(x);
-      if (isTime(x)) {
-        if (times == 0) cells[l * 5 + 1] = x;
-        if (times == 1) cells[l * 5 + 3] = x;
-        times = times + 1;
-      } else if (k == V_FUNC) {
-        cells[l * 5 + 2] = x;
-      } else if (kwIs(x, 'normal') || kwIs(x, 'allow-discrete')) {
-        cells[l * 5 + 4] = x;
-      } else if (k == V_KEYWORD && kwAccepts(pEasing, valWord(x, 1))) {
-        cells[l * 5 + 2] = x;
-      } else {
-        cells[l * 5] = x;
-      }
-      i = i + 1;
-    }
-    l = l + 1;
-  }
-  var c = 0;
-  while (c < 5) {
-    if (layers == 1) {
-      emit(lh[f + c], cells[c], -1, -1);
-    } else {
-      var m = 0;
-      while (m < layers) {
-        if (cells[m * 5 + c] == CDV_INITIAL) cells[m * 5 + c] = initialValue(lh[f + c]);
-        m = m + 1;
-      }
-      let s = stackTop();
-      var n = 0;
-      while (n < layers) {
-        push(cells[n * 5 + c]);
-        n = n + 1;
-      }
-      emit(lh[f + c], putList(1, s, false), -1, -1);
-    }
-    c = c + 1;
-  }
+  putRest(prop, mark);
 }
