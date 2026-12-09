@@ -385,7 +385,10 @@ function fn(i: i32, end: i32): i32 {
   // progress()'s arguments must be one of CSS's types, not a product such as <length>².
   if (op == M_PROGRESS && tyCode(t) == T_OTHER) return -1;
   var result = t;
-  if (op == M_SIGN || op == M_PROGRESS || numeric) {
+  if (op == M_PROGRESS) {
+    // progress() is a plain <number>: percentages in its arguments are a ratio, so nothing resolves against it.
+    result = TY_NONE;
+  } else if (op == M_SIGN || numeric) {
     result = tyNumberOf(t);
   } else if (op == M_SIN || op == M_COS || op == M_TAN) {
     let c = tyCode(t) & 7;
@@ -762,8 +765,13 @@ function value(): i32 {
   let i = pos;
   if (k == K_NUMBER || k == K_PERCENTAGE || k == K_DIMENSION) {
     if (k == K_PERCENTAGE) {
-      if (basis == -2) return -1;
-      ty = tyPercent(basis);
+      // Where percentages aren't allowed they still type-check as percentages, so calc(10% / 10%) is a number and
+      // the caller's grammar rejects the ones that stay a percentage (CSS Values 4 §10.1).
+      if (basis < 0) {
+        ty = tyPercent(-1);
+      } else {
+        ty = tyPercent(basis);
+      }
     } else if (k == K_NUMBER) {
       ty = TY_NONE;
     } else {
