@@ -24,13 +24,13 @@
 //
 // A value is one record: a single component's, or a V_LIST (values-grammar.zena explains the shape).
 import { getU8, memMove } from './mem.zena';
-import { tokKind, tokStart, tokValAddr, tokValLen, fillTokens } from './tokens.zena';
+import { tokKind, tokStart, tokValAddr, tokValLen, tokFlags, tokNumAddr, tokNumLen, fillTokens } from './tokens.zena';
 import { IN_BASE } from './layout.zena';
 import { inbuf, inputFits } from './input.zena';
 import { fail, ST_MEMORY } from './region.zena';
 import {
   K_IDENT, K_FUNCTION, K_WHITESPACE, K_COMMA, K_SEMICOLON, K_DELIM, K_BAD_STRING, K_BAD_URL, K_LPAREN, K_LBRACKET, K_LBRACE,
-  K_RPAREN, K_RBRACKET, K_RBRACE,
+  K_RPAREN, K_RBRACKET, K_RBRACE, K_NUMBER, F_NUMBER,
 } from './tokenizer.zena';
 import { atomTok, atomTokLower, atomAddr, atomLen, atomLower } from './atoms.zena';
 import { WIDE, SUBSTITUTIONS, NAMED_SUBSTITUTIONS } from './values-data.zena';
@@ -226,9 +226,74 @@ function namesOk(first: i32, end: i32): boolean {
         if (k == K_RPAREN || k == K_RBRACKET || k == K_RBRACE) depth = depth - 1;
         j = j + 1;
       }
+      if (!blocksOk(i + 1, close)) return false;
     }
+    if (tokKind(i) == K_FUNCTION && isEnv(i) && !envOk(i, closeOf(i, end))) return false;
     if (tokKind(i) == K_FUNCTION && isRandomItem(i) && !randomItemOk(i, closeOf(i, end))) return false;
     i = i + 1;
+  }
+  return true;
+}
+
+// Whether the {} blocks in the arguments of a function, tokens [first, close), are well placed (CSS Values 5 §2.4,
+// component-function-commas): the name, up to the first top-level comma, and the fallback after it are each a
+// free-form production, and one that starts with `{` is that block alone, while any other holds no top-level block.
+function blocksOk(first: i32, close: i32): boolean {
+  var j = first;
+  var depth = 0;
+  while (j < close) {
+    let k = tokKind(j);
+    if (depth == 0 && k == K_COMMA) break;
+    if (k == K_FUNCTION || k == K_LPAREN || k == K_LBRACKET || k == K_LBRACE) depth = depth + 1;
+    if (k == K_RPAREN || k == K_RBRACKET || k == K_RBRACE) depth = depth - 1;
+    j = j + 1;
+  }
+  if (!productionOk(first, j, true)) return false;
+  return j >= close || productionOk(j + 1, close, false);
+}
+
+// Whether tokens [first, end) are a free-form production: a lone non-empty {} block, or no top-level {} block.
+function productionOk(first: i32, end: i32, name: boolean): boolean {
+  var depth = 0;
+  var comps = 0;
+  var block = false;
+  var j = skipWS(first, end);
+  let start = j;
+  while (j < end) {
+    let k = tokKind(j);
+    if (depth == 0 && k != K_WHITESPACE) {
+      comps = comps + 1;
+      if (k == K_LBRACE) block = true;
+    }
+    if (k == K_FUNCTION || k == K_LPAREN || k == K_LBRACKET || k == K_LBRACE) depth = depth + 1;
+    if (k == K_RPAREN || k == K_RBRACKET || k == K_RBRACE) depth = depth - 1;
+    j = j + 1;
+  }
+  if (!block) return true;
+  if (comps != 1 || tokKind(start) != K_LBRACE) return false;
+  // A name is one or more tokens, so an empty block is no name: `var({})`.
+  let inner = skipWS(start + 1, end);
+  return !name || tokKind(inner) != K_RBRACE;
+}
+
+// Whether function token i is env(), ASCII case-insensitively.
+function isEnv(i: i32): boolean {
+  if (tokValLen(i) != 3) return false;
+  let p = tokValAddr(i);
+  return (getU8(p) | 32) == 101 && (getU8(p + 1) | 32) == 110 && (getU8(p + 2) | 32) == 118;
+}
+
+// Whether the arguments of the env() at token i, closed at token close, are CSS Environment Variables 1's
+// env( <custom-ident> <integer [0,inf]>*, <declaration-value>? ): an identifier, then non-negative integers, up to the
+// first comma. Nothing else (a function, a dimension, a second identifier) is valid.
+function envOk(i: i32, close: i32): boolean {
+  var j = skipWS(i + 1, close);
+  if (j >= close || tokKind(j) != K_IDENT) return false;
+  j = skipWS(j + 1, close);
+  while (j < close && tokKind(j) != K_COMMA) {
+    if (tokKind(j) != K_NUMBER || (tokFlags(j) & F_NUMBER) != 0) return false;
+    if (numberImpl(tokNumAddr(j), tokNumLen(j)) < 0.0) return false;
+    j = skipWS(j + 1, close);
   }
   return true;
 }

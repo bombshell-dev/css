@@ -1088,29 +1088,6 @@
 	"css/css-env/env-fallback-substitution.html": [
 		"A bare comma substitutes an empty fallback"
 	],
-	"css/css-env/env-parsing.html": [
-		"e.style['width'] = \"env(safe-area-inset-top () )\" should not set the property value",
-		"e.style['width'] = \"env(safe-area-inset-top ())\" should not set the property value",
-		"e.style['width'] = \"env(safe-area-inset-top (),)\" should not set the property value",
-		"e.style['width'] = \"env(safe-area-inset-top() )\" should not set the property value",
-		"e.style['width'] = \"env(safe-area-inset-top(),)\" should not set the property value"
-	],
-	"css/css-env/indexed-env.tentative.html": [
-		"CSS Environment variable value \"env(test -1, green)\" must not successfully parse",
-		"CSS Environment variable value \"env(test 0.1, green)\" must not successfully parse",
-		"CSS Environment variable value \"env(test1 10 20 test2, green)\" must not successfully parse",
-		"CSS Environment variable value \"env(test1 test2, green)\" must not successfully parse"
-	],
-	"css/css-env/seralization-round-tripping.tentative.html": [
-		"Test style seralization round tripping with CSS env vars"
-	],
-	"css/css-env/supports-script.tentative.html": [
-		"Test that CSS env vars work with CSS.supports"
-	],
-	"css/css-env/syntax.tentative.html": [
-		"background-color: env(10px) rgb(0, 128, 0)",
-		"background-color: env(env(test)) rgb(0, 128, 0)"
-	],
 	"css/css-flexbox/parsing/flex-basis-computed.html": [
 		"Property flex-basis value 'calc(10% + 0px)'"
 	],
@@ -6607,13 +6584,6 @@
 	"css/css-variables/var-ident-function.html": [
 		"Referencing a custom property with ident()",
 		"ident() is substituted on custom properties"
-	],
-	"css/css-variables/var-parsing.html": [
-		"e.style['width'] = \"var(--x {--y})\" should not set the property value",
-		"e.style['width'] = \"var(--x {--y}, 10px)\" should not set the property value",
-		"e.style['width'] = \"var({--x} --y)\" should not set the property value",
-		"e.style['width'] = \"var({})\" should not set the property value",
-		"e.style['width'] = \"var({}, 10px)\" should not set the property value"
 	],
 	"css/css-variables/variable-animation-from-to.html": [
 		"Verify CSS variable value after animation",
