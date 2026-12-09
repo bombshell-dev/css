@@ -237,9 +237,14 @@ Left:
   stylesheet, whose implicit scope is rooted at the document (`:scope` matches no element) or the shadow host; a
   scoping root's attribute changes aren't in the dependency summary.
 - `@import ... scope(<scope-start>? [to <scope-end>]?)` and bare `scope` (CSS Cascade 6) scope the inlined sheet's
-  rules as an `@scope` with that prelude would, without making them nested (`flatten.zena` `importScope`). The
-  grammar accepts it before or after `supports()`; the draft's exact ordering is unverified. `CSSImportRule` in the
-  CSSOM doesn't parse or serialize `scope()`.
+  rules as an `@scope` with that prelude would, without making them nested (`flatten.zena` `importScope`). `layer`,
+  `scope` and `supports()` are `||` in the draft's grammar (§2.4), so the engine and `CSSImportRule` take each once, in
+  any order. The CSSOM serializes them as layer, scope, supports, media; it has no `scopeText` (the draft's IDL has none),
+  and `layerName` and `supportsText` leave `scope` out. `supportsText` is the condition as written, since CSSOM
+  serializes none of its own (`supports(display:block)` stays as written, as `supports-import-parsing` expects).
+- `font-tech()` and `font-format()` in `@supports` and `@import supports()` accept every value Fonts 5 lists
+  (`conditions.zena` `FONT_TECHS`, `FONT_FORMATS`): the engine renders no fonts, so it has no narrower set. A string
+  in `font-format()` is never supported.
 - Kept to the Editor's Drafts where WPT disagrees: `size` is CSS Sizing 4's shorthand of `width` and `height`
   (`css-nesting/nested-declarations-cssom` expects it not to exist); a nested declarations rule shares its parent's
   selectors, pseudo-elements and per-selector specificity (CSS Nesting 1 §5).
@@ -263,3 +268,18 @@ Lower priority, because they are not properties or values:
   spec's "within any context" doesn't need.
 - `@scope` rules with a `::slotted()` or `::part()` subject never match. A pseudo-element's scope proximity is its
   element's (the spec doesn't say).
+
+## 8. WPT tests that contradict the Editor's Drafts
+
+Kept at the spec's behavior; each stays in `test/wpt-run/expected-failures.json`.
+
+- `css-display/parsing/display-valid` and `css-display/display-computed`: `block grid-lanes`, `grid-lanes block`,
+  `inline grid-lanes` and `grid-lanes inline`. The `display` grammar lists `grid-lanes` and `inline-grid-lanes` as
+  keywords of their own, not as `<display-inside>` values.
+- `css-page/parsing/margin-rules-002`: reads `@page`'s `style.paddingLeft`. CSSOM's `CSSPageDescriptors` IDL has no
+  `padding-left` attribute (margins, `size`, `page-orientation`, `marks` and `bleed` only), so the accessor is
+  `undefined`. The declaration itself is kept, and `getPropertyValue('padding-left')` reads it.
+- `css/cssom/cssstyledeclaration-csstext` (logical groups in between) and `css/cssom/style-set-cssText`: open; not
+  changed.
+- `css-writing-modes/text-combine-upright-parsing-invalid-002`: open; not changed.
+- `background` resets `background-blend-mode` (Compositing 1); WPT's expectation to keep it isn't followed.

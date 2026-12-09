@@ -338,6 +338,7 @@ has checked; the host does, and tells it with `setState(el, bits)` (`Tree.setSta
 | 262144, 524288 | `ST_BUFFERING`, `ST_STALLED` | `:buffering`, `:stalled` |
 | 1048576, 2097152 | `ST_MUTED`, `ST_VOLUME_LOCKED` | `:muted`, `:volume-locked` |
 | 4194304, 8388608 | `ST_AUTOFILL`, `ST_PICTURE_IN_PICTURE` | `:autofill`, `:picture-in-picture` |
+| 16777216 | `ST_VALIDITY_FAILED` | `:valid`, `:invalid`, `:user-valid`, `:user-invalid`: a validity failure the engine can't compute |
 
 The host sets each bit where the pseudo-class holds, ancestors included: `:focus-within` on every shadow-including
 ancestor of the focused element, `:focus` on a shadow host whose tree holds the focus. A change is logged like an

@@ -195,4 +195,19 @@ describe('selector API', () => {
 		expect(xml.d.matches(xml.upper, '[type=TEXT]')).toBe(true);
 		expect(xml.d.matches(xml.upper, '[FOO]')).toBe(true);
 	});
+
+	it('counts a host-reported validity failure as :invalid, and :user-invalid once interacted with', () => {
+		const { d, id } = fixture();
+		const el = id('name');
+		expect(d.matches(el, ':valid')).toBe(true);
+		expect(d.matches(id('form'), ':valid')).toBe(true);
+		d.tree.setState(el, State.ValidityFailed);
+		expect(d.matches(el, ':invalid')).toBe(true);
+		expect(d.matches(id('form'), ':invalid')).toBe(true);
+		expect(d.matches(el, ':user-invalid')).toBe(false);
+		d.tree.setState(el, State.ValidityFailed | State.UserInteracted);
+		expect(d.matches(el, ':user-invalid')).toBe(true);
+		d.tree.setState(el, State.UserInteracted);
+		expect(d.matches(el, ':user-valid')).toBe(true);
+	});
 });

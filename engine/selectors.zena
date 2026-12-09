@@ -298,6 +298,7 @@ let A_PT_NAME: i32 = 9; // a view transition <pt-name-and-class-selector>
 let A_SCROLL_DIR: i32 = 10; // `*` or a <scroll-button-direction>
 let A_SIBLINGS: i32 = 11; // one complex selector whose combinators are `+` and `~`
 let A_IDENT_LIST: i32 = 12; // one or more idents, comma-separated
+let A_FORM_IDENTS: i32 = 13; // one or more <form-control-identifier>s (`select`), whitespace-separated, lowercased
 
 let PCB: i32 = 9; // NI_PC | NI_BARE
 let PCF: i32 = 17; // NI_PC | NI_FUNC
@@ -344,7 +345,7 @@ let INFO = [
   PEB | NI_FUNC | (A_COMPOUNDS << 8), PEF | (A_IDENTS << 8), PEF | (A_COMPOUND << 8), PEF | (A_IDENT << 8),
   // view-transition-group view-transition-image-pair view-transition-old view-transition-new picker
   PEF | (A_PT_NAME << 8), PEF | (A_PT_NAME << 8), PEF | (A_PT_NAME << 8), PEF | (A_PT_NAME << 8),
-  PEF | NI_TREE | (A_IDENT << 8),
+  PEF | NI_TREE | (A_FORM_IDENTS << 8),
   // search-text scroll-button has-slotted active-view-transition active-view-transition-type target-current
   PEB, PEF | NI_TREE | (A_SCROLL_DIR << 8), PCB | NI_FUNC | (A_SIBLINGS << 8), PCB, PCF | (A_IDENT_LIST << 8), PCB,
   // -webkit-
@@ -1378,7 +1379,11 @@ function compileArg(id: i32, a: i32, b: i32, cx: i32): i32 {
       if (k != K_NUMBER || !isInteger(i)) bad();
       v = intValue(i);
     } else if (k == K_IDENT) {
-      if (kind == A_IDENT_LOWER) {
+      if (kind == A_FORM_IDENTS) {
+        // CSS Forms 1's <form-control-identifier> is `select`; keywords match ASCII case-insensitively.
+        if (!valueIs(i, 'select')) bad();
+        v = atomTokLower(i);
+      } else if (kind == A_IDENT_LOWER) {
         v = atomTokLower(i);
       } else {
         v = atomTok(i);
@@ -1392,7 +1397,7 @@ function compileArg(id: i32, a: i32, b: i32, cx: i32): i32 {
     n = n + 1;
     let j = skipWS(i + 1, b);
     if (j >= b) break;
-    if (kind == A_IDENTS) {
+    if (kind == A_IDENTS || kind == A_FORM_IDENTS) {
       if (j == i + 1) bad();
       i = j;
     } else if (kind == A_LANG || kind == A_INTS || kind == A_IDENT_LIST) {

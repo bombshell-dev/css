@@ -292,6 +292,29 @@ describe('attribute namespaces', () => {
 });
 
 describe('@import', () => {
+	it('parses layer, scope() and supports() in any order and serializes them as the grammar lists them', () => {
+		const s = createSheet(
+			[
+				'@import "a.css" supports(font-tech(variations)) scope((.a) to (.b)) layer(x) screen;',
+				'@import "b.css" scope;',
+				'@import "c.css" scope(to (.b));',
+				'@import "d.css" scope scope;', // the second is a media query
+				'@import "e.css" scope(.a);', // not a <scope-start>: dropped
+			].join('\n'),
+			{ node: null, changed() {} },
+		);
+		expect(texts(s)).toEqual([
+			'@import url("a.css") layer(x) scope((.a) to (.b)) supports(font-tech(variations)) screen;',
+			'@import url("b.css") scope;',
+			'@import url("c.css") scope(to (.b));',
+			'@import url("d.css") scope scope;',
+		]);
+		const a = s.cssRules[0] as CSSImportRule;
+		expect(a.layerName).toBe('x');
+		expect(a.supportsText).toBe('font-tech(variations)');
+		expect(a.media.mediaText).toBe('screen');
+	});
+
 	it('inlines imported sheets into the cascade text, stopping at cycles and false supports()', () => {
 		const files: Record<string, string> = {
 			'http://x/a.css': '@import "b.css" layer(l); a { color: red }',

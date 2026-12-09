@@ -8,6 +8,7 @@ import { conditionsText } from './container.ts';
 import { CSS } from './css.ts';
 import { parseCustomMedia } from './custom-media.ts';
 import { parseScope } from './scope.ts';
+import type { ScopePrelude } from './scope.ts';
 import type { ContainerCondition } from './container.ts';
 import {
 	compileContainer,
@@ -33,7 +34,7 @@ import { MediaList } from './media.ts';
 import './rules-at.ts';
 import './function.ts';
 import { serializeUrl } from './serialize.ts';
-import { K, normalizeTokens, splitCommas, tokenize } from './syntax.ts';
+import { K, splitCommas, tokenize } from './syntax.ts';
 import type { RawItem, RawRule, Token } from './syntax.ts';
 import {
 	adopt,
@@ -366,14 +367,22 @@ export class CSSImportRule extends CSSRule {
 	readonly #media: MediaList;
 	readonly #layer: string | null;
 	readonly #supports: string | null;
+	readonly #scope: string | null;
 
 	/** @internal */
-	constructor(href: string, media: string, layer: string | null, supports: string | null) {
+	constructor(
+		href: string,
+		media: string,
+		layer: string | null,
+		supports: string | null,
+		scope: string | null,
+	) {
 		super();
 		this.#href = href;
 		this.#media = new MediaList(media, () => this._changed());
 		this.#layer = layer;
 		this.#supports = supports;
+		this.#scope = scope;
 	}
 
 	get type(): number {
@@ -430,6 +439,7 @@ export class CSSImportRule extends CSSRule {
 	_cssText(): string {
 		let s = `@import ${serializeUrl(this.#href)}`;
 		if (this.#layer !== null) s += this.#layer === '' ? ' layer' : ` layer(${this.#layer})`;
+		if (this.#scope !== null) s += ` ${this.#scope}`;
 		if (this.#supports !== null) s += ` supports(${this.#supports})`;
 		if (this.#media.mediaText !== '') s += ` ${this.#media.mediaText}`;
 		return `${s};`;
@@ -484,25 +494,37 @@ function decls(items: RawItem[]): Decl[] {
 	return out;
 }
 
-/** A block's child rules. nested: inside a style rule (directly or through group rules). */
+/**
+ * A block's child rules. nested: inside a style rule (directly or through group rules).
+ *
+ * Declarations are one run until a rule that is valid in the context follows them (CSS Syntax 3's "consume a block's
+ * contents" wraps the run in a nested declarations rule only then), so declarations on either side of a dropped rule
+ * share one CSSNestedDeclarations.
+ */
 function childRules(block: RawItem[], nested: boolean, group: boolean): CSSRule[] {
 	const out: CSSRule[] = [];
+	let tail: CSSNestedDeclarations | null = null;
 	if (nested && group) {
 		const own = decls(block);
-		if (own.length > 0) out.push(new CSSNestedDeclarations(own));
+		if (own.length > 0) out.push((tail = new CSSNestedDeclarations(own)));
 	}
 	for (const item of block) {
 		if (item.type === 'decl') continue;
 		if (item.type === 'nested') {
 			if (!nested) continue;
 			const d = decls(item.decls);
-			if (d.length > 0) out.push(new CSSNestedDeclarations(d));
+			if (d.length === 0) continue;
+			if (tail) for (const x of d) addDecl(tail.style, x);
+			else out.push((tail = new CSSNestedDeclarations(d)));
 			continue;
 		}
 		// @import and @namespace are only allowed at the top level of a sheet.
 		if (item.type === 'at' && (item.name === 'import' || item.name === 'namespace')) continue;
 		const r = buildRule(item, nested);
-		if (r) out.push(r);
+		if (r) {
+			out.push(r);
+			tail = null;
+		}
 	}
 	return out;
 }
@@ -518,26 +540,23 @@ function buildStyle(raw: RawRule, nested: boolean): CSSStyleRule | null {
 	scoped = false;
 	inStyle = true;
 	const rule = new CSSStyleRule(selector, own);
-	// When the rule has no valid declarations of its own and every rule before a nested declarations rule was
-	// dropped, that rule's declarations are the rule's own (slice F's adopt).
-	let adopted = false;
+	// The declarations after a dropped rule continue the run before it: they are the rule's own until a valid rule
+	// follows, and then one nested declarations rule holds them.
+	let tail: CSSNestedDeclarations | null = null;
 	for (const item of raw.block) {
 		if (item.type === 'decl') continue;
 		if (item.type === 'nested') {
 			const d = decls(item.decls);
-			if (!adopted && own.length === 0 && rule._rules.length === 0 && d.length > 0) {
-				for (const x of d) addDecl(rule.style, x);
-				adopted = true;
-				continue;
-			}
-			adopted = true;
-			if (d.length > 0) rule._rules.push(new CSSNestedDeclarations(d));
+			if (d.length === 0) continue;
+			if (rule._rules.length === 0) for (const x of d) addDecl(rule.style, x);
+			else if (tail) for (const x of d) addDecl(tail.style, x);
+			else rule._rules.push((tail = new CSSNestedDeclarations(d)));
 			continue;
 		}
 		const r = buildRule(item, true);
 		if (r) {
 			rule._rules.push(r);
-			adopted = true;
+			tail = null;
 		}
 	}
 	scoped = outer;
@@ -616,6 +635,24 @@ function buildRule(raw: RawRule, nested: boolean): CSSRule | null {
 	return null;
 }
 
+/** The index of the token that closes the block opened just before tokens[from], or -1. */
+function closer(tokens: Token[], from: number): number {
+	let depth = 1;
+	for (let i = from; i < tokens.length; i++) {
+		const k = tokens[i]!.kind;
+		if (k === K.Function || k === K.LParen || k === K.LBracket || k === K.LBrace) depth++;
+		else if ((k === K.RParen || k === K.RBracket || k === K.RBrace) && --depth === 0) return i;
+	}
+	return -1;
+}
+
+/** An @import's scope as written back: `scope`, or `scope(<scope-start>? [to <scope-end>]?)` serialized. */
+function scopeText(s: ScopePrelude): string {
+	const parts = [s.start === null ? '' : `(${s.start})`, s.end === null ? '' : `to (${s.end})`];
+	const inner = parts.filter((x) => x !== '').join(' ');
+	return inner === '' ? 'scope' : `scope(${inner})`;
+}
+
 function buildImport(prelude: Token[]): CSSImportRule | null {
 	const t = prelude.filter((x) => x.kind !== K.EOF);
 	let i = 0;
@@ -639,39 +676,57 @@ function buildImport(prelude: Token[]): CSSImportRule | null {
 	i++;
 	skip();
 	let layer: string | null = null;
-	if (t[i]?.kind === K.Ident && t[i]!.value.toLowerCase() === 'layer') {
-		layer = '';
-		i++;
-	} else if (t[i]?.kind === K.Function && t[i]!.value.toLowerCase() === 'layer') {
-		const at = i;
-		const start = ++i;
-		while (t[i] && t[i]!.kind !== K.RParen) i++;
-		const name = layerName(t.slice(start, i));
-		// An invalid layer() isn't a layer: it and what follows are the media query list (which it makes invalid).
-		if (name === null) i = at;
-		else {
-			layer = name;
-			i++;
-		}
-	}
-	skip();
+	let scope: string | null = null;
 	let supports: string | null = null;
-	if (t[i]?.kind === K.Function && t[i]!.value.toLowerCase() === 'supports') {
-		let depth = 1;
-		const start = ++i;
-		while (t[i] && depth > 0) {
-			if (t[i]!.kind === K.Function || t[i]!.kind === K.LParen) depth++;
-			else if (t[i]!.kind === K.RParen) depth--;
-			if (depth > 0) i++;
-		}
-		supports = normalizeTokens(t.slice(start, i), false);
-		i++;
+	// `layer`, `scope` and `supports()` are `||` (CSS Cascade 6 §2.4): each at most once, in any order.
+	for (;;) {
+		const x = t[i];
+		const name = x && (x.kind === K.Ident || x.kind === K.Function) ? x.value.toLowerCase() : '';
+		if (layer === null && name === 'layer') {
+			if (x!.kind === K.Ident) {
+				layer = '';
+				i++;
+			} else {
+				const start = i + 1;
+				let end = start;
+				while (t[end] && t[end]!.kind !== K.RParen) end++;
+				const n = layerName(t.slice(start, end));
+				// An invalid layer() isn't a layer: it and what follows are the media query list (which it makes invalid).
+				if (n === null) break;
+				layer = n;
+				i = end + 1;
+			}
+		} else if (scope === null && name === 'scope') {
+			if (x!.kind === K.Ident) {
+				scope = 'scope';
+				i++;
+			} else {
+				const start = i + 1;
+				const end = closer(t, start);
+				const prelude = end < 0 ? null : parseScope(t.slice(start, end));
+				if (!prelude) return null;
+				scope = scopeText(prelude);
+				i = end + 1;
+			}
+		} else if (supports === null && name === 'supports' && x!.kind === K.Function) {
+			const start = i + 1;
+			const end = closer(t, start);
+			if (end < 0) break;
+			// As declared: CSSOM serializes no supports() text of its own, and WPT keeps `display:block` as written.
+			supports = t
+				.slice(start, end)
+				.map((y) => y.raw)
+				.join('')
+				.trim();
+			i = end + 1;
+		} else break;
+		skip();
 	}
 	const media = t
 		.slice(i)
 		.map((x) => x.raw)
 		.join('');
-	return new CSSImportRule(href, media.trim(), layer, supports);
+	return new CSSImportRule(href, media.trim(), layer, supports, scope);
 }
 
 function buildNamespace(prelude: Token[]): CSSNamespaceRule | null {

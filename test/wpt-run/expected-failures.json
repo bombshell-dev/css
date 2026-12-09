@@ -23,11 +23,6 @@
 		"e.style['animation'] = \"anim paused both reverse, 4 1s -3s cubic-bezier(0, -2, 1, 3)\" should not set unrelated longhands",
 		"e.style['animation'] = \"anim paused both reverse, 4 1s -3s cubic-bezier(0, -2, 1, 3)\" should set animation-timeline"
 	],
-	"css/css-backgrounds/parsing/background-shorthand-serialization.html": [
-		"horizontal offset from an edge with the initial vertical offset",
-		"the serialized shorthand parses back to itself",
-		"vertical offset from an edge with the initial horizontal offset"
-	],
 	"css/css-backgrounds/parsing/background-valid.html": [
 		"e.style['background'] = \"border-area text\" should not set unrelated longhands",
 		"e.style['background'] = \"border-area\" should not set unrelated longhands",
@@ -51,12 +46,6 @@
 	"css/css-cascade/idlharness.html": [
 		"WPT harness completion"
 	],
-	"css/css-cascade/import-conditions.html": [
-		"layer(A.B) supports(font-format(opentype)) is a valid import condition",
-		"supports(font-format(opentype)) is a valid import condition",
-		"supports(font-format(woff)) is a valid import condition",
-		"supports(font-tech(color-COLRv1)) is a valid import condition"
-	],
 	"css/css-cascade/import-mime-type-quirks.html": [
 		"WPT harness completion"
 	],
@@ -75,12 +64,6 @@
 		"@keyframes override update with appended sheet 1",
 		"@keyframes override update with appended sheet 2",
 		"@keyframes unlayered overrides layered"
-	],
-	"css/css-cascade/parsing/supports-import-parsing.html": [
-		"@import \"nonexist.css\" supports(display:block); should be a valid supports() import rule",
-		"@import url(\"nonexist.css\") supports((display:flex)); should be a valid supports() import rule",
-		"@import url(\"nonexist.css\") supports(display:block); should be a valid supports() import rule",
-		"@import url(nonexist.css) supports(display:block); should be a valid supports() import rule"
 	],
 	"css/css-cascade/presentational-hints-rollback.html": [
 		"#tests > * 1",
@@ -934,10 +917,6 @@
 	"css/css-conditional/idlharness.html": [
 		"WPT harness completion"
 	],
-	"css/css-conditional/js/CSS-supports-L5.html": [
-		"font-format() function accepts a known format",
-		"font-tech() function accepts a known technology"
-	],
 	"css/css-conditional/js/supports-conditionText.html": [
 		"conditionText getter for @supports (color : red) or ( color:blue )"
 	],
@@ -979,9 +958,6 @@
 		"e.style['display'] = \"grid-lanes inline\" should set the property value",
 		"e.style['display'] = \"inline grid-lanes\" should set the property value"
 	],
-	"css/css-env/env-fallback-substitution.html": [
-		"A bare comma substitutes an empty fallback"
-	],
 	"css/css-flexbox/parsing/flex-basis-computed.html": [
 		"Property flex-basis value 'calc(10% + 0px)'"
 	],
@@ -1010,8 +986,6 @@
 		"font-style(valid): Simple range with former default angle for both bounds: oblique 20deg 20deg"
 	],
 	"css/css-forms/parsing/picker-select-pseudo-element.html": [
-		"\"::picker(SELECT)\" should be a valid selector",
-		"\"::picker(foo)\" should be an invalid selector",
 		"\"::picker(select)::after\" should be a valid selector",
 		"\"::picker(select)::before\" should be a valid selector",
 		"\"::picker(select)::marker\" should be a valid selector",
@@ -2822,12 +2796,6 @@
 	],
 	"css/css-syntax/non-ascii-codepoints.html": [
 		"WPT harness completion"
-	],
-	"css/css-syntax/var-with-blocks.html": [
-		"In-block var() with leading token",
-		"In-block var() with trailing token",
-		"Leading block, trailing var()",
-		"Trailing block, leading var()"
 	],
 	"css/css-text-decor/parsing/text-decoration-inset-computed.html": [
 		"WPT harness completion"
@@ -7075,9 +7043,6 @@
 	"css/selectors/attribute-selectors/attribute-case/value-case-sensitivity-svg.html": [
 		"WPT harness completion"
 	],
-	"css/selectors/dir-pseudo-on-input-element.html": [
-		"input element whose type attribute is in the telephone state in a RTL block"
-	],
 	"css/selectors/focus-visible-007.html": [
 		"Using keyboard while element is focused should trigger :focus-visible; using mouse without moving focus should not cancel it; moving focus using mouse should cancel it."
 	],
@@ -7130,9 +7095,6 @@
 	"css/selectors/invalidation/user-action-pseudo-classes-in-has.html": [
 		"CSS Selectors Invalidation: user-action pseudo classes in :has() argument"
 	],
-	"css/selectors/invalidation/user-valid-user-invalid.html": [
-		":user-valid and :user-invalid should invalidate after user input."
-	],
 	"css/selectors/media/sound-state.html": [
 		"WPT harness completion"
 	],
@@ -7146,42 +7108,10 @@
 		"Importing quirks mode element into standards mode document"
 	],
 	"css/selectors/selectors-case-sensitive-001.html": [
-		"CSS selector should match for Unicode uppercase element",
-		"Elements with namespace should work the same way",
-		"`querySelector` should not use Unicode case-folding"
+		"Elements with namespace should work the same way"
 	],
 	"css/selectors/user-action-pseudo-top-layer.html": [
 		"User action pseudo-classes on customizable-select (open)",
 		"User action pseudo-classes on popover (popover)"
-	],
-	"css/selectors/user-invalid.html": [
-		":user-invalid selector properly interacts with submit & reset buttons",
-		":user-invalid selector should respond to user action",
-		"A required checkbox should match :user-invalid if the user unchecks it and blurs.",
-		"A required date should match :user-invalid if the user unchecks it and blurs.",
-		"A required radio should match :user-invalid if it is not checked.",
-		"required-input: A required input or textarea should match :user-invalid if a user types into it and then clears it before blurring.",
-		"required-textarea: A required input or textarea should match :user-invalid if a user types into it and then clears it before blurring."
-	],
-	"css/selectors/user-valid-user-invalid-multifield-inputs.tentative.html": [
-		"<input type=date> keyboard behavior for :user-valid/:user-invalid.",
-		"<input type=datetime-local> keyboard behavior for :user-valid/:user-invalid.",
-		"<input type=time> keyboard behavior for :user-valid/:user-invalid."
-	],
-	"css/selectors/user-valid.html": [
-		":user-valid selector properly interacts with submit & reset buttons",
-		":user-valid selector should respond to user action",
-		"Checkboxes should match :user-valid after the user clicks on it.",
-		"Date inputs should match :user-valid after the user types a value into it.",
-		"Radios should match :user-valid after the user clicks on it."
-	],
-	"css/selectors/valid-invalid-form-fieldset.html": [
-		"form and fieldset elements should match :valid/:invalid but not :user-valid/:user-invalid."
-	],
-	"css/selectors/valid-invalid-pseudo.html": [
-		"Does not fire event when querying invalid form",
-		"Does not fire event when querying invalid input",
-		"Does not fire event when querying valid form",
-		"Does not fire event when querying valid input"
 	]
 }

@@ -121,6 +121,9 @@ export let ST_VOLUME_LOCKED: i32 = 2097152;
 export let ST_AUTOFILL: i32 = 4194304;
 // :picture-in-picture: the element is in picture-in-picture mode.
 export let ST_PICTURE_IN_PICTURE: i32 = 8388608;
+// :invalid, :valid and the :user-* pair: the host found a validity failure the engine can't compute from the tree (a
+// custom error, a pattern, a URL or step mismatch, a length the user typed past, input the control can't parse).
+export let ST_VALIDITY_FAILED: i32 = 16777216;
 
 export let D_STYLE: i32 = 1;
 export let D_CHILD: i32 = 2;

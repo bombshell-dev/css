@@ -517,6 +517,44 @@ function namespaceRule(n: i32, first: i32, end: i32): void {
   if (selNamespaceRule(first, end)) cx[p + CX_ZONE] = ZONE_NAMESPACE;
 }
 
+// The @import's layer, scope and supports() found so far (bits 1, 2 and 4), and its layer's tokens [first, end) (first
+// -1: no layer; equal: the anonymous one).
+var impSeen: i32 = 0;
+var impLayerFirst: i32 = -1;
+var impLayerEnd: i32 = -1;
+
+// One of an @import's `||` components at token i: returns the token after it, -1 when it is invalid, or -2 when
+// token i starts none that is still allowed.
+function importStep(n: i32, i: i32, end: i32): i32 {
+  let k = tokKind(i);
+  if ((impSeen & 1) == 0 && k == K_IDENT && nameIs(i, 'layer')) {
+    impSeen = impSeen | 1;
+    impLayerFirst = i;
+    impLayerEnd = i;
+    return skipSpace(i + 1, end);
+  }
+  if ((impSeen & 1) == 0 && k == K_FUNCTION && nameIs(i, 'layer')) {
+    impSeen = impSeen | 1;
+    let close = closeOf(i, end);
+    if (close < 0) return -1;
+    impLayerFirst = skipSpace(i + 1, close);
+    impLayerEnd = trimEnd(impLayerFirst, close);
+    if (impLayerFirst == impLayerEnd) return -1;
+    return skipSpace(close + 1, end);
+  }
+  if ((impSeen & 2) == 0 && isImportScope(i, end)) {
+    impSeen = impSeen | 2;
+    return importScope(n, i, end);
+  }
+  if ((impSeen & 4) == 0 && k == K_FUNCTION && nameIs(i, 'supports')) {
+    impSeen = impSeen | 4;
+    let close = closeOf(i, end);
+    if (close < 0 || evalImportSupports(i + 1, close) != K3_TRUE) return -1;
+    return skipSpace(close + 1, end);
+  }
+  return -2;
+}
+
 // An imported sheet, inlined where its @import stands (docs/contracts.md#imported-sheets): `@import <url>
 // [layer | layer(<layer-name>)]? [supports(...)]? <media-query-list>? { <the sheet> }`, prelude [first, end), as the
 // host writes it. The block is a container: its rules come after its own @import rules and use its own @namespace
@@ -529,38 +567,19 @@ function importBlock(n: i32, first: i32, end: i32): boolean {
   var i = importUrlEnd(skipSpace(first, end), end);
   if (i < 0) return false;
   i = skipSpace(i, end);
-  var layerFirst = -1;
-  var layerEnd = -1;
-  if (i < end && tokKind(i) == K_IDENT && nameIs(i, 'layer')) {
-    layerFirst = i;
-    layerEnd = i;
-    i = skipSpace(i + 1, end);
-  } else if (i < end && tokKind(i) == K_FUNCTION && nameIs(i, 'layer')) {
-    let close = closeOf(i, end);
-    if (close < 0) return false;
-    layerFirst = skipSpace(i + 1, close);
-    layerEnd = trimEnd(layerFirst, close);
-    if (layerFirst == layerEnd) return false;
-    i = skipSpace(close + 1, end);
+  impLayerFirst = -1;
+  impLayerEnd = -1;
+  impSeen = 0;
+  // `layer`, `scope` and `supports()` are `||` (CSS Cascade 6 §2.4): each at most once, in any order.
+  while (i >= 0 && i < end) {
+    let r = importStep(n, i, end);
+    if (r == -2) break;
+    i = r;
   }
-  var scoped = false;
-  if (isImportScope(i, end)) {
-    i = importScope(n, i, end);
-    if (i < 0) return false;
-    scoped = true;
-  }
-  if (i < end && tokKind(i) == K_FUNCTION && nameIs(i, 'supports')) {
-    let close = closeOf(i, end);
-    if (close < 0 || evalImportSupports(i + 1, close) != K3_TRUE) return false;
-    i = skipSpace(close + 1, end);
-  }
-  if (!scoped && isImportScope(i, end)) {
-    i = importScope(n, i, end);
-    if (i < 0) return false;
-  }
+  if (i < 0) return false;
   if (i < end) cx[o + CX_COND] = emit4(FCK_MEDIA, compileMediaQueryList(i, end), cx[o + CX_COND], 0);
-  if (layerFirst >= 0) {
-    let l = layerBlock(layerFirst, layerEnd, cx[o + CX_LAYER]);
+  if (impLayerFirst >= 0) {
+    let l = layerBlock(impLayerFirst, impLayerEnd, cx[o + CX_LAYER]);
     if (l == DROPPED) return false;
     cx[o + CX_LAYER] = l;
     mark(l, cx[o + CX_COND]);

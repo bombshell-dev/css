@@ -7,6 +7,7 @@
 import { getU8 } from './mem.zena';
 import {
   NK_DOCUMENT, NK_FRAGMENT, NK_ELEMENT, NK_TEXT, NS_HTML, NS_SVG, ST_CHECKED_SET, ST_CHECKED, ST_INDETERMINATE,
+  ST_VALIDITY_FAILED,
   parentOf, firstChild, nextSibling, kindOf, qOf, stateOf, dataAddr, dataLen, attrCount, attrQ, attrNameAddr,
   attrNameLen, attrValueAddr, attrValueLen, hasValue, valueAddr, valueLen, hostOf, shadowRootOf, nameAddr, nameLen,
   isLive, manualSlots, manualSlotOf,
@@ -1131,9 +1132,10 @@ function emailOk(p: i32, n: i32): boolean {
   return at > 0 && at < n - 1;
 }
 
-// Whether control el suffers from a validity failure the engine can see: a missing required value, an e-mail type
-// mismatch or a range overflow.
+// Whether control el suffers from a validity failure: one the host reports (ST_VALIDITY_FAILED), or one the engine can
+// see: a missing required value, an e-mail type mismatch or a range overflow.
 function invalidControl(el: i32): boolean {
+  if ((stateOf(el) & ST_VALIDITY_FAILED) != 0) return true;
   if (isInput(el)) {
     let t = inputType(el);
     if (has(el, HA_REQUIRED, 'required') && requiredState(el) == 1) {
