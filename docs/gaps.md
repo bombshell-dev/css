@@ -12,11 +12,8 @@ without a hand-written expansion in `engine/cascade-expand.zena` expand from the
 
 Left:
 
-- Shorthands whose expansion kind is `-` (`animation`, `grid`, `grid-template`, `mask`, ...)
-  need hand-written or smarter generic expansion; they expand only CSS-wide keywords and substitutions.
-- Some spec shorthands are kept as longhands by override (`background-position`, `text-align`, `vertical-align`,
-  `white-space`, `font-variant`, `box-shadow`, `animation-delay`, `grid-area`/`-column`/`-row`), because the engine
-  records them whole today.
+- `box-shadow` and `animation-delay` are kept as longhands by override; Backgrounds 4 and Animations 2 make them
+  shorthands of longhands no browser has.
 - The types below.
 
 ### Grammars the engine can't match yet
@@ -80,9 +77,15 @@ viewport, math simplified, font-size, line-height, font-weight and border widths
 
 ## 4. Shorthands
 
-- Expansion for every shorthand: `background` layers (today it sets only `background-color`), `font` with system
-  keywords, `animation`, `grid`, `grid-template`, `list-style`, `outline`, `text-wrap` and the rest.
-- Shorthand serialization in the CSSOM.
+Done: every shorthand expands as its spec says, resetting the longhands it leaves out (`engine/cascade-expand*.zena`),
+and the CSSOM serializes shorthands from their longhands, specified and computed (`src/cssom/shorthands.ts`,
+`src/cssom/shorthand-serialize.ts`).
+
+Left:
+
+- `random()` keyed by property in a shorthand takes each longhand's name, not the shorthand's.
+- The engine keeps longhands as written (`border-image-repeat: space space`), so serialization compares some of them
+  by meaning (`sameLonghand`).
 
 ## 5. Logical and physical properties
 
