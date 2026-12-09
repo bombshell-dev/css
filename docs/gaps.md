@@ -268,3 +268,18 @@ Lower priority, because they are not properties or values:
   spec's "within any context" doesn't need.
 - `@scope` rules with a `::slotted()` or `::part()` subject never match. A pseudo-element's scope proximity is its
   element's (the spec doesn't say).
+
+## 8. WPT tests that contradict the Editor's Drafts
+
+Kept at the spec's behavior; each stays in `test/wpt-run/expected-failures.json`.
+
+- `css-display/parsing/display-valid` and `css-display/display-computed`: `block grid-lanes`, `grid-lanes block`,
+  `inline grid-lanes` and `grid-lanes inline`. The `display` grammar lists `grid-lanes` and `inline-grid-lanes` as
+  keywords of their own, not as `<display-inside>` values.
+- `css-page/parsing/margin-rules-002`: reads `@page`'s `style.paddingLeft`. CSSOM's `CSSPageDescriptors` IDL has no
+  `padding-left` attribute (margins, `size`, `page-orientation`, `marks` and `bleed` only), so the accessor is
+  `undefined`. The declaration itself is kept, and `getPropertyValue('padding-left')` reads it.
+- `css/cssom/cssstyledeclaration-csstext` (logical groups in between) and `css/cssom/style-set-cssText`: open; not
+  changed.
+- `css-writing-modes/text-combine-upright-parsing-invalid-002`: open; not changed.
+- `background` resets `background-blend-mode` (Compositing 1); WPT's expectation to keep it isn't followed.
