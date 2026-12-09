@@ -112,17 +112,6 @@
 		"e.style['place-self'] = \"first baseline\" should set the property value"
 	],
 	"css/css-anchor-position/at-position-try-cssom.html": [
-		"CSSPositionTryDescriptors[align-content] (set)",
-		"CSSPositionTryDescriptors[align-items] (set)",
-		"CSSPositionTryDescriptors[alignContent] (get)",
-		"CSSPositionTryDescriptors[alignItems] (get)",
-		"CSSPositionTryDescriptors[background] (set)",
-		"CSSPositionTryDescriptors[color] (set)",
-		"CSSPositionTryDescriptors[direction] (set)",
-		"CSSPositionTryDescriptors[display] (set)",
-		"CSSPositionTryDescriptors[position] (set)",
-		"CSSPositionTryDescriptors[writing-mode] (set)",
-		"CSSPositionTryDescriptors[writingMode] (get)",
 		"CSSPositionTryRule.style.setProperty setting allowed and disallowed properties"
 	],
 	"css/css-anchor-position/parsing/position-try-fallbacks-computed.html": [
@@ -3017,6 +3006,11 @@
 		"display: -webkit-inline-box; -webkit-box-orient: vertical; line-clamp: 2;",
 		"display: -webkit-inline-box; -webkit-box-orient: vertical; line-clamp: auto;",
 		"display: -webkit-inline-flex; -webkit-box-orient: vertical; -webkit-line-clamp: 3;"
+	],
+	"css/css-page/parsing/margin-rules-002.html": [
+		"margin rule followed by @page properties",
+		"margin rule preceded by @page properties",
+		"margin rules with @page properties between"
 	],
 	"css/css-page/parsing/page-orientation-computed.tentative.html": [
 		"page-orientation is not a property (only a descriptor)"
@@ -8823,9 +8817,6 @@
 		"Media queries are not deduplicated",
 		"Media queries are not sorted lexicographically"
 	],
-	"css/cssom/page-descriptors.html": [
-		"CSSPageDescriptors does not expose properties that are not @page descriptors"
-	],
 	"css/cssom/selectorSerialize.html": [
 		"escaped character in attribute prefix",
 		"escaped character in both attribute prefix and name"
@@ -8834,7 +8825,6 @@
 		"type - omission of all"
 	],
 	"css/cssom/serialize-values.html": [
-		"clip: rect(1em, auto, 0.5px, 2000em)",
 		"content: counter(par-num, decimal)",
 		"font-family: 'Lucida Grande'",
 		"outline-color: invert"

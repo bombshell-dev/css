@@ -1,7 +1,7 @@
 // The `@bomb.sh/web-platform-tests` configuration for this engine: a window over the test DOM (dom.ts), the CSSOM
 // interfaces as globals (CSS is the window's, so registerProperty reaches its document), and the upstream files test/wpt-run/run.ts selects (passed in WPT_SELECTION).
 import { readFileSync } from 'node:fs';
-import { CSSStyleDeclaration } from '../../src/cssom/declaration.ts';
+import { CSSStyleDeclaration, CSSStyleProperties } from '../../src/cssom/declaration.ts';
 import { MediaList } from '../../src/cssom/media.ts';
 import {
 	CSSConditionRule,
@@ -139,6 +139,7 @@ const config: Config = {
 		CSSRuleList,
 		CSSScopeRule,
 		CSSStyleDeclaration,
+		CSSStyleProperties,
 		CSSStyleRule,
 		CSSStyleSheet,
 		CSSSupportsRule,

@@ -41,6 +41,8 @@ describe('@font-face', () => {
 		expect(r.type).toBe(5);
 		expect(r.style).toBeInstanceOf(CSSFontFaceDescriptors);
 		expect(r.style).toBeInstanceOf(CSSStyleDeclaration);
+		expect('fontFamily' in r.style).toBe(true);
+		expect('color' in r.style).toBe(false);
 		expect(r.cssText).toBe(
 			'@font-face { font-family: "A B"; src: url("x.woff") format("woff"), local("Foo Bar"); unicode-range: U+0-7F, U+400-4FF; font-weight: 100 900; font-style: oblique 10deg; }',
 		);

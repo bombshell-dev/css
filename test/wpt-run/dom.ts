@@ -10,7 +10,7 @@ import type { ComputeHost } from '../../src/cssom/computed.ts';
 import { compileContainer, serializeMedia } from '../../src/cssom/compile.ts';
 import { conditionsText } from '../../src/cssom/container.ts';
 import { CSS, registerProperty } from '../../src/cssom/css.ts';
-import { CSSStyleDeclaration, loadDecls } from '../../src/cssom/declaration.ts';
+import { CSSStyleProperties, loadDecls } from '../../src/cssom/declaration.ts';
 import { Engine, Origin, R_MOUT } from '../../src/cssom/engine.ts';
 import { indexed } from '../../src/cssom/indexed.ts';
 import { createSheet, setSheetHost, setSheetOwner, sheetText } from '../../src/cssom/rules.ts';
@@ -1177,7 +1177,7 @@ export class DOMTokenList {
 }
 
 export class Element extends Node {
-	#style: CSSStyleDeclaration | undefined;
+	#style: CSSStyleProperties | undefined;
 	#writingStyle = false;
 	#classList: DOMTokenList | undefined;
 
@@ -1341,9 +1341,9 @@ export class Element extends Node {
 			loadDecls(this.#style, this.getAttribute('style'));
 	}
 
-	get style(): CSSStyleDeclaration {
+	get style(): CSSStyleProperties {
 		if (!this.#style) {
-			this.#style = new CSSStyleDeclaration([], {
+			this.#style = new CSSStyleProperties([], {
 				changed: (text) => {
 					this.#writingStyle = true;
 					try {
@@ -2354,7 +2354,7 @@ export class Document extends Node {
 	/** Whether the last layout settled with nothing restyled since. */
 	#settled = false;
 	/** Computed styles read during one layout, by node id. */
-	#boxStyles = new Map<number, CSSStyleDeclaration>();
+	#boxStyles = new Map<number, CSSStyleProperties>();
 
 	constructor(html = true) {
 		super();
@@ -2617,7 +2617,7 @@ export class Document extends Node {
 	}
 
 	/** @internal Element id's computed style, without flushing sheets or layout (layout reads it). */
-	_computedNoFlush(id: number): CSSStyleDeclaration {
+	_computedNoFlush(id: number): CSSStyleProperties {
 		return computedStyle(
 			{ engine: this._engine, flush: () => {}, parent: (n) => this._elementParent(n) },
 			id,
@@ -3010,7 +3010,7 @@ export class Window extends EventTargetBase {
 		};
 	}
 
-	getComputedStyle(element: Element, pseudo?: string | null): CSSStyleDeclaration {
+	getComputedStyle(element: Element, pseudo?: string | null): CSSStyleProperties {
 		const doc = element._doc;
 		const host: ComputeHost = {
 			engine: doc._engine,

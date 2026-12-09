@@ -13,7 +13,7 @@
 // Properties whose resolved value is a used value that needs layout are serialized as their computed value: width,
 // height, the margins, paddings and insets (and their logical forms) with percentages, `auto` or intrinsic sizes;
 // transforms (a matrix); grid templates (the tracks); and the layout-dependent keywords of align and justify.
-import { CSSStyleDeclaration } from './declaration.ts';
+import { CSSStyleProperties } from './declaration.ts';
 import type { Decl } from './compile.ts';
 import type { Engine } from './engine.ts';
 import { R_CREC } from './engine.ts';
@@ -634,8 +634,8 @@ class Computed {
 }
 
 /** The live, read-only computed style of the element with id node. */
-export function computedStyle(host: ComputeHost, node: number): CSSStyleDeclaration {
-	return new CSSStyleDeclaration([], {
+export function computedStyle(host: ComputeHost, node: number): CSSStyleProperties {
+	return new CSSStyleProperties([], {
 		computed: () => new Computed(host).decls(node),
 		computedShorthand: (name) =>
 			host.connected?.(node) === false ? '' : new Computed(host).shorthand(node, name),

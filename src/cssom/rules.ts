@@ -23,6 +23,7 @@ import type { Decl, Namespace } from './compile.ts';
 import {
 	addDecl,
 	CSSStyleDeclaration,
+	CSSStyleProperties,
 	declsOfBlock,
 	serializeDecls,
 	setDeclOwner,
@@ -49,13 +50,13 @@ export { CSSGroupingRule, CSSRule, CSSRuleList } from './rule-base.ts';
 
 export class CSSStyleRule extends CSSGroupingRule {
 	#selector: string;
-	readonly #style: CSSStyleDeclaration;
+	readonly #style: CSSStyleProperties;
 
 	/** @internal */
 	constructor(selector: string, decls: Decl[]) {
 		super();
 		this.#selector = selector;
-		this.#style = new CSSStyleDeclaration(decls, { rule: this, changed: () => this._changed() });
+		this.#style = new CSSStyleProperties(decls, { rule: this, changed: () => this._changed() });
 	}
 
 	get type(): number {
@@ -79,7 +80,7 @@ export class CSSStyleRule extends CSSGroupingRule {
 		this._changed();
 	}
 
-	get style(): CSSStyleDeclaration {
+	get style(): CSSStyleProperties {
 		return this.#style;
 	}
 
@@ -108,19 +109,19 @@ export class CSSStyleRule extends CSSGroupingRule {
 }
 
 export class CSSNestedDeclarations extends CSSRule {
-	readonly #style: CSSStyleDeclaration;
+	readonly #style: CSSStyleProperties;
 
 	/** @internal */
 	constructor(decls: Decl[]) {
 		super();
-		this.#style = new CSSStyleDeclaration(decls, { rule: this, changed: () => this._changed() });
+		this.#style = new CSSStyleProperties(decls, { rule: this, changed: () => this._changed() });
 	}
 
 	get type(): number {
 		return 0;
 	}
 
-	get style(): CSSStyleDeclaration {
+	get style(): CSSStyleProperties {
 		return this.#style;
 	}
 
@@ -1019,6 +1020,8 @@ ruleParsing.parse = parseOneRule;
 ruleParsing.children = (block, nested) => childRules(block, nested, true);
 
 tagClasses([
+	CSSStyleDeclaration,
+	CSSStyleProperties,
 	CSSRuleList,
 	CSSStyleRule,
 	CSSNestedDeclarations,

@@ -2,7 +2,7 @@
 // run (pnpm test:wpt) covers the same interfaces from the specs' own tests; these pin each one without the harness.
 import { describe, expect, it } from 'vitest';
 import { CSS } from '../src/cssom/css.ts';
-import { CSSStyleDeclaration } from '../src/cssom/declaration.ts';
+import { CSSStyleDeclaration, CSSStyleProperties } from '../src/cssom/declaration.ts';
 import {
 	CSSContainerRule,
 	CSSMediaRule,
@@ -207,10 +207,17 @@ describe('CSSStyleDeclaration', () => {
 		expect(d.length).toBe(0);
 	});
 
-	it('has camelCase and dashed accessors', () => {
-		const d = new CSSStyleDeclaration();
+	it('leaves the property accessors to CSSStyleProperties', () => {
+		const d = new CSSStyleProperties();
+		expect(d).toBeInstanceOf(CSSStyleDeclaration);
 		(d as unknown as Record<string, string>).backgroundColor = '#000';
 		expect((d as unknown as Record<string, string>)['background-color']).toBe('rgb(0, 0, 0)');
+		d.cssFloat = 'left';
+		expect(d.getPropertyValue('float')).toBe('left');
+		expect(Object.hasOwn(d, 'color')).toBe(false);
+		const base = new CSSStyleDeclaration();
+		expect('color' in base).toBe(false);
+		expect('cssFloat' in base).toBe(false);
 	});
 });
 
