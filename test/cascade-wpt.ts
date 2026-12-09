@@ -1406,6 +1406,7 @@ ${layered}`,
 
 	// all-prop-001.html: the expectations are the initial values of what the test sets, with direction and
 	// unicode-bidi kept. The reference only shows the digits in order and no red.
+	// text-align is a shorthand (Text 4), so its longhand text-align-all is checked.
 	c(
 		'css-cascade/all-prop-001.html',
 		'"all" shorthand property excludes "direction" and "unicode-bidi"',
@@ -1449,7 +1450,7 @@ ${layered}`,
 		ck('t', 'float', 'none'),
 		ck('t', 'letter-spacing', 'normal'),
 		ck('t', 'display', 'inline'),
-		ck('t', 'text-align', 'start'),
+		ck('t', 'text-align-all', 'start'),
 		ck('t', 'width', 'auto'),
 		ck('t', 'margin-top', '0px'),
 		ck('t', 'overflow-x', 'visible'),

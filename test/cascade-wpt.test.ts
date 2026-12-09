@@ -12,10 +12,7 @@ import { compile, css } from './values.ts';
 import type { Value } from './values.ts';
 
 /** `file: name` of the cases the engine fails, with why. */
-const KNOWN: Record<string, string> = {
-	'css-variables/vars-background-shorthand-001.html: variables in background shorthand':
-		'the background shorthand sets background-color only; its other longhands take their initial values',
-};
+const KNOWN: Record<string, string> = {};
 
 function build(w: WptEl, ids: Map<string, RefElement>): RefElement {
 	const e = el(w.name, w.attrs ?? {}, ...(w.children ?? []).map((c) => build(c, ids)));

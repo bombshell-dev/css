@@ -53,35 +53,19 @@ font-family;initial;monospace
 glyph-orientation-vertical;initial;auto
 glyph-orientation-vertical;inherited;yes
 
-# Shorthands in the specs' latest levels that the engine keeps as longhands, because cascade-expand.zena can't
-# expand them into the new longhands yet and a declaration it can't expand would be dropped. Browsers ship these as
-# longhands too, except where noted.
-# Animations 2 splits animation-delay into animation-delay-start and animation-delay-end.
+# Shorthands in the specs' latest levels that the engine keeps as longhands. No browser ships these splits and no WPT
+# test reads the new longhands.
+# Animations 2 splits animation-delay into animation-delay-start and animation-delay-end; the extract doesn't say
+# what an omitted end is.
 animation-delay;longhand;
 animation-delay;initial;0s
 animation-delay;inherited;no
-# Backgrounds 4 splits background-position into -x and -y (browsers ship that split).
-background-position;longhand;
 # Borders 4 splits box-shadow into color, offset, blur, spread and position.
 box-shadow;longhand;
-# Fonts 3 makes font-variant a shorthand of the font-variant-* properties (browsers ship that split).
-font-variant;longhand;
-font-variant;initial;normal
-# Text 4 splits text-align into text-align-all and text-align-last.
-text-align;longhand;
-# Inline 3 splits vertical-align into alignment-baseline, baseline-shift and baseline-source.
-vertical-align;longhand;
-# Text 4 splits white-space into white-space-collapse and text-wrap-mode (browsers ship that split).
-white-space;longhand;
-white-space;initial;normal
-white-space;inherited;yes
-# Grid 1 makes grid-area, grid-row and grid-column shorthands of grid-*-start and grid-*-end (browsers ship that).
-grid-area;longhand;
-grid-area;initial;auto
-grid-column;longhand;
-grid-column;initial;auto
-grid-row;longhand;
-grid-row;initial;auto
+
+# Inline 3 defines text-box as a shorthand of text-box-trim and text-box-edge; the extract lists no longhands.
+text-box;longhands;text-box-trim text-box-edge
+text-box;initial;
 
 # Prose-defined types: Scroll Animations 1's timeline range names.
 <timeline-range-name>;syntax;cover | contain | entry | exit | entry-crossing | exit-crossing
@@ -179,3 +163,11 @@ font-language-override;syntax;normal | <opentype-language-tag>
 # the engine's (values-image.zena), which writes the canonical form. <image>, <url-set>, <position> and <bg-position>
 # are the engine's too (values.mjs's TYPES).
 object-fit;syntax;fill | none | <object-fit-value>
+
+# Fonts 4's font-synthesis also sets font-synthesis-position, which its grammar names; the extract lists three.
+font-synthesis;longhands;font-synthesis-weight font-synthesis-style font-synthesis-small-caps font-synthesis-position
+# Fonts 4's font-synthesis-style takes oblique-only, and the shorthand's grammar in the editor's draft does too.
+font-synthesis;syntax;none | [ weight || [ style | oblique-only ] || small-caps || position ]
+
+# Scroll Animations 1's view-timeline also sets view-timeline-inset, which its grammar names; the extract lists two.
+view-timeline;longhands;view-timeline-name view-timeline-axis view-timeline-inset

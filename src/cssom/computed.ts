@@ -27,6 +27,7 @@ import {
 	serializeColor,
 	serializeValue,
 } from './values.ts';
+import { computedShorthand } from './shorthands.ts';
 
 /** What getComputedStyle needs from the document that owns the element. */
 export interface ComputeHost {
@@ -35,6 +36,8 @@ export interface ComputeHost {
 	flush(): void;
 	/** The element's parent element id, -1 at the root. */
 	parent(node: number): number;
+	/** Whether the element is in the document; a shorthand of one that isn't reads as ''. */
+	connected?(node: number): boolean;
 }
 
 interface Props {
@@ -219,6 +222,28 @@ function positionOffsets(v: Extract<Value, { kind: 'list' }>, physical: Physical
 		return offset ?? pct(0);
 	});
 	return { kind: 'list', sep: ' ', items, flags: LIST_POSITION };
+}
+
+/**
+ * background-position-x's or -y's computed value (Backgrounds 4), as background-position's: each layer's offset from
+ * the left or top edge, a keyword as its percentage and an offset from the right or bottom as `100% - offset`.
+ */
+function axisOffsets(v: Value): Value {
+	const one = (item: Value): Value => {
+		const parts = item.kind === 'list' && item.sep === ' ' ? item.items : [item];
+		const [edge, offset = null] =
+			parts[0]?.kind === 'keyword' ? [parts[0].name, parts[1]] : ['', parts[0]];
+		const physical = PHYSICAL[edge] ?? edge;
+		if (physical === 'center') return pct(50);
+		if (physical === 'right' || physical === 'bottom')
+			return offset ? fromFarEdge(offset) : pct(100);
+		return offset ?? pct(0);
+	};
+	if (v.kind === 'list' && v.sep === ',') return { ...v, items: v.items.map(one) };
+	// WPT keeps a lone flow-relative keyword as written (background-position-x-computed.html), though it computes a
+	// list of them to offsets.
+	if (v.kind === 'keyword' && /^[xy]-(start|end)$/.test(v.name)) return v;
+	return one(v);
 }
 
 const clampNum = (v: Value, [lo, hi]: [number, number]): Value =>
@@ -440,6 +465,9 @@ class Computed {
 			if (fs?.kind === 'num') return `${serializeNumber(v.value * fs.value)}px`;
 		}
 		if (name === 'letter-spacing' && v.kind === 'num' && v.value === 0) return 'normal';
+		if (name === 'background-position-x' || name === 'background-position-y') {
+			return computedText(axisOffsets(v));
+		}
 		const ctx = this.#colorContext(node, this.#colorOf(node));
 		const colorText = (c: Value) => {
 			const r = resolveColor(this.#engine, c, ctx, serializeValue);
@@ -465,6 +493,27 @@ class Computed {
 		const out = this.#decls(node);
 		byNode.set(node, { key: key.map((k) => k.slice()), decls: out });
 		return out;
+	}
+
+	/** Shorthand name's resolved value, from node's longhands: '' when they can't be expressed as it. */
+	shorthand(node: number, name: string): string {
+		const byName = new Map(this.decls(node).map((d) => [d.name, d.value]));
+		const values = this.#valuesOf(node);
+		const { initial } = this.#props;
+		return computedShorthand(name, {
+			v: (l) => byName.get(l) ?? '',
+			initial: (l) => {
+				const p = this.#engine.propId(l);
+				const v = values[p];
+				const i = initial[p];
+				return !!v && !!i && serializeValue(v) === serializeValue(i);
+			},
+			initialText: (l) => {
+				const i = initial[this.#engine.propId(l)];
+				return i ? serializeValue(i) : '';
+			},
+			computed: true,
+		});
 	}
 
 	#decls(node: number): Decl[] {
@@ -499,5 +548,7 @@ class Computed {
 export function computedStyle(host: ComputeHost, node: number): CSSStyleDeclaration {
 	return new CSSStyleDeclaration([], {
 		computed: () => new Computed(host).decls(node),
+		computedShorthand: (name) =>
+			host.connected?.(node) === false ? '' : new Computed(host).shorthand(node, name),
 	});
 }

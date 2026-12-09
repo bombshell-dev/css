@@ -1,12 +1,15 @@
 // CSS Images 3 and 4 values (engine/values-image.zena, src/cssom/image.ts): parsing, specified serialization through
 // the CSSOM, computed values through getComputedStyle, and the public API's records and serialization.
 import { describe, expect, it } from 'vitest';
-import { compileDecl } from '../src/cssom/compile.ts';
+import { CSSStyleDeclaration } from '../src/cssom/declaration.ts';
 import { StyleDocument, type CssValue } from '../src/index.ts';
 import { createHTMLDocument, Window } from './wpt-run/dom.ts';
 
-const specified = (property: string, value: string) =>
-	compileDecl(property, value, false)?.value ?? null;
+function specified(property: string, value: string): string | null {
+	const d = new CSSStyleDeclaration();
+	d.setProperty(property, value);
+	return d.getPropertyValue(property) || null;
+}
 
 function computed(property: string, value: string): string {
 	const doc = createHTMLDocument();

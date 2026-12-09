@@ -56,6 +56,11 @@ export interface EngineExports extends StoreExports {
 	probeAliasTarget(i: number): number;
 	// H: computed initial values.
 	cascadeInitialProbe(p: number): number;
+	// H: shorthands. `name: value` expanded into (property, value record or -1 for initial) pairs in R_MOUT, and each
+	// shorthand's longhands.
+	probeExpand(len: number): number;
+	probeLonghandCount(p: number): number;
+	probeLonghandAt(p: number, i: number): number;
 
 	// H: CSS.registerProperty (0, 1 invalid, 2 already registered) and the host's env() variables.
 	cascadeRegisterProperty(
