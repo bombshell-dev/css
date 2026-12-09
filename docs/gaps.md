@@ -103,13 +103,21 @@ which depends on `writing-mode` and `direction`.
 
 ## 7. Cascade
 
-- Container queries never apply (they need layout feedback).
+- Container size and scroll-state queries need the host to report sizes and scroll states (docs/host-api.md); until
+  it does they are unknown.
+- Registered `<color>` values in `style()` queries compare as computed text, so hues that are powerless (an
+  achromatic color) still count, and `light-dark()` isn't resolved per `color-scheme`.
+- `scroll-state()` reads physical sides only: `block-start` and the other logical ones aren't mapped through the
+  container's writing mode.
+- `@scope`: an implicit scope in a `<style>` element is rooted at the document, not the element's parent; `:scope`
+  against the document matches `:root`; a scoping root's attribute changes aren't in the dependency summary.
+- `@import` isn't loaded, so its `layer()` and `supports()` conditions do nothing.
 
 ## 8. Other at-rules and selectors
 
 Lower priority, because they are not properties or values:
 
-- At-rules skipped today: `@scope`, `@starting-style`, `@font-face`, `@keyframes`, `@page`, `@import`.
+- At-rules skipped today: `@starting-style`, `@font-face`, `@keyframes`, `@page`, `@import`.
 - Selectors the matcher doesn't support: `:lang`, `:dir`, `:enabled`/`:disabled`, `:target`, `:defined`, form and
   media pseudo-classes, `:host`, attributes in other namespaces, XML documents, and pseudo-elements after
   `::details-content`.

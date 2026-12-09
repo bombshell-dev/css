@@ -4,7 +4,7 @@
 //
 // Memory, low to high:
 //   [1024, 1536)   REG, the region table (engine/region.zena), 16 bytes per region
-//   [1536, 1600)   ENV, the environment record the host writes before evaluating conditions
+//   [1536, 1704)   ENV, the environment record the host writes before evaluating conditions
 //   [2048, 131072) static tables, copied in at instantiation (mem.zena's loadBytes), one area per owner below
 //   IN_BASE        the input (inbuf's capacity), then the arena of decoded token values (3 bytes per input byte)
 //   then           the regions, in R_* order, each growing in place by moving the ones above it
@@ -98,8 +98,58 @@ export let ENV_DPPX: i32 = 16; // f64, resolution in dots per CSS px
 export let ENV_SCHEME: i32 = 24; // i32, 0 light, 1 dark
 export let ENV_REDUCED_MOTION: i32 = 28; // i32, 0 no-preference, 1 reduce
 export let ENV_MEDIA: i32 = 32; // i32, the media type: 0 screen, 1 print, anything else another medium
+// Media Queries 5's other features. A discrete feature's field holds the index of its value among the keywords
+// listed (engine/conditions.zena's valuesOf); envDefaults writes the defaults given first.
+export let ENV_CONTRAST: i32 = 36; // i32, prefers-contrast: 0 no-preference, 1 more, 2 less, 3 custom
+export let ENV_REDUCED_TRANSPARENCY: i32 = 40; // i32, 0 no-preference, 1 reduce
+export let ENV_REDUCED_DATA: i32 = 44; // i32, 0 no-preference, 1 reduce
+export let ENV_FORCED_COLORS: i32 = 48; // i32, 0 none, 1 active
+export let ENV_INVERTED_COLORS: i32 = 52; // i32, 0 none, 1 inverted
+export let ENV_DYNAMIC_RANGE: i32 = 56; // i32, 0 standard, 1 high
+export let ENV_VIDEO_DYNAMIC_RANGE: i32 = 60; // i32, 0 standard, 1 high
+export let ENV_COLOR_GAMUT: i32 = 64; // i32, the widest gamut covered: 0 srgb, 1 p3, 2 rec2020, -1 less than srgb
+export let ENV_COLOR: i32 = 68; // i32, bits per color component, 0 for a monochrome device (default 8)
+export let ENV_COLOR_INDEX: i32 = 72; // i32, color lookup table entries
+export let ENV_MONOCHROME: i32 = 76; // i32, bits per pixel of a monochrome device, else 0
+export let ENV_GRID: i32 = 80; // i32, 1 on a grid (character cell) device, else 0
+export let ENV_UPDATE: i32 = 84; // i32, 0 fast, 1 slow, 2 none
+export let ENV_OVERFLOW_BLOCK: i32 = 88; // i32, 0 scroll, 1 paged, 2 none
+export let ENV_OVERFLOW_INLINE: i32 = 92; // i32, 0 scroll, 1 none
+export let ENV_POINTER: i32 = 96; // i32, the primary pointer: 0 fine, 1 coarse, 2 none
+export let ENV_ANY_POINTER: i32 = 100; // i32, the pointers present: bit 0 fine, bit 1 coarse (default 1)
+export let ENV_HOVER: i32 = 104; // i32, the primary pointer: 0 hover, 1 none
+export let ENV_ANY_HOVER: i32 = 108; // i32, bit 0 when some pointer hovers
+export let ENV_SCRIPTING: i32 = 112; // i32, 0 enabled, 1 initial-only, 2 none
+export let ENV_DISPLAY_MODE: i32 = 116; // i32, 0 browser, 1 minimal-ui, 2 standalone, 3 fullscreen, 4 picture-in-picture,
+// 5 unframed, 6 window-controls-overlay
+export let ENV_SCAN: i32 = 120; // i32, 0 progressive, 1 interlace
+export let ENV_BLENDING: i32 = 124; // i32, environment-blending: 0 opaque, 1 additive, 2 subtractive
+export let ENV_NAV_CONTROLS: i32 = 128; // i32, navigation-controls: 0 none, 1 back-button
+export let ENV_POSTURE: i32 = 132; // i32, device-posture: 0 continuous, 1 folded
+export let ENV_H_SEGMENTS: i32 = 136; // i32, horizontal-viewport-segments (default 1)
+export let ENV_V_SEGMENTS: i32 = 140; // i32, vertical-viewport-segments (default 1)
+export let ENV_DISPLAY_STATE: i32 = 144; // i32, 0 normal, 1 fullscreen, 2 minimized, 3 maximized
+export let ENV_RESIZABLE: i32 = 148; // i32, 0 false, 1 true (default 1)
+export let ENV_DEVICE_WIDTH: i32 = 152; // f64, the output device's width in CSS px, NaN: the viewport's
+export let ENV_DEVICE_HEIGHT: i32 = 160; // f64, its height
+// The record's size in bytes: a change anywhere in it may flip a condition.
+export let ENV_SIZE: i32 = 168;
 
 // Kleene results of condition evaluation.
+// R_CNODE's entries (engine/cascade.zena's node table), CN_SIZE bytes per node id: its record (-1 before its first
+// computation), cascade flags, and the font metrics its children's values resolve against: computed font size,
+// line-height (kind and value, cascade-compute.zena's lineHeightOf), the root's font size and line height in px, and
+// the computed font weight.
+export let CN_SIZE: i32 = 56;
+export let CN_REC: i32 = 0; // i32
+export let CN_FLAGS: i32 = 4; // i32
+export let CN_FS: i32 = 8; // f64
+export let CN_LHV: i32 = 16; // f64
+export let CN_RFS: i32 = 24; // f64
+export let CN_RLH: i32 = 32; // f64
+export let CN_FW: i32 = 40; // f64
+export let CN_LHK: i32 = 48; // i32
+
 export let K3_FALSE: i32 = 0;
 export let K3_TRUE: i32 = 1;
 export let K3_UNKNOWN: i32 = 2;

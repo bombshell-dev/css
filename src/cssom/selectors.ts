@@ -44,6 +44,18 @@ function anb(a: number, b: number): string {
 
 /** Serializes the selector list record at word index list. */
 export function serializeSelectorList(engine: Engine, list: number): string {
+	return serializeList(engine, { list, scoped: false });
+}
+
+/** A scoped style rule's selector list (CSS Cascade 6), serialized relative to its scoping root. */
+export function serializeScopedSelectorList(engine: Engine, list: number): string {
+	return serializeList(engine, { list, scoped: true });
+}
+
+function serializeList(
+	engine: Engine,
+	{ list, scoped }: { list: number; scoped: boolean },
+): string {
 	const w = engine.words(R_SEL);
 	const text = (a: number) => engine.atom(a);
 
@@ -123,6 +135,11 @@ export function serializeSelectorList(engine: Engine, list: number): string {
 			const implied =
 				n === 1 && (w[p + 4]! & 255) === SK_NEST && ((w[p + 4]! >> 8) & SF_IMPLIED) !== 0;
 			parts.unshift({ comb: COMB[w[p + 1]!]!, body: compound(p), implied });
+		}
+		// A scoped style rule's selector is relative to its scoping root, which is left unwritten (CSS Cascade 6).
+		if (scoped && parts[0]?.implied) {
+			parts.shift();
+			if (parts[0]?.comb === ' ') parts[0].comb = '';
 		}
 		let out = '';
 		for (const [i, p] of parts.entries()) {

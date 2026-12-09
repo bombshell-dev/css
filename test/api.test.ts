@@ -177,6 +177,41 @@ describe('StyleDocument', () => {
 		expect(d.computedStyle(html).getPropertyValue('color')).toBe('black');
 	});
 
+	it('reads the user preference media features from the environment', () => {
+		const d = new StyleDocument();
+		const html = add(d, { parent: 0, name: 'html' });
+		d.addStyleSheet(
+			'@media (prefers-contrast: more) { html { color: blue } } @media (forced-colors) { html { width: 1px } }',
+		);
+		expect(d.computedStyle(html).getPropertyValue('color')).not.toBe('blue');
+		d.setEnvironment({ contrast: 'more', forcedColors: 'active' });
+		expect(d.computedStyle(html).getPropertyValue('color')).toBe('blue');
+		expect(d.computedStyle(html).getPropertyValue('width')).toBe('1px');
+	});
+
+	it('evaluates container queries against the sizes and scroll states the host reports', () => {
+		const d = new StyleDocument();
+		const html = add(d, { parent: 0, name: 'html' });
+		const card = add(d, { parent: html, name: 'div', attrs: { class: 'card' } });
+		const text = add(d, { parent: card, name: 'p' });
+		d.addStyleSheet(`
+			.card { container-type: size scroll-state }
+			p { width: 50cqw }
+			@container (width > 40px) { p { color: blue } }
+			@container scroll-state(scrollable: bottom) { p { height: 1px } }
+		`);
+		for (const n of d.update()) d.tree.clearDirty(n, Dirty.Build);
+		expect(d.containers).toEqual([card]);
+		expect(d.computedStyle(text).getPropertyValue('color')).not.toBe('blue');
+		d.setContainerSize(card, { width: 80, height: 10 });
+		d.setContainerScroll(card, { scrollable: ['bottom'] });
+		expect(d.update()).toContain(text);
+		expect(d.computedStyle(text).getPropertyValue('color')).toBe('blue');
+		expect(d.computedStyle(text).getPropertyValue('width')).toBe('40px');
+		expect(d.computedStyle(text).getPropertyValue('height')).toBe('1px');
+		expect(() => d.setContainerSize(9999, { width: 1, height: 1 })).toThrow(StoreError);
+	});
+
 	it('spreads inherited properties into records only for the set the environment names', () => {
 		const { d, span } = page();
 		for (const n of d.update()) d.tree.clearDirty(n, Dirty.Build);

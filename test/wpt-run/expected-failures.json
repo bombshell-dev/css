@@ -397,33 +397,6 @@
 		"border-inline-end-width",
 		"border-inline-start-width"
 	],
-	"css/css-cascade/at-scope-parsing.html": [
-		"@scope (.a + .b) is valid",
-		"@scope (.a) is valid",
-		"@scope (.a) to (& > &) is valid",
-		"@scope (.a) to (&) is valid",
-		"@scope (.a) to (+ .b) is valid",
-		"@scope (.a) to (.b) is valid",
-		"@scope (.a) to (.b:hover, #c, div) is valid",
-		"@scope (.a) to (> .b) is valid",
-		"@scope (.a) to (~ .b) is valid",
-		"@scope (.a)to (.b) is valid",
-		"@scope (.a:hover) is valid",
-		"@scope (.a:hover, #b, div) is valid",
-		"@scope (:is(div, span)) is valid",
-		"@scope is valid",
-		"@scope to (.a) is valid"
-	],
-	"css/css-cascade/at-scope-relative-syntax.html": [
-		"> .foo in .nest,@scope created by insertRule valid",
-		"> .foo in .nest,@scope created by string valid",
-		"> .foo in .nest,@scope,@media screen created by insertRule valid",
-		"> .foo in .nest,@scope,@media screen created by string valid",
-		"> .foo in @scope,.nest created by insertRule valid",
-		"> .foo in @scope,.nest created by string valid",
-		"> .foo in @scope,.nest,@media screen created by insertRule valid",
-		"> .foo in @scope,.nest,@media screen created by string valid"
-	],
 	"css/css-cascade/declaration-context.html": [
 		"@keyframes inside @scope vs. in the stylesheet accepts the same properties set",
 		"@keyframes inside @scope vs. in the stylesheet parses the same declarations",
@@ -449,13 +422,9 @@
 		"@position-try properties set in stylesheet",
 		"@scope cannot relax keyframe declaration restrictions",
 		"@scope cannot relax page declaration restrictions",
-		"Bare declarations inside @scope vs. in a style rule accepts the same properties set",
-		"Bare declarations inside @scope vs. in a style rule parses the same declarations",
-		"Declarations after a nested @page inside @scope are not restricted",
-		"Ordinary declarations inserted into a scoped group retain their context"
+		"Declarations after a nested @page inside @scope are not restricted"
 	],
 	"css/css-cascade/duplicate-stylesheets.html": [
-		"A nested implicitly scoped rule keeps each sheet's own scope root",
 		"Identical implicitly scoped sheets keep their own scope roots"
 	],
 	"css/css-cascade/idlharness.html": [
@@ -654,29 +623,8 @@
 	"css/css-cascade/revert-val-010.html": [
 		"The revert works when appearing in setKeyframes"
 	],
-	"css/css-cascade/scope-container.html": [
-		"Style rules within @container are scoped"
-	],
-	"css/css-cascade/scope-cssom.html": [
-		"CSSScopeRule is a CSSGroupingRule",
-		"CSSScopeRule.cssText, implicit scope",
-		"CSSScopeRule.cssText, limit only",
-		"CSSScopeRule.cssText, root and limit",
-		"CSSScopeRule.cssText, root only",
-		"CSSScopeRule.end, implicit scope",
-		"CSSScopeRule.end, limit only",
-		"CSSScopeRule.end, root and limit",
-		"CSSScopeRule.end, root only",
-		"CSSScopeRule.start, implicit scope",
-		"CSSScopeRule.start, limit only",
-		"CSSScopeRule.start, root and limit",
-		"CSSScopeRule.start, root only"
-	],
 	"css/css-cascade/scope-declarations.html": [
 		"WPT harness completion"
-	],
-	"css/css-cascade/scope-deep.html": [
-		"Deep @scope nesting"
 	],
 	"css/css-cascade/scope-evaluation.html": [
 		"WPT harness completion"
@@ -688,24 +636,15 @@
 		"WPT harness completion"
 	],
 	"css/css-cascade/scope-implicit-constructed-document.html": [
-		"& with a descendant combinator in implicit @scope in a constructed stylesheet adopted by a document",
+		":scope in implicit @scope in a constructed stylesheet adopted by a document does not match any element",
 		"Child combinator in implicit @scope in a constructed stylesheet adopted by a document matches only the root element",
-		"Explicit :scope with a descendant combinator in implicit @scope in a constructed stylesheet adopted by a document",
 		"Implicit @scope in a constructed stylesheet adopted by a document does not match in shadow trees",
-		"Implicit @scope in a constructed stylesheet adopted by a document loses to a closer scoping root by proximity",
-		"Implicit @scope in a constructed stylesheet adopted by a document matches descendants",
 		"Implicit @scope in a constructed stylesheet adopted by a document matches the root element",
-		"Implicit @scope in a constructed stylesheet adopted by a document wins over unscoped rules by proximity",
 		"Implicit @scope in a constructed stylesheet adopted by both a document and a shadow root",
-		"Implicit @scope in a constructed stylesheet stops matching once the document no longer adopts it",
-		"Implicit @scope with a scope end in a constructed stylesheet adopted by a document",
-		"Nested @scope inside implicit @scope in a constructed stylesheet adopted by a document"
+		"Scoped declarations in implicit @scope in a constructed stylesheet adopted by a document do not match any element"
 	],
 	"css/css-cascade/scope-implicit-external.html": [
 		"WPT harness completion"
-	],
-	"css/css-cascade/scope-implicit-remove-sheet.html": [
-		"Implicit @scope rule initially matches"
 	],
 	"css/css-cascade/scope-implicit-sibling-mutations.html": [
 		"Sibling implicit scopes update independently when sheets move or disappear"
@@ -741,39 +680,17 @@
 	"css/css-cascade/scope-layer.html": [
 		"Style rules within @layer are scoped"
 	],
-	"css/css-cascade/scope-media.html": [
-		"Style rules within @media are scoped"
-	],
 	"css/css-cascade/scope-name-defining-rules.html": [
 		"WPT harness completion"
 	],
 	"css/css-cascade/scope-nesting.html": [
 		"WPT harness completion"
 	],
-	"css/css-cascade/scope-overlapping-has.html": [
-		":has() with inner :scope works when scopes overlap"
-	],
 	"css/css-cascade/scope-proximity.html": [
 		"WPT harness completion"
 	],
-	"css/css-cascade/scope-rule-attr-with-colons.html": [
-		"@scope with :: in attribute value is not rejected as a pseudo-element"
-	],
 	"css/css-cascade/scope-shadow.html": [
 		"WPT harness completion"
-	],
-	"css/css-cascade/scope-specificity.html": [
-		"@scope (#main) to (.b) { .a {  } } and .a",
-		"@scope (#main) { & .b {  } } and :where(#main) .b",
-		"@scope (#main) { .b {  } } and .b",
-		"@scope (#main) { :scope .b {  } } and .a .b",
-		"@scope (#main) { :scope .b {  } } and :scope .b",
-		"@scope (#main) { > .a {  } } and :where(#main) > .a",
-		"@scope (#main) { @scope (.a) { .b {  } } } and .b",
-		"@scope (#main) { div .b {  } } and div .b",
-		"@scope (#main) { div.b {  } } and div.b",
-		"@scope (#main, .foo, .bar) { #a {  } } and #a",
-		"@scope { & .b {  } } and :where(:scope) .b"
 	],
 	"css/css-cascade/scope-starting-style.html": [
 		"Style rules within @starting-style are scoped"
@@ -783,9 +700,6 @@
 	],
 	"css/css-cascade/scope-style-sharing-002.html": [
 		"WPT harness completion"
-	],
-	"css/css-cascade/scope-supports.html": [
-		"Style rules within @supports are scoped"
 	],
 	"css/css-cascade/scope-visited-cssom.html": [
 		"WPT harness completion"
@@ -995,12 +909,8 @@
 	"css/css-color/parsing/color-computed-lab.html": [
 		"Property color value 'lab(calc(50 + (sign(2cqw - 10px) * 10)) 30 50 / 0.51)'",
 		"Property color value 'lab(calc(50 + (sign(2cqw - 10px) * 10)) 30 50 / 0.52)'",
-		"Property color value 'lch(calc(50 + (sign(2cqw - 10px) * 10)) 30 50 / 0.51)'",
-		"Property color value 'lch(calc(50 + (sign(2cqw - 10px) * 10)) 30 50 / 0.52)'",
 		"Property color value 'oklab(calc(0.5 + (sign(2cqw - 10px) * 0.1)) 0.3 0.5 / 0.51)'",
-		"Property color value 'oklab(calc(0.5 + (sign(2cqw - 10px) * 0.1)) 0.3 0.5 / 0.52)'",
-		"Property color value 'oklch(calc(0.5 + (sign(2cqw - 10px) * 0.1)) 0.3 50 / 0.51)'",
-		"Property color value 'oklch(calc(0.5 + (sign(2cqw - 10px) * 0.1)) 0.3 50 / 0.52)'"
+		"Property color value 'oklab(calc(0.5 + (sign(2cqw - 10px) * 0.1)) 0.3 0.5 / 0.52)'"
 	],
 	"css/css-color/parsing/color-computed-none.html": [
 		"Property color value 'color-mix(in hsl, lab(none 10 10), hsl(11 33 44))'"
@@ -1392,9 +1302,6 @@
 	"css/css-conditional/at-supports-named-feature-001.html": [
 		"can detect whether anchor position follows transforms"
 	],
-	"css/css-conditional/container-queries-basic.html": [
-		"CSS @container queries basic support"
-	],
 	"css/css-conditional/container-queries/animation-container-size.html": [
 		"Animation affects container query evaluation"
 	],
@@ -1407,88 +1314,12 @@
 	"css/css-conditional/container-queries/animation-nested-transition.html": [
 		"Animated container size triggers transition"
 	],
-	"css/css-conditional/container-queries/aspect-ratio-feature-evaluation.html": [
-		"@container queries with aspect-ratio and size containment",
-		"@container query with aspect-ratio change after resize"
-	],
-	"css/css-conditional/container-queries/at-container-parsing.html": [
-		"Query condition should be valid: (((width: 40px) and (height: 50px)) or (height: 100px))",
-		"Query condition should be valid: (((width: 40px) or (width: 50px)) and (height: 100px))",
-		"Query condition should be valid: ((width: 100px) and ((height: 40px) or (height: 50px)))",
-		"Query condition should be valid: ((width: 100px) and (height: 100px))",
-		"Query condition should be valid: ((width: 100px) and (not (height: 100px)))",
-		"Query condition should be valid: ((width: 100px))",
-		"Query condition should be valid: ((width: 50px) or ((width: 40px) and (height: 50px)))",
-		"Query condition should be valid: (100px < width < 200px)",
-		"Query condition should be valid: (100px < width <= 200px)",
-		"Query condition should be valid: (100px < width)",
-		"Query condition should be valid: (100px <= width < 200px)",
-		"Query condition should be valid: (100px <= width)",
-		"Query condition should be valid: (100px = width)",
-		"Query condition should be valid: (100px > width > 200px)",
-		"Query condition should be valid: (100px > width >= 200px)",
-		"Query condition should be valid: (100px > width)",
-		"Query condition should be valid: (100px >= width > 200px)",
-		"Query condition should be valid: (100px >= width)",
-		"Query condition should be valid: (aspect-ratio)",
-		"Query condition should be valid: (block-size)",
-		"Query condition should be valid: (calc(10px + 10em) < width < max(30px, 30em))",
-		"Query condition should be valid: (calc(10px + 10em) < width)",
-		"Query condition should be valid: (height)",
-		"Query condition should be valid: (inline-size)",
-		"Query condition should be valid: (max-aspect-ratio: 1/2)",
-		"Query condition should be valid: (max-block-size: 0px)",
-		"Query condition should be valid: (max-height: 0px)",
-		"Query condition should be valid: (max-inline-size: 0px)",
-		"Query condition should be valid: (max-width: 0px)",
-		"Query condition should be valid: (min-aspect-ratio: 1/2)",
-		"Query condition should be valid: (min-block-size: 0px)",
-		"Query condition should be valid: (min-height: 0px)",
-		"Query condition should be valid: (min-inline-size: 0px)",
-		"Query condition should be valid: (min-width: 0px)",
-		"Query condition should be valid: (not (width: 100px))",
-		"Query condition should be valid: (orientation: portrait)",
-		"Query condition should be valid: (width < 100px)",
-		"Query condition should be valid: (width < calc(10px + 10em))",
-		"Query condition should be valid: (width < max(10px, 10em))",
-		"Query condition should be valid: (width <= 100px)",
-		"Query condition should be valid: (width = 100px)",
-		"Query condition should be valid: (width > 100px)",
-		"Query condition should be valid: (width >= 100px)",
-		"Query condition should be valid: (width)",
-		"Query condition should be valid: (width: 100px)",
-		"Query condition should be valid: (width: 100px) and (height: 100px)",
-		"Query condition should be valid: (width: 100px) or (height: 100px)",
-		"Query condition should be valid: (width: calc(10em))",
-		"Query condition should be valid: (width: calc(10px + 10em))",
-		"Query condition should be valid: (width: calc(10px))",
-		"Query condition should be valid: not (width: 100px)"
-	],
-	"css/css-conditional/container-queries/at-container-serialization.html": [
-		"@container conditionText serialization: (   MAX-WIDTH:100px  )",
-		"@container conditionText serialization: (  wiDTh  )",
-		"@container conditionText serialization: (100px>WIDTH>10px)",
-		"@container conditionText serialization: (widTH >= 100px)",
-		"@container conditionText serialization: NAMe   (inline-sizE  < 1300px )",
-		"Serialization of conditionText",
-		"Serialization of inner @container rule",
-		"Serialization of nested @container rule"
-	],
-	"css/css-conditional/container-queries/at-container-style-parsing.html": [
-		"WPT harness completion"
-	],
-	"css/css-conditional/container-queries/at-container-style-serialization.html": [
-		"WPT harness completion"
-	],
 	"css/css-conditional/container-queries/auto-scrollbars.html": [
 		"Initial layout - expecting a scrollbar without overflowing content instead of overflowing content without a scrollbar",
 		"Same result after a reflow"
 	],
 	"css/css-conditional/container-queries/backdrop-invalidation.html": [
 		"Pseudo-element ::backdrop responds to container size changes"
-	],
-	"css/css-conditional/container-queries/calc-evaluation.html": [
-		"em relative inline-size"
 	],
 	"css/css-conditional/container-queries/canvas-as-container-005.html": [
 		"Focusable after container size change"
@@ -1502,14 +1333,7 @@
 		"Reducing #multicol width means #spanner no longer gets column-span:all"
 	],
 	"css/css-conditional/container-queries/comma-separated-invalidation.html": [
-		"First @container rule matches after container-name change",
 		"Second @container rule matches after container-type change"
-	],
-	"css/css-conditional/container-queries/comma-separated-skip-invalid.html": [
-		"Should allow <general-enclosed> but match the valid query"
-	],
-	"css/css-conditional/container-queries/conditional-container-status.html": [
-		"Conditionally applying container-type:initial"
 	],
 	"css/css-conditional/container-queries/container-for-shadow-dom.html": [
 		"WPT harness completion"
@@ -1522,13 +1346,7 @@
 	],
 	"css/css-conditional/container-queries/container-inner-at-rules.html": [
 		"@font-face is defined regardless of evaluation",
-		"@keyframes is defined regardless of evaluation",
-		"@media works inside @container",
-		"@supports works inside @container"
-	],
-	"css/css-conditional/container-queries/container-inside-multicol-with-table.html": [
-		"Matching size container inside multicol with table sibling",
-		"Matching size container inside table inside multicol"
+		"@keyframes is defined regardless of evaluation"
 	],
 	"css/css-conditional/container-queries/container-longhand-animation-type.html": [
 		"Reference variable is applied"
@@ -1536,73 +1354,14 @@
 	"css/css-conditional/container-queries/container-name-computed.html": [
 		"Property container-name value '\\!escaped'"
 	],
-	"css/css-conditional/container-queries/container-name-invalidation.html": [
-		"Changing a named container invalidates relevant descendants",
-		"Changing container-name invalidates relevant descendants"
-	],
 	"css/css-conditional/container-queries/container-name-parsing.html": [
 		"e.style['container-name'] = \"\\\\!escaped\" should set the property value"
 	],
 	"css/css-conditional/container-queries/container-name-tree-scoped.html": [
 		"WPT harness completion"
 	],
-	"css/css-conditional/container-queries/container-nested.html": [
-		"Implicit",
-		"Implicit outer invalidation",
-		"Inner named, outer implicit",
-		"Inner named, outer implicit (reverse)",
-		"Named inner invalidation",
-		"Outer named, inner implicit",
-		"Outer named, inner named",
-		"Outer named, inner named (reverse)",
-		"Three levels"
-	],
-	"css/css-conditional/container-queries/container-rule-cssom.html": [
-		".conditions",
-		".conditions without name",
-		".conditions without query",
-		"multiple conditions",
-		"style()"
-	],
-	"css/css-conditional/container-queries/container-selection-unknown-features.html": [
-		"WPT harness completion"
-	],
-	"css/css-conditional/container-queries/container-selection.html": [
-		"(height: 16px) for .inline > .size > span",
-		"(height: 32px) for .size > .inline > span",
-		"(width: 16px) for .inline > .size > span",
-		"(width: 16px) for .size > .inline > span",
-		"a (block-size: 32px) for .a-size > .b-size > .a-inline > span",
-		"a (height: 32px) for .a-size > .b-size > .a-inline > span",
-		"a (inline-size: 8px) for .a-size > .b-size > .a-inline > span",
-		"a (width: 16px) for .a-size > .a-size > span",
-		"a (width: 32px) for .a-size > .a > span",
-		"a (width: 32px) for .a-size > .b-size > span",
-		"a (width: 32px) for .ab-size > .size > span",
-		"a (width: 8px) for .a-size > .b-size > .a-inline > span",
-		"b (inline-size: 16px) for .a-size > .b-size > .a-inline > span",
-		"b (width: 16px) for .a-size > .b-size > .a-inline > span",
-		"b (width: 16px) for .a-size > .b-size > span",
-		"b (width: 32px) for .ab-size > .size > span"
-	],
-	"css/css-conditional/container-queries/container-size-invalidation-after-load.html": [
-		"@container: invalidation of container size after load event"
-	],
-	"css/css-conditional/container-queries/container-size-invalidation.html": [
-		"Children respond to changes in container size",
-		"Descendants respond to changes in container size"
-	],
-	"css/css-conditional/container-queries/container-size-nested-invalidation.html": [
-		"Queries that skip a container are invalidated correctly"
-	],
-	"css/css-conditional/container-queries/container-size-rem-change.html": [
-		"Changing the :root font-size makes 1rem equal 30px, greater than the container's width"
-	],
 	"css/css-conditional/container-queries/container-size-shadow-invalidation.html": [
 		"WPT harness completion"
-	],
-	"css/css-conditional/container-queries/container-type-invalidation.html": [
-		"Changing the container type invalidates relevant descendants"
 	],
 	"css/css-conditional/container-queries/container-type-layout-invalidation.html": [
 		"Changing container-type invalidates layout"
@@ -1625,57 +1384,19 @@
 	"css/css-conditional/container-queries/container-units-auto.html": [
 		"Resolving cqh against a auto height size container should be 0"
 	],
-	"css/css-conditional/container-queries/container-units-basic.html": [
-		"Container relative units",
-		"Container relative units in math functions"
-	],
-	"css/css-conditional/container-queries/container-units-content-box.html": [
-		"Container units are relative to the content box of the container",
-		"Container units are relative to the content box of the container (box-sizing: border-box)"
-	],
-	"css/css-conditional/container-queries/container-units-in-at-container-dynamic.html": [
-		"Query with container-relative units are responsive to changes"
-	],
 	"css/css-conditional/container-queries/container-units-in-at-container-fallback.html": [
 		"Use small viewport size as fallback"
 	],
 	"css/css-conditional/container-queries/container-units-in-at-container.html": [
-		"cqb unit resolves against appropriate container",
 		"cqb unit resolves against appropriate container (vertical writing-mode on container)",
-		"cqb unit resolves against appropriate container (vertical writing-mode on subject)",
-		"cqh unit resolves against appropriate container",
-		"cqh unit resolves against appropriate container (vertical writing-mode on container)",
-		"cqh unit resolves against appropriate container (vertical writing-mode on subject)",
-		"cqi unit resolves against appropriate container",
-		"cqi unit resolves against appropriate container (vertical writing-mode on container)",
-		"cqi unit resolves against appropriate container (vertical writing-mode on subject)",
-		"cqmax unit resolves against appropriate container",
-		"cqmax unit resolves against appropriate container (vertical writing-mode on container)",
-		"cqmax unit resolves against appropriate container (vertical writing-mode on subject)",
-		"cqmin unit resolves against appropriate container",
-		"cqmin unit resolves against appropriate container (vertical writing-mode on container)",
-		"cqmin unit resolves against appropriate container (vertical writing-mode on subject)",
-		"cqw unit resolves against appropriate container",
-		"cqw unit resolves against appropriate container (vertical writing-mode on container)",
-		"cqw unit resolves against appropriate container (vertical writing-mode on subject)"
+		"cqi unit resolves against appropriate container (vertical writing-mode on container)"
 	],
 	"css/css-conditional/container-queries/container-units-ineligible-container.html": [
-		"/* basic */",
-		"container-type: inline-size",
-		"container-type: inline-size; writing-mode: vertical-lr",
-		"container-type: normal",
 		"display: contents",
 		"display: inline",
 		"display: none",
 		"display: table",
 		"display: table-cell"
-	],
-	"css/css-conditional/container-queries/container-units-invalidation.html": [
-		"cqb respond when intermediate container changes type (inline-size -> size)",
-		"cqb respond when selected container changes block-size",
-		"cqb respond when selected container changes type (size -> normal)",
-		"cqi respond when selected container changes inline-size",
-		"cqi respond when selected container changes type (inline-size -> normal)"
 	],
 	"css/css-conditional/container-queries/container-units-media-queries.html": [
 		"@media(height:100cqb) applies",
@@ -1689,7 +1410,6 @@
 		"WPT harness completion"
 	],
 	"css/css-conditional/container-queries/container-units-selection.html": [
-		"Container units select the proper container",
 		"Units respond to the writing-mode of the element"
 	],
 	"css/css-conditional/container-queries/container-units-shadow.html": [
@@ -1736,72 +1456,24 @@
 	"css/css-conditional/container-queries/counters-flex-circular.html": [
 		"The sum of the item widths should match the flexbox width"
 	],
-	"css/css-conditional/container-queries/custom-property-style-queries.html": [
-		"WPT harness completion"
-	],
-	"css/css-conditional/container-queries/custom-property-style-query-change.html": [
-		"WPT harness completion"
-	],
-	"css/css-conditional/container-queries/custom-property-style-query-multiline-var.html": [
-		"WPT harness completion"
-	],
 	"css/css-conditional/container-queries/deep-nested-inline-size-containers.html": [
 		"Test that all container widths match"
-	],
-	"css/css-conditional/container-queries/display-contents-dynamic-style-queries.html": [
-		"WPT harness completion"
-	],
-	"css/css-conditional/container-queries/display-contents-style-query-descendant-restyle.html": [
-		"WPT harness completion"
-	],
-	"css/css-conditional/container-queries/display-contents.html": [
-		"getComputedStyle when container becomes display:contents",
-		"getComputedStyle when intermediate container becomes display:contents"
 	],
 	"css/css-conditional/container-queries/display-none.html": [
 		"getComputedStyle on ::before when ancestor element is display:none",
 		"getComputedStyle on ::before when container is display:none",
 		"getComputedStyle when ::before is display:none",
-		"getComputedStyle when ancestor becomes display:none",
-		"getComputedStyle when ancestor is display:none",
-		"getComputedStyle when container becomes display:none",
-		"getComputedStyle when element becomes display:none",
-		"getComputedStyle when element in nested container is display:none",
-		"getComputedStyle when element is display:none",
 		"getComputedStyle when in display:none with layout dirty outer element",
-		"getComputedStyle when intermediate container becomes display:none",
-		"getComputedStyle when originating element is display:none",
-		"getComputedStyle when parent becomes display:none",
-		"getComputedStyle when parent is display:none"
-	],
-	"css/css-conditional/container-queries/font-relative-calc-dynamic.html": [
-		"font-relative calc() is responsive to container font-size changes"
+		"getComputedStyle when originating element is display:none"
 	],
 	"css/css-conditional/container-queries/font-relative-units-dynamic.html": [
 		"WPT harness completion"
-	],
-	"css/css-conditional/container-queries/font-relative-units.html": [
-		"cap relative inline-size",
-		"ch relative inline-size",
-		"em relative inline-size",
-		"ex relative inline-size",
-		"ic relative inline-size",
-		"lh relative inline-size",
-		"rcap relative inline-size",
-		"rch relative inline-size",
-		"rem relative inline-size",
-		"rex relative inline-size",
-		"ric relative inline-size",
-		"rlh relative inline-size"
 	],
 	"css/css-conditional/container-queries/fragmented-container-001.html": [
 		"Children of fragmented inline-size container should match inline-size of first fragment"
 	],
 	"css/css-conditional/container-queries/get-animations.html": [
 		"Calling getAnimations updates layout of parent frame if needed"
-	],
-	"css/css-conditional/container-queries/grid-container.html": [
-		"Check that grid items can query grid container"
 	],
 	"css/css-conditional/container-queries/grid-item-container.html": [
 		"Check that children can query grid item containers"
@@ -1815,9 +1487,6 @@
 	"css/css-conditional/container-queries/iframe-invalidation.html": [
 		"@container-dependent elements respond to iframe size changes"
 	],
-	"css/css-conditional/container-queries/ineligible-containment.html": [
-		"Changing containment eligibility invalidates style"
-	],
 	"css/css-conditional/container-queries/inline-size-and-min-width.html": [
 		"min-width of inline-size container affects container size"
 	],
@@ -1830,14 +1499,8 @@
 	"css/css-conditional/container-queries/layout-dependent-focus.html": [
 		"Verify that onblur is called on hidden input"
 	],
-	"css/css-conditional/container-queries/multicol-container-001.html": [
-		"Children of multicol inline-size container should match inline-size of the container"
-	],
-	"css/css-conditional/container-queries/multiple-size-containers-comma-separated-queries.html": [
-		"Should match the named outer container for width > 400px"
-	],
 	"css/css-conditional/container-queries/multiple-style-containers-comma-separated-queries.html": [
-		"WPT harness completion"
+		"Match the #combined container for --foo:qux which is also a size container"
 	],
 	"css/css-conditional/container-queries/nested-query-containers.html": [
 		"test1 - inline - 0b000",
@@ -1872,12 +1535,6 @@
 		"test7 - inline - 0b110",
 		"test8 - inline - 0b111",
 		"test9 - contents - 0b000"
-	],
-	"css/css-conditional/container-queries/nested-size-style-container-invalidation.html": [
-		"WPT harness completion"
-	],
-	"css/css-conditional/container-queries/nested-style-size-container.html": [
-		"Check that nested @container queries match with different candidates in different order"
 	],
 	"css/css-conditional/container-queries/no-layout-containment-scroll.html": [
 		"WPT harness completion"
@@ -1923,7 +1580,9 @@
 		"Initial color for ::marker"
 	],
 	"css/css-conditional/container-queries/pseudo-elements-005.html": [
-		"WPT harness completion"
+		"::before pseudo element matching style() query after class change",
+		"::before pseudo element not matching style()",
+		"::before pseudo element querying style() of originating element"
 	],
 	"css/css-conditional/container-queries/pseudo-elements-006.html": [
 		"Originating element container for ::after",
@@ -1967,191 +1626,27 @@
 		"text-decoration-thickness for highlight pseudo depending on container",
 		"text-decoration-thickness for highlight pseudo depending on container only defined in a query"
 	],
-	"css/css-conditional/container-queries/query-container-name-dynamic.html": [
-		"Initially selects #couter as --foo container, both match",
-		"Make #cinner a --foo container, #inner starts matching"
-	],
 	"css/css-conditional/container-queries/query-container-name.html": [
 		"WPT harness completion"
 	],
-	"css/css-conditional/container-queries/query-content-box.html": [
-		"Size queries with border-box sizing",
-		"Size queries with border-box sizing and overflow:scroll",
-		"Size queries with border-box sizing and scrollbar-gutter:stable",
-		"Size queries with content-box sizing",
-		"Size queries with content-box sizing and overflow:scroll",
-		"Size queries with content-box sizing and scrollbar-gutter:stable"
-	],
 	"css/css-conditional/container-queries/query-evaluation-style.html": [
-		"style((--baz: qux) or (--foo: bar) or (--foo: bar))",
-		"style((--baz: qux) or (not ((--baz: qux) and (--foo: bar))))",
-		"style((--foo: bar) and (--foo: bar) and (--foo: bar))",
-		"style((--foo: bar) and (--foo: bar))",
-		"style((--foo: bar) or (--baz: qux) or (--foo: bar))",
-		"style((--foo: bar) or (--foo: bar) or (--baz: qux))",
-		"style((--foo: bar) or (--foo: bar) or (--foo: bar))",
-		"style((--foo: bar) or (--foo: bar))",
-		"style((--foo: bar))",
-		"style(--angle < 1turn)",
-		"style(--length <= 30px)",
-		"style(--length > 3px)",
-		"style(--number >= 3)",
-		"style(--percentage > 3%)",
-		"style(--time <= 1000ms)",
-		"style(--x < 1turn)",
-		"style(--x <= --x)",
-		"style(--x <= 1000ms)",
-		"style(--x <= 10em)",
-		"style(--x <= var(--x))",
-		"style(--x > 3%)",
-		"style(--x > 3px)",
-		"style(--x >= --y > --z)",
-		"style(--x >= --y)",
-		"style(--x >= 1)",
-		"style(--x >= 3)",
-		"style(--x >= calc(3px + 3px))",
 		"style(0 < 3px)",
 		"style(0 = 0px)",
-		"style(0 >= 0px)",
-		"style(0px <= env(safe-area-inset-top))",
-		"style(10px <= 10px < 11px)",
-		"style(1em > 1px)",
-		"style(1px < attr(plugh type(<length>), 5px) < 10px)",
-		"style(1px < attr(plugh, 5px) < 10px)",
-		"style(1px < attr(xyzzy type(<length>)) < 10px)",
-		"style(1px <= 1em)",
-		"style(3 < --x <= 5)",
-		"style(3 <= --x)",
-		"style(3% >= 3%)",
-		"style(3dppx > --resolution)",
-		"style(3dppx > --x)",
-		"style(3dppx > 96dpi)",
-		"style(3px >= 3px)",
-		"style(3s > 3ms)",
-		"style(3turn > 3deg)",
-		"style(5 >= 3)",
-		"style(5 >= calc(3 + 1))",
-		"style(calc(var(--x) + 1) >= var(--y))",
-		"style(not ((--foo: bar) and (--baz: qux)))",
-		"style(not (--baz: qux))",
-		"style(var(--length, 20px) < 10px)",
-		"style(var(--prop, 5px) > 10px)",
-		"style(var(--unknown-prop, 20px) > 10px)",
-		"style(var(--x) >= --x)"
-	],
-	"css/css-conditional/container-queries/query-evaluation.html": [
-		"((((width))))",
-		"((height) or (not ((height) and (width))))",
-		"((height) or (width) or (width))",
-		"((width) and (width) and (width))",
-		"((width) and (width))",
-		"((width) or (height) or (width))",
-		"((width) or (width) or (height))",
-		"((width) or (width) or (width))",
-		"((width) or (width))",
-		"((width))",
-		"(not ((width) and (height)))",
-		"(not (height))",
-		"(width)"
+		"style(0 >= 0px)"
 	],
 	"css/css-conditional/container-queries/query-style-color-powerless.html": [
-		"WPT harness completion"
+		"hsl() hues are powerless when the saturation is zero",
+		"lch() hues are powerless when the chroma is exactly the epsilon of 0.0015",
+		"lch() hues are powerless when the chroma is within the epsilon of 0.0015",
+		"oklch() hues are powerless when the chroma is exactly the epsilon of 0.000004",
+		"oklch() hues are powerless when the chroma is zero"
 	],
 	"css/css-conditional/container-queries/reattach-container-with-dirty-child.html": [
-		"Container query changed and inner.style applied",
 		"Initially wider than 200px"
 	],
 	"css/css-conditional/container-queries/registered-color-style-queries.html": [
-		"WPT harness completion"
-	],
-	"css/css-conditional/container-queries/scroll-state/at-container-scrollable-parsing.html": [
-		"Query condition should be valid: (scroll-state(scrollable: inline-end))",
-		"Query condition should be valid: scroll-state((scrollable: left) or (scrollable: top))",
-		"Query condition should be valid: scroll-state((scrollable: left))",
-		"Query condition should be valid: scroll-state(not ((scrollable: bottom) and (scrollable: right)))",
-		"Query condition should be valid: scroll-state(scrollable)",
-		"Query condition should be valid: scroll-state(scrollable: block)",
-		"Query condition should be valid: scroll-state(scrollable: block-end)",
-		"Query condition should be valid: scroll-state(scrollable: block-start)",
-		"Query condition should be valid: scroll-state(scrollable: bottom)",
-		"Query condition should be valid: scroll-state(scrollable: inline)",
-		"Query condition should be valid: scroll-state(scrollable: inline-end)",
-		"Query condition should be valid: scroll-state(scrollable: inline-start)",
-		"Query condition should be valid: scroll-state(scrollable: left)",
-		"Query condition should be valid: scroll-state(scrollable: none)",
-		"Query condition should be valid: scroll-state(scrollable: right)",
-		"Query condition should be valid: scroll-state(scrollable: top)",
-		"Query condition should be valid: scroll-state(scrollable: x)",
-		"Query condition should be valid: scroll-state(scrollable: y)"
-	],
-	"css/css-conditional/container-queries/scroll-state/at-container-scrollable-serialization.html": [
-		"Boolean context",
-		"Logical with 'or'",
-		"No value - invalid, serializes as <general-enclosed>"
-	],
-	"css/css-conditional/container-queries/scroll-state/at-container-scrolled-parsing.html": [
-		"Query condition should be valid: (scroll-state(scrolled: inline-end))",
-		"Query condition should be valid: scroll-state((scrolled: left) or (scrolled: top))",
-		"Query condition should be valid: scroll-state((scrolled: left))",
-		"Query condition should be valid: scroll-state(not ((scrolled: bottom) and (scrolled: right)))",
-		"Query condition should be valid: scroll-state(scrolled)",
-		"Query condition should be valid: scroll-state(scrolled: block)",
-		"Query condition should be valid: scroll-state(scrolled: block-end)",
-		"Query condition should be valid: scroll-state(scrolled: block-start)",
-		"Query condition should be valid: scroll-state(scrolled: bottom)",
-		"Query condition should be valid: scroll-state(scrolled: inline)",
-		"Query condition should be valid: scroll-state(scrolled: inline-end)",
-		"Query condition should be valid: scroll-state(scrolled: inline-start)",
-		"Query condition should be valid: scroll-state(scrolled: left)",
-		"Query condition should be valid: scroll-state(scrolled: none)",
-		"Query condition should be valid: scroll-state(scrolled: right)",
-		"Query condition should be valid: scroll-state(scrolled: top)",
-		"Query condition should be valid: scroll-state(scrolled: x)",
-		"Query condition should be valid: scroll-state(scrolled: y)"
-	],
-	"css/css-conditional/container-queries/scroll-state/at-container-scrolled-serialization.html": [
-		"Boolean context",
-		"Logical with 'or'",
-		"No value - invalid, serializes as <general-enclosed>"
-	],
-	"css/css-conditional/container-queries/scroll-state/at-container-snapped-parsing.html": [
-		"Query condition should be valid: (scroll-state(snapped: block))",
-		"Query condition should be valid: scroll-state((snapped: inline))",
-		"Query condition should be valid: scroll-state((snapped: x) or (snapped: y))",
-		"Query condition should be valid: scroll-state(not ((snapped: inline) and (snapped: block)))",
-		"Query condition should be valid: scroll-state(snapped)",
-		"Query condition should be valid: scroll-state(snapped: block)",
-		"Query condition should be valid: scroll-state(snapped: both)",
-		"Query condition should be valid: scroll-state(snapped: inline)",
-		"Query condition should be valid: scroll-state(snapped: none)",
-		"Query condition should be valid: scroll-state(snapped: x)",
-		"Query condition should be valid: scroll-state(snapped: y)"
-	],
-	"css/css-conditional/container-queries/scroll-state/at-container-snapped-serialization.html": [
-		"Boolean context",
-		"Logical with 'or'",
-		"No value - invalid, serializes as <general-enclosed>"
-	],
-	"css/css-conditional/container-queries/scroll-state/at-container-stuck-parsing.html": [
-		"Query condition should be valid: (scroll-state(stuck: top))",
-		"Query condition should be valid: scroll-state((stuck: right) or (stuck: left))",
-		"Query condition should be valid: scroll-state((stuck: top))",
-		"Query condition should be valid: scroll-state(not ((stuck: top) and (stuck: bottom)))",
-		"Query condition should be valid: scroll-state(stuck)",
-		"Query condition should be valid: scroll-state(stuck: block-end)",
-		"Query condition should be valid: scroll-state(stuck: block-start)",
-		"Query condition should be valid: scroll-state(stuck: bottom)",
-		"Query condition should be valid: scroll-state(stuck: inline-end)",
-		"Query condition should be valid: scroll-state(stuck: inline-start)",
-		"Query condition should be valid: scroll-state(stuck: left)",
-		"Query condition should be valid: scroll-state(stuck: none)",
-		"Query condition should be valid: scroll-state(stuck: right)",
-		"Query condition should be valid: scroll-state(stuck: top)"
-	],
-	"css/css-conditional/container-queries/scroll-state/at-container-stuck-serialization.html": [
-		"Boolean context",
-		"Logical with 'or'",
-		"No value - invalid, serializes as <general-enclosed>"
+		"Registered color with dark color-scheme and light-dark()",
+		"Registered color with light color-scheme and light-dark()"
 	],
 	"css/css-conditional/container-queries/scroll-state/container-type-scroll-state-computed.html": [
 		"Property container-type value 'scroll-state size'"
@@ -2168,14 +1663,9 @@
 		"Should match the named outer container for scroll-state(scrollable)"
 	],
 	"css/css-conditional/container-queries/scroll-state/scroll-state-initially-scrollable.html": [
-		"overflow:auto, no scrollable content - no matches",
 		"overflow:auto, scrollable content - matches scrollable:bottom",
-		"overflow:clip, no scrollable content - no matches",
-		"overflow:clip, scrollable content - no matches",
-		"overflow:scroll, no scrollable content - no matches",
 		"overflow:scroll, scrollable content - matches scrollable:bottom",
-		"overflow:visible, no scrollable content - no matches",
-		"overflow:visible, scrollable content - no matches"
+		"overflow:visible, no scrollable content - no matches"
 	],
 	"css/css-conditional/container-queries/scroll-state/scroll-state-initially-snapped.html": [
 		"Check that scroll-state(snapped: block) matches"
@@ -2326,9 +1816,6 @@
 		"Check scroll-state(snapped) initially not matching",
 		"scroll-state(snapped) matching after relative position changed"
 	],
-	"css/css-conditional/container-queries/scroll-state/scroll-state-snapped-none.html": [
-		"Check scroll-state(snapped:none) and scroll-state(snapped) for non-snapping container"
-	],
 	"css/css-conditional/container-queries/scroll-state/scroll-state-snapped-pseudo.html": [
 		"::before/::after depending on snapped query",
 		"Initially, snapped query does not match and ::before/::after do not apply"
@@ -2384,79 +1871,17 @@
 		"(min-width: 0) can match a container with a principal box",
 		"not (max-width: 0) can match a container with a principal box"
 	],
-	"css/css-conditional/container-queries/size-container-writing-mode-change.html": [
-		"Initial horizontal writing-mode",
-		"Vertical writing-mode changes logical query evaluation"
-	],
-	"css/css-conditional/container-queries/size-feature-evaluation.html": [
-		"(aspect-ratio: 1/2) (.horizontal)",
-		"(aspect-ratio: 1/2) (.vertical)",
-		"(block-size >= 100px) (.vertical)",
-		"(block-size >= 200px) (.horizontal)",
-		"(height >= 200px) (.horizontal)",
-		"(height >= 200px) (.vertical)",
-		"(inline-size >= 100px) (.horizontal)",
-		"(inline-size >= 200px) (.vertical)",
-		"(max-block-size: 100px) (.vertical)",
-		"(max-block-size: 200px) (.horizontal)",
-		"(max-height: 200px) (.horizontal)",
-		"(max-height: 200px) (.vertical)",
-		"(max-inline-size: 100px) (.horizontal)",
-		"(max-inline-size: 200px) (.vertical)",
-		"(max-width: 100px) (.horizontal)",
-		"(max-width: 100px) (.vertical)",
-		"(min-block-size: 100px) (.vertical)",
-		"(min-block-size: 200px) (.horizontal)",
-		"(min-height: 200px) (.horizontal)",
-		"(min-height: 200px) (.vertical)",
-		"(min-inline-size: 100px) (.horizontal)",
-		"(min-inline-size: 200px) (.vertical)",
-		"(min-width: 100px) (.horizontal)",
-		"(min-width: 100px) (.vertical)",
-		"(orientation: portrait) (.horizontal)",
-		"(orientation: portrait) (.vertical)",
-		"(width >= 100px) (.horizontal)",
-		"(width >= 100px) (.vertical)"
-	],
-	"css/css-conditional/container-queries/size-feature-fractional.html": [
-		"(block-size = 100.5px) (.vertical)",
-		"(block-size = 50.5px)",
-		"(block-size = 50.5px) (.zoomed)",
-		"(block-size > 100px) (.vertical)",
-		"(block-size > 50px)",
-		"(block-size > 50px) (.zoomed)",
-		"(height = 50.5px)",
-		"(height = 50.5px) (.zoomed)",
-		"(height > 50px)",
-		"(height > 50px) (.zoomed)",
-		"(inline-size = 100.5px)",
-		"(inline-size = 100.5px) (.zoomed)",
-		"(inline-size = 50.5px) (.vertical)",
-		"(inline-size > 100px)",
-		"(inline-size > 100px) (.zoomed)",
-		"(inline-size > 50px) (.vertical)",
-		"(width = 100.5px)",
-		"(width = 100.5px) (.zoomed)",
-		"(width > 100px)",
-		"(width > 100px) (.zoomed)",
-		"(width >= 100.5px)",
-		"(width >= 100.5px) (.zoomed)"
-	],
 	"css/css-conditional/container-queries/size-query-with-var.html": [
 		"Matching --match-registered",
 		"Matching --match-registered-number-zero",
 		"Matching --match-unknown-fallback",
 		"Matching --match-unregistered",
-		"Matching --match-unregistered-number-zero",
-		"Matching --match-zero"
+		"Matching --match-unregistered-number-zero"
 	],
 	"css/css-conditional/container-queries/style-change-in-container.html": [
 		"Basic test for container query evaluation stability"
 	],
 	"css/css-conditional/container-queries/style-container-for-shadow-dom.html": [
-		"WPT harness completion"
-	],
-	"css/css-conditional/container-queries/style-container-invalidation-inheritance.html": [
 		"WPT harness completion"
 	],
 	"css/css-conditional/container-queries/style-not-sharing-float.html": [
@@ -2466,105 +1891,38 @@
 		"Changing viewBox to '10 10 10 10' in container makes target color green",
 		"Changing viewbox to ' ' in container does not affect target"
 	],
-	"css/css-conditional/container-queries/style-query-change-with-ancestor-zoom.html": [
-		"WPT harness completion"
-	],
-	"css/css-conditional/container-queries/style-query-container-name-change.html": [
-		"WPT harness completion"
-	],
 	"css/css-conditional/container-queries/style-query-custom-attr-change-named-container.html": [
 		"Changing myAttribute to 'correct' in named container makes target color green"
 	],
 	"css/css-conditional/container-queries/style-query-custom-attr-change.html": [
 		"Changing myAttribute to 'correct' in container makes target color green"
 	],
-	"css/css-conditional/container-queries/style-query-document-element.html": [
-		"style query should evaluate to true"
-	],
-	"css/css-conditional/container-queries/style-query-guaranteed-invalid.tentative.html": [
-		"WPT harness completion"
-	],
-	"css/css-conditional/container-queries/style-query-no-cycle.html": [
-		"WPT harness completion"
-	],
-	"css/css-conditional/container-queries/style-query-registered-custom-em-change.html": [
-		"Changing the container's font-size to 10px makes 1em (10px) + 10px evaluate to 20px. Target matches."
-	],
-	"css/css-conditional/container-queries/style-query-registered-custom-invalid.tentative.html": [
-		"WPT harness completion"
-	],
-	"css/css-conditional/container-queries/style-query-registered-custom-rem-change.html": [
-		"Changing the :root font-size to 10px makes 1rem * 10 evaluate to 100px"
-	],
-	"css/css-conditional/container-queries/style-query-registered-custom-removed-initial.html": [
-		"WPT harness completion"
-	],
 	"css/css-conditional/container-queries/style-query-registered-custom-root-relative-units-change.html": [
-		"assert_implements_style_container_queries()",
-		"rem in container style queries responds to root font size change",
-		"rlh in container style queries responds to root line height change",
 		"vi, vb in container style queries respond to root writing mode change"
 	],
-	"css/css-conditional/container-queries/style-query-unset-on-root.html": [
-		"WPT harness completion"
-	],
-	"css/css-conditional/container-queries/style-query-with-container-name-custom-change.html": [
-		"Container rule matches and inner changes colour"
-	],
-	"css/css-conditional/container-queries/style-query-with-unknown-width.html": [
-		"WPT harness completion"
-	],
 	"css/css-conditional/container-queries/style-range-dynamic.html": [
-		"After changing container font-family to TallLineHeight",
-		"After increasing container font-size for em",
-		"After increasing container font-size for lh1",
-		"After increasing container line-height",
-		"After increasing root font-size",
-		"After increasing root line-height"
-	],
-	"css/css-conditional/container-queries/style-range-var-in-function-change.html": [
-		"WPT harness completion"
-	],
-	"css/css-conditional/container-queries/svg-foreignobject-child-container.html": [
-		"#inner querying #container inside foreignObject"
-	],
-	"css/css-conditional/container-queries/svg-root-size-container.html": [
-		"SVG text querying SVG root size container",
-		"div in foreignObject querying SVG root size container"
+		"After changing container font-family to TallLineHeight"
 	],
 	"css/css-conditional/container-queries/top-layer-dialog-container.html": [
 		"#dialog sized by viewport"
 	],
 	"css/css-conditional/container-queries/top-layer-dialog.html": [
-		"#container changed to 200px",
-		"Container changes width while dialog is in top layer",
 		"Modal dialog still has parent as query container while in top layer"
 	],
 	"css/css-conditional/container-queries/top-layer-nested-dialog.html": [
-		"@container queries start matching",
 		"Dialogs still not matching after showModal"
 	],
 	"css/css-conditional/container-queries/transition-scrollbars.html": [
 		"Scrollbars do not cause a transition of background-color"
 	],
-	"css/css-conditional/container-queries/transition-style-change-event.html": [
-		"Container Queries - Style Change Event for transitions"
-	],
-	"css/css-conditional/container-queries/unsupported-axis.html": [
-		"(inline-size > 0px)",
-		"(width > 0px)",
-		"not (inline-size < 0px)",
-		"not (width < 0px)"
+	"css/css-conditional/container-queries/transition-style-change-event-002.html": [
+		"#inner color change to red triggers a step transition starting at green"
 	],
 	"css/css-conditional/container-queries/var-evaluation.html": [
 		"inline-size with var-substitution"
 	],
 	"css/css-conditional/container-queries/viewport-units-dynamic.html": [
 		"CSS Container Queries Test: @container-dependent elements respond to viewport unit changes"
-	],
-	"css/css-conditional/container-queries/viewport-units.html": [
-		"Match width with vh",
-		"Match width with vw"
 	],
 	"css/css-conditional/idlharness.html": [
 		"WPT harness completion"
@@ -2608,56 +1966,17 @@
 		"conditionText getter for @supports (color : red) or ( color:blue )"
 	],
 	"css/css-conditional/match-container-change-event.tentative.html": [
-		"Exactly one change event fires per state transition.",
-		"Multiple lists on the same element each receive their own change event.",
-		"No change event fires for the initial evaluation.",
-		"No change event fires when the match state does not change.",
-		"No change event fires when the state reverts within the same rendering opportunity.",
 		"No change event fires while the target is in a document that is not fully active.",
-		"Reading matches before the rendering steps does not suppress the change event.",
 		"WPT harness completion",
 		"change event fires after the target is adopted into another document and changes again there.",
 		"change event fires for a container change made inside a hidden subtree once revealed.",
-		"change event fires when a closer ancestor becomes the query container.",
 		"change event fires when a hidden ancestor container becomes rendered.",
-		"change event fires when a style query result changes.",
 		"change event fires when moveBefore() changes the query container.",
-		"change event fires when slot reassignment changes the flat-tree container.",
-		"change event fires when the container size crosses the query boundary.",
-		"change event fires when the target is removed from and re-inserted into the tree.",
-		"onchange event handler attribute receives change events."
+		"change event fires when slot reassignment changes the flat-tree container."
 	],
 	"css/css-conditional/match-container.tentative.html": [
-		"Element.matchContainer .matches follows a hidden subtree with a forced computed style when it is moved to another container.",
-		"Element.matchContainer .matches reflects container size changes dynamically.",
-		"Element.matchContainer .matches reflects custom property changes on the style container dynamically.",
 		"Element.matchContainer .matches stays correct after the target is adopted into another document and moved again there.",
-		"Element.matchContainer .matches still evaluates when target is display:none.",
 		"Element.matchContainer .matches updates when an ancestor is moved with moveBefore().",
-		"Element.matchContainer .matches updates when the target is removed from and re-inserted into the dom tree.",
-		"Element.matchContainer .query is empty for invalid queries.",
-		"Element.matchContainer .query serializes \"((max-width: 500px) and (max-height: 500px))\"",
-		"Element.matchContainer .query serializes \"((max-width: 500px) or (max-height: 500px))\"",
-		"Element.matchContainer .query serializes \"(MIN-WIDTH: 300px)\"",
-		"Element.matchContainer .query serializes \"(min-width:  300px)\"",
-		"Element.matchContainer .query serializes \"(min-width: 300px)\"",
-		"Element.matchContainer .query serializes \"(min-width:300px)\"",
-		"Element.matchContainer .query serializes \"(not (max-width: 500px))\"",
-		"Element.matchContainer .query serializes \"(width < 300px)\"",
-		"Element.matchContainer .query serializes \"(width < 300px),(min-width: 300px)\"",
-		"Element.matchContainer .query serializes \"(width > 100px)\"",
-		"Element.matchContainer .query serializes \"(width > 100px), (width < 50px)\"",
-		"Element.matchContainer .query serializes \"(width) and (height)\"",
-		"Element.matchContainer .query serializes \"(width) or (height)\"",
-		"Element.matchContainer .query serializes \"(width<300px)\"",
-		"Element.matchContainer .query serializes \"somename not (width)\"",
-		"Element.matchContainer .query serializes \"style(--my-prop: foo)\"",
-		"Element.matchContainer .query serializes \"test_name (width) or (height)\"",
-		"Element.matchContainer correctly matches the size of its container query.",
-		"Element.matchContainer handles an invalid query.",
-		"Element.matchContainer handles syntax errors and empty queries.",
-		"Element.matchContainer matches a comma-separated list if any query matches.",
-		"Element.matchContainer matches style queries on a style container.",
 		"WPT harness completion"
 	],
 	"css/css-contain/parsing/contain-computed.html": [
@@ -9411,14 +8730,6 @@
 		"sibling-index() in @container style() query matching after removal",
 		"sibling-index() in @container width query matching after removal"
 	],
-	"css/css-values/tree-counting/sibling-function-container-query.html": [
-		"sibling-count() in @container style() query",
-		"sibling-count() in @container style() query range",
-		"sibling-count() in @container width query",
-		"sibling-index() in @container style() query",
-		"sibling-index() in @container style() query range",
-		"sibling-index() in @container width query"
-	],
 	"css/css-values/tree-counting/sibling-function-descriptors.tentative.html": [
 		"sibling-count() should not be allowed in @counter-style descriptors",
 		"sibling-count() should not be allowed in @font-face descriptors",
@@ -10864,76 +10175,7 @@
 	"css/mediaqueries/aspect-ratio-serialization.html": [
 		"<ratio> serializes with spaces around the integer."
 	],
-	"css/mediaqueries/at-custom-media-cssom.html": [
-		"CSSCustomMediaRule appendMedium",
-		"CSSCustomMediaRule change mediaText",
-		"CSSCustomMediaRule cycle",
-		"CSSCustomMediaRule deleteMedium",
-		"CSSCustomMediaRule empty",
-		"CSSCustomMediaRule false",
-		"CSSCustomMediaRule item",
-		"CSSCustomMediaRule multiple media queries",
-		"CSSCustomMediaRule simple",
-		"CSSCustomMediaRule true"
-	],
-	"css/mediaqueries/at-custom-media-parsing.html": [
-		"@custom-media -- true is valid",
-		"@custom-media --foo/* */(width > 42px) is valid",
-		"@custom-media --query (color), (hover) is valid",
-		"@custom-media --query (max-width: 30em) is valid",
-		"@custom-media --query false is valid",
-		"@custom-media --query not all and (hover: hover) is valid",
-		"@custom-media --query true is valid"
-	],
-	"css/mediaqueries/display-mode.html": [
-		"Check that display-mode evaluates to true in the boolean context",
-		"Should be known: '(display-mode)'",
-		"Should be known: '(display-mode: browser)'",
-		"Should be known: '(display-mode: fullscreen)'",
-		"Should be known: '(display-mode: minimal-ui)'",
-		"Should be known: '(display-mode: picture-in-picture)'",
-		"Should be known: '(display-mode: standalone)'"
-	],
-	"css/mediaqueries/display-mode.tentative.html": [
-		"Should be known: '(display-mode: unframed)'",
-		"Should be known: '(display-mode: window-controls-overlay)'"
-	],
-	"css/mediaqueries/display-state.tentative.html": [
-		"Check that display-state evaluates to true in the boolean context",
-		"Should be known: '(display-state)'",
-		"Should be known: '(display-state: fullscreen)'",
-		"Should be known: '(display-state: maximized)'",
-		"Should be known: '(display-state: minimized)'",
-		"Should be known: '(display-state: normal)'"
-	],
-	"css/mediaqueries/dynamic-range.html": [
-		"Check that dynamic-range always matches 'standard'",
-		"Check that dynamic-range evaluates to true in the boolean context",
-		"Check that video-dynamic-range always matches 'standard'",
-		"Check that video-dynamic-range evaluates to true in the boolean context",
-		"Should be known: '(dynamic-range)'",
-		"Should be known: '(dynamic-range: high)'",
-		"Should be known: '(dynamic-range: standard)'",
-		"Should be known: '(video-dynamic-range)'",
-		"Should be known: '(video-dynamic-range: high)'",
-		"Should be known: '(video-dynamic-range: standard)'"
-	],
-	"css/mediaqueries/forced-colors.html": [
-		"Check that none evaluates to false in the boolean context",
-		"Should be known: '(forced-colors)'",
-		"Should be known: '(forced-colors: active)'",
-		"Should be known: '(forced-colors: none)'"
-	],
-	"css/mediaqueries/inverted-colors.html": [
-		"Check that none evaluates to false in the boolean context",
-		"Should be known: '(inverted-colors)'",
-		"Should be known: '(inverted-colors: inverted)'",
-		"Should be known: '(inverted-colors: none)'"
-	],
 	"css/mediaqueries/match-media-parsing.html": [
-		"Test parsing '  color ), ( color' with matchMedia",
-		"Test parsing ' ( color   ' with matchMedia",
-		"Test parsing '(color' with matchMedia",
 		"Test parsing '(max-resolution: calc(7x))' with matchMedia",
 		"Test parsing '(min-resolution: calc(1x))' with matchMedia",
 		"Test parsing '(resolution: calc(1x * 3))' with matchMedia",
@@ -10971,148 +10213,10 @@
 		"Dynamic evaluation of media queries works fine in presence of empty media rule",
 		"WPT harness completion"
 	],
-	"css/mediaqueries/mq-escaped-serialization.html": [
-		"Serialization of media query escapes identifiers when necessary"
-	],
-	"css/mediaqueries/mq-unknown-feature-custom-property.html": [
-		"Serialization of <mf-name> : <mf-value> with custom property feature name and ident value"
-	],
-	"css/mediaqueries/navigation-controls.tentative.html": [
-		"Check that none evaluates to false in the boolean context",
-		"Should be known: '(navigation-controls)'",
-		"Should be known: '(navigation-controls: back-button)'",
-		"Should be known: '(navigation-controls: none)'"
-	],
-	"css/mediaqueries/overflow-media-features.html": [
-		"Check that overflow-block: scroll always matches non printing documents",
-		"Check that overflow-inline: scroll always matches non printing documents",
-		"Should be known: '(overflow-block)'",
-		"Should be known: '(overflow-block: none)'",
-		"Should be known: '(overflow-block: paged)'",
-		"Should be known: '(overflow-block: scroll)'",
-		"Should be known: '(overflow-inline)'",
-		"Should be known: '(overflow-inline: none)'",
-		"Should be known: '(overflow-inline: scroll)'"
-	],
-	"css/mediaqueries/preferences-colorScheme.tentative.https.html": [
-		"WPT harness completion",
-		"navigator.preferences.colorScheme fires change event when clearing override",
-		"navigator.preferences.colorScheme fires change event when clearing override (without value change)",
-		"navigator.preferences.colorScheme fires change event when requesting override",
-		"navigator.preferences.colorScheme fires change event when requesting override (without value change)",
-		"navigator.preferences.colorScheme supported",
-		"navigator.preferences.colorScheme.override returns override value",
-		"navigator.preferences.colorScheme.override supported",
-		"navigator.preferences.colorScheme.requestOverride('') works like clearOverride()",
-		"navigator.preferences.colorScheme.requestOverride() updates (prefers-color-scheme)",
-		"navigator.preferences.colorScheme.requestOverride() with invalid value throws",
-		"navigator.preferences.colorScheme.requestOverride(null) works like clearOverride()",
-		"navigator.preferences.colorScheme.validValues supported",
-		"navigator.preferences.colorScheme.value supported"
-	],
-	"css/mediaqueries/preferences-contrast.tentative.https.html": [
-		"WPT harness completion",
-		"navigator.preferences.contrast fires change event when clearing override",
-		"navigator.preferences.contrast fires change event when clearing override (without value change)",
-		"navigator.preferences.contrast fires change event when requesting override",
-		"navigator.preferences.contrast fires change event when requesting override (without value change)",
-		"navigator.preferences.contrast supported",
-		"navigator.preferences.contrast.clearOverride() works",
-		"navigator.preferences.contrast.override supported",
-		"navigator.preferences.contrast.requestOverride('') works like clearOverride()",
-		"navigator.preferences.contrast.requestOverride('custom') throws",
-		"navigator.preferences.contrast.requestOverride() updates (prefers-contrast)",
-		"navigator.preferences.contrast.requestOverride() with invalid value throws",
-		"navigator.preferences.contrast.requestOverride(null) works like clearOverride()",
-		"navigator.preferences.contrast.validValues supported",
-		"navigator.preferences.contrast.value supported"
-	],
-	"css/mediaqueries/preferences-reducedData.tentative.https.html": [
-		"WPT harness completion",
-		"navigator.preferences.reducedData fires change event when clearing override",
-		"navigator.preferences.reducedData fires change event when clearing override (without value change)",
-		"navigator.preferences.reducedData fires change event when requesting override",
-		"navigator.preferences.reducedData fires change event when requesting override (without value change)",
-		"navigator.preferences.reducedData supported",
-		"navigator.preferences.reducedData.clearOverride() supported",
-		"navigator.preferences.reducedData.override supported",
-		"navigator.preferences.reducedData.requestOverride('') works like clearOverride()",
-		"navigator.preferences.reducedData.requestOverride() updates (prefers-reduced-data)",
-		"navigator.preferences.reducedData.requestOverride() with invalid value throws",
-		"navigator.preferences.reducedData.requestOverride(null) works like clearOverride()",
-		"navigator.preferences.reducedData.validValues supported",
-		"navigator.preferences.reducedData.value supported"
-	],
-	"css/mediaqueries/preferences-reducedMotion.tentative.https.html": [
-		"WPT harness completion",
-		"navigator.preferences.reducedMotion fires change event when clearing override",
-		"navigator.preferences.reducedMotion fires change event when clearing override (without value change)",
-		"navigator.preferences.reducedMotion fires change event when requesting override",
-		"navigator.preferences.reducedMotion fires change event when requesting override (without value change)",
-		"navigator.preferences.reducedMotion supported",
-		"navigator.preferences.reducedMotion.clearOverride() supported",
-		"navigator.preferences.reducedMotion.override supported",
-		"navigator.preferences.reducedMotion.requestOverride('') works like clearOverride()",
-		"navigator.preferences.reducedMotion.requestOverride() updates (prefers-reduced-motion)",
-		"navigator.preferences.reducedMotion.requestOverride() with invalid value throws",
-		"navigator.preferences.reducedMotion.requestOverride(null) works like clearOverride()",
-		"navigator.preferences.reducedMotion.validValues supported",
-		"navigator.preferences.reducedMotion.value supported"
-	],
-	"css/mediaqueries/preferences-reducedTransparency.tentative.https.html": [
-		"WPT harness completion",
-		"navigator.preferences.reducedTransparency fires change event when clearing override",
-		"navigator.preferences.reducedTransparency fires change event when clearing override (without value change)",
-		"navigator.preferences.reducedTransparency fires change event when requesting override",
-		"navigator.preferences.reducedTransparency fires change event when requesting override (without value change)",
-		"navigator.preferences.reducedTransparency supported",
-		"navigator.preferences.reducedTransparency.clearOverride() supported",
-		"navigator.preferences.reducedTransparency.override supported",
-		"navigator.preferences.reducedTransparency.requestOverride('') works like clearOverride()",
-		"navigator.preferences.reducedTransparency.requestOverride() updates (prefers-reduced-transparency)",
-		"navigator.preferences.reducedTransparency.requestOverride() with invalid value throws",
-		"navigator.preferences.reducedTransparency.requestOverride(null) works like clearOverride()",
-		"navigator.preferences.reducedTransparency.validValues supported",
-		"navigator.preferences.reducedTransparency.value supported"
-	],
-	"css/mediaqueries/prefers-contrast.html": [
-		"Check boolean context evaluation.",
-		"Should be known: '(prefers-contrast)'",
-		"Should be known: '(prefers-contrast: custom)'",
-		"Should be known: '(prefers-contrast: less)'",
-		"Should be known: '(prefers-contrast: more)'",
-		"Should be known: '(prefers-contrast: no-preference)'"
-	],
-	"css/mediaqueries/prefers-reduced-data.html": [
-		"Check that no-preference evaluates to false in the boolean context",
-		"Should be known: '(prefers-reduced-data)'",
-		"Should be known: '(prefers-reduced-data: no-preference)'",
-		"Should be known: '(prefers-reduced-data: reduce)'"
-	],
-	"css/mediaqueries/prefers-reduced-transparency.html": [
-		"Check that no-preference evaluates to false in the boolean context",
-		"Should be known: '(prefers-reduced-transparency)'",
-		"Should be known: '(prefers-reduced-transparency: no-preference)'",
-		"Should be known: '(prefers-reduced-transparency: reduce)'"
-	],
 	"css/mediaqueries/relative-units-005.html": [
 		"ch unit in media queries should match initial font",
 		"ex unit in media queries should match initial font",
 		"ic unit in media queries should match initial font"
-	],
-	"css/mediaqueries/resizable.tentative.html": [
-		"Check that resizable evaluates in the boolean context",
-		"Should be known: '(resizable)'",
-		"Should be known: '(resizable: false)'",
-		"Should be known: '(resizable: true)'"
-	],
-	"css/mediaqueries/scripting.html": [
-		"Check that scripting currently evaluates to true in the boolean context",
-		"Check that scripting currently matches 'enabled'",
-		"Should be known: '(scripting)'",
-		"Should be known: '(scripting: enabled)'",
-		"Should be known: '(scripting: initial-only)'",
-		"Should be known: '(scripting: none)'"
 	],
 	"css/mediaqueries/style-media-attribute-change-in-iframe.html": [
 		"Changing style media accounts for the new viewport dependency",
@@ -11120,14 +10224,6 @@
 	],
 	"css/mediaqueries/test_media_queries.html": [
 		"WPT harness completion"
-	],
-	"css/mediaqueries/update-media-feature.html": [
-		"Check that update always matches non printing documents",
-		"Check that update: fast always matches fast displays",
-		"Should be known: '(update)'",
-		"Should be known: '(update: fast)'",
-		"Should be known: '(update: none)'",
-		"Should be known: '(update: slow)'"
 	],
 	"css/motion/parsing/offset-parsing-valid.html": [
 		"e.style['offset'] = \"none 30deg reverse\" should set the property value",

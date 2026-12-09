@@ -34,7 +34,10 @@
 // on demand (getComputedStyle): its ancestors first, each only if it needs it.
 import { getI32, setI32, getF64, setF64 } from './mem.zena';
 import { regBase, regLen, regPush, statusOf } from './region.zena';
-import { R_CNODE, R_CREC, R_VAL, ENV, ENV_WIDTH, ENV_HEIGHT } from './layout.zena';
+import {
+  R_CNODE, R_CREC, R_VAL, ENV, ENV_WIDTH, ENV_HEIGHT, CN_SIZE, CN_REC, CN_FLAGS, CN_FS, CN_LHV, CN_RFS, CN_RLH, CN_FW,
+  CN_LHK,
+} from './layout.zena';
 import { getU8 } from './mem.zena';
 import { atomAddr, atomLen } from './atoms.zena';
 import {
@@ -56,7 +59,11 @@ import {
   expandInit, isShorthand, expandPick, cdProp, cdValue, cdSrc, cdCount, cdTruncate, CDV_INITIAL, P_ALL, P_COLOR,
   P_DIRECTION, P_UNICODE_BIDI,
 } from './cascade-expand.zena';
-import { orderBuild, listCount, listEntry, listKey, listOrigin } from './cascade-order.zena';
+import { orderMatch, orderFinish, listCount, listEntry, listKey, listOrigin } from './cascade-order.zena';
+import {
+  containerFilter, containerRead, containerUnitsBegin, containerSetSize, containerSetScroll, containerForget,
+  containerReset,
+} from './cascade-container.zena';
 import {
   customsBegin, customsWalk, customsNext, cAtom, vReg, vOff, vLen, substituteToInput, wideResult, customsGuard,
   customsEnvChanged, revertLayerLow, revertLayerLow2, revertLayerHigh2,
@@ -71,23 +78,14 @@ import {
   lineHeightRecord, fontWeightOf, isWidthProp, styleHidesAt, mediumWidth, lhKind, lhValue, widthPairs, nWidthPairs,
   P_FONT_SIZE, P_LINE_HEIGHT, P_FONT_WEIGHT, defaultInitial,
 } from './cascade-compute.zena';
-import { mkNum, viewportUsed } from './values-math-simplify.zena';
+import { mkNum, viewportUsed, containerUsed } from './values-math-simplify.zena';
 import { setElementContext } from './cascade-compute-calc.zena';
 import { U_NONE, U_PX } from './values-core.zena';
 
-// Per node: its record, flags, and the font metrics its children's values resolve against: computed font size,
-// line-height (kind and value, cascade-compute.zena's lineHeightOf), the root's font size and line height in px, and
-// the computed font weight.
-let CN_SIZE: i32 = 56;
-let CN_REC: i32 = 0;
-let CN_FLAGS: i32 = 4;
-let CN_FS: i32 = 8;
-let CN_LHV: i32 = 16;
-let CN_RFS: i32 = 24;
-let CN_RLH: i32 = 32;
-let CN_FW: i32 = 40;
-let CN_LHK: i32 = 48;
+// Node table flags (layout.zena's CN_*): the element reads a non-inherited property from its parent; it read an
+// ancestor beyond (a container query or container query units).
 let F_READS_PARENT: i32 = 1;
+let F_READS_ANC: i32 = 2;
 
 // Decision states.
 let S_VALUE: i32 = 1;
@@ -241,6 +239,8 @@ var mFw: f64 = 400.0;
 
 // Whether some element's values read the viewport (viewport or container query units), so a resize restyles.
 var vpUsed: boolean = false;
+// Whether some element read an ancestor beyond its parent (F_READS_ANC), so a change reaches below the children.
+var ancUsed: boolean = false;
 var lastW: f64 = 0.0 / 0.0;
 var lastH: f64 = 0.0 / 0.0;
 
@@ -385,7 +385,11 @@ function computeElement(el: i32): i32 {
   setElementContext(el);
   let vmark = valMark();
   let cmark = cdCount();
-  orderBuild(el);
+  orderMatch(el);
+  containerFilter(el);
+  orderFinish(el);
+  let read = containerRead;
+  containerUnitsBegin(el);
   customsBegin(el, curParentRec);
   stamp = stamp + 1;
   nDecided = 0;
@@ -429,6 +433,10 @@ function computeElement(el: i32): i32 {
   let id = intern(buildWrite());
   valReset(vmark);
   cdTruncate(cmark);
+  if (read || containerUsed) {
+    curFlags = curFlags | F_READS_ANC;
+    ancUsed = true;
+  }
   setFlags(el, curFlags);
   storeMetrics(el);
   if (viewportUsed) vpUsed = true;
@@ -705,6 +713,39 @@ function drop(id: i32): void {
   recRelease(recOf(id));
   setRec(id, -1);
   setFlags(id, 0);
+  containerForget(id);
+}
+
+// ---- Query containers ----
+
+// Marks the elements below n that read an ancestor (container queries, container query units) for restyling.
+function markReaders(n: i32): void {
+  if (!ancUsed) return;
+  ensureNodes();
+  var x = firstChild(n);
+  while (x >= 0) {
+    if (kindOf(x) == NK_ELEMENT && (flagsOf(x) & F_READS_ANC) != 0) markDirty(x, D_STYLE);
+    let c = firstChild(x);
+    if (c >= 0) {
+      x = c;
+    } else {
+      // The next node in pre-order within n.
+      while (x >= 0 && x != n && nextSibling(x) < 0) x = parentOf(x);
+      if (x < 0 || x == n) break;
+      x = nextSibling(x);
+    }
+  }
+}
+
+// The host's report of query container n's content box, in CSS px (NaN: unknown). What reads it restyles on the next
+// pass.
+export function cascadeContainerSize(n: i32, w: f64, h: f64): void {
+  if (containerSetSize(n, w, h)) markReaders(n);
+}
+
+// The host's report of scroll container n's scroll state (cascade-container.zena's bits).
+export function cascadeContainerScroll(n: i32, bits: i32): void {
+  if (containerSetScroll(n, bits)) markReaders(n);
 }
 
 // Recomputes el and stores its record. Returns 0 unchanged, 1 changed (inheritable part the same), 2 changed in
@@ -736,6 +777,8 @@ function recompute(el: i32): i32 {
 
 var stSpread: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var stChanged: FixedArray<i32> = new FixedArray<i32>(64, 0);
+// Whether an ancestor (beyond the parent included) changed.
+var stAnc: FixedArray<i32> = new FixedArray<i32>(64, 0);
 
 // Brings every connected element's record up to date. Returns the number of elements recomputed.
 export function cascadeUpdate(): i32 {
@@ -748,23 +791,28 @@ export function cascadeUpdate(): i32 {
   var d = 0;
   stSpread[0] = 0;
   stChanged[0] = 0;
+  stAnc[0] = 0;
   while (n >= 0) {
     let dirty = dirtyOf(n);
     var descend = false;
     var spread = 0;
     var changed = 0;
+    var anc = stAnc[d];
     if (kindOf(n) == NK_ELEMENT) {
+      let flags = flagsOf(n);
       let need = all || (dirty & D_STYLE) != 0 || stSpread[d] != 0 ||
-        (stChanged[d] != 0 && (flagsOf(n) & F_READS_PARENT) != 0) || recOf(n) < 0;
+        (stChanged[d] != 0 && (flags & F_READS_PARENT) != 0) || (anc != 0 && (flags & F_READS_ANC) != 0) ||
+        recOf(n) < 0;
       if (need) {
         computed = computed + 1;
         let r = recompute(n);
         if (r > 0) changed = 1;
         if (r == 2) spread = 1;
       }
-      descend = all || spread != 0 || changed != 0 || (dirty & D_CHILD) != 0;
+      if (changed != 0) anc = 1;
+      descend = all || spread != 0 || changed != 0 || (dirty & D_CHILD) != 0 || (ancUsed && anc != 0);
     } else {
-      descend = (dirty & D_CHILD) != 0 || all;
+      descend = (dirty & D_CHILD) != 0 || all || (ancUsed && anc != 0);
     }
     if ((dirty & (D_STYLE | D_CHILD)) != 0) clearDirty(n, D_STYLE | D_CHILD);
     let c = firstChild(n);
@@ -772,8 +820,10 @@ export function cascadeUpdate(): i32 {
       d = d + 1;
       stSpread = grown(stSpread, d);
       stChanged = grown(stChanged, d);
+      stAnc = grown(stAnc, d);
       stSpread[d] = spread;
       stChanged[d] = changed;
+      stAnc[d] = anc;
       n = c;
     } else {
       // The next node in pre-order, climbing out of finished subtrees.
@@ -828,18 +878,21 @@ export function cascadeCompute(el: i32): i32 {
   }
   var spread = false;
   var changed = false;
+  var anc = false;
   var k = depth - 1;
   while (k >= 0) {
     let n = chain[k];
     let need = allPending || (dirtyOf(n) & D_STYLE) != 0 || spread || recOf(n) < 0 ||
-      (changed && (flagsOf(n) & F_READS_PARENT) != 0);
+      (changed && (flagsOf(n) & F_READS_PARENT) != 0) || (anc && (flagsOf(n) & F_READS_ANC) != 0);
     spread = false;
     changed = false;
     if (need) {
       let r = recompute(n);
       if (r > 0) {
         changed = true;
-        // The next pass must reach this element's other children.
+        anc = true;
+        // The next pass must reach this element's other children, and the descendants reading it as a container.
+        markReaders(n);
         var c = firstChild(n);
         while (c >= 0) {
           if (kindOf(c) == NK_ELEMENT && (r == 2 || (flagsOf(c) & F_READS_PARENT) != 0)) markDirty(c, D_STYLE);
@@ -870,7 +923,9 @@ export function cascadeInitial(p: i32): i32 {
 export function cascadeReset(): void {
   recReset();
   propertiesReset();
+  containerReset();
   vpUsed = false;
+  ancUsed = false;
   var id = 0;
   while (id * CN_SIZE < regLen(R_CNODE)) {
     setRec(id, -1);

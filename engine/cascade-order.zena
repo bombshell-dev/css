@@ -17,11 +17,14 @@ import { fillTokens } from './tokens.zena';
 import { parseDeclarationList } from './parser.zena';
 import { atomTok, atomTokLower } from './atoms.zena';
 import { propertyId, compileValue, P_CUSTOM } from './values.zena';
-import { riMatches, riComplex } from './ruleindex.zena';
+import { riCandidates, riComplex } from './ruleindex.zena';
+import { matchesComplex } from './match.zena';
+import { ruleScope } from './flatten.zena';
+import { scopeBegin, scopeProximity, PROX_NONE } from './cascade-scope.zena';
 import { specificity } from './selectors.zena';
 import { attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen } from './source.zena';
 import {
-  entryRule, ruleOn, ruleOrigin, ruleNormalFirst, ruleNormalCount, ruleImportantFirst, ruleImportantCount,
+  entryRule, ruleFlat, ruleOn, ruleOrigin, ruleNormalFirst, ruleNormalCount, ruleImportantFirst, ruleImportantCount,
   ruleNormalKey, ruleImportantKey, ruleOrder, O_AUTHOR,
 } from './cascade-sheets.zena';
 import { expandDecl, ensureInput, cdCount } from './cascade-expand.zena';
@@ -32,6 +35,7 @@ export let KEY_INLINE: i32 = 1 << 17;
 // Candidates.
 var kHi: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var kSpec: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var kProx: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var kOrder: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var kFirst: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var kCount: FixedArray<i32> = new FixedArray<i32>(64, 0);
@@ -57,16 +61,18 @@ function grown(a: FixedArray<i32>, n: i32): FixedArray<i32> {
   return b;
 }
 
-function candidate(hi: i32, spec: i32, order: i32, first: i32, count: i32, origin: i32): void {
+function candidate(hi: i32, spec: i32, prox: i32, order: i32, first: i32, count: i32, origin: i32): void {
   if (count == 0) return;
   kHi = grown(kHi, nk);
   kSpec = grown(kSpec, nk);
+  kProx = grown(kProx, nk);
   kOrder = grown(kOrder, nk);
   kFirst = grown(kFirst, nk);
   kCount = grown(kCount, nk);
   kOrigin = grown(kOrigin, nk);
   kHi[nk] = hi;
   kSpec[nk] = spec;
+  kProx[nk] = prox;
   kOrder[nk] = order;
   kFirst[nk] = first;
   kCount[nk] = count;
@@ -74,40 +80,104 @@ function candidate(hi: i32, spec: i32, order: i32, first: i32, count: i32, origi
   nk = nk + 1;
 }
 
-function addRule(rule: i32, spec: i32): void {
+function addRule(rule: i32, spec: i32, prox: i32): void {
   let o = ruleOrigin(rule);
-  candidate(ruleNormalKey(rule), spec, ruleOrder(rule), ruleNormalFirst(rule), ruleNormalCount(rule), o);
-  candidate(ruleImportantKey(rule), spec, ruleOrder(rule), ruleImportantFirst(rule), ruleImportantCount(rule), o);
+  let ord = ruleOrder(rule);
+  candidate(ruleNormalKey(rule), spec, prox, ord, ruleNormalFirst(rule), ruleNormalCount(rule), o);
+  candidate(ruleImportantKey(rule), spec, prox, ord, ruleImportantFirst(rule), ruleImportantCount(rule), o);
 }
 
-// Whether candidate a goes before (wins over) candidate b.
+// Whether candidate a goes before (wins over) candidate b. Scope proximity comes after specificity, the nearer root
+// winning (CSS Cascade 6 §6.1).
 function before(a: i32, b: i32): boolean {
   if (kHi[a] != kHi[b]) return kHi[a] > kHi[b];
   if (kSpec[a] != kSpec[b]) return kSpec[a] > kSpec[b];
+  if (kProx[a] != kProx[b]) return kProx[a] < kProx[b];
   return kOrder[a] > kOrder[b];
 }
 
-// Builds element el's list. The style attribute's entries go onto R_CDECL's end.
-export function orderBuild(el: i32): void {
-  nk = 0;
-  let count = riMatches(el, -1);
+// The rules matched by orderMatch, before orderFinish adds them: rule record (-1 once dropped), specificity and
+// scope proximity.
+var pRule: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var pSpec: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var pProx: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var np: i32 = 0;
+
+function pend(rule: i32, spec: i32, prox: i32): void {
+  if (!ruleOn(rule)) return;
+  pRule = grown(pRule, np);
+  pSpec = grown(pSpec, np);
+  pProx = grown(pProx, np);
+  pRule[np] = rule;
+  pSpec[np] = spec;
+  pProx[np] = prox;
+  np = np + 1;
+}
+
+// Builds element el's list in two steps: orderMatch finds the rules whose selectors match and whose @media
+// conditions apply; the caller then drops the ones whose per-element conditions (@container) don't
+// (orderPendingDrop); orderFinish adds the rest and the style attribute, and sorts. The style attribute's entries go
+// onto R_CDECL's end.
+export function orderMatch(el: i32): void {
+  np = 0;
+  scopeBegin();
+  let count = riCandidates(el);
   var lastRule = -1;
   var lastSpec = 0;
+  var lastProx = PROX_NONE;
   var i = 0;
   while (i < count) {
     let e = getI32(regBase(R_MOUT) + i * 4);
     let rule = entryRule(e);
-    let spec = specificity(riComplex(e));
-    if (rule == lastRule) {
-      if (spec > lastSpec) lastSpec = spec;
+    let c = riComplex(e);
+    let scope = ruleScope(ruleFlat(rule));
+    var prox = PROX_NONE;
+    var hit = false;
+    if (scope < 0) {
+      hit = matchesComplex(c, el, -1);
     } else {
-      if (lastRule >= 0 && ruleOn(lastRule)) addRule(lastRule, lastSpec);
-      lastRule = rule;
-      lastSpec = spec;
+      prox = scopeProximity(scope, c, el);
+      hit = prox >= 0;
+    }
+    if (hit) {
+      let spec = specificity(c);
+      if (rule == lastRule) {
+        if (spec > lastSpec || (spec == lastSpec && prox < lastProx)) {
+          lastSpec = spec;
+          lastProx = prox;
+        }
+      } else {
+        if (lastRule >= 0) pend(lastRule, lastSpec, lastProx);
+        lastRule = rule;
+        lastSpec = spec;
+        lastProx = prox;
+      }
     }
     i = i + 1;
   }
-  if (lastRule >= 0 && ruleOn(lastRule)) addRule(lastRule, lastSpec);
+  if (lastRule >= 0) pend(lastRule, lastSpec, lastProx);
+}
+
+export function orderPendingCount(): i32 {
+  return np;
+}
+
+// Pending rule i's rule record, -1 when dropped.
+export function orderPendingRule(i: i32): i32 {
+  return pRule[i];
+}
+
+export function orderPendingDrop(i: i32): void {
+  pRule[i] = -1;
+}
+
+export function orderFinish(el: i32): void {
+  nk = 0;
+  var i = 0;
+  while (i < np) {
+    if (pRule[i] >= 0) addRule(pRule[i], pSpec[i], pProx[i]);
+    i = i + 1;
+  }
   styleDecls(el);
   // Insertion sort: lists are short.
   var perm = new FixedArray<i32>(nk, 0);
@@ -231,7 +301,7 @@ function styleDecls(el: i32): void {
     }
     var hi = (O_AUTHOR << 18) | KEY_INLINE;
     if (pass == 1) hi = ((5 - O_AUTHOR) << 18) | KEY_INLINE;
-    candidate(hi, 0, 0x7fffffff, first, cdCount() - first, O_AUTHOR);
+    candidate(hi, 0, PROX_NONE, 0x7fffffff, first, cdCount() - first, O_AUTHOR);
     pass = pass + 1;
   }
 }

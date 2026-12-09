@@ -7,15 +7,17 @@ import { parseFragment as parseFragmentTree } from '@bomb.sh/html';
 import type { ChildNode as HtmlNode } from '@bomb.sh/html';
 import { computedStyle } from '../../src/cssom/computed.ts';
 import type { ComputeHost } from '../../src/cssom/computed.ts';
-import { serializeMedia } from '../../src/cssom/compile.ts';
+import { compileContainer, serializeMedia } from '../../src/cssom/compile.ts';
+import { conditionsText } from '../../src/cssom/container.ts';
 import { CSS, registerProperty } from '../../src/cssom/css.ts';
 import { CSSStyleDeclaration, loadDecls } from '../../src/cssom/declaration.ts';
-import { Engine, Origin } from '../../src/cssom/engine.ts';
+import { Engine, Origin, R_MOUT } from '../../src/cssom/engine.ts';
 import { indexed } from '../../src/cssom/indexed.ts';
 import { createSheet, setSheetOwner, sheetText } from '../../src/cssom/rules.ts';
 import type { CSSStyleSheet } from '../../src/cssom/rules.ts';
 import { Tree } from '../../src/tree-source.ts';
 import { addListener, dispatch, removeListener } from './events.ts';
+import { PreferenceManager } from './preferences.ts';
 
 export const HTML_NS = 'http://www.w3.org/1999/xhtml';
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -838,6 +840,11 @@ export class Element extends Node {
 	#writingStyle = false;
 	#classList: DOMTokenList | undefined;
 
+	/** Element.matchContainer (tentative, w3c/csswg-drafts#13551): a container query list evaluated for this element. */
+	matchContainer(query: string): ContainerQueryList {
+		return new ContainerQueryList(this, String(query));
+	}
+
 	get localName(): string {
 		return this._doc._tree.source.name(this._id);
 	}
@@ -1463,6 +1470,15 @@ export class Document extends Node {
 	#sheets: CSSStyleSheet[] = [];
 	#adopted: CSSStyleSheet[] = [];
 	#loaded: string[] = [];
+	/** @internal Element.matchContainer's lists, checked for changes when the window updates the rendering. */
+	readonly _containerLists = new Set<ContainerQueryList>();
+	/** Query container sizes last reported to the engine, by node id. */
+	#reported = new Map<number, [number, number]>();
+	#layingOut = false;
+	/** Whether the last layout settled with nothing restyled since. */
+	#settled = false;
+	/** Computed styles read during one layout, by node id. */
+	#boxStyles = new Map<number, CSSStyleDeclaration>();
 
 	constructor(html = true) {
 		super();
@@ -1600,8 +1616,10 @@ export class Document extends Node {
 			!this.#cascadeDirty &&
 			texts.length === this.#loaded.length &&
 			texts.every((t, i) => t === this.#loaded[i])
-		)
+		) {
+			this._layoutContainers();
 			return;
+		}
 		const x = this._x;
 		x.cascadeSheetsClear();
 		this._engine.check(
@@ -1615,6 +1633,111 @@ export class Document extends Node {
 			);
 		this.#loaded = texts;
 		this.#cascadeDirty = false;
+		this._layoutContainers();
+	}
+
+	/**
+	 * @internal Stands in for layout where container queries need it: reports each query container's content box to
+	 * the engine when its styles state the size outright (a px width or height, or a percentage of an ancestor's that
+	 * does), and leaves every other size unknown. Sizes can depend on container queries, so it repeats until they
+	 * settle.
+	 */
+	_layoutContainers(): void {
+		if (this.#layingOut) return;
+		// Containers come from sheets, or from style attributes, which records computed earlier show.
+		const uses =
+			this.#loaded.some((t) => /container/i.test(t)) || this._x.cascadeContainersProbe() > 0;
+		if (!uses) return;
+		this.#layingOut = true;
+		try {
+			const x = this._x;
+			const e = this._engine;
+			for (let round = 0; round < 4; round++) {
+				const restyled = e.check('cascadeUpdate', x.cascadeUpdateProbe());
+				if (round === 0 && restyled === 0 && this.#settled) return;
+				this.#settled = false;
+				this.#boxStyles.clear();
+				const n = e.check('containers', x.cascadeContainersProbe());
+				const ids = Array.from(new Int32Array(x.memory.buffer, x.region(R_MOUT), n));
+				let changed = false;
+				for (const id of ids) {
+					const [w, h] = this._contentBox(id);
+					const last = this.#reported.get(id);
+					if (last && Object.is(last[0], w) && Object.is(last[1], h)) continue;
+					this.#reported.set(id, [w, h]);
+					const v = new DataView(x.memory.buffer, x.inbuf(16), 16);
+					v.setFloat64(0, w, true);
+					v.setFloat64(8, h, true);
+					e.check('containerSize', x.cascadeContainerSizeProbe(id));
+					changed = true;
+				}
+				if (!changed) {
+					this.#settled = true;
+					break;
+				}
+			}
+		} finally {
+			this.#layingOut = false;
+			this.#boxStyles.clear();
+		}
+	}
+
+	/** @internal Element id's content box [width, height] in px as its computed styles state it, NaN where unknown. */
+	_contentBox(id: number): [number, number] {
+		const style = (n: number) => {
+			let cs = this.#boxStyles.get(n);
+			if (!cs) this.#boxStyles.set(n, (cs = this._computedNoFlush(n)));
+			return cs;
+		};
+		for (let n = id; n >= 0; n = this._elementParent(n))
+			if (style(n).getPropertyValue('display') === 'none') return [NaN, NaN];
+		const cs = style(id);
+		// Size containment doesn't apply to inline boxes, tables and their internal boxes, ruby, display: contents or
+		// SVG's insides (CSS Contain 2 §3.1): such a container has no size to query.
+		const display = cs.getPropertyValue('display').trim();
+		if (
+			/^(inline|contents|ruby|ruby-.*)$/.test(display) ||
+			/table/.test(display) ||
+			(this._tree.source.namespace(id) === SVG_NS && this._tree.source.name(id) !== 'svg')
+		)
+			return [NaN, NaN];
+		const px = (v: string) => {
+			const m = /^(-?[\d.]+(?:e[+-]?\d+)?)px$/i.exec(v.trim());
+			return m ? Number(m[1]) : NaN;
+		};
+		const axis = (prop: 'width' | 'height', i: 0 | 1, sides: [string, string]) => {
+			const v = cs.getPropertyValue(prop).trim();
+			let size = px(v);
+			const pct = /^(-?[\d.]+)%$/.exec(v);
+			if (pct) {
+				const parent = this._elementParent(id);
+				size = parent < 0 ? NaN : (this._contentBox(parent)[i] * Number(pct[1])) / 100;
+			}
+			if (Number.isNaN(size)) return NaN;
+			if (cs.getPropertyValue('box-sizing') === 'border-box') {
+				for (const side of sides) {
+					size -= px(cs.getPropertyValue(`padding-${side}`)) || 0;
+					size -= px(cs.getPropertyValue(`border-${side}-width`)) || 0;
+				}
+				size = Math.max(size, 0);
+			}
+			return size;
+		};
+		return [axis('width', 0, ['left', 'right']), axis('height', 1, ['top', 'bottom'])];
+	}
+
+	/** @internal The parent element's id, -1 at the top. */
+	_elementParent(id: number): number {
+		const p = this._x.nodeParent(id);
+		return p >= 0 && this._x.nodeKind(p) === K_ELEMENT ? p : -1;
+	}
+
+	/** @internal Element id's computed style, without flushing sheets or layout (layout reads it). */
+	_computedNoFlush(id: number): CSSStyleDeclaration {
+		return computedStyle(
+			{ engine: this._engine, flush: () => {}, parent: (n) => this._elementParent(n) },
+			id,
+		);
 	}
 
 	/** @internal Whether a media query list matches the viewport. */
@@ -1836,6 +1959,45 @@ export function createHTMLDocument(): Document {
 
 // ---- Window ----
 
+class ContainerQueryList extends EventTargetBase {
+	readonly query: string;
+	readonly #text: string;
+	readonly #element: Element;
+	readonly #valid: boolean;
+	#last: boolean;
+	onchange: ((e: Event) => void) | null = null;
+
+	constructor(element: Element, text: string) {
+		super();
+		this.#element = element;
+		this.#text = text;
+		const conditions = compileContainer(text);
+		this.#valid = conditions !== null;
+		this.query = conditions ? conditionsText(conditions) : '';
+		this.#last = this.matches;
+		element._doc._containerLists.add(this);
+	}
+
+	get matches(): boolean {
+		if (!this.#valid) return false;
+		const doc = this.#element._doc;
+		doc._flush();
+		const e = doc._engine;
+		const r = e.x.cascadeMatchContainerProbe(this.#element._id, e.input(this.#text));
+		return e.check('matchContainer', r) === 1;
+	}
+
+	/** @internal Fires `change` when matches flipped since the last check. */
+	_check(): void {
+		const m = this.matches;
+		if (m === this.#last) return;
+		this.#last = m;
+		const event = new Event('change');
+		dispatch(event, [this]);
+		if (typeof this.onchange === 'function') this.onchange.call(this, event);
+	}
+}
+
 class MediaQueryList extends EventTargetBase {
 	readonly media: string;
 	readonly #doc: Document;
@@ -1859,6 +2021,11 @@ class MediaQueryList extends EventTargetBase {
 	}
 }
 
+// Windows are made by giving a scope Window's prototype (Window.init), so they hold no private fields.
+const navigators = new WeakMap<Window, object>();
+/** Node's navigator, read before any window's scope can shadow it. */
+const hostNavigator = globalThis.navigator as Navigator | undefined;
+
 export class Window extends EventTargetBase {
 	declare readonly document: Document;
 
@@ -1879,6 +2046,26 @@ export class Window extends EventTargetBase {
 
 	get devicePixelRatio(): number {
 		return VIEWPORT.dppx;
+	}
+
+	/** A navigator with navigator.preferences (preferences.ts) over this window's document. */
+	get navigator(): object {
+		const host = hostNavigator;
+		let nav = navigators.get(this);
+		if (nav) return nav;
+		nav = {
+			userAgent: host?.userAgent ?? '',
+			language: host?.language ?? 'en-US',
+			languages: host?.languages ?? ['en-US'],
+			platform: host?.platform ?? '',
+			hardwareConcurrency: host?.hardwareConcurrency ?? 1,
+			preferences: new PreferenceManager((offset, value) => {
+				const x = this.document._x;
+				new DataView(x.memory.buffer, x.env(), 168).setInt32(offset, value, true);
+			}),
+		};
+		navigators.set(this, nav);
+		return nav;
 	}
 
 	get CSS(): typeof CSS & { registerProperty(definition: unknown): void } {
@@ -1909,10 +2096,13 @@ export class Window extends EventTargetBase {
 	}
 
 	requestAnimationFrame(cb: (t: number) => void): number {
-		return (globalThis.setTimeout as (f: () => void, d: number) => number)(
-			() => cb(performance.now()),
-			16,
-		);
+		// Tests call it bare, so `this` may be unset; the latest document is the window's.
+		const doc = (this as Window | undefined)?.document ?? current;
+		return (globalThis.setTimeout as (f: () => void, d: number) => number)(() => {
+			// Updating the rendering evaluates container query lists first.
+			if (doc) for (const list of doc._containerLists) list._check();
+			cb(performance.now());
+		}, 16);
 	}
 
 	cancelAnimationFrame(id: number): void {

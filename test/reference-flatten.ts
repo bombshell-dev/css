@@ -62,6 +62,72 @@ interface Context {
 	layer: Layer | null;
 	/** The nearest ancestor style rule: the specificity of `&`. Null outside any style rule. */
 	amp: number | null;
+	/** The nearest ancestor style rule's selector text, null outside any style rule or directly in @scope. */
+	ampText: string | null;
+	/** Enclosing @scope rules, outermost first, as FlatRule.scope prints each. */
+	scope: string[];
+}
+
+/** The parenthesized block starting at tokens[i] (an open paren): its text and the index after it, or null. */
+function parenBlock(
+	{ tokens, source }: { tokens: Token[]; source: string },
+	i: number,
+): { text: string; next: number } | null {
+	if (tokens[i]?.type !== '(') return null;
+	let depth = 0;
+	for (let j = i; j < tokens.length; j++) {
+		const t = tokens[j]!.type;
+		if (t === '(' || t === 'function' || t === '[' || t === '{') depth++;
+		else if (t === ')' || t === ']' || t === '}') {
+			depth--;
+			if (depth === 0) {
+				const inner = tokens.slice(i + 1, j);
+				if (inner.some((x, k) => x.type === 'colon' && inner[k + 1]?.type === 'colon')) return null;
+				const text =
+					inner.length === 0 ? '' : source.slice(inner[0]!.start, inner[inner.length - 1]!.end);
+				return { text, next: j + 1 };
+			}
+		}
+	}
+	return null;
+}
+
+/**
+ * An @scope prelude (CSS Cascade 6 §2.5) as FlatRule.scope prints it, or null when invalid: <scope-start> a
+ * selector list (`&` the enclosing style rule's), <scope-end> a selector list relative to :scope.
+ */
+function scopePrelude(prelude: string, ampText: string | null): string | null {
+	const tokens = reference(prelude);
+	let i = 0;
+	const skip = () => {
+		while (tokens[i]?.type === 'whitespace') i++;
+	};
+	skip();
+	const parts: string[] = [];
+	if (tokens[i]?.type === '(') {
+		const b = parenBlock({ tokens, source: prelude }, i);
+		const start = b && b.text.trim() !== '' ? refCompile(b.text) : null;
+		if (!b || !start) return null;
+		parts.push(`(${start.text})`);
+		i = b.next;
+		skip();
+	} else if (ampText !== null) {
+		parts.push(`(${ampText})`);
+	}
+	if (i < tokens.length) {
+		const t = tokens[i]!;
+		if (t.type !== 'ident' || t.value.toLowerCase() !== 'to') return null;
+		i++;
+		skip();
+		const b = parenBlock({ tokens, source: prelude }, i);
+		const end = b && b.text.trim() !== '' ? refCompile(b.text, { nested: true }) : null;
+		if (!b || !end) return null;
+		parts.push(`to (${end.text})`);
+		i = b.next;
+		skip();
+		if (i < tokens.length) return null;
+	}
+	return parts.join(' ');
 }
 
 /**
@@ -146,6 +212,7 @@ export function referenceFlatten(source: string): FlatRule[] {
 			conditions: ctx.conditions,
 			layer: ctx.layer?.path ?? null,
 			decls,
+			...scoped(ctx),
 		});
 	}
 
@@ -204,9 +271,15 @@ export function referenceFlatten(source: string): FlatRule[] {
 				return supports(prelude) === true;
 			case 'layer':
 				return layerNames(node.prelude) !== null;
+			case 'scope':
+				return scopePrelude(prelude, ctx.ampText) !== null;
 			default:
 				return false;
 		}
+	}
+
+	function scoped(ctx: Context): { scope?: string } {
+		return ctx.scope.length > 0 ? { scope: ctx.scope.join(' / ') } : {};
 	}
 
 	function join(parent: Layer | null, segment: string): string {
@@ -228,7 +301,11 @@ export function referenceFlatten(source: string): FlatRule[] {
 				? refCompile(text(node.prelude), { nested: true, parentSpecificity: ctx.amp })
 				: refCompile(text(node.prelude));
 		if (!result) return;
-		const inner: Context = { ...ctx, amp: ampersandSpecificity(result.text, result.specificity) };
+		const inner: Context = {
+			...ctx,
+			amp: ampersandSpecificity(result.text, result.specificity),
+			ampText: result.text,
+		};
 		// CSS Syntax's consume a block's contents: every rule, kept or dropped, ends the pending list of declarations; a
 		// list with no valid declaration is never made; and the style rule's declarations are the block's first item when
 		// that item is a list. The parser's nested-decls nodes only mark where a rule ended a list.
@@ -259,6 +336,7 @@ export function referenceFlatten(source: string): FlatRule[] {
 			conditions: ctx.conditions,
 			layer: ctx.layer?.path ?? null,
 			decls: own,
+			...scoped(ctx),
 		});
 		for (const item of items) {
 			if (Array.isArray(item)) emitDecls(item, inner);
@@ -305,11 +383,18 @@ export function referenceFlatten(source: string): FlatRule[] {
 				groupBody(node, { ...ctx, layer });
 				break;
 			}
+			case 'scope': {
+				const scope = scopePrelude(prelude, ctx.ampText);
+				if (scope === null) return;
+				// Its rules are scoped style rules: nested ones whose `&` is :where(:scope), of no specificity.
+				groupBody(node, { ...ctx, amp: 0, ampText: null, scope: [...ctx.scope, scope] });
+				break;
+			}
 			default:
 				break;
 		}
 	}
 
-	walk(sheet.children, { conditions: [], layer: null, amp: null });
+	walk(sheet.children, { conditions: [], layer: null, amp: null, ampText: null, scope: [] });
 	return rules;
 }

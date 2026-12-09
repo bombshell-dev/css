@@ -183,7 +183,9 @@ export function splitCommas(tokens: Token[]): Token[][] {
 			t.kind === K.LBrace
 		)
 			depth++;
-		else if (t.kind === K.RParen || t.kind === K.RBracket || t.kind === K.RBrace) depth--;
+		// A stray closer closes nothing (CSS Syntax §5.4.7).
+		else if ((t.kind === K.RParen || t.kind === K.RBracket || t.kind === K.RBrace) && depth > 0)
+			depth--;
 		if (t.kind === K.Comma && depth === 0) out.push([]);
 		else out[out.length - 1]!.push(t);
 	}
@@ -197,8 +199,18 @@ export function splitCommas(tokens: Token[]): Token[][] {
 export function normalizeTokens(tokens: Token[], lowercase = true): string {
 	let out = '';
 	let space = false;
+	// The closers of the blocks still open, innermost last: the end of input closes them (CSS Syntax §5.4.8).
+	const open: string[] = [];
 	for (const t of tokens) {
 		if (t.kind === K.EOF) break;
+		if (t.kind === K.Function || t.kind === K.LParen) open.push(')');
+		else if (t.kind === K.LBracket) open.push(']');
+		else if (t.kind === K.LBrace) open.push('}');
+		else if (
+			(t.kind === K.RParen || t.kind === K.RBracket || t.kind === K.RBrace) &&
+			open[open.length - 1] === t.raw
+		)
+			open.pop();
 		if (t.kind === K.Whitespace) {
 			space = true;
 			continue;
@@ -217,14 +229,15 @@ export function normalizeTokens(tokens: Token[], lowercase = true): string {
 		space = false;
 		out += tokenText(t, lowercase);
 	}
-	return out;
+	return out + open.reverse().join('');
 }
 
 function tokenText(t: Token, lowercase: boolean): string {
 	const low = (s: string) => (lowercase ? s.toLowerCase() : s);
 	switch (t.kind) {
 		case K.Ident:
-			return low(t.raw);
+			// Custom identifiers (`--foo`) are case-sensitive.
+			return t.raw.startsWith('--') ? t.raw : low(t.raw);
 		case K.Function:
 			return `${low(t.raw.slice(0, -1))}(`;
 		case K.Number:

@@ -104,6 +104,10 @@ compiles its selector and frees it, so queries leave nothing behind in the engin
 | `resolution` | `1` | `resolution`, in dots per CSS px |
 | `colorScheme` | `'light'` | `prefers-color-scheme` |
 | `reducedMotion` | `'no-preference'` | `prefers-reduced-motion` |
+| `contrast` | `'no-preference'` | `prefers-contrast` (`'more'`, `'less'`, `'custom'`) |
+| `reducedTransparency` | `'no-preference'` | `prefers-reduced-transparency` |
+| `reducedData` | `'no-preference'` | `prefers-reduced-data` |
+| `forcedColors` | `'none'` | `forced-colors` (`'active'`) |
 | `media` | `'screen'` | the media type (`'screen'` or `'print'`) |
 | `inherited` | `[]` | inheritance (below) |
 
@@ -115,6 +119,32 @@ skip scheduling a frame on resize.
 value it inherits, and a parent's change restyles its children. Every other inherited property is left out of records
 for the renderer to inherit, because tty resolves inherited `color` itself. This is the RFC's "inheritance spreads
 Style only for properties ui resolves". A name that isn't an inherited property throws `PropertyError`.
+
+The engine's environment record has a field for every other Media Queries 5 feature too (`pointer`, `hover`,
+`color`, `grid`, `update`, `overflow-block`, `display-mode` and the rest; docs/contracts.md lists them). They keep
+browser-like defaults until a host writes them through `env()`.
+
+### Query containers
+
+Container queries need layout, which the engine doesn't do, so the host reports what layout found, the way it
+reports the viewport:
+
+- `doc.containers` lists the elements whose computed `container-type` makes them size or scroll-state query
+  containers, in document order, as of the last `update()`. These are the elements to measure.
+- `doc.setContainerSize(element, { width, height })` reports a container's content box in CSS px.
+- `doc.setContainerScroll(element, state)` reports a scroll container's state for `scroll-state()` queries:
+  `{ stuck, snapped, scrollable, scrolled }`, each a list of physical sides (`'top'`, `'right'`, `'bottom'`,
+  `'left'`) or, for `snapped`, axes (`'x'`, `'y'`).
+
+Size queries and container query units (`cqw`, `cqh`, `cqi`, `cqb`, `cqmin`, `cqmax`) evaluate against the nearest
+eligible container's reported size. Until a container's first report its size is unknown: a size query on it is
+unknown, so the rule doesn't apply, and its units fall back to the small viewport units, as CSS says for an element
+with no eligible container. A report that changes a value restyles, on the next `update()`, the elements that read it.
+An element's own size reported after layout can change which rules apply to its descendants and so their layout. A host
+loops update → layout → report until nothing changes, bounded by a few rounds, as browsers do.
+
+`style()` queries need nothing from the host: they read the container's computed custom properties, and any element
+is a style container.
 
 ### The lifecycle
 
@@ -238,6 +268,8 @@ the style IR is meant to cross into tty's module, and that crossing is the case 
 - selectors: `selectorMatches`, `selectorClosest`, `selectorQuery`, `selectorQueryAll`, `results`
 - sheets: `sheetAdd`, `sheetReplace`, `sheetRemove`
 - environment: `env`, `envSet` (env() variables), `viewportDependent`, `resolveInherited`
+- query containers: `containerSize` (a container's content box: two f64 at `inbuf`), `containerScroll` (its scroll
+  state as bits), `containers` (the elements to measure, to `results()`)
 - registration: `registerProperty` (CSS.registerProperty)
 - lifecycle and records: `update`, `compute`, `recordOf`, `recordAddr`, `recordSize`
 - properties and atoms: `propertyCount`, `propertyName`, `propertyInherited`, `propertyInitial`, `values`,

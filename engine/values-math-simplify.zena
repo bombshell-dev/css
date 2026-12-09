@@ -94,6 +94,25 @@ var cPctBase: f64 = 0.0;
 // Set when a viewport (or container query) unit was resolved since the last clearViewportUse.
 export var viewportUsed: boolean = false;
 
+// The element's query containers for the container query units, in px: the width, height, inline size and block
+// size of the nearest container for each axis (CSS Conditional 5 §container-lengths). NaN when there is none, or its
+// size isn't known: the small viewport unit stands in.
+var cCqw: f64 = 0.0 / 0.0;
+var cCqh: f64 = 0.0 / 0.0;
+var cCqi: f64 = 0.0 / 0.0;
+var cCqb: f64 = 0.0 / 0.0;
+// Set when a container query unit was resolved since the last setContainerUnits.
+export var containerUsed: boolean = false;
+
+export function setContainerUnits(w: f64, h: f64, i: f64, b: f64): void {
+  cCqw = w;
+  cCqh = h;
+  cCqi = i;
+  cCqb = b;
+  containerUsed = false;
+}
+
+
 // The font metrics font-relative units resolve against, in px: font size, root font size, line height, root line
 // height.
 export function setFontContext(fs: f64, rfs: f64, lh: f64, rlh: f64): void {
@@ -136,6 +155,53 @@ export function setTreeContext(node: i32, index: i32, count: i32): void {
 
 export function clearTreeUse(): void {
   treeUsed = false;
+}
+
+// The simplification of the numeric record off in a context of its own: font size, root font size, line height and
+// root line height, the viewport from ENV, and the container query units' sizes; the element's context is left alone.
+// For conditions, which resolve their lengths against the initial font or a query container.
+export function simplifyIn(off: i32, fs: f64, rfs: f64, lh: f64, rlh: f64, cqw: f64, cqh: f64, cqi: f64, cqb: f64): i32 {
+  let sfs = cFs;
+  let srfs = cRfs;
+  let slh = cLh;
+  let srlh = cRlh;
+  let svw = cVw;
+  let svh = cVh;
+  let spct = cPct;
+  let sspec = cSpecified;
+  let sw = cCqw;
+  let sh = cCqh;
+  let si = cCqi;
+  let sb = cCqb;
+  let used = viewportUsed;
+  let cused = containerUsed;
+  cFs = fs;
+  cRfs = rfs;
+  cLh = lh;
+  cRlh = rlh;
+  readViewport();
+  cPct = 0;
+  cSpecified = false;
+  cCqw = cqw;
+  cCqh = cqh;
+  cCqi = cqi;
+  cCqb = cqb;
+  let r = simplify(off);
+  cFs = sfs;
+  cRfs = srfs;
+  cLh = slh;
+  cRlh = srlh;
+  cVw = svw;
+  cVh = svh;
+  cPct = spct;
+  cSpecified = sspec;
+  cCqw = sw;
+  cCqh = sh;
+  cCqi = si;
+  cCqb = sb;
+  viewportUsed = used;
+  containerUsed = cused;
+  return r;
 }
 
 // The specified-value simplification of the numeric record off: absolute units in canonical units, terms of one unit
@@ -204,9 +270,14 @@ function pxPer(u: i32): f64 {
   if (u == U_LH) return cLh;
   if (u == U_RLH) return cRlh;
   if (u >= U_VW && u <= U_CQMAX) {
-    // vw vh vi vb vmin vmax, in six groups: plain, s, l, d, then cq (as s).
+    // vw vh vi vb vmin vmax, in six groups: plain, s, l, d, then cq (as s without a container).
     let d = u - U_VW;
     let axis = d - divU(d, 6) * 6;
+    if (d >= 24) {
+      containerUsed = true;
+      let c = cqPer(axis);
+      if (!isNaN(c)) return c;
+    }
     let w = cVw;
     let h = cVh;
     if (isNaN(w) || isNaN(h)) return 0.0 / 0.0;
@@ -221,6 +292,24 @@ function pxPer(u: i32): f64 {
     return h;
   }
   return 0.0 / 0.0;
+}
+
+// The px per container query unit on axis (cqw, cqh, cqi, cqb, cqmin, cqmax), or NaN when its container's size is
+// unknown (cqmin and cqmax take each axis's fallback separately).
+function cqPer(axis: i32): f64 {
+  if (axis == 0) return cCqw / 100.0;
+  if (axis == 1) return cCqh / 100.0;
+  if (axis == 2) return cCqi / 100.0;
+  if (axis == 3) return cCqb / 100.0;
+  var i = cCqi;
+  var b = cCqb;
+  if (isNaN(i) && isNaN(b)) return 0.0 / 0.0;
+  if (isNaN(i)) i = cVw * 100.0;
+  if (isNaN(b)) b = cVh * 100.0;
+  if (isNaN(i) || isNaN(b)) return 0.0 / 0.0;
+  if (isNaN(cCqi) || isNaN(cCqb)) viewportUsed = true;
+  if ((axis == 4) == (i < b)) return i / 100.0;
+  return b / 100.0;
 }
 
 // v of unit u in its type's canonical unit (sets canonUnit), or NaN with canonUnit -1 when it stays as written.
