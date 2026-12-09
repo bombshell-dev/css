@@ -27,6 +27,7 @@ export interface EngineExports extends StoreExports {
 
 	// A: tokenizes and parses the input as a stylesheet into R_TOK and R_RULE; returns the node count.
 	probeParse(len: number): number;
+	probeParseDecls(len: number): number;
 
 	// B: compiles the input as a top-level selector list, or as a nested rule's prelude; the list's record or -1.
 	probeSelector(len: number): number;

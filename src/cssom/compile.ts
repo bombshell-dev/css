@@ -5,7 +5,7 @@
 import { Engine, R_COND } from './engine.ts';
 import { serializeSelectorList } from './selectors.ts';
 import { serializeIdent } from './serialize.ts';
-import { K, normalizeTokens, parseSheet, splitCommas, tokenize } from './syntax.ts';
+import { K, normalizeTokens, parseDeclList, parseSheet, splitCommas, tokenize } from './syntax.ts';
 import type { RawItem, Token } from './syntax.ts';
 import { decodeValue, serializeValue } from './values.ts';
 
@@ -77,11 +77,10 @@ export function compileDecl(rawName: string, value: string, important: boolean):
  * an earlier one is important and it isn't.
  */
 export function parseDecls(text: string): Decl[] {
-	const items = parseRaw(`x{${text}\n}`);
-	const rule = items[0];
+	const e = parser();
+	e.x.cascadeSheetsClear();
 	const out: Decl[] = [];
-	if (!rule || rule.type === 'decl' || rule.type === 'nested' || !rule.block) return out;
-	const raw = rule.block.flatMap((i) =>
+	const raw = parseDeclList(e, text).flatMap((i) =>
 		i.type === 'decl' ? [i] : i.type === 'nested' ? i.decls : [],
 	);
 	for (const d of raw) {

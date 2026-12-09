@@ -11,7 +11,7 @@ import { loadValueTables } from './values-data.zena';
 import {
   atom as atomImpl, atomLower as atomLowerImpl, atomTokLower, atomAddr as atomAddrImpl, atomLen as atomLenImpl,
 } from './atoms.zena';
-import { parseStylesheet } from './parser.zena';
+import { parseStylesheet, parseDeclarationList } from './parser.zena';
 import {
   compileSelectorList, compileNestedSelectorList, resolveNesting, selFirst, selNext, specificity,
 } from './selectors.zena';
@@ -122,6 +122,17 @@ export function probeParse(len: i32): i32 {
   return try {
     fillTokens(len);
     parseStylesheet()
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// Tokenizes and parses the input as a style attribute's contents. Returns the node count; node 0 holds the declarations.
+export function probeParseDecls(len: i32): i32 {
+  if (!inputFits(len)) return -ST_INPUT;
+  return try {
+    fillTokens(len);
+    parseDeclarationList()
   } catch (e) {
     -statusOf(e)
   };

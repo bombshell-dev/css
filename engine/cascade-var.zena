@@ -903,15 +903,26 @@ function outByte(c: i32): void {
   setU8(p, c);
 }
 
-// Whether bytes a then b could tokenize as one token, so a comment must separate them.
-function needsSep(a: i32, b: i32): boolean {
+// Whether bytes a then b could tokenize as one token, so a comment must separate them. Nothing separates after a
+// closing bracket or a string's closing quote (CSS Syntax 3 §9's table has no row for them). n is the output's length,
+// so a quote can be told from an escaped one ending an ident.
+function needsSep(a: i32, b: i32, n: i32): boolean {
   if (isWS(a) || isWS(b)) return false;
+  if (a == 41 || a == 93 || a == 125) return false;
+  if ((a == 34 || a == 39) && !escapedAt(R_CSCR, n - 1)) return false;
   return a != 40 && a != 44 && b != 41 && b != 44;
+}
+
+// Whether the byte at i of reg is escaped: preceded by an odd run of backslashes.
+function escapedAt(reg: i32, i: i32): boolean {
+  var j = i;
+  while (j > 0 && byte(reg, j - 1) == 92) j = j - 1;
+  return ((i - j) & 1) == 1;
 }
 
 function sepBefore(first: i32): void {
   let n = regLen(R_CSCR);
-  if (n > floor && needsSep(byte(R_CSCR, n - 1), first)) {
+  if (n > floor && needsSep(byte(R_CSCR, n - 1), first, n)) {
     outByte(47);
     outByte(42);
     outByte(42);
@@ -933,8 +944,90 @@ function outRun(reg: i32, from: i32, to: i32): void {
   taintCopy(reg, from, to, R_CSCR, d);
 }
 
+// The end of the last byte of [a, b) of reg that is neither whitespace nor in a comment. Comments, strings, escapes
+// and unquoted url() are skipped whole, as subst does.
+function contentEnd(reg: i32, a: i32, b: i32): i32 {
+  // Text that doesn't end in whitespace or a comment's `/` has nothing to cut. This keeps a long piece from being
+  // scanned: a comment can't end it unterminated, since runs stop at a function and values end at their last token.
+  if (b > a && byte(reg, b - 1) != 47 && !isWS(byte(reg, b - 1))) return b;
+  var i = a;
+  var last = a;
+  while (i < b) {
+    let c = byte(reg, i);
+    if (isWS(c)) {
+      i = i + 1;
+    } else if (isComment(reg, i, b)) {
+      i = skipComment(reg, i, b);
+    } else if (c == 34 || c == 39) {
+      i = skipString(reg, i, b);
+      last = i;
+    } else if (isNameChar(c)) {
+      let j = nameEnd(reg, i, b);
+      var next = j;
+      if (j == i) {
+        next = i + 1;
+      } else if (j < b && byte(reg, j) == 40 && spells(reg, i, j, 'url')) {
+        var k = j + 1;
+        while (k < b && isWS(byte(reg, k))) k = k + 1;
+        if (k < b && byte(reg, k) != 34 && byte(reg, k) != 39) {
+          next = closeOf(reg, k, b) + 1;
+          if (next > b) next = b;
+        }
+      }
+      i = next;
+      last = i;
+    } else {
+      i = i + 1;
+      last = i;
+    }
+  }
+  return last;
+}
+
+// Copies the whitespace in [a, b) of reg, which holds only whitespace and comments.
+function outSpace(reg: i32, a: i32, b: i32): void {
+  var i = a;
+  while (i < b) {
+    if (isWS(byte(reg, i))) {
+      outRun(reg, i, i + 1);
+      i = i + 1;
+    } else if (isComment(reg, i, b)) {
+      i = skipComment(reg, i, b);
+    } else {
+      i = i + 1;
+    }
+  }
+}
+
+// Copies bytes [from, to) of reg, a run of the value's own text, with the comments next to a substitution left out:
+// the leading ones when after, the trailing ones when before. Comments aren't tokens, and a separator goes between
+// the tokens that need one (sepBefore). Whitespace stays.
+function outRunNear(reg: i32, from: i32, to: i32, after: boolean, before: boolean): void {
+  var a = from;
+  if (after) {
+    var i = from;
+    while (i < to && (isWS(byte(reg, i)) || isComment(reg, i, to))) {
+      if (isComment(reg, i, to)) i = skipComment(reg, i, to);
+      else i = i + 1;
+    }
+    outSpace(reg, from, i);
+    a = i;
+  }
+  var b = to;
+  if (before) b = contentEnd(reg, a, to);
+  outRun(reg, a, b);
+  if (before) outSpace(reg, b, to);
+}
+
 // Copies a substituted piece to the output.
-function outPiece(reg: i32, from: i32, to: i32): void {
+function outPiece(reg: i32, f: i32, t: i32): void {
+  // The piece's own leading and trailing comments and whitespace are not part of its tokens.
+  var from = f;
+  while (from < t && (isWS(byte(reg, from)) || isComment(reg, from, t))) {
+    if (isComment(reg, from, t)) from = skipComment(reg, from, t);
+    else from = from + 1;
+  }
+  let to = contentEnd(reg, from, t);
   if (to > from) {
     sepBefore(byte(reg, from));
     let n = to - from;
@@ -997,7 +1090,7 @@ function subst(reg: i32, from: i32, to: i32, ctx: i32): i32 {
       if (j < to && byte(reg, j) == 40) {
         let f = asf(reg, i, j);
         if (f > 0) {
-          outRun(reg, run, i);
+          outRunNear(reg, run, i, pending, true);
           let close = closeOf(reg, j + 1, to);
           if (replace(f, reg, j + 1, close) < 0) {
             invalid = true;
@@ -1025,7 +1118,7 @@ function subst(reg: i32, from: i32, to: i32, ctx: i32): i32 {
       i = i + 1;
     }
   }
-  outRun(reg, run, to);
+  outRunNear(reg, run, to, pending, false);
   dead = savedDead;
   if (ctx != -1) {
     ng = ng - 1;

@@ -121,6 +121,22 @@ export function parseSheet(engine: Engine, text: string): RawItem[] {
 	const len = engine.input(text);
 	const bytes = new Uint8Array(engine.x.memory.buffer, engine.inputAddr(), len).slice();
 	engine.check('probeParse', engine.x.probeParse(len));
+	return readItems(engine, bytes);
+}
+
+/**
+ * Parses text as a declaration list (CSS Syntax 3's "parse a block's contents", as a style attribute is): the items
+ * are the declarations, and nested declarations after a rule.
+ */
+export function parseDeclList(engine: Engine, text: string): RawItem[] {
+	const len = engine.input(text);
+	const bytes = new Uint8Array(engine.x.memory.buffer, engine.inputAddr(), len).slice();
+	engine.check('probeParseDecls', engine.x.probeParseDecls(len));
+	return readItems(engine, bytes);
+}
+
+/** The items of the parse in R_RULE, over the input's bytes. */
+function readItems(engine: Engine, bytes: Uint8Array): RawItem[] {
 	const tokens = readTokens(engine, bytes);
 	const view = new DataView(engine.x.memory.buffer);
 	const base = engine.x.region(R_RULE);
