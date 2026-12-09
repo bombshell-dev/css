@@ -40,9 +40,15 @@ export function compileSelector(text: string, nested: boolean): string | null {
 	return serializeSelectorList(e, list);
 }
 
-/** A property name as declarations keep it: custom properties exactly, the rest ASCII-lowercased. */
+/**
+ * A property name as declarations keep it: custom properties exactly, the rest ASCII-lowercased, and a legacy alias
+ * (`-webkit-transform`) as the property it aliases.
+ */
 export function propertyName(name: string): string {
-	return name.startsWith('--') ? name : name.replace(/[A-Z]/g, (c) => c.toLowerCase());
+	if (name.startsWith('--')) return name;
+	const lower = name.replace(/[A-Z]/g, (c) => c.toLowerCase());
+	const e = parser();
+	return e.aliasNames.includes(lower) ? e.propNames[e.propId(lower)]! : lower;
 }
 
 /** Whether the engine knows the property (custom properties included). */
@@ -50,9 +56,9 @@ export function knownProperty(name: string): boolean {
 	return parser().propId(propertyName(name)) >= 0;
 }
 
-/** Every property the engine knows, except custom properties. */
+/** Every property name the engine knows, legacy aliases included, except custom properties. */
 export function propertyNames(): readonly string[] {
-	return parser().propNames.slice(1);
+	return [...parser().propNames.slice(1), ...parser().aliasNames];
 }
 
 /** The declaration compiled, or null when the property is unknown or the value invalid. */

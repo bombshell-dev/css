@@ -50,6 +50,9 @@ export interface EngineExports extends StoreExports {
 	probePropName(p: number): number;
 	probePropInherited(p: number): number;
 	probeInitial(p: number): number;
+	probeAliasCount(): number;
+	probeAliasName(i: number): number;
+	probeAliasTarget(i: number): number;
 
 	// H: sheets, on-demand compute, and the records it leaves.
 	cascadeSheetAdd(len: number, origin: number): number;
@@ -58,6 +61,7 @@ export interface EngineExports extends StoreExports {
 	cascadeResetProbe(): number;
 	cascadeRecordOf(node: number): number;
 	cascadeRecordBody(rec: number): number;
+	cascadeRecordSize(rec: number): number;
 	cascadeRecordValue(rec: number, prop: number): number;
 	cascadeCustomCount(rec: number): number;
 	cascadeCustomName(rec: number, i: number): number;
@@ -65,7 +69,7 @@ export interface EngineExports extends StoreExports {
 }
 
 // engine/layout.zena's regions and records the CSSOM reads.
-export const IN_BASE = 65536;
+export const IN_BASE = 131072;
 export const R_TOK = 0;
 export const R_RULE = 1;
 export const R_SEL = 5;
@@ -105,6 +109,8 @@ export class Engine {
 	readonly x: EngineExports;
 	/** Property names by id, and ids by name. */
 	readonly propNames: readonly string[];
+	/** Legacy alias names (`-webkit-transform`); each resolves to its target's id. */
+	readonly aliasNames: readonly string[];
 	readonly #propIds = new Map<string, number>();
 
 	constructor(
@@ -116,6 +122,11 @@ export class Engine {
 		const count = x.probePropCount();
 		this.propNames = Array.from({ length: count }, (_, p) => this.atom(x.probePropName(p)));
 		this.propNames.forEach((n, p) => this.#propIds.set(n, p));
+		// Legacy aliases (`-webkit-transform`) name the property they alias.
+		this.aliasNames = Array.from({ length: x.probeAliasCount() }, (_, i) =>
+			this.atom(x.probeAliasName(i)),
+		);
+		this.aliasNames.forEach((n, i) => this.#propIds.set(n, x.probeAliasTarget(i)));
 	}
 
 	/** The property's id, or -1 when the engine doesn't know it. Custom properties are 0. */

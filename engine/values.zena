@@ -19,11 +19,15 @@
 //   V_MATH                 sub: M_* op; flags: the result type (T_*) | rounding strategy << 8; word 1: count; then
 //                          the operands' offsets (-1 for clamp's `none`). values-math.zena documents the tree.
 //   V_DELIM       8 bytes  word 1: the delimiter's byte (`/`, or any delim in an ungrammared value).
+//   V_SLOTS                word 1: count; then (longhand, record) pairs. Written right after a shorthand's value
+//                          (a V_LIST flagged LISTF_SLOTS) that values-grammar.zena captured longhand pieces for.
 //
 // A value is one record: a single component's, or a V_LIST (values-grammar.zena explains the shape).
-import { getU8 } from './mem.zena';
-import { tokKind, tokStart, tokValAddr, tokValLen } from './tokens.zena';
+import { getU8, memMove } from './mem.zena';
+import { tokKind, tokStart, tokValAddr, tokValLen, fillTokens } from './tokens.zena';
 import { IN_BASE } from './layout.zena';
+import { inbuf, inputFits } from './input.zena';
+import { fail, ST_MEMORY } from './region.zena';
 import {
   K_IDENT, K_FUNCTION, K_WHITESPACE, K_COMMA, K_SEMICOLON, K_DELIM, K_BAD_STRING, K_BAD_URL, K_LPAREN, K_LBRACKET, K_LBRACE,
   K_RPAREN, K_RBRACKET, K_RBRACE,
@@ -37,7 +41,8 @@ import {
 } from './values-core.zena';
 import { putColor, CS_SRGB, COLORF_LEGACY, COLORF_NAMED } from './values-color.zena';
 import {
-  matchProperty, propByName, propCount as countImpl, propInherited as inheritedImpl, propAddr, propLen,
+  matchProperty, propByName, propCount as countImpl, propInherited as inheritedImpl, propAddr, propLen, aliasCount
+  as aliasCountImpl, aliasWord, aliasWordLen, PART_NAME, PART_INITIAL,
 } from './values-grammar.zena';
 
 // A custom property (`--*`): any value is valid, and it is case-sensitive.
@@ -53,7 +58,8 @@ export let W_REVERT_LAYER: i32 = 4;
 // Atom id + 1 to property id + 1 (0 not looked up yet, -1 not a property), filled as names are looked up.
 var cache: FixedArray<i32> = new FixedArray<i32>(256, 0);
 
-// The property whose name is atom a (lowercased unless custom), or -1 when the engine doesn't know it.
+// The property whose name is atom a (lowercased unless custom), or -1 when the engine doesn't know it. A legacy alias
+// (`-webkit-transform`) is the property it names, as CSSOM treats it.
 export function propertyId(a: i32): i32 {
   let p = atomAddr(a);
   let n = atomLen(a);
@@ -90,15 +96,49 @@ export function propInherited(prop: i32): boolean {
 
 // The property's name as an atom.
 export function propName(prop: i32): i32 {
-  return atomLower(propAddr(prop, 0), propLen(prop, 0));
+  return atomLower(propAddr(prop, PART_NAME), propLen(prop, PART_NAME));
+}
+
+// The legacy aliases: how many, alias i's name as an atom, and the property it names.
+export function aliasCount(): i32 {
+  return aliasCountImpl();
+}
+
+export function aliasName(i: i32): i32 {
+  return atomLower(aliasWord(i * 2), aliasWordLen(i * 2));
+}
+
+export function aliasTarget(i: i32): i32 {
+  return propByName(aliasWord(i * 2 + 1), aliasWordLen(i * 2 + 1));
+}
+
+// Makes the input buffer hold n bytes. It moves the regions, so callers re-derive addresses after it.
+export function ensureInput(n: i32): void {
+  if (inputFits(n)) return;
+  var cap = 256;
+  while (cap < n) cap = cap * 2;
+  if (inbuf(cap) == 0) fail(ST_MEMORY);
+}
+
+// Compiles the n bytes of text at p (outside the input) as property prop's value. Overwrites the input and the
+// token buffer.
+export function compileText(prop: i32, p: i32, n: i32): i32 {
+  ensureInput(n);
+  memMove(IN_BASE, p, n);
+  let count = fillTokens(n);
+  return compileValue(prop, 0, count - 1);
 }
 
 // The property's initial value as a new record, or -1 for a shorthand (and custom properties, whose initial value
-// is the guaranteed-invalid value).
+// is the guaranteed-invalid value). The table's text is compiled against the property's grammar, so it is the record
+// a declaration of that text gets; when the grammar can't read it (a type the engine lacks), a keyword or a number.
+// Overwrites the input and the token buffer.
 export function initialValue(prop: i32): i32 {
-  let p = propAddr(prop, 3);
-  let n = propLen(prop, 3);
+  let p = propAddr(prop, PART_INITIAL);
+  let n = propLen(prop, PART_INITIAL);
   if (n == 0) return -1;
+  let r = compileText(prop, p, n);
+  if (r >= 0) return r;
   let c = getU8(p);
   if (c >= 48 && c <= 57) {
     var d = 1;

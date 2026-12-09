@@ -28,6 +28,24 @@ interface Props {
 const props = new WeakMap<Engine, Props>();
 
 /**
+ * Each element's last declarations, with the record bytes of it and its ancestors they were read from. Records are
+ * self-contained, so equal bytes mean equal computed values: reading one property after another (a loop over the
+ * style) reuses them instead of decoding every longhand again.
+ */
+const memo = new WeakMap<Engine, Map<number, { key: Uint8Array[]; decls: Decl[] }>>();
+
+function sameBytes(a: Uint8Array[], b: Uint8Array[]): boolean {
+	if (a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i++) {
+		const p = a[i]!;
+		const q = b[i]!;
+		if (p.length !== q.length) return false;
+		for (let j = 0; j < p.length; j++) if (p[j] !== q[j]) return false;
+	}
+	return true;
+}
+
+/**
  * The engine's longhands. Inheritance stays the host's: an inherited property that inherits is absent from a record
  * and takes the parent's computed value, which the cascade's copy of the specified value (`cascadeResolveProp`)
  * would get wrong for em lengths.
@@ -194,10 +212,41 @@ class Computed {
 		return out;
 	}
 
+	/** The record bytes node's computed values come from: its record's, then each ancestor's (views of memory). */
+	#key(node: number): Uint8Array[] {
+		const x = this.#engine.x;
+		const key: Uint8Array[] = [];
+		for (let n = node; n >= 0; n = this.#host.parent(n)) {
+			const rec = x.cascadeRecordOf(n);
+			if (rec < 0) key.push(new Uint8Array(0));
+			else
+				key.push(
+					new Uint8Array(
+						x.memory.buffer,
+						x.region(R_CREC) + x.cascadeRecordBody(rec),
+						x.cascadeRecordSize(rec),
+					),
+				);
+		}
+		return key;
+	}
+
 	decls(node: number): Decl[] {
 		const x = this.#engine.x;
 		this.#host.flush();
 		this.#engine.check('cascadeCompute', x.cascadeComputeProbe(node));
+		let byNode = memo.get(this.#engine);
+		if (!byNode) memo.set(this.#engine, (byNode = new Map()));
+		const key = this.#key(node);
+		const last = byNode.get(node);
+		if (last && sameBytes(last.key, key)) return last.decls;
+		const out = this.#decls(node);
+		byNode.set(node, { key: key.map((k) => k.slice()), decls: out });
+		return out;
+	}
+
+	#decls(node: number): Decl[] {
+		const x = this.#engine.x;
 		const { names } = this.#props;
 		const texts = this.#textsOf(node);
 		const out: Decl[] = [];

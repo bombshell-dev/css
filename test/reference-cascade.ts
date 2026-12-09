@@ -496,7 +496,7 @@ const FONT_LONGHANDS = [
 	'font-style',
 	'font-variant',
 	'font-weight',
-	'font-stretch',
+	'font-width',
 	'font-size',
 	'line-height',
 	'font-family',
@@ -520,7 +520,7 @@ function fontPrefix(c: string[]): Record<string, string> | null {
 			i++;
 		} else if (valid('font-style', part)) out['font-style'] = part;
 		else if (valid('font-weight', part)) out['font-weight'] = part;
-		else if (valid('font-stretch', part)) out['font-stretch'] = part;
+		else if (valid('font-width', part)) out['font-width'] = part;
 		else return null;
 	}
 	return out;

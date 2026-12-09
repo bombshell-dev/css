@@ -168,7 +168,7 @@ describe('reference cascade', () => {
 			margin: 1px 2px 3px; border-radius: 1px 2px / 3px; border: 1px solid red;
 			flex: 2; gap: 4px; font: italic 12px/1.5 serif, monospace;
 			transition: opacity 1s 2s ease-in, color; place-items: first baseline;
-			background: red url(x.png) no-repeat, blue; text-decoration: underline wavy;
+			background: url(x.png) no-repeat, blue; text-decoration: underline wavy;
 		}`;
 		const { p, read } = one([author(css)]);
 		const r = read(p);
