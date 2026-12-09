@@ -1889,6 +1889,11 @@ function styleFeature(reg: i32, a: i32, b: i32): i32 {
     return KF;
   }
   if (tainted(R_CSCR, t, regLen(R_CSCR))) condTaint = true;
+  // random() can't be used in a container query (CSS Values 5 §9.4), written or substituted.
+  if (queryRec >= 0 && (hasRandom(R_CSCR, t, regLen(R_CSCR)) || hasRandom(cReg, cOff, cOff + cLen))) {
+    truncate(t);
+    return KF;
+  }
   if (r >= 0 && !regUniversal(r)) {
     let res = computeRegistered(r, R_CSCR, t, regLen(R_CSCR) - t, t);
     taintTruncate(t);
@@ -1918,6 +1923,16 @@ function importantEnd(reg: i32, a: i32, b: i32): i32 {
   while (x > a && isWS(byte(reg, x - 1))) x = x - 1;
   if (x <= a || byte(reg, x - 1) != 33) return b;
   return x - 1;
+}
+
+// Whether bytes [a, b) of reg hold a random() function, ASCII case-insensitively.
+function hasRandom(reg: i32, a: i32, b: i32): boolean {
+  var i = a;
+  while (i + 7 <= b) {
+    if (byte(reg, i + 6) == 40 && spells(reg, i, i + 6, 'random')) return true;
+    i = i + 1;
+  }
+  return false;
 }
 
 // Whether text [a0, a1) of ra and [b0, b1) of rb are the same bytes, whitespace trimmed at the ends.
@@ -2129,6 +2144,7 @@ function operand(reg: i32, a: i32, b: i32): boolean {
 }
 
 function numeric(reg: i32, off: i32, n: i32): boolean {
+  if (queryRec >= 0 && hasRandom(reg, off, off + n)) return false;
   if (!numericValue(reg, off, n)) return false;
   opType = numType;
   opValue = numValue;

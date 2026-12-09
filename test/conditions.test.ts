@@ -130,6 +130,8 @@ describe('media query compilation', () => {
 		['((width) and (height) or (orientation))'],
 		['unknown(width)'],
 		['([a] {b} (c))'],
+		['(width > random(10px, 30px))'],
+		['(width > calc(random(--foo, 10px, 30px) + 1px))'],
 	])('%j is <general-enclosed> or an unknown feature', (q) => {
 		expect(mediaText(q)).toBe('<unknown>');
 		expect(media(q)).toBe('unknown');

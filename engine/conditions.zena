@@ -727,7 +727,8 @@ function readValue(): boolean {
     vKind = VK_OTHER;
     // inParens checked the block, so the function closes inside it.
     let close = closeOf(pos, lim);
-    if (mathOp(pos) >= 0) {
+    // random() can't be used in a query (CSS Values 5 §9.4): the feature is <general-enclosed>.
+    if (mathOp(pos) >= 0 && !hasRandom(pos, close)) {
       let m = valMark();
       let r = parseMath(pos, close + 1, -2);
       if (r >= 0) {
@@ -895,6 +896,16 @@ function noteNeeds(f: i32): void {
 
 // Parses a <media-feature> / <size-feature> filling [pos, lim). Returns its node, or -1 when it isn't one this engine
 // knows (an unknown name, a value the feature doesn't take, or no feature syntax), which the caller makes unknown.
+// Whether tokens [a, b] hold a random() function.
+function hasRandom(a: i32, b: i32): boolean {
+  var i = a;
+  while (i <= b) {
+    if (tokKind(i) == K_FUNCTION && unitIs(tokValAddr(i), tokValLen(i), 'random')) return true;
+    i = i + 1;
+  }
+  return false;
+}
+
 function feature(): i32 {
   let t0 = pos;
   if (tokKind(pos) == K_IDENT) {

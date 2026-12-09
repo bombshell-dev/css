@@ -405,9 +405,10 @@ function conditionResult(el: i32, c: i32): i32 {
   let lh = lineHeightPx(lk, nodeF(q, CN_LHV), fs);
   let rfs = nodeF(q, CN_RFS);
   let rlh = nodeF(q, CN_RLH);
+  // Tree-counting functions in the condition count the container's siblings (CSS Values 5 §10).
+  setElementContext(q);
   var s = containerStyleFirst(c);
   if (s >= 0) {
-    setElementContext(q);
     computeBegin(fs, rfs, lh, rlh);
     unitSizes(q);
     setContainerUnits(uW, uH, uI, uB);

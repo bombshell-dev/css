@@ -344,6 +344,18 @@ describe('container queries', () => {
 		expect(text(p, 'height')).toBe('1px');
 	});
 
+	it('treats random() in a style() query as false, written or substituted', () => {
+		const { p, text } = setup(`
+			#d { --a: 30px; --r: random(--foo, 30px, 10px) }
+			@container style(--a: random(--foo, 30px, 10px)) { p { color: red } }
+			@container style(--a: var(--r)) { p { width: 1px } }
+			@container style(--a: 30px) { p { height: 1px } }
+		`);
+		expect(text(p, 'color')).toBe(null);
+		expect(text(p, 'width')).toBe(null);
+		expect(text(p, 'height')).toBe('1px');
+	});
+
 	it('selects named containers', () => {
 		const { e, p, d, body, id, text } = setup(`
 			body { container: outer / size }
