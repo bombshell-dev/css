@@ -120,10 +120,11 @@ export let ENV_ANY_POINTER: i32 = 100; // i32, the pointers present: bit 0 fine,
 export let ENV_HOVER: i32 = 104; // i32, the primary pointer: 0 hover, 1 none
 export let ENV_ANY_HOVER: i32 = 108; // i32, bit 0 when some pointer hovers
 export let ENV_SCRIPTING: i32 = 112; // i32, 0 enabled, 1 initial-only, 2 none
-export let ENV_DISPLAY_MODE: i32 = 116; // i32, 0 browser, 1 minimal-ui, 2 standalone, 3 fullscreen, 4 picture-in-picture
+export let ENV_DISPLAY_MODE: i32 = 116; // i32, 0 browser, 1 minimal-ui, 2 standalone, 3 fullscreen, 4 picture-in-picture,
+// 5 unframed, 6 window-controls-overlay
 export let ENV_SCAN: i32 = 120; // i32, 0 progressive, 1 interlace
 export let ENV_BLENDING: i32 = 124; // i32, environment-blending: 0 opaque, 1 additive, 2 subtractive
-export let ENV_NAV_CONTROLS: i32 = 128; // i32, nav-controls: 0 none, 1 back
+export let ENV_NAV_CONTROLS: i32 = 128; // i32, navigation-controls: 0 none, 1 back-button
 export let ENV_POSTURE: i32 = 132; // i32, device-posture: 0 continuous, 1 folded
 export let ENV_H_SEGMENTS: i32 = 136; // i32, horizontal-viewport-segments (default 1)
 export let ENV_V_SEGMENTS: i32 = 140; // i32, vertical-viewport-segments (default 1)

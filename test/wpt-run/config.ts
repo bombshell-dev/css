@@ -71,6 +71,9 @@ function path(target: object): object[] {
 const config: Config = {
 	createWindow(scope) {
 		const win = Object.setPrototypeOf(scope, Window.prototype) as Window;
+		// Node's own navigator global would shadow the window's.
+		const nav = Object.getOwnPropertyDescriptor(Window.prototype, 'navigator')!;
+		Object.defineProperty(win, 'navigator', { ...nav, configurable: true });
 		return Window.init(win, createHTMLDocument());
 	},
 	dispatchEvent(target, { event, isTrusted, target: legacy }) {

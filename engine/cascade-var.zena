@@ -1812,12 +1812,16 @@ function styleFeature(reg: i32, a: i32, b: i32): i32 {
   let y = tB;
   if (x >= y) return K_FAIL;
   if (rangeOp(reg, x, y) >= 0) return styleRange(reg, x, y);
+  // Only custom properties are queried. In a container query anything else makes the query <general-enclosed>, as
+  // browsers have it (WPT's query-evaluation-style).
+  var bad = KU;
+  if (queryRec >= 0) bad = K_FAIL;
   let ne = nameEnd(reg, x, y);
-  if (ne - x < 3 || byte(reg, x) != 45 || byte(reg, x + 1) != 45) return KU;
+  if (ne - x < 3 || byte(reg, x) != 45 || byte(reg, x + 1) != 45) return bad;
   let after = skipSpace(reg, ne, y);
   var hasValue = false;
   if (after < y) {
-    if (byte(reg, after) != 58) return KU;
+    if (byte(reg, after) != 58) return bad;
     hasValue = true;
   }
   // The property's computed value.
@@ -1846,6 +1850,9 @@ function styleFeature(reg: i32, a: i32, b: i32): i32 {
     return K3_TRUE;
   }
   let va = skipSpace(reg, after + 1, y);
+  // A container query ignores a trailing !important on the value, as a declaration would.
+  var ve = y;
+  if (queryRec >= 0) ve = importantEnd(reg, va, y);
   let w = wordAt(reg, va, y);
   if (w > va && skipSpace(reg, w, y) == y) {
     if (spells(reg, va, w, 'revert') || spells(reg, va, w, 'revert-layer')) return KF;
@@ -1873,9 +1880,14 @@ function styleFeature(reg: i32, a: i32, b: i32): i32 {
       return boolK(sameText(cReg, cOff, cOff + cLen, vReg, vOff, vOff + vLen));
     }
   }
-  if (cLen < 0) return KF;
-  let t = substAside(reg, va, y, -1);
-  if (t < 0) return KF;
+  if (cLen < 0 && queryRec < 0) return KF;
+  let t = substAside(reg, va, ve, -1);
+  // In a container query the guaranteed-invalid value matches itself (CSS Conditional 5 §style-container).
+  if (t < 0) return boolK(queryRec >= 0 && cLen < 0);
+  if (cLen < 0) {
+    truncate(t);
+    return KF;
+  }
   if (tainted(R_CSCR, t, regLen(R_CSCR))) condTaint = true;
   if (r >= 0 && !regUniversal(r)) {
     let res = computeRegistered(r, R_CSCR, t, regLen(R_CSCR) - t, t);
@@ -1885,9 +1897,44 @@ function styleFeature(reg: i32, a: i32, b: i32): i32 {
       return KF;
     }
   }
-  let same = sameText(cReg, cOff, cOff + cLen, R_CSCR, t, regLen(R_CSCR));
+  // A container query compares an unregistered value's text as written, whitespace included.
+  var same = false;
+  if (queryRec >= 0) {
+    same = exactText(cReg, cOff, cOff + cLen, R_CSCR, t, regLen(R_CSCR));
+  } else {
+    same = sameText(cReg, cOff, cOff + cLen, R_CSCR, t, regLen(R_CSCR));
+  }
   truncate(t);
   return boolK(same);
+}
+
+// The end of value [a, b) of reg without a trailing `!important` (ASCII case-insensitive) and the whitespace before
+// it; b when it has none.
+function importantEnd(reg: i32, a: i32, b: i32): i32 {
+  var y = b;
+  while (y > a && isWS(byte(reg, y - 1))) y = y - 1;
+  if (y - a < 10 || !spells(reg, y - 9, y, 'important')) return b;
+  var x = y - 9;
+  while (x > a && isWS(byte(reg, x - 1))) x = x - 1;
+  if (x <= a || byte(reg, x - 1) != 33) return b;
+  return x - 1;
+}
+
+// Whether text [a0, a1) of ra and [b0, b1) of rb are the same bytes, whitespace trimmed at the ends.
+function exactText(ra: i32, a0: i32, a1: i32, rb: i32, b0: i32, b1: i32): boolean {
+  trim(ra, a0, a1);
+  let i = tA;
+  let ie = tB;
+  trim(rb, b0, b1);
+  let j = tA;
+  let je = tB;
+  if (ie - i != je - j) return false;
+  var k = 0;
+  while (k < ie - i) {
+    if (byte(ra, i + k) != byte(rb, j + k)) return false;
+    k = k + 1;
+  }
+  return true;
 }
 
 function boolK(b: boolean): i32 {
@@ -1980,6 +2027,7 @@ function rangeOp(reg: i32, a: i32, b: i32): i32 {
 
 // `a op b` or `a op b op c`.
 function styleRange(reg: i32, a: i32, b: i32): i32 {
+  if (queryRec >= 0 && !rangeSyntax(reg, a, b)) return K_FAIL;
   conditionBegin();
   let o1 = rangeOp(reg, a, b);
   let k1 = rangeKind;
@@ -2000,6 +2048,49 @@ function styleRange(reg: i32, a: i32, b: i32): i32 {
   if (o2 < 0) return K3_TRUE;
   if (!operand(reg, o2 + l2, b) || opType != t2 || !compare(v2, k2, opValue)) return KF;
   return K3_TRUE;
+}
+
+// Whether [a, b) of reg is a <style-range>: two or three operands, each one component value, and two comparisons
+// pointing the same way, neither `=`.
+function rangeSyntax(reg: i32, a: i32, b: i32): boolean {
+  let o1 = rangeOp(reg, a, b);
+  let k1 = rangeKind;
+  let l1 = rangeLen;
+  if (!oneComponent(reg, a, o1)) return false;
+  let rest = o1 + l1;
+  let o2 = rangeOp(reg, rest, b);
+  if (o2 < 0) return oneComponent(reg, rest, b);
+  let k2 = rangeKind;
+  if (!oneComponent(reg, rest, o2) || !oneComponent(reg, o2 + rangeLen, b)) return false;
+  if (rangeOp(reg, o2 + rangeLen, b) >= 0) return false;
+  if (k1 == 5 || k2 == 5) return false;
+  return (k1 <= 2) == (k2 <= 2);
+}
+
+// Whether [a, b) of reg, trimmed, is one component value: no whitespace or `!` outside blocks and strings.
+function oneComponent(reg: i32, a: i32, b: i32): boolean {
+  trim(reg, a, b);
+  let x = tA;
+  let y = tB;
+  if (x >= y) return false;
+  var depth = 0;
+  var i = x;
+  while (i < y) {
+    let c = byte(reg, i);
+    if (isComment(reg, i, y)) {
+      i = skipComment(reg, i, y);
+    } else if (c == 34 || c == 39) {
+      i = skipString(reg, i, y);
+    } else if (c == 92) {
+      i = i + 2;
+    } else {
+      if (c == 40 || c == 91 || c == 123) depth = depth + 1;
+      if (c == 41 || c == 93 || c == 125) depth = depth - 1;
+      if (depth == 0 && (isWS(c) || c == 33)) return false;
+      i = i + 1;
+    }
+  }
+  return true;
 }
 
 function compare(x: f64, kind: i32, y: f64): boolean {

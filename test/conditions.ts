@@ -180,7 +180,7 @@ export function supports(cond: string): boolean | 'invalid' {
 
 const FEATURES = [
 	'',
-	...'width height aspect-ratio orientation resolution prefers-color-scheme prefers-reduced-motion inline-size block-size device-width device-height device-aspect-ratio color color-index monochrome grid scan update overflow-block overflow-inline color-gamut dynamic-range video-dynamic-range inverted-colors pointer any-pointer hover any-hover prefers-reduced-transparency prefers-contrast prefers-reduced-data forced-colors scripting display-mode environment-blending nav-controls device-posture horizontal-viewport-segments vertical-viewport-segments display-state resizable'.split(
+	...'width height aspect-ratio orientation resolution prefers-color-scheme prefers-reduced-motion inline-size block-size device-width device-height device-aspect-ratio color color-index monochrome grid scan update overflow-block overflow-inline color-gamut dynamic-range video-dynamic-range inverted-colors pointer any-pointer hover any-hover prefers-reduced-transparency prefers-contrast prefers-reduced-data forced-colors scripting display-mode environment-blending navigation-controls device-posture horizontal-viewport-segments vertical-viewport-segments display-state resizable'.split(
 		' ',
 	),
 ];
@@ -206,9 +206,10 @@ const VALUES: Record<string, string> = {
 	'prefers-contrast': 'no-preference more less custom',
 	'forced-colors': 'none active',
 	scripting: 'enabled initial-only none',
-	'display-mode': 'browser minimal-ui standalone fullscreen picture-in-picture',
+	'display-mode':
+		'browser minimal-ui standalone fullscreen picture-in-picture unframed window-controls-overlay',
 	'environment-blending': 'opaque additive subtractive',
-	'nav-controls': 'none back',
+	'navigation-controls': 'none back-button',
 	'device-posture': 'continuous folded',
 	'display-state': 'normal fullscreen minimized maximized',
 	resizable: 'false true',

@@ -4,6 +4,8 @@
 // the tree, so the CSSOM keeps its own beside it: built from slice A's parse, every piece validated and serialized by
 // the engine (compile.ts). A sheet's cascade input is its source text until a script changes it, then the
 // serialization of its rules.
+import { conditionsText } from './container.ts';
+import type { ContainerCondition } from './container.ts';
 import {
 	compileContainer,
 	compileDecl,
@@ -337,30 +339,34 @@ export class CSSSupportsRule extends CSSConditionRule {
 }
 
 export class CSSContainerRule extends CSSConditionRule {
-	readonly #name: string;
-	readonly #query: string;
+	readonly #conditions: ContainerCondition[];
 
 	/** @internal */
-	constructor(name: string, query: string) {
+	constructor(conditions: ContainerCondition[]) {
 		super();
-		this.#name = name;
-		this.#query = query;
+		this.#conditions = conditions;
 	}
 
 	get type(): number {
 		return 0;
 	}
 
+	/** The name of the only condition, '' with several. */
 	get containerName(): string {
-		return this.#name;
+		return this.#conditions.length === 1 ? this.#conditions[0]!.name : '';
 	}
 
+	/** The query of the only condition, '' with several. */
 	get containerQuery(): string {
-		return this.#query;
+		return this.#conditions.length === 1 ? this.#conditions[0]!.query : '';
+	}
+
+	get conditions(): readonly ContainerCondition[] {
+		return this.#conditions.map((c) => ({ ...c }));
 	}
 
 	get conditionText(): string {
-		return this.#name === '' ? this.#query : `${this.#name} ${this.#query}`.trim();
+		return conditionsText(this.#conditions);
 	}
 
 	_cssText(): string {
@@ -584,7 +590,7 @@ function buildRule(raw: RawRule, nested: boolean): CSSRule | null {
 			if (!raw.block) return null;
 			const c = compileContainer(raw.preludeText);
 			if (!c) return null;
-			return withChildren(new CSSContainerRule(c.name, c.query), raw, nested);
+			return withChildren(new CSSContainerRule(c), raw, nested);
 		}
 		case 'layer': {
 			if (raw.block) {

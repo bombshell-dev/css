@@ -2,6 +2,8 @@
 // The CSSOM's parsing: every piece of a stylesheet (selectors, declarations, conditions) compiled by the engine and
 // read back as CSSOM's serialization at once. One engine instance does the parsing for every sheet; it holds no
 // sheets of its own, so clearing its compiled regions before each parse loses nothing.
+import { containerConditions } from './container.ts';
+import type { ContainerCondition } from './container.ts';
 import { Engine, R_COND } from './engine.ts';
 import { serializeSelectorList } from './selectors.ts';
 import { serializeIdent } from './serialize.ts';
@@ -154,23 +156,9 @@ export function declSupported(property: string, value: string): boolean {
 	return e.check('declSupported', e.x.probeDeclSupported(e.input(`${name}:${value}`))) === 1;
 }
 
-/** An @container prelude: null when invalid, else its name and query, serialized. */
-export function compileContainer(text: string): { name: string; query: string } | null {
-	const e = parser();
-	if (e.check('compileContainer', e.x.probeContainer(e.input(text))) < 0) return null;
-	const tokens = tokenize(e, text).filter((t) => t.kind !== K.EOF);
-	let i = 0;
-	while (tokens[i]?.kind === K.Whitespace) i++;
-	const first = tokens[i];
-	let name = '';
-	if (
-		first?.kind === K.Ident &&
-		!['not', 'and', 'or', 'none'].includes(first.value.toLowerCase())
-	) {
-		name = first.value;
-		i++;
-	}
-	return { name, query: normalizeTokens(tokens.slice(i), false) };
+/** An @container prelude: null when invalid, else its conditions, serialized (src/cssom/container.ts). */
+export function compileContainer(text: string): ContainerCondition[] | null {
+	return containerConditions(parser(), text);
 }
 
 /** A layer name (`a.b`) in tokens, or null when they aren't one. */

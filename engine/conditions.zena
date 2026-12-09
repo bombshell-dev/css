@@ -71,7 +71,7 @@ import { atom, atomTok, atomTokLower } from './atoms.zena';
 import { declSupported, parseNumber } from './values.zena';
 import { compileSupportsSelector, selFirst, selNext } from './selectors.zena';
 import {
-  V_NUM, U_PX, U_NONE, T_LENGTH, T_NUMBER, putNum, valKind, valSub, valF64, valMark, valReset, unitAt, unitType,
+  V_NUM, U_PX, U_NONE, T_LENGTH, T_NUMBER, T_RES, putNum, valKind, valSub, valF64, valMark, valReset, unitAt, unitType,
   srcAddr, srcLen,
 } from './values-core.zena';
 import { parseMath, mathOp, typeOf } from './values-math.zena';
@@ -117,7 +117,7 @@ let OP_GE: i32 = 4;
 
 // Features, numbered from 1 in FEAT's order.
 let FEAT =
-  'width height aspect-ratio orientation resolution prefers-color-scheme prefers-reduced-motion inline-size block-size device-width device-height device-aspect-ratio color color-index monochrome grid scan update overflow-block overflow-inline color-gamut dynamic-range video-dynamic-range inverted-colors pointer any-pointer hover any-hover prefers-reduced-transparency prefers-contrast prefers-reduced-data forced-colors scripting display-mode environment-blending nav-controls device-posture horizontal-viewport-segments vertical-viewport-segments display-state resizable';
+  'width height aspect-ratio orientation resolution prefers-color-scheme prefers-reduced-motion inline-size block-size device-width device-height device-aspect-ratio color color-index monochrome grid scan update overflow-block overflow-inline color-gamut dynamic-range video-dynamic-range inverted-colors pointer any-pointer hover any-hover prefers-reduced-transparency prefers-contrast prefers-reduced-data forced-colors scripting display-mode environment-blending navigation-controls device-posture horizontal-viewport-segments vertical-viewport-segments display-state resizable';
 // One letter per feature: L a length, R a ratio, S a resolution, I an integer (all range features), B an
 // <mq-boolean> (0 or 1), D a discrete keyword.
 let FTYPE = 'LLRDSDDLLLLRIIIBDDDDDDDDDDDDDDDDDDDDDIIDD';
@@ -130,6 +130,7 @@ let F_SCHEME: i32 = 6;
 let F_MOTION: i32 = 7;
 let F_INLINE: i32 = 8;
 let F_BLOCK: i32 = 9;
+let U_DPPX: i32 = 61;
 let F_DEVICE_WIDTH: i32 = 10;
 let F_DEVICE_HEIGHT: i32 = 11;
 let F_DEVICE_ASPECT: i32 = 12;
@@ -180,9 +181,11 @@ function valuesOf(f: i32): String {
   if (f == F_CONTRAST) return 'no-preference more less custom';
   if (f == F_FORCED) return 'none active';
   if (f == F_SCRIPTING) return 'enabled initial-only none';
-  if (f == F_DISPLAY_MODE) return 'browser minimal-ui standalone fullscreen picture-in-picture';
+  if (f == F_DISPLAY_MODE) {
+    return 'browser minimal-ui standalone fullscreen picture-in-picture unframed window-controls-overlay';
+  }
   if (f == F_BLENDING) return 'opaque additive subtractive';
-  if (f == F_NAV) return 'none back';
+  if (f == F_NAV) return 'none back-button';
   if (f == F_POSTURE) return 'continuous folded';
   if (f == F_DISPLAY_STATE) return 'normal fullscreen minimized maximized';
   if (f == F_RESIZABLE) return 'false true';
@@ -554,7 +557,8 @@ function parenContents(): i32 {
   trim();
   if (pos >= lim) return -1;
   let k = tokKind(pos);
-  if (k == K_LPAREN || k == K_FUNCTION || (k == K_IDENT && kwTok(pos) == KW_NOT)) {
+  // A math function starts a value-first range feature; another function or a block a nested condition.
+  if (k == K_LPAREN || (k == K_FUNCTION && mathOp(pos) < 0) || (k == K_IDENT && kwTok(pos) == KW_NOT)) {
     let c = condition(true);
     if (c >= 0 && pos == lim) return c;
     return -1;
@@ -731,6 +735,14 @@ function readValue(): boolean {
         if (ty == T_LENGTH) {
           vKind = VK_LEN;
           vRec = r;
+        } else if (ty == T_RES) {
+          // A resolution folds now, in dppx.
+          let s = simplifyIn(r, 16.0, 16.0, 19.2, 19.2, 0.0 / 0.0, 0.0 / 0.0, 0.0 / 0.0, 0.0 / 0.0);
+          if (valKind(s) == V_NUM && valSub(s) == U_DPPX) {
+            vKind = VK_RES;
+            vNum = valF64(s, 8);
+          }
+          valReset(m);
         } else if (ty == T_NUMBER) {
           // A number folds now: a plain number, as a <ratio>'s or an integer feature's value.
           let s = simplifyIn(r, 16.0, 16.0, 19.2, 19.2, 0.0 / 0.0, 0.0 / 0.0, 0.0 / 0.0, 0.0 / 0.0);

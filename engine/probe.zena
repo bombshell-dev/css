@@ -3,9 +3,9 @@
 // returns a negative status (engine/region.zena's ST_*) on failure.
 import { inbuf as inbufImpl, inputFits } from './input.zena';
 import { fillTokens, tokCount } from './tokens.zena';
-import { regBase, regLen, regClear, statusOf, ST_INPUT } from './region.zena';
+import { regBase, regLen, regClear, regTruncate, statusOf, ST_INPUT } from './region.zena';
 import { getF64 } from './mem.zena';
-import { ENV, IN_BASE, ENV_WIDTH, ENV_HEIGHT, R_TOK, R_RULE } from './layout.zena';
+import { ENV, IN_BASE, ENV_WIDTH, ENV_HEIGHT, R_TOK, R_RULE, R_COND } from './layout.zena';
 import { loadChartable } from './chartable.zena';
 import { loadValueTables } from './values-data.zena';
 import {
@@ -42,10 +42,13 @@ import {
   setCurrent, clearCurrent, setContext, resolveColor, outPart, convertOut,
 } from './values-color-compute.zena';
 import { sheetAdd, sheetReplace, sheetRemove, sheetsClear } from './cascade-sheets.zena';
+import { containerList, containerMatches } from './cascade-container.zena';
+import { valMark, valReset } from './values-core.zena';
 import { propertyRegisterInput } from './cascade-property.zena';
 import { customsEnvSetInput } from './cascade-var.zena';
 import {
   cascadeResolve, cascadeUpdate, cascadeFull, cascadeCompute, cascadeReset, cascadeViewport, recOf, cascadeInitial,
+  cascadeContainerSize, cascadeContainerScroll,
 } from './cascade.zena';
 import {
   recBody, recSize, recValue, recCustomCount, recCustomName, recCustomValue, recLive, recWaste,
@@ -865,6 +868,57 @@ export function cascadeResolveProp(prop: i32, on: i32): i32 {
 export function cascadeUpdateProbe(): i32 {
   return try {
     cascadeUpdate()
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// The query container host API (engine/main.zena's containerSize, containerScroll, containers).
+export function cascadeContainerSizeProbe(node: i32): i32 {
+  if (!inputFits(16)) return -ST_INPUT;
+  return try {
+    cascadeContainerSize(node, getF64(IN_BASE), getF64(IN_BASE + 8));
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function cascadeContainerScrollProbe(node: i32, bits: i32): i32 {
+  return try {
+    cascadeContainerScroll(node, bits);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// Element.matchContainer: brings el's record and its ancestors' up to date, then evaluates the input as an @container
+// prelude for it. 1 or 0, -1 when the prelude is invalid.
+export function cascadeMatchContainerProbe(el: i32, len: i32): i32 {
+  if (!inputFits(len)) return -ST_INPUT;
+  return try {
+    cascadeCompute(el);
+    let count = fillTokens(len);
+    let mark = regLen(R_COND);
+    let vmark = valMark();
+    let c = compileContainer(0, count - 1);
+    var r = -1;
+    if (c >= 0) {
+      r = 0;
+      if (containerMatches(el, c)) r = 1;
+    }
+    regTruncate(R_COND, mark);
+    valReset(vmark);
+    r
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function cascadeContainersProbe(): i32 {
+  return try {
+    containerList()
   } catch (e) {
     -statusOf(e)
   };

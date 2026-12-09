@@ -378,6 +378,13 @@ function ruleHolds(el: i32, r: i32): boolean {
   return true;
 }
 
+// Whether container query list first (conditions.zena's compileContainer) holds for element el, as an @container
+// rule's would: Element.matchContainer. Ancestors' records must be current.
+export function containerMatches(el: i32, first: i32): boolean {
+  props();
+  return listHolds(el, first);
+}
+
 function listHolds(el: i32, first: i32): boolean {
   var c = first;
   while (c >= 0) {
