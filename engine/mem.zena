@@ -24,11 +24,23 @@ export declare function getF64(ptr: i32): f64;
 @intrinsic('f64.store')
 export declare function setF64(ptr: i32, value: f64): void;
 
-// memmove: copies len bytes from src to dst, which may overlap, 16 bytes per step. Copies forward when dst is below
-// src and backward otherwise, so no store overwrites a byte before it is read.
+// memmove: copies len bytes from src to dst, which may overlap. Copies forward when dst is below src and backward
+// otherwise, so no store overwrites a byte before it is read. 64 bytes per step: html measured 16 per step as 30%
+// slower on small inputs (docs/zena-compiler-issues.md in @bomb.sh/html).
 export function memMove(dst: i32, src: i32, len: i32): void {
   if (dst <= src) {
     var i = 0;
+    while (i + 64 <= len) {
+      let a = v128Load(src + i);
+      let b = v128Load(src + i + 16);
+      let c = v128Load(src + i + 32);
+      let d = v128Load(src + i + 48);
+      v128Store(dst + i, a);
+      v128Store(dst + i + 16, b);
+      v128Store(dst + i + 32, c);
+      v128Store(dst + i + 48, d);
+      i = i + 64;
+    }
     while (i + 16 <= len) {
       v128Store(dst + i, v128Load(src + i));
       i = i + 16;
@@ -39,6 +51,17 @@ export function memMove(dst: i32, src: i32, len: i32): void {
     }
   } else {
     var n = len;
+    while (n >= 64) {
+      n = n - 64;
+      let a = v128Load(src + n);
+      let b = v128Load(src + n + 16);
+      let c = v128Load(src + n + 32);
+      let d = v128Load(src + n + 48);
+      v128Store(dst + n, a);
+      v128Store(dst + n + 16, b);
+      v128Store(dst + n + 32, c);
+      v128Store(dst + n + 48, d);
+    }
     while (n >= 16) {
       n = n - 16;
       v128Store(dst + n, v128Load(src + n));
@@ -47,5 +70,24 @@ export function memMove(dst: i32, src: i32, len: i32): void {
       n = n - 1;
       setU8(dst + n, getU8(src + n));
     }
+  }
+}
+
+// Copies a static table to dst. Zena has no data segments, so a table ships as a string literal that
+// scripts/gen/table.mjs's zenaTable writes: each byte b is one character, b itself when it is printable ASCII other
+// than ' and \, U+0100 + b otherwise. n is the literal's UTF-8 length.
+export function loadBytes(dst: i32, s: String, n: i32): void {
+  var i = 0;
+  var p = dst;
+  while (i < n) {
+    let b = s.getByteAt(i);
+    if (b < 0x80) {
+      setU8(p, b);
+      i = i + 1;
+    } else {
+      setU8(p, ((b & 0x1f) << 6) | (s.getByteAt(i + 1) & 0x3f));
+      i = i + 2;
+    }
+    p = p + 1;
   }
 }

@@ -4,6 +4,7 @@ import { inbuf as inbufImpl, inputFits } from './input.zena';
 import { fillTokens } from './tokens.zena';
 import { regBase, statusOf, ST_INPUT } from './region.zena';
 import { R_TOK } from './layout.zena';
+import { loadChartable } from './chartable.zena';
 
 export function inbuf(cap: i32): i32 {
   return inbufImpl(cap);
@@ -23,3 +24,11 @@ export function tokenize(len: i32): i32 {
 export function tokens(): i32 {
   return regBase(R_TOK);
 }
+
+// Copies the static tables the shipping API reads into memory at instantiation.
+function init(): boolean {
+  loadChartable();
+  return true;
+}
+
+let READY: boolean = init();
