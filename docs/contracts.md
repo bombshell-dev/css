@@ -128,7 +128,8 @@ Each node is 32 bytes (`NODE_*`):
 **Owns** `engine/selectors.zena`, `test/selectors.ts`, `test/selectors.test.ts` and its probe section.
 
 The functions in `engine/selectors.zena` are the contract: `compileSelectorList`, `compileNestedSelectorList`,
-`resolveNesting`, `selFirst`, `selNext` and `specificity`. B defines and documents the record layout in
+`compileSupportsSelector` (for `@supports selector()`, where `:is()` and `:where()` don't forgive), `resolveNesting`,
+`selFirst`, `selNext` and `specificity`. B defines and documents the record layout in
 `engine/selectors.zena`, aimed at a matcher that walks right to left (wave 2, slice G). It should cover:
 
 - type, universal, class, ID and attribute selectors (all matchers, plus `i`/`s` flags)

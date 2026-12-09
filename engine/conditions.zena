@@ -31,8 +31,7 @@
 //                                                     CF_UNKNOWN when it holds an unknown feature or
 //                                                     <general-enclosed>, which selects no container: unknown
 //
-// Lengths in queries resolve em and rem at 16px. Numbers go through a minimal local reader (readNumber), not yet
-// correctly rounded, until engine/values.zena's parseNumber exists.
+// Lengths in queries resolve em and rem at 16px. Numbers go through engine/values.zena's parseNumber.
 import { getU8, getI32, setI32, getF64, setF64 } from './mem.zena';
 import { regBase, regLen, regPush } from './region.zena';
 import {
@@ -45,7 +44,7 @@ import {
   K_LBRACKET, K_RBRACKET, K_LBRACE, K_RBRACE, K_BAD_STRING, K_BAD_URL,
 } from './tokenizer.zena';
 import { atomTok, atomTokLower } from './atoms.zena';
-import { declSupported } from './values.zena';
+import { declSupported, parseNumber } from './values.zena';
 import { compileSupportsSelector, selFirst, selNext } from './selectors.zena';
 
 let N_LIST: i32 = 1;
@@ -276,64 +275,9 @@ function pieceEnd(a: i32, end: i32): i32 {
 
 // ---- Numbers ----
 
-// Token i's number. A minimal reader, exact for integers and short decimals; engine/values.zena's parseNumber
-// replaces it once it exists.
+// Token i's number, correctly rounded.
 function readNumber(i: i32): f64 {
-  let p = tokNumAddr(i);
-  let n = tokNumLen(i);
-  var j = 0;
-  var neg = false;
-  if (n > 0 && getU8(p) == 45) {
-    neg = true;
-    j = 1;
-  } else if (n > 0 && getU8(p) == 43) {
-    j = 1;
-  }
-  var m: f64 = 0.0;
-  var e = 0;
-  while (j < n && getU8(p + j) >= 48 && getU8(p + j) <= 57) {
-    m = m * 10.0 + ((getU8(p + j) - 48) as f64);
-    j = j + 1;
-  }
-  if (j < n && getU8(p + j) == 46) {
-    j = j + 1;
-    while (j < n && getU8(p + j) >= 48 && getU8(p + j) <= 57) {
-      m = m * 10.0 + ((getU8(p + j) - 48) as f64);
-      e = e - 1;
-      j = j + 1;
-    }
-  }
-  if (j < n && (getU8(p + j) | 32) == 101) {
-    j = j + 1;
-    var sign = 1;
-    if (j < n && getU8(p + j) == 45) {
-      sign = -1;
-      j = j + 1;
-    } else if (j < n && getU8(p + j) == 43) {
-      j = j + 1;
-    }
-    var x = 0;
-    while (j < n && getU8(p + j) >= 48 && getU8(p + j) <= 57) {
-      if (x < 100000) x = x * 10 + (getU8(p + j) - 48);
-      j = j + 1;
-    }
-    e = e + sign * x;
-  }
-  var v = m;
-  if (e < 0) v = m / pow10(-e);
-  if (e > 0) v = m * pow10(e);
-  if (neg) v = -v;
-  return v;
-}
-
-function pow10(k: i32): f64 {
-  var r: f64 = 1.0;
-  var i = 0;
-  while (i < k && i < 400) {
-    r = r * 10.0;
-    i = i + 1;
-  }
-  return r;
+  return parseNumber(tokNumAddr(i), tokNumLen(i));
 }
 
 // ---- Records ----
