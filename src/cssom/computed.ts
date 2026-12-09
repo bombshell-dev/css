@@ -59,8 +59,8 @@ const props = new WeakMap<Engine, Props>();
  * self-contained, so equal bytes mean equal computed values: reading one property after another (a loop over the
  * style) reuses them instead of decoding every longhand again.
  */
-/** The environment record's size (docs/contracts.md's memory map: ENV is [1536, 1600)). */
-const ENV_SIZE = 64;
+/** The environment record's size (docs/contracts.md's memory map: ENV is [1536, 1704)). */
+const ENV_SIZE = 168;
 
 const memo = new WeakMap<Engine, Map<number, { key: Uint8Array[]; decls: Decl[] }>>();
 

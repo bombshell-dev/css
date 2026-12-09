@@ -6,6 +6,7 @@ import { MediaList } from '../../src/cssom/media.ts';
 import {
 	CSSConditionRule,
 	CSSContainerRule,
+	CSSCustomMediaRule,
 	CSSGroupingRule,
 	CSSImportRule,
 	CSSLayerBlockRule,
@@ -15,6 +16,7 @@ import {
 	CSSNestedDeclarations,
 	CSSRule,
 	CSSRuleList,
+	CSSScopeRule,
 	CSSStyleRule,
 	CSSStyleSheet,
 	CSSSupportsRule,
@@ -73,6 +75,9 @@ function path(target: object): object[] {
 const config: Config = {
 	createWindow(scope) {
 		const win = Object.setPrototypeOf(scope, Window.prototype) as Window;
+		// Node's own navigator global would shadow the window's.
+		const nav = Object.getOwnPropertyDescriptor(Window.prototype, 'navigator')!;
+		Object.defineProperty(win, 'navigator', { ...nav, configurable: true });
 		return Window.init(win, createHTMLDocument());
 	},
 	dispatchEvent(target, { event, isTrusted, target: legacy }) {
@@ -86,6 +91,7 @@ const config: Config = {
 		Comment,
 		CSSConditionRule,
 		CSSContainerRule,
+		CSSCustomMediaRule,
 		CSSGroupingRule,
 		CSSImportRule,
 		CSSLayerBlockRule,
@@ -95,6 +101,7 @@ const config: Config = {
 		CSSNestedDeclarations,
 		CSSRule,
 		CSSRuleList,
+		CSSScopeRule,
 		CSSStyleDeclaration,
 		CSSStyleRule,
 		CSSStyleSheet,

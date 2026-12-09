@@ -1,0 +1,121 @@
+// @scope in the cascade (CSS Cascade 6 §2.5): whether a scoped style rule's complex selector matches an element, and
+// the scope proximity it matches at. engine/flatten.zena gives each scoped rule its innermost scope record: a
+// <scope-start> list (-1: implicit), a <scope-end> list relative to :scope, and the enclosing scope.
+//
+// An element is in a scope rooted at R when it is an inclusive descendant of R and not an inclusive descendant of a
+// scoping limit: an inclusive descendant of R matching <scope-end> with :scope standing for R. A nested scope's roots
+// must themselves be in the enclosing scope, with :scope in <scope-start> standing for its root. A scoped selector
+// matches with :scope standing for the root, and of the roots it matches under, the nearest counts: proximity is the
+// number of generations from it up to the root.
+//
+// Implicit roots: a scope without <scope-start> nested in another has that scope's roots; a top-level one is rooted
+// at the document, as for a constructed stylesheet. The engine doesn't know which element owns a sheet, so a
+// <style> element's parent is never the root. The scope rules read ancestors' attributes, which the rule index's
+// dependency summary (engine/ruleindex.zena) doesn't list: a host restyles the subtree when a scoping root changes.
+import { NK_ELEMENT, NK_DOCUMENT, kindOf, parentOf } from './source.zena';
+import { matches, matchesComplex } from './match.zena';
+import { scopeField, SCR_START, SCR_END, SCR_PARENT } from './flatten.zena';
+
+// The proximity of an unscoped rule: farther than any scoping root.
+export let PROX_NONE: i32 = 0x7fffffff;
+
+function up(n: i32): i32 {
+  let p = parentOf(n);
+  if (p < 0) return -1;
+  let k = kindOf(p);
+  if (k == NK_ELEMENT || k == NK_DOCUMENT) return p;
+  return -1;
+}
+
+// isRoot's answers while one element matches, keyed by scope and node: nested scopes ask about the same ancestors
+// again for every root candidate, which without them costs exponential time in the nesting depth.
+var mScope: FixedArray<i32> = new FixedArray<i32>(256, -1);
+var mNode: FixedArray<i32> = new FixedArray<i32>(256, -1);
+var mVal: FixedArray<i32> = new FixedArray<i32>(256, 0);
+var mStamp: FixedArray<i32> = new FixedArray<i32>(256, 0);
+var stamp: i32 = 1;
+var used: i32 = 0;
+
+// Forgets isRoot's answers: the cascade calls it before matching each element, as the tree may have changed.
+export function scopeBegin(): void {
+  stamp = stamp + 1;
+  used = 0;
+}
+
+function slot(s: i32, r: i32): i32 {
+  let mask = mScope.length - 1;
+  var i = ((s * 31 + r) * 0x9e3779b1) & mask;
+  while (mStamp[i] == stamp && (mScope[i] != s || mNode[i] != r)) i = (i + 1) & mask;
+  return i;
+}
+
+function remember(s: i32, r: i32, v: boolean): boolean {
+  if (used * 2 >= mScope.length) {
+    // Grow by starting over: what was known is recomputed on demand.
+    let n = mScope.length * 2;
+    mScope = new FixedArray<i32>(n, -1);
+    mNode = new FixedArray<i32>(n, -1);
+    mVal = new FixedArray<i32>(n, 0);
+    mStamp = new FixedArray<i32>(n, 0);
+    used = 0;
+  }
+  let i = slot(s, r);
+  if (mStamp[i] != stamp) used = used + 1;
+  mStamp[i] = stamp;
+  mScope[i] = s;
+  mNode[i] = r;
+  var bit = 0;
+  if (v) bit = 1;
+  mVal[i] = bit;
+  return v;
+}
+
+// The proximity at which complex selector c, in scope s, matches element el; -1 when it doesn't.
+export function scopeProximity(s: i32, c: i32, el: i32): i32 {
+  var r = el;
+  var depth = 0;
+  while (r >= 0) {
+    if (isRoot(s, r) && !limited(s, r, el) && matchesComplex(c, el, r)) return depth;
+    r = up(r);
+    depth = depth + 1;
+  }
+  return -1;
+}
+
+// Whether node r is a root of scope s.
+function isRoot(s: i32, r: i32): boolean {
+  let i = slot(s, r);
+  if (mStamp[i] == stamp) return mVal[i] != 0;
+  return remember(s, r, findRoot(s, r));
+}
+
+function findRoot(s: i32, r: i32): boolean {
+  let start = scopeField(s, SCR_START);
+  let parent = scopeField(s, SCR_PARENT);
+  if (start < 0) {
+    if (parent >= 0) return isRoot(parent, r);
+    return kindOf(r) == NK_DOCUMENT;
+  }
+  if (kindOf(r) != NK_ELEMENT) return false;
+  if (parent < 0) return matches(start, r, -1);
+  // r must be in the enclosing scope, under some root of it.
+  var q = r;
+  while (q >= 0) {
+    if (isRoot(parent, q) && !limited(parent, q, r) && matches(start, r, q)) return true;
+    q = up(q);
+  }
+  return false;
+}
+
+// Whether el, an inclusive descendant of root r of scope s, is past one of its limits.
+function limited(s: i32, r: i32, el: i32): boolean {
+  let limit = scopeField(s, SCR_END);
+  if (limit < 0) return false;
+  var x = el;
+  while (x >= 0) {
+    if (kindOf(x) == NK_ELEMENT && matches(limit, x, r)) return true;
+    if (x == r) return false;
+    x = up(x);
+  }
+  return false;
+}

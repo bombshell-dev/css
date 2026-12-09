@@ -942,13 +942,36 @@ function compound(left: i32, comb: i32, cx: i32): i32 {
 
 // ---- Complex selectors and lists ----
 
+// Whether :scope keeps a nested selector from being relative to an implied `&`, as `&` does: a scoped style rule's
+// selector (CSS Cascade 6 §2.5.2), which engine/flatten.zena compiles with it set.
+var scopeAnchors: boolean = false;
+
+export function setScopeAnchors(on: boolean): void {
+  scopeAnchors = on;
+}
+
 function hasAmp(a: i32, b: i32): boolean {
   var i = a;
   while (i < b) {
     if (tokKind(i) == K_DELIM && getU8(IN_BASE + tokStart(i)) == 38) return true;
+    if (scopeAnchors && tokKind(i) == K_COLON && i + 1 < b && isScopeIdent(i + 1)) return true;
     i = i + 1;
   }
   return false;
+}
+
+// Whether token i is the identifier `scope`, ASCII case-insensitively.
+function isScopeIdent(i: i32): boolean {
+  if (tokKind(i) != K_IDENT || tokValLen(i) != 5) return false;
+  let p = tokValAddr(i);
+  var k = 0;
+  while (k < 5) {
+    var c = getU8(p + k);
+    if (c >= 65 && c <= 90) c = c + 32;
+    if (c != 'scope'.getByteAt(k)) return false;
+    k = k + 1;
+  }
+  return true;
 }
 
 // Compiles the arguments a function's simple selector deferred: nested lists and argument records come after the

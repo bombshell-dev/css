@@ -4,6 +4,7 @@ export {
 	StyleDocument,
 	type Environment,
 	type Origin,
+	type ScrollState,
 	type StyleDocumentOptions,
 	type StyleSheet,
 	type StyleSheetOptions,

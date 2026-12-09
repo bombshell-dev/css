@@ -77,6 +77,12 @@ export interface EngineExports extends StoreExports {
 	cascadeComputePseudoProbe(node: number, pe: number): number;
 	cascadeSheetScope(sheet: number, root: number): number;
 	cascadeResetProbe(): number;
+	// H: query containers: a size (two f64 at the input), a scroll state, the container ids (to R_MOUT).
+	cascadeUpdateProbe(): number;
+	cascadeContainerSizeProbe(node: number): number;
+	cascadeContainerScrollProbe(node: number, bits: number): number;
+	cascadeContainersProbe(): number;
+	cascadeMatchContainerProbe(el: number, len: number): number;
 	cascadeRecordOf(node: number): number;
 	cascadeRecordBody(rec: number): number;
 	cascadeRecordSize(rec: number): number;

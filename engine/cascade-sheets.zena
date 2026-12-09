@@ -17,8 +17,9 @@
 //   origin, 0xffff - rank), so one integer compare orders origin, importance and layer.
 // - the rule index (engine/ruleindex.zena), every live rule's selector list with the flat rule as payload, and R_CENT
 //   mapping each index entry back to its rule record;
-// - each rule's global order and whether its conditions apply: every enclosing @media must be true against ENV, and
-//   an enclosing @container is unknown (there is no layout to query), so its rules never apply.
+// - each rule's global order and whether its conditions apply: every enclosing @media must be true against ENV; an
+//   enclosing @container is per element, so such a rule is on subject to its container conditions, which the cascade
+//   evaluates for each element (engine/cascade-container.zena).
 //
 // Each sheet has a scope, the tree its rules match in (CSS Scoping §3): an author sheet the document's (node 0) unless
 // the host says it belongs to a shadow tree (sheetScope); user-agent and user sheets every element's own tree (-1).
@@ -30,21 +31,22 @@
 //   CR_IFIRST CR_ICOUNT  its !important ones
 //   CR_NHI CR_IHI        sort keys, set by the rebuild
 //   CR_ORDER   its position across live sheets, set by the rebuild
-//   CR_ON      1 when its conditions apply
+//   CR_ON      0 when its conditions don't apply, 1 when they do, 2 when its @media do and it has @container ones
 import { getI32, setI32, divU } from './mem.zena';
 import { regBase, regLen, regClear, regPush } from './region.zena';
-import { R_CRULE, R_CENT, R_FLAT, R_SEL, R_COND, R_VAL, R_CDECL, ENV, K3_TRUE } from './layout.zena';
+import { R_CRULE, R_CENT, R_FLAT, R_SEL, R_COND, R_VAL, R_CDECL, ENV, ENV_SIZE, K3_TRUE } from './layout.zena';
 import { fillTokens } from './tokens.zena';
 import { parseStylesheet } from './parser.zena';
 import {
   flattenAppend, flatSheetFirst, flatSheetLayers, flatNext, ruleSelectors, ruleCondition, ruleLayer, ruleDeclCount,
   ruleDecl, declProp, declValue, declName, declImportant, condKind, condRecord, condParent, layerNext, layerParent,
   layerName, layerOrder, FCK_MEDIA, flatSheetMarks, markNext, markLayer, markCondition, flatSheetProperties,
+  flatSheetCustomMedia, customMediaNext, customMediaField, CM_NAME, CM_VALUE,
   propertyNext, propertyField, PR_NAME, PR_SYNTAX, PR_INHERITS, PR_INITIAL, PR_COND, PR_LAYER,
 } from './flatten.zena';
 import { propertiesBegin, propertiesOffer, propertiesEnd, propertiesDirty } from './cascade-property.zena';
 import { riReset, riAdd, riCount } from './ruleindex.zena';
-import { evalMedia, mediaViewport } from './conditions.zena';
+import { evalMedia, mediaViewport, customMediaClear, customMediaSet } from './conditions.zena';
 import { expandDecl, cdCount } from './cascade-expand.zena';
 
 export let O_UA: i32 = 0;
@@ -77,7 +79,7 @@ var changed: boolean = false;
 var viewport: boolean = false;
 
 // The environment record as last evaluated.
-var envSeen: FixedArray<i32> = new FixedArray<i32>(16, -1);
+var envSeen: FixedArray<i32> = new FixedArray<i32>(ENV_SIZE >> 2, -1);
 
 function grow(a: FixedArray<i32>): FixedArray<i32> {
   let b = new FixedArray<i32>(a.length * 2, 0);
@@ -207,7 +209,7 @@ export function ruleOrigin(i: i32): i32 {
 }
 
 // The tree rule i's selectors match in (its sheet's scope): a root node, or -1 for the element's own tree.
-export function ruleScope(i: i32): i32 {
+export function ruleTreeScope(i: i32): i32 {
   return shScope[rr(i, CR_SHEET)];
 }
 
@@ -241,6 +243,11 @@ export function ruleOrder(i: i32): i32 {
 
 export function ruleOn(i: i32): boolean {
   return rr(i, CR_ON) != 0;
+}
+
+// Whether rule i is on only where its @container conditions hold.
+export function ruleContained(i: i32): boolean {
+  return rr(i, CR_ON) == 2;
 }
 
 // The rule record of rule index entry e.
@@ -345,6 +352,23 @@ function condOn(c: i32): boolean {
   return true;
 }
 
+// Defines every live sheet's @custom-media names, in sheet order, so a later definition of a name wins (Media
+// Queries 5 §custom-mq).
+function defineCustomMedia(): void {
+  customMediaClear();
+  var s = 0;
+  while (s < nSheets) {
+    if (shLive[s] != 0) {
+      var c = flatSheetCustomMedia(shHeader[s]);
+      while (c >= 0) {
+        customMediaSet(customMediaField(c, CM_NAME), customMediaField(c, CM_VALUE));
+        c = customMediaNext(c);
+      }
+    }
+    s = s + 1;
+  }
+}
+
 // Records every mark's and @property rule's condition result in seen; returns whether any differs from before.
 function noteConditions(): boolean {
   var differs = false;
@@ -388,6 +412,7 @@ export function sheetsRebuild(): boolean {
   regClear(R_CENT);
   ng = 0;
   nop = 0;
+  defineCustomMedia();
   noteConditions();
   var order = 0;
   var s = 0;
@@ -504,20 +529,25 @@ function readsViewport(r: i32): boolean {
   return false;
 }
 
-function applies(r: i32): boolean {
+// CR_ON for flat rule r.
+function applies(r: i32): i32 {
+  var on = 1;
   var c = ruleCondition(r);
   while (c >= 0) {
-    if (condKind(c) != FCK_MEDIA) return false;
-    if (evalMedia(condRecord(c)) != K3_TRUE) return false;
+    if (condKind(c) != FCK_MEDIA) {
+      on = 2;
+    } else if (evalMedia(condRecord(c)) != K3_TRUE) {
+      return 0;
+    }
     c = condParent(c);
   }
-  return true;
+  return on;
 }
 
 // Evaluates every live rule's conditions. Returns whether any flipped.
 function evaluate(): boolean {
   var k = 0;
-  while (k < 16) {
+  while (k < ENV_SIZE >> 2) {
     envSeen[k] = getI32(ENV + k * 4);
     k = k + 1;
   }
@@ -528,8 +558,7 @@ function evaluate(): boolean {
       var i = shRuleFirst[s];
       let end = i + shRuleCount[s];
       while (i < end) {
-        var on = 0;
-        if (applies(rr(i, CR_FLAT))) on = 1;
+        let on = applies(rr(i, CR_FLAT));
         if (on != rr(i, CR_ON)) flipped = true;
         wr(i, CR_ON, on);
         i = i + 1;
@@ -544,7 +573,7 @@ function evaluate(): boolean {
 export function sheetsEnvRefresh(): boolean {
   var same = true;
   var k = 0;
-  while (k < 16) {
+  while (k < ENV_SIZE >> 2) {
     if (envSeen[k] != getI32(ENV + k * 4)) same = false;
     k = k + 1;
   }

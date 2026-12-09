@@ -31,10 +31,10 @@
 //   0,2,0) shows.
 // - Rules that WPT does not assert on but that the tests' own CSS parses to are included (`error3234 {**** ::}` is a
 //   style rule with no valid declarations; `display:hover {}` is a style rule, as `color:hover {}` is in
-//   nested-declarations-cssom.html), as is the trailing declaration after an @scope rule that is skipped.
+//   nested-declarations-cssom.html).
 // - `background` is kept as the shorthand (has-nesting.html, nesting-type-selector.html).
-// - The `@scope` branch of nested-declarations-cssom.html takes the `else` branch (no CSSScopeRule): the skipped rule
-//   leaves `--w:1` as the style rule's own declaration.
+// - @scope rules are kept (CSS Cascade 6), so nested-declarations-cssom.html's @scope case takes the CSSScopeRule
+//   branch: `--w:1` after it is a nested declarations rule.
 
 export interface WptCase {
 	/** The WPT file, relative to css/css-nesting/. */
@@ -306,7 +306,7 @@ export const wptCases: WptCase[] = [
 	},
 	{
 		file: 'nested-declarations-matching.html',
-		name: '@scope is skipped, its declarations do not become rules',
+		name: "@scope's own declarations apply to its root, not the div",
 		css: `.nested_scope_rule {
     div:where(&) {
       --x: PASS;
@@ -315,12 +315,16 @@ export const wptCases: WptCase[] = [
       --x: FAIL;
     }
   }`,
-		rules: ['.nested_scope_rule /* 0,1,0 */ { }', 'div:where(&) /* 0,0,1 */ { --x: PASS }'],
+		rules: [
+			'.nested_scope_rule /* 0,1,0 */ { }',
+			'div:where(&) /* 0,0,1 */ { --x: PASS }',
+			'@scope (&) & /* 0,0,0 */ { --x: FAIL }',
+		],
 		specificity: true,
 	},
 	{
 		file: 'nested-declarations-matching.html',
-		name: '@scope with its own declarations and rules is skipped whole',
+		name: '@scope with its own declarations and rules',
 		css: `.nested_scope_rule_trailing {
     div:where(&) {
       --x: PASS;
@@ -331,7 +335,13 @@ export const wptCases: WptCase[] = [
       --x: FAIL;
     }
   }`,
-		rules: ['.nested_scope_rule_trailing { }', 'div:where(&) { --x: PASS }'],
+		rules: [
+			'.nested_scope_rule_trailing { }',
+			'div:where(&) { --x: PASS }',
+			'@scope (&) & { --ignored: 1 }',
+			'@scope (&) .ignored { }',
+			'@scope (&) & { --x: FAIL }',
+		],
 	},
 	{
 		file: 'nested-declarations-matching.html',
@@ -423,7 +433,7 @@ export const wptCases: WptCase[] = [
 	},
 	{
 		file: 'nested-declarations-cssom.html',
-		name: 'nested @scope rule (no CSSScopeRule branch)',
+		name: 'nested @scope rule (CSSScopeRule branch)',
 		css: `.a {
         @scope (.foo) {
           --x:1;
@@ -433,7 +443,13 @@ export const wptCases: WptCase[] = [
         }
         --w:1;
       }`,
-		rules: ['.a { --w: 1 }'],
+		rules: [
+			'.a { }',
+			'@scope (.foo) & { --x: 1; --y: 1 }',
+			'@scope (.foo) .b { }',
+			'@scope (.foo) & { --z: 1 }',
+			'& { --w: 1 }',
+		],
 	},
 	{
 		file: 'nested-declarations-cssom.html',
@@ -653,6 +669,7 @@ export const wptCases: WptCase[] = [
 			'.test-11 { }',
 			'@layer <anon:1> & { background-color: green !important }',
 			'.test-12 { }',
+			'@scope (&) :scope { background-color: green }',
 			'div { container-type: inline-size }',
 			'.test-13 { }',
 			'@container (width >= 0px) & { background-color: green }',

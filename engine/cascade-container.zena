@@ -1,0 +1,425 @@
+// Slice H: container queries (CSS Conditional 5 §container-queries) and container query units, per element.
+//
+// The host knows layout, the engine doesn't: the host reports each query container's content box (containerSetSize,
+// CSS px) and scroll state (containerSetScroll), and the cascade evaluates @container conditions against them. A
+// container whose size isn't reported has an unknown size: a size query on it is unknown (so false), and container
+// query units that would resolve against it fall back to the small viewport units, as they do with no container.
+// Style queries need no layout: they read the container's computed custom properties. A scroll-state container
+// without a reported state has none (not stuck, snapped, scrollable or scrolled), so scroll-state queries are
+// definite.
+//
+// Selecting a container (§container-rule): for each <container-condition>, the nearest ancestor element (not the
+// element itself) whose container-name holds the condition's name, when it has one, and whose container-type
+// supports every feature the condition uses: width and height need `size`, or `inline-size` for the inline axis of
+// the container's writing mode; inline-size `size` or `inline-size`, block-size `size`; scroll-state() `scroll-state`;
+// style() any element. No such ancestor, or a condition with an unknown feature, is unknown. A <container-query-list>
+// is true when any of its conditions is, and a rule nested in several @container rules needs each list true.
+//
+// Relative lengths in a condition resolve against the container's computed values: its font metrics, and its own
+// query containers for container query units.
+//
+// The cascade calls containerFilter(el) between engine/cascade-order.zena's orderMatch and orderFinish, and
+// containerUnitsBegin(el) before computing values; containerRead and values-math-simplify.zena's containerUsed say
+// whether the element read an ancestor, for invalidation (engine/cascade.zena's F_READS_ANC).
+import { getU8, getI32, setI32, getF64 } from './mem.zena';
+import { regBase, regLen, regClear, regPush } from './region.zena';
+import {
+  R_CNODE, R_CREC, R_MOUT, CN_SIZE, CN_REC, CN_FS, CN_LHV, CN_RFS, CN_RLH, CN_LHK, K3_TRUE, K3_UNKNOWN,
+} from './layout.zena';
+import { NK_ELEMENT, kindOf, parentOf, nodeCount } from './source.zena';
+import { atomAddr, atomLen } from './atoms.zena';
+import { V_KEYWORD, V_LIST } from './values-core.zena';
+import { recValue, recBody } from './cascade-record.zena';
+import { pidOf } from './cascade-expand.zena';
+import { ruleFlat, ruleContained } from './cascade-sheets.zena';
+import { ruleCondition, condKind, condRecord, condParent, FCK_CONTAINER } from './flatten.zena';
+import {
+  containerName, containerNext, containerNeeds, containerStyleFirst, containerStyleNext, containerStyleText,
+  containerStyleResult, containerContext, containerUnits, evalContainer, NEED_WIDTH, NEED_HEIGHT, NEED_INLINE,
+  NEED_BLOCK, NEED_SCROLL,
+} from './conditions.zena';
+import { orderPendingCount, orderPendingRule, orderPendingDrop } from './cascade-order.zena';
+import { styleQueryOn } from './cascade-var.zena';
+import { computeBegin, lineHeightPx } from './cascade-compute.zena';
+import { setElementContext } from './cascade-compute-calc.zena';
+import { setContainerUnits } from './values-math-simplify.zena';
+
+// ---- What the host reported ----
+
+// Per node id: content box width and height in CSS px (NaN: not reported), and scroll state bits.
+var sizeW: FixedArray<f64> = new FixedArray<f64>(0, 0.0);
+var sizeH: FixedArray<f64> = new FixedArray<f64>(0, 0.0);
+var scroll: FixedArray<i32> = new FixedArray<i32>(0, 0);
+
+function ensure(n: i32): void {
+  if (n < sizeW.length) return;
+  var size = sizeW.length * 2;
+  if (size < 64) size = 64;
+  while (size <= n) size = size * 2;
+  let w = new FixedArray<f64>(size, 0.0 / 0.0);
+  let h = new FixedArray<f64>(size, 0.0 / 0.0);
+  let s = new FixedArray<i32>(size, 0);
+  var i = 0;
+  while (i < sizeW.length) {
+    w[i] = sizeW[i];
+    h[i] = sizeH[i];
+    s[i] = scroll[i];
+    i = i + 1;
+  }
+  sizeW = w;
+  sizeH = h;
+  scroll = s;
+}
+
+function same(a: f64, b: f64): boolean {
+  return a == b || (a != a && b != b);
+}
+
+// Sets node n's content box size in CSS px (NaN: unknown). Returns whether it changed.
+export function containerSetSize(n: i32, w: f64, h: f64): boolean {
+  if (n < 0) return false;
+  ensure(n);
+  if (same(sizeW[n], w) && same(sizeH[n], h)) return false;
+  sizeW[n] = w;
+  sizeH[n] = h;
+  return true;
+}
+
+// Sets node n's scroll state: stuck to the top 1, right 2, bottom 4, left 8 (bits 0-3); snapped on the x axis 16, y
+// 32; scrollable toward the top, right, bottom, left (bits 8-11); scrolled toward them (bits 12-15), the direction of
+// the most recent scroll. Returns whether it changed.
+export function containerSetScroll(n: i32, bits: i32): boolean {
+  if (n < 0) return false;
+  ensure(n);
+  if (scroll[n] == bits) return false;
+  scroll[n] = bits;
+  return true;
+}
+
+export function containerWidth(n: i32): f64 {
+  if (n < 0 || n >= sizeW.length) return 0.0 / 0.0;
+  return sizeW[n];
+}
+
+export function containerHeight(n: i32): f64 {
+  if (n < 0 || n >= sizeH.length) return 0.0 / 0.0;
+  return sizeH[n];
+}
+
+function scrollOf(n: i32): i32 {
+  if (n < 0 || n >= scroll.length) return 0;
+  return scroll[n];
+}
+
+// Forgets what was reported for node n (it was released).
+export function containerForget(n: i32): void {
+  if (n < 0 || n >= sizeW.length) return;
+  sizeW[n] = 0.0 / 0.0;
+  sizeH[n] = 0.0 / 0.0;
+  scroll[n] = 0;
+}
+
+export function containerReset(): void {
+  sizeW = new FixedArray<f64>(0, 0.0);
+  sizeH = new FixedArray<f64>(0, 0.0);
+  scroll = new FixedArray<i32>(0, 0);
+}
+
+// ---- Computed values the selection reads ----
+
+var P_CONTAINER_TYPE: i32 = -2;
+var P_CONTAINER_NAME: i32 = -1;
+var P_WRITING_MODE: i32 = -1;
+var P_DIRECTION: i32 = -1;
+
+function props(): void {
+  if (P_CONTAINER_TYPE != -2) return;
+  P_CONTAINER_TYPE = pidOf('container-type');
+  P_CONTAINER_NAME = pidOf('container-name');
+  P_WRITING_MODE = pidOf('writing-mode');
+  P_DIRECTION = pidOf('direction');
+}
+
+function recOf(n: i32): i32 {
+  if (n < 0 || n * CN_SIZE >= regLen(R_CNODE)) return -1;
+  return getI32(regBase(R_CNODE) + n * CN_SIZE + CN_REC);
+}
+
+function nodeF(n: i32, f: i32): f64 {
+  return getF64(regBase(R_CNODE) + n * CN_SIZE + f);
+}
+
+function elementParent(n: i32): i32 {
+  let p = parentOf(n);
+  if (p < 0 || kindOf(p) != NK_ELEMENT) return -1;
+  return p;
+}
+
+// The address of record rec's value of prop, or -1 when absent.
+function valueAt(rec: i32, prop: i32): i32 {
+  if (rec < 0 || prop < 0) return -1;
+  let off = recValue(rec, prop);
+  if (off < 0) return -1;
+  return regBase(R_CREC) + recBody(rec) + off;
+}
+
+function atomIs(a: i32, s: String): boolean {
+  let n = atomLen(a);
+  if (n != s.length) return false;
+  let p = atomAddr(a);
+  var k = 0;
+  while (k < n) {
+    if (getU8(p + k) != s.getByteAt(k)) return false;
+    k = k + 1;
+  }
+  return true;
+}
+
+// The container-type bits of record rec: T_SIZE, T_INLINE, T_SCROLL.
+let T_SIZE: i32 = 1;
+let T_INLINE: i32 = 2;
+let T_SCROLL: i32 = 4;
+
+function typeBits(rec: i32): i32 {
+  let a = valueAt(rec, P_CONTAINER_TYPE);
+  if (a < 0) return 0;
+  var bits = 0;
+  let kind = getI32(a) & 0xff;
+  if (kind == V_KEYWORD) return typeWord(getI32(a + 4));
+  if (kind != V_LIST) return 0;
+  let n = getI32(a + 4);
+  let body = regBase(R_CREC) + recBody(rec);
+  var i = 0;
+  while (i < n) {
+    let item = body + getI32(a + 8 + i * 4);
+    if ((getI32(item) & 0xff) == V_KEYWORD) bits = bits | typeWord(getI32(item + 4));
+    i = i + 1;
+  }
+  return bits;
+}
+
+function typeWord(w: i32): i32 {
+  if (atomIs(w, 'size')) return T_SIZE;
+  if (atomIs(w, 'inline-size')) return T_INLINE;
+  if (atomIs(w, 'scroll-state')) return T_SCROLL;
+  return 0;
+}
+
+// Whether record rec's container-name holds name (an atom).
+function hasName(rec: i32, name: i32): boolean {
+  let a = valueAt(rec, P_CONTAINER_NAME);
+  if (a < 0) return false;
+  let kind = getI32(a) & 0xff;
+  if (kind == V_KEYWORD) return getI32(a + 4) == name && !atomIs(name, 'none');
+  if (kind != V_LIST) return false;
+  let n = getI32(a + 4);
+  let body = regBase(R_CREC) + recBody(rec);
+  var i = 0;
+  while (i < n) {
+    let item = body + getI32(a + 8 + i * 4);
+    if ((getI32(item) & 0xff) == V_KEYWORD && getI32(item + 4) == name) return true;
+    i = i + 1;
+  }
+  return false;
+}
+
+// The keyword of inherited property prop on element n (walking up to the nearest record that holds it), or -1 for
+// the initial value.
+function inheritedWord(n: i32, prop: i32): i32 {
+  var x = n;
+  while (x >= 0) {
+    let a = valueAt(recOf(x), prop);
+    if (a >= 0) {
+      if ((getI32(a) & 0xff) == V_KEYWORD) return getI32(a + 4);
+      return -1;
+    }
+    x = elementParent(x);
+  }
+  return -1;
+}
+
+function vertical(n: i32): boolean {
+  let w = inheritedWord(n, P_WRITING_MODE);
+  if (w < 0) return false;
+  return !atomIs(w, 'horizontal-tb');
+}
+
+function rtl(n: i32): boolean {
+  let w = inheritedWord(n, P_DIRECTION);
+  return w >= 0 && atomIs(w, 'rtl');
+}
+
+// Whether element n is a container that supports what needs asks for.
+function supports(n: i32, rec: i32, needs: i32): boolean {
+  if (needs == 0) return true;
+  let t = typeBits(rec);
+  if ((needs & NEED_SCROLL) != 0 && (t & T_SCROLL) == 0) return false;
+  let size = needs & (NEED_WIDTH | NEED_HEIGHT | NEED_INLINE | NEED_BLOCK);
+  if (size == 0) return true;
+  if ((t & T_SIZE) != 0) return true;
+  if ((t & T_INLINE) == 0) return false;
+  // inline-size: the inline axis only.
+  if ((needs & NEED_BLOCK) != 0) return false;
+  let v = vertical(n);
+  if ((needs & NEED_WIDTH) != 0 && v) return false;
+  if ((needs & NEED_HEIGHT) != 0 && !v) return false;
+  return true;
+}
+
+// The query container element el's condition selects: the nearest ancestor named name (an atom, -1 for any) that
+// supports needs; -1 for none.
+function select(el: i32, name: i32, needs: i32): i32 {
+  var x = elementParent(el);
+  while (x >= 0) {
+    let rec = recOf(x);
+    if ((name < 0 || hasName(rec, name)) && supports(x, rec, needs)) return x;
+    x = elementParent(x);
+  }
+  return -1;
+}
+
+// Writes the ids of the elements whose last computed container-type makes them query containers (size, inline-size
+// or scroll-state) to R_MOUT, in id order, and returns how many: the elements the host measures and reports.
+export function containerList(): i32 {
+  props();
+  regClear(R_MOUT);
+  var count = 0;
+  var n = 0;
+  while (n < nodeCount()) {
+    if (kindOf(n) == NK_ELEMENT && typeBits(recOf(n)) != 0) {
+      setI32(regPush(R_MOUT, 4), n);
+      count = count + 1;
+    }
+    n = n + 1;
+  }
+  return count;
+}
+
+// ---- Container query units ----
+
+// The sizes container query units resolve against for element el (its ancestors' containers): uW, uH, uI, uB in px,
+// NaN without a container for the axis or a reported size.
+var uW: f64 = 0.0;
+var uH: f64 = 0.0;
+var uI: f64 = 0.0;
+var uB: f64 = 0.0;
+
+function unitSizes(el: i32): void {
+  uW = 0.0 / 0.0;
+  uH = 0.0 / 0.0;
+  uI = 0.0 / 0.0;
+  uB = 0.0 / 0.0;
+  var want = 15;
+  var x = elementParent(el);
+  while (x >= 0 && want != 0) {
+    let t = typeBits(recOf(x));
+    if ((t & (T_SIZE | T_INLINE)) != 0) {
+      let v = vertical(x);
+      // Physical axes this container answers for: width and height, inline and block.
+      var has = 0;
+      if ((t & T_SIZE) != 0) {
+        has = 15;
+      } else if (v) {
+        has = 2 | 4;
+      } else {
+        has = 1 | 4;
+      }
+      let w = containerWidth(x);
+      let h = containerHeight(x);
+      if ((want & has & 1) != 0) uW = w;
+      if ((want & has & 2) != 0) uH = h;
+      if ((want & has & 4) != 0) {
+        uI = w;
+        if (v) uI = h;
+      }
+      if ((want & has & 8) != 0) {
+        uB = h;
+        if (v) uB = w;
+      }
+      want = want & (has ^ 15);
+    }
+    x = elementParent(x);
+  }
+}
+
+// Sets the container query units' context for element el's values.
+export function containerUnitsBegin(el: i32): void {
+  props();
+  unitSizes(el);
+  setContainerUnits(uW, uH, uI, uB);
+}
+
+// ---- Evaluation ----
+
+// Set when containerFilter evaluated a container condition for the element.
+export var containerRead: boolean = false;
+
+// Drops element el's pending rules whose @container conditions don't hold.
+export function containerFilter(el: i32): void {
+  containerRead = false;
+  let n = orderPendingCount();
+  var i = 0;
+  while (i < n) {
+    let rule = orderPendingRule(i);
+    if (rule >= 0 && ruleContained(rule) && !ruleHolds(el, ruleFlat(rule))) orderPendingDrop(i);
+    i = i + 1;
+  }
+  if (containerRead) setElementContext(el);
+}
+
+function ruleHolds(el: i32, r: i32): boolean {
+  props();
+  containerRead = true;
+  var c = ruleCondition(r);
+  while (c >= 0) {
+    if (condKind(c) == FCK_CONTAINER && !listHolds(el, condRecord(c))) return false;
+    c = condParent(c);
+  }
+  return true;
+}
+
+// Whether container query list first (conditions.zena's compileContainer) holds for element el, as an @container
+// rule's would: Element.matchContainer. Ancestors' records must be current.
+export function containerMatches(el: i32, first: i32): boolean {
+  props();
+  return listHolds(el, first);
+}
+
+function listHolds(el: i32, first: i32): boolean {
+  var c = first;
+  while (c >= 0) {
+    if (conditionResult(el, c) == K3_TRUE) return true;
+    c = containerNext(c);
+  }
+  return false;
+}
+
+// Container condition c for element el: K3_*.
+function conditionResult(el: i32, c: i32): i32 {
+  let needs = containerNeeds(c);
+  if (needs < 0) return K3_UNKNOWN;
+  let q = select(el, containerName(c), needs);
+  if (q < 0) return K3_UNKNOWN;
+  let fs = nodeF(q, CN_FS);
+  let lk = getI32(regBase(R_CNODE) + q * CN_SIZE + CN_LHK);
+  let lh = lineHeightPx(lk, nodeF(q, CN_LHV), fs);
+  let rfs = nodeF(q, CN_RFS);
+  let rlh = nodeF(q, CN_RLH);
+  // Tree-counting functions in the condition count the container's siblings (CSS Values 5 §10).
+  setElementContext(q);
+  var s = containerStyleFirst(c);
+  if (s >= 0) {
+    computeBegin(fs, rfs, lh, rlh);
+    unitSizes(q);
+    setContainerUnits(uW, uH, uI, uB);
+    let prec = recOf(elementParent(q));
+    while (s >= 0) {
+      containerStyleResult(s, styleQueryOn(q, recOf(q), prec, containerStyleText(s)));
+      s = containerStyleNext(s);
+    }
+  }
+  containerContext(containerWidth(q), containerHeight(q), vertical(q), rtl(q), scrollOf(q));
+  unitSizes(q);
+  containerUnits(fs, rfs, lh, rlh, uW, uH, uI, uB);
+  return evalContainer(c);
+}

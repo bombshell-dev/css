@@ -2,6 +2,7 @@
 // at the top of engine/conditions.zena) into text.
 import { atomText, input, probe, R_COND } from './probe.ts';
 import type { Probe } from './probe.ts';
+import { css, decode } from './values.ts';
 
 export interface CondProbe extends Probe {
 	probeMediaList(len: number): number;
@@ -9,7 +10,8 @@ export interface CondProbe extends Probe {
 	probeContainer(len: number): number;
 	probeContainerName(c: number): number;
 	probeContainerNext(c: number): number;
-	probeEvalContainer(c: number): number;
+	probeEvalContainer(c: number, scroll: number): number;
+	probeContainerNeeds(c: number): number;
 	probeSupports(len: number): number;
 }
 
@@ -24,6 +26,8 @@ export interface Env {
 	scheme?: 'light' | 'dark';
 	reducedMotion?: boolean;
 	media?: 'screen' | 'print';
+	/** Other i32 fields, by byte offset in the record (layout.zena's ENV_*). */
+	ints?: Record<number, number>;
 }
 
 export const DEFAULT_ENV: Required<Env> = {
@@ -33,7 +37,11 @@ export const DEFAULT_ENV: Required<Env> = {
 	scheme: 'light',
 	reducedMotion: false,
 	media: 'screen',
+	ints: {},
 };
+
+/** engine/conditions.zena's envDefaults for the i32 fields after ENV_MEDIA. */
+const INT_DEFAULTS: Record<number, number> = { 64: 0, 68: 8, 100: 1, 136: 1, 140: 1, 148: 1 };
 
 /** A probe returned a negative status (engine/region.zena's ST_*). */
 export class EngineStatusError extends Error {
@@ -72,7 +80,11 @@ function k3(r: number): K3 {
 
 function setEnv(x: CondProbe, env: Env) {
 	const e = { ...DEFAULT_ENV, ...env };
-	const v = new DataView(x.memory.buffer, x.env(), 64);
+	const v = new DataView(x.memory.buffer, x.env(), 168);
+	for (let off = 36; off < 152; off += 4) v.setInt32(off, INT_DEFAULTS[off] ?? 0, true);
+	v.setFloat64(152, NaN, true);
+	v.setFloat64(160, NaN, true);
+	for (const [off, val] of Object.entries(e.ints)) v.setInt32(Number(off), val, true);
 	v.setFloat64(0, e.width, true);
 	v.setFloat64(8, e.height, true);
 	v.setFloat64(16, e.dppx, true);
@@ -123,12 +135,14 @@ export interface ContainerCondition {
 export interface Size {
 	w: number;
 	h: number;
+	/** The container's scroll state bits (engine/conditions.zena's containerContext). */
+	scroll?: number;
 }
 
 /** @container prelude compiled and evaluated against a container of the given size, or null when it is invalid. */
 export function container(
 	prelude: string,
-	{ w, h }: Size = { w: NaN, h: NaN },
+	{ w, h, scroll = 0 }: Size = { w: NaN, h: NaN },
 ): ContainerCondition[] | null {
 	const x = engine();
 	let c = x.probeContainer(input(x, prelude));
@@ -142,7 +156,7 @@ export function container(
 		out.push({
 			name: name < 0 ? null : atomText(x, name),
 			text: d.container(c),
-			result: k3(x.probeEvalContainer(c)),
+			result: k3(x.probeEvalContainer(c, scroll)),
 		});
 		c = x.probeContainerNext(c);
 	}
@@ -167,19 +181,48 @@ export function supports(cond: string): boolean | 'invalid' {
 
 const FEATURES = [
 	'',
-	'width',
-	'height',
-	'aspect-ratio',
-	'orientation',
-	'resolution',
-	'prefers-color-scheme',
-	'prefers-reduced-motion',
-	'inline-size',
-	'block-size',
+	...'width height aspect-ratio orientation resolution prefers-color-scheme prefers-reduced-motion inline-size block-size device-width device-height device-aspect-ratio color color-index monochrome grid scan update overflow-block overflow-inline color-gamut dynamic-range video-dynamic-range inverted-colors pointer any-pointer hover any-hover prefers-reduced-transparency prefers-contrast prefers-reduced-data forced-colors scripting display-mode environment-blending navigation-controls device-posture horizontal-viewport-segments vertical-viewport-segments display-state resizable'.split(
+		' ',
+	),
 ];
+/** A discrete feature's keywords (engine/conditions.zena's valuesOf), by feature name. */
+const VALUES: Record<string, string> = {
+	orientation: 'portrait landscape',
+	'prefers-color-scheme': 'light dark',
+	'prefers-reduced-motion': 'no-preference reduce',
+	'prefers-reduced-transparency': 'no-preference reduce',
+	'prefers-reduced-data': 'no-preference reduce',
+	scan: 'progressive interlace',
+	update: 'fast slow none',
+	'overflow-block': 'scroll paged none',
+	'overflow-inline': 'scroll none',
+	'color-gamut': 'srgb p3 rec2020',
+	'dynamic-range': 'standard high',
+	'video-dynamic-range': 'standard high',
+	'inverted-colors': 'none inverted',
+	pointer: 'fine coarse none',
+	'any-pointer': 'fine coarse none',
+	hover: 'hover none',
+	'any-hover': 'hover none',
+	'prefers-contrast': 'no-preference more less custom',
+	'forced-colors': 'none active',
+	scripting: 'enabled initial-only none',
+	'display-mode':
+		'browser minimal-ui standalone fullscreen picture-in-picture unframed window-controls-overlay',
+	'environment-blending': 'opaque additive subtractive',
+	'navigation-controls': 'none back-button',
+	'device-posture': 'continuous folded',
+	'display-state': 'normal fullscreen minimized maximized',
+	resizable: 'false true',
+};
+const SCROLL = ['', 'stuck', 'snapped', 'scrollable', 'scrolled'];
+const EDGES =
+	'none top right bottom left block-start inline-start block-end inline-end x y block inline'.split(
+		' ',
+	);
+const SNAPS = 'none x y block inline both'.split(' ');
 const OPS = ['=', '<', '<=', '>', '>='];
 const FLIPPED = ['=', '>', '>=', '<', '<='];
-const IDENTS = ['portrait', 'landscape', 'light', 'dark', 'no-preference', 'reduce'];
 const TYPES = ['', 'all', 'screen', 'print'];
 
 /** Decodes condition records to text in the media query syntax, normalized the way the engine stores them. */
@@ -232,13 +275,14 @@ export class Decoder {
 		return parts.join(' ');
 	}
 
-	private value(feature: number, off: number): string {
+	private value(feature: number, { off, r }: { off: number; r: number }): string {
+		if (r >= 0) return css(decode(this.x, r));
 		const v = this.f.getFloat64(off, true);
 		const d = this.f.getFloat64(off + 8, true);
 		const n = (x: number) => String(Number(x.toPrecision(12)));
-		if (feature === 3) return `${n(v)}/${n(d)}`;
+		if (feature === 3 || feature === 12) return `${n(v)}/${n(d)}`;
 		if (feature === 5) return v === Infinity ? 'infinite' : `${n(v)}dppx`;
-		return `${n(v)}px`;
+		return n(v);
 	}
 
 	private node(n: number, top: boolean): string {
@@ -261,14 +305,27 @@ export class Decoder {
 				const name = FEATURES[f]!;
 				const op = this.at(n, 2);
 				const op2 = this.at(n, 3);
-				const v = this.value(f, n + 16);
+				const v = this.value(f, { off: n + 16, r: this.at(n, 12) });
 				if (op2 < 0) return `(${name} ${OPS[op]} ${v})`;
-				return `(${v} ${FLIPPED[op]} ${name} ${OPS[op2]} ${this.value(f, n + 32)})`;
+				return `(${v} ${FLIPPED[op]} ${name} ${OPS[op2]} ${this.value(f, { off: n + 32, r: this.at(n, 13) })})`;
 			}
 			case 8:
 				return `(${FEATURES[this.at(n, 1)]})`;
-			case 9:
-				return `(${FEATURES[this.at(n, 1)]}: ${IDENTS[this.at(n, 2)]})`;
+			case 9: {
+				const name = FEATURES[this.at(n, 1)]!;
+				const words = VALUES[name];
+				return `(${name}: ${words ? words.split(' ')[this.at(n, 2)] : this.at(n, 2)})`;
+			}
+			case 11:
+				return `style(${atomText(this.x, this.at(n, 1))})`;
+			case 12: {
+				const f = this.at(n, 1);
+				const v = this.at(n, 2);
+				if (v < 0) return `(${SCROLL[f]})`;
+				return `(${SCROLL[f]}: ${(f === 2 ? SNAPS : EDGES)[v]})`;
+			}
+			case 13:
+				return `(${atomText(this.x, this.at(n, 1))})`;
 			default:
 				throw new RecordKindError(kind, n);
 		}

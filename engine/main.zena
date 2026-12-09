@@ -6,7 +6,8 @@ import { inbuf as inbufImpl, inputFits } from './input.zena';
 import { fillTokens, tokCount } from './tokens.zena';
 import { regBase, regLen, regClear, regPush, regTruncate, statusOf, ST_INPUT } from './region.zena';
 import { ENV, IN_BASE, R_TOK, R_SEL, R_VAL, R_MOUT, R_CREC, R_CPACK } from './layout.zena';
-import { setI32 } from './mem.zena';
+import { envDefaults } from './conditions.zena';
+import { setI32, getF64 } from './mem.zena';
 import { loadChartable } from './chartable.zena';
 import { loadValueTables } from './values-data.zena';
 import { atomAddr as atomAddrImpl, atomLen as atomLenImpl } from './atoms.zena';
@@ -27,8 +28,10 @@ import {
   sheetAdd as sheetAddImpl, sheetReplace as sheetReplaceImpl, sheetRemove as sheetRemoveImpl, sheetScope,
 } from './cascade-sheets.zena';
 import {
-  cascadeResolve, cascadeUpdate, cascadeCompute, cascadeComputePseudo, cascadeReset, cascadeViewport, recOf, cascadeInitial,
+  cascadeResolve, cascadeUpdate, cascadeCompute, cascadeComputePseudo, cascadeReset, cascadeViewport, recOf,
+  cascadeInitial, cascadeContainerSize, cascadeContainerScroll,
 } from './cascade.zena';
+import { containerList } from './cascade-container.zena';
 import { recBody, recSize } from './cascade-record.zena';
 import { propertyRegisterInput } from './cascade-property.zena';
 import { customsEnvSetInput } from './cascade-var.zena';
@@ -568,6 +571,45 @@ export function resolveInherited(prop: i32, on: i32): i32 {
   return 0;
 }
 
+// ---- Query containers (engine/cascade-container.zena) ----
+
+// Reports query container node's content box: the input's first 16 bytes are its width and height in CSS px, two
+// little-endian f64 (NaN: unknown, as before the first report). Container queries and container query units that read
+// it restyle on the next update.
+export function containerSize(node: i32): i32 {
+  if (!inputFits(16)) return -ST_INPUT;
+  if (!isLive(node)) return -ST_NODE;
+  return try {
+    cascadeContainerSize(node, getF64(IN_BASE), getF64(IN_BASE + 8));
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// Reports scroll container node's scroll state: stuck to the top 1, right 2, bottom 4, left 8; snapped on the x axis
+// 16, y 32; scrollable toward the top, right, bottom, left as bits 8-11; scrolled toward them as bits 12-15. 0, the
+// state before the first report, is none of them.
+export function containerScroll(node: i32, bits: i32): i32 {
+  if (!isLive(node)) return -ST_NODE;
+  return try {
+    cascadeContainerScroll(node, bits);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// Writes the ids of the elements whose computed container-type makes them query containers to results(), as of the
+// last update, and returns how many.
+export function containers(): i32 {
+  return try {
+    containerList()
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
 // ---- The lifecycle ----
 
 // Brings every computed style up to date (StyleClean), then writes every element carrying Build to results(), in
@@ -707,6 +749,7 @@ function init(): boolean {
   loadChartable();
   loadValueTables();
   loadHtmlAtoms();
+  envDefaults();
   inbufImpl(0);
   return true;
 }
