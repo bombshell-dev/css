@@ -49,8 +49,11 @@ export function registerProperty(engine: Engine, definition: unknown): void {
 	if (r !== 0) throw new DOMException(`The definition of ${name} is invalid`, 'SyntaxError');
 }
 
+/* oxlint-disable bombshell-dev/no-generic-error -- the CSS namespace's missing-argument TypeErrors are WebIDL's. */
 export const CSS = {
 	supports(conditionOrProperty: string, value?: string): boolean {
+		if (arguments.length === 0)
+			throw new TypeError('supports: 1 argument required, but only 0 present');
 		if (arguments.length >= 2) {
 			const property = String(conditionOrProperty);
 			// The property name is matched as written: no whitespace or escapes around it.
@@ -65,6 +68,8 @@ export const CSS = {
 		return wrapped?.matches ?? false;
 	},
 	escape(ident: string): string {
+		if (arguments.length === 0)
+			throw new TypeError('escape: 1 argument required, but only 0 present');
 		return serializeIdent(String(ident));
 	},
 };

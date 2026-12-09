@@ -46,34 +46,13 @@
 		"Property padding-top value 'calc(10% - 40px)'"
 	],
 	"css/css-cascade/declaration-context.html": [
-		"@keyframes inside @scope vs. in the stylesheet accepts the same properties set",
-		"@keyframes inside @scope vs. in the stylesheet parses the same declarations",
-		"@page inside @scope accepts page declarations",
-		"@page inside @scope vs. in the stylesheet accepts the same properties set",
-		"@page inside @scope vs. in the stylesheet parses the same declarations",
-		"@position-try cssText set in @media all / @scope (:root) / @supports (display: grid) / @layer inner",
-		"@position-try cssText set in @scope (:root)",
-		"@position-try declarations inserted into @media all / @scope (:root) / @supports (display: grid) / @layer inner",
-		"@position-try declarations inserted into @scope (:root)",
-		"@position-try declarations inserted with @media all / @scope (:root) / @supports (display: grid) / @layer inner",
-		"@position-try declarations inserted with @scope (:root)",
-		"@position-try declarations parsed in @media all / @scope (:root) / @supports (display: grid) / @layer inner",
-		"@position-try declarations parsed in @scope (:root)",
-		"@position-try inside @scope vs. in the stylesheet accepts the same properties set",
-		"@position-try inside @scope vs. in the stylesheet parses the same declarations",
-		"@position-try properties set in @media all / @scope (:root) / @supports (display: grid) / @layer inner",
-		"@position-try properties set in @scope (:root)",
-		"@scope cannot relax keyframe declaration restrictions",
-		"@scope cannot relax page declaration restrictions",
-		"Declarations after a nested @page inside @scope are not restricted"
+		"@scope cannot relax page declaration restrictions"
 	],
 	"css/css-cascade/idlharness.html": [
 		"WPT harness completion"
 	],
 	"css/css-cascade/import-conditions.html": [
 		"layer(A.B) supports(font-format(opentype)) is a valid import condition",
-		"supports(at-rule(@import)) is a valid import condition",
-		"supports(at-rule(@media) or at-rule(@doesnotexist)) is a valid import condition",
 		"supports(font-format(opentype)) is a valid import condition",
 		"supports(font-format(woff)) is a valid import condition",
 		"supports(font-tech(color-COLRv1)) is a valid import condition"
@@ -124,44 +103,9 @@
 	"css/css-cascade/revert-layer-008.html": [
 		"'revert-layer' should revert font-size to 20px and trigger a smooth transition"
 	],
-	"css/css-cascade/revert-rule-basic.html": [
-		"A chain of revert-rule works",
-		"Cascade order determines the previous rule, not order of appearance",
-		"Reverting from style attribute reverts to regular rules",
-		"The revert-rule keyword rolls back to the previous rule"
-	],
-	"css/css-cascade/revert-rule-custom-property.html": [
-		"revert-rule in a custom property"
-	],
 	"css/css-cascade/revert-rule-cycle.tentative.html": [
 		"Cycle between revert-rule !important and revert-layer resolves to unset instead of lower layers",
 		"Multi-layer chain cycle with revert-rule !important resolves to unset instead of lower layers"
-	],
-	"css/css-cascade/revert-rule-important.html": [
-		"revert-rule in !important declaration reverts to later normal rule if the !important rule comes first"
-	],
-	"css/css-cascade/revert-rule-layer.html": [
-		"The revert-rule does not unconditionally cross layers",
-		"The revert-rule keyword can cross layers"
-	],
-	"css/css-cascade/revert-rule-revert-layer.html": [
-		"Combination of revert-layer and revert-rule",
-		"Combination of revert-rule and revert-layer",
-		"Combination revert-layer/revert-rule/revert-layer",
-		"Combination revert-rule/revert-layer/revert-rule",
-		"Combination revert-rule/revert-rule/revert-layer"
-	],
-	"css/css-cascade/revert-rule-shadow.html": [
-		"revert-rule chain across document rule and :host rule",
-		"revert-rule in ::part() rule falls back to earlier ::part() rule",
-		"revert-rule in document rule falls back to ::slotted rule",
-		"revert-rule in document rule falls back to :host rule",
-		"revert-rule in document rule falls back to the winning :host rule",
-		"revert-rule in higher-specificity ::part() rule falls back to lower-specificity ::part() rule",
-		"revert-rule in shadow-internal rule has no effect when ::part() rule wins",
-		"revert-rule in third ::part() rule falls back to second ::part() rule",
-		"revert-rule on host and ::part() rule on part are independent",
-		"revert-rule with no shadow fallback falls through to unset (inherited)"
 	],
 	"css/css-cascade/revert-val-003.html": [
 		"revert works with transitions"
@@ -203,33 +147,8 @@
 	"css/css-cascade/scope-implicit.html": [
 		"WPT harness completion"
 	],
-	"css/css-cascade/scope-import-implicit.html": [
-		"Scope-imported rule applies within implicit scope"
-	],
-	"css/css-cascade/scope-import-inner-scope.html": [
-		"@scope within scope-imported stylesheet matches"
-	],
-	"css/css-cascade/scope-import-multiple.html": [
-		"A stylesheet may be imported multiple times, and scoped differently"
-	],
-	"css/css-cascade/scope-import-parent-pseudo.html": [
-		"The & selector behaves like :scope",
-		"The & selector matches the scoping root"
-	],
-	"css/css-cascade/scope-import-scope-end.html": [
-		"Scope-imported rule applies within scope, above limit"
-	],
-	"css/css-cascade/scope-import-scope-pseudo.html": [
-		"The :scope pseudo-class works in imported stylesheets"
-	],
-	"css/css-cascade/scope-import-scope-start.html": [
-		"Scope-imported rule applies within scope"
-	],
 	"css/css-cascade/scope-invalidation.html": [
 		"WPT harness completion"
-	],
-	"css/css-cascade/scope-layer.html": [
-		"Style rules within @layer are scoped"
 	],
 	"css/css-cascade/scope-name-defining-rules.html": [
 		"WPT harness completion"
@@ -434,7 +353,8 @@
 	],
 	"css/css-color/parsing/color-computed-hsl.html": [
 		"Property color value 'hsla(calc(50deg + (sign(2cqw - 10px) * 10deg)), 100%, 37.5%, 51%)'",
-		"Property color value 'hsla(calc(50deg + (sign(2cqw - 10px) * 10deg)), 100%, 37.5%, 52%)'"
+		"Property color value 'hsla(calc(50deg + (sign(2cqw - 10px) * 10deg)), 100%, 37.5%, 52%)'",
+		"WPT harness completion"
 	],
 	"css/css-color/parsing/color-computed-hwb.html": [
 		"Property color value 'hwb(calc(110deg + (sign(2cqw - 10px) * 10deg)) 30 50 / 51%)'",
@@ -443,7 +363,6 @@
 	"css/css-color/parsing/color-computed-lab.html": [
 		"Property color value 'lab(calc(50 + (sign(2cqw - 10px) * 10)) 30 50 / 0.51)'",
 		"Property color value 'lab(calc(50 + (sign(2cqw - 10px) * 10)) 30 50 / 0.52)'",
-		"Property color value 'oklab(calc(0.5 + (sign(2cqw - 10px) * 0.1)) 0.3 0.5 / 0.51)'",
 		"Property color value 'oklab(calc(0.5 + (sign(2cqw - 10px) * 0.1)) 0.3 0.5 / 0.52)'"
 	],
 	"css/css-color/parsing/color-computed-powerless.html": [
@@ -1063,32 +982,6 @@
 	"css/css-env/env-fallback-substitution.html": [
 		"A bare comma substitutes an empty fallback"
 	],
-	"css/css-env/env-parsing.html": [
-		"e.style['width'] = \"env(safe-area-inset-top () )\" should not set the property value",
-		"e.style['width'] = \"env(safe-area-inset-top ())\" should not set the property value",
-		"e.style['width'] = \"env(safe-area-inset-top (),)\" should not set the property value",
-		"e.style['width'] = \"env(safe-area-inset-top() )\" should not set the property value",
-		"e.style['width'] = \"env(safe-area-inset-top(),)\" should not set the property value"
-	],
-	"css/css-env/env-revert-rule.html": [
-		"The revert-rule works in an env() fallback"
-	],
-	"css/css-env/indexed-env.tentative.html": [
-		"CSS Environment variable value \"env(test -1, green)\" must not successfully parse",
-		"CSS Environment variable value \"env(test 0.1, green)\" must not successfully parse",
-		"CSS Environment variable value \"env(test1 10 20 test2, green)\" must not successfully parse",
-		"CSS Environment variable value \"env(test1 test2, green)\" must not successfully parse"
-	],
-	"css/css-env/seralization-round-tripping.tentative.html": [
-		"Test style seralization round tripping with CSS env vars"
-	],
-	"css/css-env/supports-script.tentative.html": [
-		"Test that CSS env vars work with CSS.supports"
-	],
-	"css/css-env/syntax.tentative.html": [
-		"background-color: env(10px) rgb(0, 128, 0)",
-		"background-color: env(env(test)) rgb(0, 128, 0)"
-	],
 	"css/css-flexbox/parsing/flex-basis-computed.html": [
 		"Property flex-basis value 'calc(10% + 0px)'"
 	],
@@ -1097,21 +990,6 @@
 	],
 	"css/css-fonts/parsing/font-computed.html": [
 		"WPT harness completion"
-	],
-	"css/css-fonts/parsing/font-face-width.html": [
-		"font-width and font-stretch address the same descriptor",
-		"font-width: 125% is valid",
-		"font-width: 75% 125% is valid",
-		"font-width: auto is valid",
-		"font-width: condensed is valid",
-		"font-width: normal is valid"
-	],
-	"css/css-fonts/parsing/font-palette-values-invalid.html": [
-		"CSS Fonts Module Level 4: parsing @font-palette-values 23",
-		"sibling-index() is invalid in base-palette descriptor"
-	],
-	"css/css-fonts/parsing/font-palette-values-valid.html": [
-		"CSS Fonts Module Level 4: parsing @font-palette-values 35"
 	],
 	"css/css-fonts/parsing/font-size-adjust-computed.html": [
 		"CSS Fonts Module Level 5: getComputedStyle().fontSizeAdjust"
@@ -2059,23 +1937,10 @@
 	"css/css-nesting/cssom.html": [
 		"Simple CSSOM manipulation of subrules 9"
 	],
-	"css/css-nesting/invalid-inner-rules.html": [
-		"Simple CSSOM manipulation of subrules 1"
-	],
 	"css/css-nesting/nested-declarations-cssom.html": [
 		"Inner rule starting with an ident",
 		"Inserting a CSSNestedDeclaration rule into nested group rule",
 		"Inserting a CSSNestedDeclaration rule into style rule"
-	],
-	"css/css-nesting/nested-declarations-matching.html": [
-		"Bare declartaion in nested grouping rule can match pseudo-element",
-		"Nested declarations rule has top-level specificity behavior"
-	],
-	"css/css-nesting/nesting-revert-rule.html": [
-		"The revert-rule keyword can revert from a CSSNestedDeclarationsRule",
-		"The revert-rule keyword can revert to a CSSNestedDeclarationsRule",
-		"The revert-rule keyword can revert to a nested rule",
-		"The revert-rule keyword can revert to scoped declarations"
 	],
 	"css/css-overflow/parsing/getComputedStyle-scroll-button.html": [
 		"Writing-mode vertical-rl LTR correctly maps logical directions to physical directions",
@@ -3058,9 +2923,6 @@
 	],
 	"css/css-values/attr-pseudo-element-originating.html": [
 		"WPT harness completion"
-	],
-	"css/css-values/attr-revert-rule.html": [
-		"The revert-rule works in an attr() fallback"
 	],
 	"css/css-values/attr-security-animation.html": [
 		"Keyframe value with attr() on registered <number> preserves attr taint",
@@ -6042,10 +5904,6 @@
 		"CSS Values and Units Test: CSS inline if() function 168",
 		"CSS Values and Units Test: CSS inline if() function 169"
 	],
-	"css/css-values/if-function-revert-rule.html": [
-		"The revert-rule works as a branch in if()",
-		"The revert-rule works as a branch in if(), earlier return"
-	],
 	"css/css-values/if-supports-quirks.html": [
 		"WPT harness completion"
 	],
@@ -6727,24 +6585,8 @@
 		"100vb computes to 200px with vertical writing-mode",
 		"100vi computes to 100px with vertical writing-mode"
 	],
-	"css/css-variables/revert-rule-in-fallback.html": [
-		"var(--unknown, revert-rule) in custom property",
-		"var(--unknown, revert-rule) in longhand",
-		"var(--unknown, revert-rule) in shorthand",
-		"var(--unknown, revert-rule) in shorthand observed via longhand"
-	],
-	"css/css-variables/revert-rule-to-var.html": [
-		"Using revert-rule to revert to a value containing var()"
-	],
 	"css/css-variables/test_variable_legal_values.html": [
 		"WPT harness completion"
-	],
-	"css/css-variables/var-parsing.html": [
-		"e.style['width'] = \"var(--x {--y})\" should not set the property value",
-		"e.style['width'] = \"var(--x {--y}, 10px)\" should not set the property value",
-		"e.style['width'] = \"var({--x} --y)\" should not set the property value",
-		"e.style['width'] = \"var({})\" should not set the property value",
-		"e.style['width'] = \"var({}, 10px)\" should not set the property value"
 	],
 	"css/css-variables/variable-animation-from-to.html": [
 		"Verify CSS variable value after animation",
@@ -6885,11 +6727,6 @@
 	],
 	"css/css-view-transitions/parsing/view-transition-name-computed.html": [
 		"Property view-transition-name value 'maTch-element'"
-	],
-	"css/css-will-change/parsing/will-change-invalid.html": [
-		"e.style['will-change'] = \"revert-rule, revert-rule\" should not set the property value",
-		"e.style['will-change'] = \"revert-rule, transform\" should not set the property value",
-		"e.style['will-change'] = \"transform, revert-rule\" should not set the property value"
 	],
 	"css/css-writing-modes/bidi-line-break-001.html": [
 		"\n    <bdi dir=\"ltr\">00</bdi> <bdi dir=\"ltr\">00</bdi>\n  ",
@@ -7108,18 +6945,6 @@
 		"Scroll to scrollLeft = 1000 should not be possible.",
 		"WPT harness completion"
 	],
-	"css/cssom/CSS-namespace-object-class-string.html": [
-		"@@toStringTag exists on the namespace object with the appropriate descriptor",
-		"Object.prototype.toString applied after deleting @@toStringTag",
-		"Object.prototype.toString applied after modifying the namespace object's @@toStringTag",
-		"Object.prototype.toString applied to the namespace object"
-	],
-	"css/cssom/CSS-supports.html": [
-		"CSS.supports() requires at least one argument"
-	],
-	"css/cssom/CSSStyleDeclaration-iterator.html": [
-		"CSSStyleDeclaration should expose Symbol.iterator"
-	],
 	"css/cssom/CSSStyleSheet-constructable-baseURL.html": [
 		"Constructing sheet with custom base URL ueses that URL for CSS rules",
 		"Constructing sheet with relative URL adds to the constructor document's base URL"
@@ -7139,10 +6964,8 @@
 		"CSSStyleSheet.replace allows, but ignores, import rule inside",
 		"CSSStyleSheet.replace ignores @import rule but still loads other rules",
 		"CSSStyleSheet.replaceSync should not trigger any loads from @import rules",
-		"Constructed stylesheet can be used and modified in multiple TreeScopes",
 		"Constructing a sheet with the default base URL uses the constructor document's base URL for CSS rules",
 		"Importing a shadow host will not copy shadow root, and also adoptedStyleSheets",
-		"Re-attaching shadow host with adopted stylesheets work",
 		"Stylesheet constructed on iframe cannot be used in the main Document",
 		"Stylesheets constructed on the main Document cannot be used in iframes"
 	],
@@ -7190,24 +7013,14 @@
 		"style.textContent modification"
 	],
 	"css/cssom/cssom-getPropertyValue-common-checks.html": [
-		"All properties (except 'all') can serialize their initial value (computed)"
+		"All properties (except 'all') can serialize their initial value (computed)",
+		"WPT harness completion"
 	],
 	"css/cssom/cssstyledeclaration-csstext.html": [
 		"Shorthands aren't serialized if there are other properties with different logical groups in between"
 	],
-	"css/cssom/escape.html": [
-		"Number of arguments"
-	],
 	"css/cssom/getComputedStyle-calc.html": [
 		"getComputedStyle() returns computed value for calc(100% - 40px)"
-	],
-	"css/cssom/getComputedStyle-detached-subtree.html": [
-		"getComputedStyle returns no style for descendant outside the flat tree",
-		"getComputedStyle returns no style for detached element",
-		"getComputedStyle returns no style for element in non-rendered iframe (display: none)",
-		"getComputedStyle returns no style for element in non-rendered iframe (display: none) from iframe's window",
-		"getComputedStyle returns no style for element outside the flat tree",
-		"getComputedStyle returns no style for shadow tree outside of flattened tree"
 	],
 	"css/cssom/getComputedStyle-mutations.html": [
 		"Replacing an attribute updates the computed style"
@@ -7216,21 +7029,11 @@
 		"The constructor of inserted rule object must be from iframe",
 		"The constructor of inserted rule object must be from iframe for new CSSStyleSheet()"
 	],
-	"css/cssom/medialist-deletemedium-parse-and-remove-all.html": [
-		"deleteMedium removes every matching query, not only the first"
-	],
-	"css/cssom/medialist-interfaces-002.html": [
-		"deleteMedium_called_without_argument"
-	],
 	"css/cssom/mediaquery-sort-dedup.html": [
 		"Media queries are not deduplicated",
 		"Media queries are not sorted lexicographically"
 	],
-	"css/cssom/serialize-media-rule.html": [
-		"type - omission of all"
-	],
 	"css/cssom/serialize-values.html": [
-		"content: counter(par-num, decimal)",
 		"outline-color: invert"
 	],
 	"css/cssom/style-attr-stray-braces.tentative.html": [
@@ -7244,9 +7047,6 @@
 	],
 	"css/cssom/style-set-cssText.html": [
 		"sets only the valid properties for partially valid cssText"
-	],
-	"css/cssom/style-set-property.html": [
-		"set Symbol for div.style[property]"
 	],
 	"css/mediaqueries/aspect-ratio-serialization.html": [
 		"<ratio> serializes with spaces around the integer."

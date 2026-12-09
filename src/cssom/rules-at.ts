@@ -64,14 +64,19 @@ function dashedName(prelude: Token[]): string | null {
 
 /** A rule that isn't a group rule: allowed at the top level and in group rules, not in style rules. */
 abstract class TopLevelRule extends CSSRule {
-	override _groupable(nested: boolean): boolean {
-		return !nested;
+	override _groupable(nested: boolean, inStyle: boolean): boolean {
+		void nested;
+		return !inStyle;
 	}
 }
 
 // ---- @font-face ----
 
-const FONT_FACE_SET: DescriptorSet = { descriptors: FONT_FACE };
+// CSS Fonts 4 renamed the font-stretch descriptor font-width and kept the old name as an alias of it.
+const FONT_FACE_SET: DescriptorSet = {
+	descriptors: FONT_FACE,
+	aliases: { 'font-stretch': 'font-width' },
+};
 
 export class CSSFontFaceDescriptors extends CSSDescriptors {}
 defineAccessors(CSSFontFaceDescriptors.prototype, Object.keys(FONT_FACE));
@@ -341,13 +346,14 @@ export class CSSFontPaletteValuesRule extends TopLevelRule {
 	}
 
 	_cssText(): string {
-		return block(`@font-palette-values ${this.#name}`, serializeBlock(this.#decls));
+		return block(`@font-palette-values ${serializeIdent(this.#name)}`, serializeBlock(this.#decls));
 	}
 }
 
 atRules.set('font-palette-values', (raw, nested) => {
 	if (nested || !raw.block) return null;
-	const name = dashedName(raw.prelude);
+	// The rule's name is the identifier itself; its text escapes it.
+	const name = dashedName(raw.prelude) === null ? null : nonWs(raw.prelude)[0]!.value;
 	if (name === null) return null;
 	return new CSSFontPaletteValuesRule(name, compileDescriptors(PALETTE_SET, blockDecls(raw.block)));
 });
@@ -728,8 +734,9 @@ export class CSSPageRule extends CSSGroupingRule {
 		this.#style.cssText = text;
 	}
 
-	override _groupable(nested: boolean): boolean {
-		return !nested;
+	override _groupable(nested: boolean, inStyle: boolean): boolean {
+		void nested;
+		return !inStyle;
 	}
 
 	override _parseChild(text: string): CSSRule {
@@ -939,6 +946,7 @@ const RESERVED_NAMES = new Set([
 	'unset',
 	'revert',
 	'revert-layer',
+	'revert-rule',
 	'default',
 	'none',
 ]);
@@ -1068,7 +1076,16 @@ const VIEW_TRANSITION: Readonly<Record<string, Grammar>> = {
 		if (cs.length === 0 || !cs.every((c) => c.length === 1 && c[0]!.kind === K.Ident)) return null;
 		const names = cs.map((c) => c[0]!.value);
 		if (names.length === 1 && names[0]!.toLowerCase() === 'none') return 'none';
-		const reserved = ['none', 'initial', 'inherit', 'unset', 'revert', 'revert-layer', 'default'];
+		const reserved = [
+			'none',
+			'initial',
+			'inherit',
+			'unset',
+			'revert',
+			'revert-layer',
+			'revert-rule',
+			'default',
+		];
 		if (names.some((n) => reserved.includes(n.toLowerCase()) || n.toLowerCase().startsWith('-ua-')))
 			return null;
 		return names.map(serializeIdent).join(' ');

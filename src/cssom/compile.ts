@@ -196,7 +196,12 @@ export function serializeMedia(text: string): string {
 	const queries = splitCommas(tokenize(e, text));
 	if (queries.length === 1 && queries[0]!.every((t) => t.kind === K.Whitespace)) return '';
 	const valid = validQueries(e, text);
-	return queries.map((q, i) => (valid[i] === false ? 'not all' : normalizeTokens(q))).join(', ');
+	// CSSOM §4.2: the `all` type and its `and` are dropped when the query has features and isn't negated.
+	return queries
+		.map((q, i) =>
+			valid[i] === false ? 'not all' : normalizeTokens(q).replace(/^all and (?=\()/i, ''),
+		)
+		.join(', ');
 }
 
 /** Each query of a media query list, serialized. */
@@ -236,7 +241,15 @@ export function layerName(tokens: Token[]): string | null {
 			if (x.kind !== K.Ident) return null;
 			const v = x.value.toLowerCase();
 			if (
-				['initial', 'inherit', 'unset', 'revert', 'revert-layer', 'default'].includes(v) &&
+				[
+					'initial',
+					'inherit',
+					'unset',
+					'revert',
+					'revert-layer',
+					'revert-rule',
+					'default',
+				].includes(v) &&
 				t.length === 1
 			)
 				return null;

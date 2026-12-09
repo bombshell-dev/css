@@ -18,7 +18,7 @@ export interface Parent {
 
 export const NONE: Parent = { sheet: () => null, rule: () => null, nested: () => false };
 
-/** An at-rule's builder: the rule, or null when it is invalid or not allowed where it is (nested: in a style rule). */
+/** An at-rule's builder: the rule, or null when it is invalid or not allowed where it is (nested: inside a style rule, through group rules or not). */
 export type AtRuleBuilder = (raw: RawRule, nested: boolean) => CSSRule | null;
 
 /** Builders by at-rule name (lowercase), registered by the rule modules. */
@@ -27,11 +27,18 @@ export const atRules = new Map<string, AtRuleBuilder>();
 /** Rule parsing, registered by rules.ts. */
 export const ruleParsing = {
 	/** CSSOM's parse a CSS rule, inside a rule of the given kind in a sheet; throws a SyntaxError. */
-	parse(text: string, nested: boolean, sheet: CSSStyleSheet | null, scoped: boolean): CSSRule {
+	parse(
+		text: string,
+		nested: boolean,
+		sheet: CSSStyleSheet | null,
+		scoped: boolean,
+		inStyle: boolean,
+	): CSSRule {
 		void text;
 		void nested;
 		void sheet;
 		void scoped;
+		void inStyle;
 		throw new Error('rule parsing is not registered');
 	},
 	/** A block's child rules. */
@@ -111,10 +118,16 @@ export abstract class CSSRule {
 		this.parentStyleSheet?._changed();
 	}
 
-	/** @internal Whether the rule may be inserted into a grouping rule (nested: inside a style rule). */
-	_groupable(nested: boolean): boolean {
+	/** @internal Whether the rule may be inserted into a grouping rule (nested: its children parse as nested in a style rule; inStyle: a style rule is among its ancestors). */
+	_groupable(nested: boolean, inStyle: boolean): boolean {
 		void nested;
+		void inStyle;
 		return true;
+	}
+
+	/** @internal Whether this rule is a style rule or inside one. */
+	_inStyle(): boolean {
+		return this.parentRule?._inStyle() ?? false;
 	}
 
 	/** @internal Whether the rule may be inserted at the top level of a sheet. */
@@ -194,8 +207,9 @@ export abstract class CSSGroupingRule extends CSSRule {
 		const i = index >>> 0;
 		if (i > this._rules.length) throw new DOMException('Index out of range', 'IndexSizeError');
 		const nested = this._nestedChildren();
-		const r = this._parseChild(String(rule), nested);
-		if (!r._groupable(nested))
+		const inStyle = this._inStyle();
+		const r = this._parseChild(String(rule), nested, inStyle);
+		if (!r._groupable(nested, inStyle))
 			throw new DOMException('Not allowed in this rule', 'HierarchyRequestError');
 		this._rules.splice(i, 0, r);
 		adopt(r, this._childParent());
@@ -204,8 +218,8 @@ export abstract class CSSGroupingRule extends CSSRule {
 	}
 
 	/** @internal Parses a rule to insert as a child. */
-	_parseChild(text: string, nested: boolean): CSSRule {
-		return ruleParsing.parse(text, nested, this.parentStyleSheet, this._scopedChildren());
+	_parseChild(text: string, nested: boolean, inStyle: boolean): CSSRule {
+		return ruleParsing.parse(text, nested, this.parentStyleSheet, this._scopedChildren(), inStyle);
 	}
 
 	deleteRule(...args: [index: number]): void {

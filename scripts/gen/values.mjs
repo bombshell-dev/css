@@ -54,7 +54,7 @@ const LISTS = {
 	// round()'s strategies, in values-math.zena's order.
 	ROUNDING: 'nearest up down to-zero',
 	// values.zena's W_*: the CSS-wide keywords.
-	WIDE: 'initial inherit unset revert revert-layer',
+	WIDE: 'initial inherit unset revert revert-layer revert-rule',
 	// Functions substituted at computed-value time, which leave a value unparsed until then. A <dashed-function>
 	// (CSS Functions and Mixins) is one too; its name is any `--` ident, so code checks for it apart from this list.
 	SUBSTITUTIONS: 'var env attr inherit if random-item ident',

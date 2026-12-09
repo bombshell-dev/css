@@ -56,7 +56,7 @@ import { getU8 } from './mem.zena';
 import { atomAddr, atomLen } from './atoms.zena';
 import {
   propCount, propInherited, compileValue, P_CUSTOM, W_INITIAL, W_INHERIT, W_UNSET, W_REVERT,
-  W_REVERT_LAYER,
+  W_REVERT_LAYER, W_REVERT_RULE,
 } from './values.zena';
 import { V_WIDE, V_UNPARSED, V_KEYWORD, valKind, valSub, valWord, valMark, valReset } from './values-core.zena';
 import {
@@ -77,7 +77,7 @@ import {
   expandInit, isShorthand, expandPick, cdProp, cdValue, cdSrc, cdCount, cdTruncate, CDV_INITIAL, P_ALL, P_COLOR,
   P_DIRECTION, P_UNICODE_BIDI, pidOf,
 } from './cascade-expand.zena';
-import { orderMatch, orderFinish, listCount, listEntry, listKey, listOrigin } from './cascade-order.zena';
+import { orderMatch, orderFinish, listCount, listEntry, listKey, listOrigin, listRule } from './cascade-order.zena';
 import {
   containerFilter, functionContainers, containerRead, containerUnitsBegin, containerSetSize, containerSetScroll, containerForget,
   containerReset, containerViewportRead, clearContainerViewportRead,
@@ -307,6 +307,11 @@ var exLow: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var exKey: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var exNext: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var nEx: i32 = 0;
+// revert-rule exclusions: each property's chain of rule records (cascade-order.zena's listRule) to skip.
+var dExR: FixedArray<i32> = new FixedArray<i32>(0, 0);
+var exRRule: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var exRNext: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var nExR: i32 = 0;
 
 var memoValue: i32 = -1;
 var memoSrc: i32 = -1;
@@ -480,6 +485,7 @@ function computeFor(el: i32, parent: i32): i32 {
     dVal = new FixedArray<i32>(count, 0);
     dRev = new FixedArray<i32>(count, 0);
     dEx = new FixedArray<i32>(count, 0);
+    dExR = new FixedArray<i32>(count, 0);
     dDecl = new FixedArray<i32>(count, 0);
   }
   curParentRec = recOf(parent);
@@ -498,6 +504,7 @@ function computeFor(el: i32, parent: i32): i32 {
   stamp = stamp + 1;
   nDecided = 0;
   nEx = 0;
+  nExR = 0;
   memoValue = -1;
   wmFirst = listHasLogical();
   if (propertiesAny() || functionsAny()) {
@@ -618,6 +625,7 @@ function touchProp(p: i32): void {
     dState[p] = 0;
     dRev[p] = 3;
     dEx[p] = -1;
+    dExR[p] = -1;
   }
 }
 
@@ -628,6 +636,15 @@ function decide(p: i32, state: i32, v: i32): void {
   if (nDecided == decided.length) decided = grown(decided, nDecided);
   decided[nDecided] = p;
   nDecided = nDecided + 1;
+}
+
+function excludedRule(p: i32, rule: i32): boolean {
+  var x = dExR[p];
+  while (x >= 0) {
+    if (exRRule[x] == rule) return true;
+    x = exRNext[x];
+  }
+  return false;
 }
 
 function excludedKey(p: i32, key: i32): boolean {
@@ -645,7 +662,8 @@ function apply(p: i32, i: i32, e: i32): void {
   if (dState[p] != 0) return;
   let origin = listOrigin(i);
   let key = listKey(i);
-  if (origin >= dRev[p] || excludedKey(p, key)) return;
+  let rule = listRule(i);
+  if (origin >= dRev[p] || excludedKey(p, key) || excludedRule(p, rule)) return;
   let v = cdValue(e);
   if (v == CDV_INITIAL) {
     decide(p, S_INITIAL, 0);
@@ -653,7 +671,7 @@ function apply(p: i32, i: i32, e: i32): void {
   }
   let kind = valKind(v);
   if (kind == V_WIDE) {
-    wide(p, valSub(v), origin, key);
+    wide(p, valSub(v), origin, key, rule);
     return;
   }
   if (kind == V_UNPARSED) {
@@ -663,7 +681,7 @@ function apply(p: i32, i: i32, e: i32): void {
     } else if (r == R_INIT) {
       decide(p, S_INITIAL, 0);
     } else if (r <= R_WIDE) {
-      wide(p, R_WIDE - r, origin, key);
+      wide(p, R_WIDE - r, origin, key, rule);
     } else {
       decide(p, S_VALUE, r);
     }
@@ -672,7 +690,7 @@ function apply(p: i32, i: i32, e: i32): void {
   decide(p, S_VALUE, v);
 }
 
-function wide(p: i32, w: i32, origin: i32, key: i32): void {
+function wide(p: i32, w: i32, origin: i32, key: i32, rule: i32): void {
   if (w == W_INITIAL) {
     decide(p, S_INITIAL, 0);
   } else if (w == W_INHERIT) {
@@ -689,6 +707,16 @@ function wide(p: i32, w: i32, origin: i32, key: i32): void {
     exclude(p, revertLayerLow(key), key);
     let low2 = revertLayerLow2(key);
     if (low2 >= 0) exclude(p, low2, revertLayerHigh2(key));
+  } else if (w == W_REVERT_RULE) {
+    // CSS Cascade 5 §7.3.6: as if the declaration's rule weren't there; the animation origin acts as revert-layer.
+    if (nExR == exRRule.length) {
+      exRRule = grown(exRRule, nExR);
+      exRNext = grown(exRNext, nExR);
+    }
+    exRRule[nExR] = rule;
+    exRNext[nExR] = dExR[p];
+    dExR[p] = nExR;
+    nExR = nExR + 1;
   }
 }
 

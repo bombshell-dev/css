@@ -265,7 +265,7 @@ function scrollValues(f: i32): String {
 
 // Keywords, matched ASCII case-insensitively by kwOf; KW_* is a word's index.
 let KW =
-  'all screen print not only and or layer infinite none selector min- max- initial inherit unset default revert revert-layer important style scroll-state at-rule';
+  'all screen print not only and or layer infinite none selector min- max- initial inherit unset default revert revert-layer important style scroll-state at-rule revert-rule';
 let KW_ALL: i32 = 0;
 let KW_SCREEN: i32 = 1;
 let KW_PRINT: i32 = 2;
@@ -285,6 +285,7 @@ let KW_IMPORTANT: i32 = 19;
 let KW_STYLE: i32 = 20;
 let KW_SCROLL_STATE: i32 = 21;
 let KW_AT_RULE: i32 = 22;
+let KW_REVERT_RULE: i32 = 23;
 
 // The at-rules this implementation accepts in some context, for at-rule() (CSS Conditional 5): the sheet's and the
 // nested ones, @page's margin rules and @font-feature-values' feature blocks. @charset isn't an at-rule.
@@ -1485,7 +1486,7 @@ function compileContainerCondition(a: i32, b: i32): i32 {
     if (kw != KW_NOT) {
       // <custom-ident>, minus none, and, or, not and the CSS-wide keywords.
       if (kw == KW_AND || kw == KW_OR || kw == KW_NONE) return -1;
-      if (kw >= KW_INITIAL && kw <= KW_REVERT_LAYER) return -1;
+      if ((kw >= KW_INITIAL && kw <= KW_REVERT_LAYER) || kw == KW_REVERT_RULE) return -1;
       name = atomTok(pos);
       pos = pos + 1;
       skipWs();

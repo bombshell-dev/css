@@ -3682,6 +3682,10 @@ class MediaQueryList extends EventTargetBase {
 
 // Windows are made by giving a scope Window's prototype (Window.init), so they hold no private fields.
 const navigators = new WeakMap<Window, object>();
+const cssNamespaces = new WeakMap<
+	Window,
+	typeof CSS & { registerProperty(definition: unknown): void }
+>();
 /** Node's navigator, read before any window's scope can shadow it. */
 const hostNavigator = globalThis.navigator as Navigator | undefined;
 
@@ -3761,18 +3765,24 @@ export class Window extends EventTargetBase {
 
 	get CSS(): typeof CSS & { registerProperty(definition: unknown): void } {
 		const engine = this.document._engine;
-		return {
-			...CSS,
-			registerProperty: (definition: unknown) => registerProperty(engine, definition),
-		};
+		// One namespace object per window, with the class string a namespace object has (WebIDL §3.13).
+		let css = cssNamespaces.get(this);
+		if (!css) {
+			css = Object.defineProperty(
+				{
+					...CSS,
+					registerProperty: (definition: unknown) => registerProperty(engine, definition),
+				},
+				Symbol.toStringTag,
+				{ value: 'CSS', configurable: true },
+			);
+			cssNamespaces.set(this, css);
+		}
+		return css;
 	}
 
 	getComputedStyle(element: Element, pseudo?: string | null): CSSStyleProperties {
 		const doc = element._doc;
-		// CSSOM §getComputedStyle: an element with no box in the flat tree (detached, outside it, or in a frame that
-		// isn't rendered) has an empty declaration.
-		if (!inFlatTree(element))
-			return new CSSStyleProperties([], { computed: () => [], computedShorthand: () => '' });
 		const host: ComputeHost = {
 			engine: doc._engine,
 			flush: () => doc._flush(),
@@ -3786,7 +3796,9 @@ export class Window extends EventTargetBase {
 				const node = doc._node(id);
 				return (node && assignedSlotOf(node)?._id) ?? p;
 			},
-			connected: () => element.isConnected,
+			// The style is live: an element with no box in the flat tree (detached, outside it, or in a frame that isn't
+			// rendered) has an empty declaration whenever it is read (CSSOM §getComputedStyle).
+			connected: () => inFlatTree(element),
 		};
 		const pe = pseudoId(pseudo);
 		if (pe !== undefined) host.pseudo = pe;

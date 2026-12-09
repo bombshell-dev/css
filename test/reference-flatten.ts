@@ -10,7 +10,7 @@ import { compile, css as valueText } from './values.ts';
 
 /**
  * Reference nesting expansion: walks the reference parser's tree and emits flat style rules, following CSS Nesting
- * (nested declarations rules, `&` as :is(parent), group rules in style rules), CSS Cascade 5 (<layer-name>) and CSS
+ * (nested declarations rules sharing their parent's selectors, `&` as :is(parent), group rules in style rules), CSS Cascade 5 (<layer-name>) and CSS
  * Conditional. Validity of values and conditions is delegated to the engine-backed helpers (other slices' job). It
  * exists only as a test oracle; clarity over speed.
  */
@@ -62,6 +62,8 @@ interface Context {
 	layer: Layer | null;
 	/** The nearest ancestor style rule: the specificity of `&`. Null outside any style rule. */
 	amp: number | null;
+	/** The enclosing style rule's per-selector specificities, which its nested declarations rules share. */
+	ampSpecs: number[];
 	/** The nearest ancestor style rule's selector text, null outside any style rule or directly in @scope. */
 	ampText: string | null;
 	/** Enclosing @scope rules, outermost first, as FlatRule.scope prints each. */
@@ -207,7 +209,7 @@ export function referenceFlatten(source: string): FlatRule[] {
 		if (ctx.amp === null || decls.length === 0) return;
 		rules.push({
 			selector: '&',
-			specificity: [ctx.amp],
+			specificity: ctx.ampSpecs,
 			nested: true,
 			conditions: ctx.conditions,
 			layer: ctx.layer?.path ?? null,
@@ -304,6 +306,7 @@ export function referenceFlatten(source: string): FlatRule[] {
 		const inner: Context = {
 			...ctx,
 			amp: ampersandSpecificity(result.text, result.specificity),
+			ampSpecs: result.specificity,
 			ampText: result.text,
 		};
 		// CSS Syntax's consume a block's contents: every rule, kept or dropped, ends the pending list of declarations; a
@@ -387,7 +390,13 @@ export function referenceFlatten(source: string): FlatRule[] {
 				const scope = scopePrelude(prelude, ctx.ampText);
 				if (scope === null) return;
 				// Its rules are scoped style rules: nested ones whose `&` is :where(:scope), of no specificity.
-				groupBody(node, { ...ctx, amp: 0, ampText: null, scope: [...ctx.scope, scope] });
+				groupBody(node, {
+					...ctx,
+					amp: 0,
+					ampSpecs: [0],
+					ampText: null,
+					scope: [...ctx.scope, scope],
+				});
 				break;
 			}
 			default:
@@ -395,6 +404,13 @@ export function referenceFlatten(source: string): FlatRule[] {
 		}
 	}
 
-	walk(sheet.children, { conditions: [], layer: null, amp: null, ampText: null, scope: [] });
+	walk(sheet.children, {
+		conditions: [],
+		layer: null,
+		amp: null,
+		ampSpecs: [],
+		ampText: null,
+		scope: [],
+	});
 	return rules;
 }

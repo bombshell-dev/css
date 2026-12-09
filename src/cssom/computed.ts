@@ -731,7 +731,8 @@ class Computed {
 /** The live, read-only computed style of the element with id node. */
 export function computedStyle(host: ComputeHost, node: number): CSSStyleProperties {
 	return new CSSStyleProperties([], {
-		computed: () => new Computed(host).decls(node),
+		// CSSOM's getComputedStyle: an element that isn't connected has no computed style at all.
+		computed: () => (host.connected?.(node) === false ? [] : new Computed(host).decls(node)),
 		computedShorthand: (name) =>
 			host.connected?.(node) === false ? '' : new Computed(host).shorthand(node, name),
 	});

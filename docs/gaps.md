@@ -236,8 +236,17 @@ Left:
 - `@scope`: a host that doesn't call `sheetSetOwner` for a `<style>` or `<link>` sheet gets the rules of a constructed
   stylesheet, whose implicit scope is rooted at the document (`:scope` matches no element) or the shadow host; a
   scoping root's attribute changes aren't in the dependency summary.
-- `scope()` on `@import` (CSS Cascade 6) isn't read; imported sheets otherwise cascade in place
-  (docs/contracts.md#imported-sheets).
+- `@import ... scope(<scope-start>? [to <scope-end>]?)` and bare `scope` (CSS Cascade 6) scope the inlined sheet's
+  rules as an `@scope` with that prelude would, without making them nested (`flatten.zena` `importScope`). The
+  grammar accepts it before or after `supports()`; the draft's exact ordering is unverified. `CSSImportRule` in the
+  CSSOM doesn't parse or serialize `scope()`.
+- Kept to the Editor's Drafts where WPT disagrees: `size` is CSS Sizing 4's shorthand of `width` and `height`
+  (`css-nesting/nested-declarations-cssom` expects it not to exist); a nested declarations rule shares its parent's
+  selectors, pseudo-elements and per-selector specificity (CSS Nesting 1 §5).
+- `revert-rule` (CSS Cascade 6) excludes the declaring rule, normal and important, for its property. `revert` rolls
+  back past presentation attributes (they count as author origin); `revert-layer` treats them as an independent origin
+  between user and author (CSS Cascade 5 §6.5). `presentational-hints-rollback` needs layout, so only
+  `test/cascade.test.ts` covers it.
 
 ## 8. Other at-rules and selectors
 

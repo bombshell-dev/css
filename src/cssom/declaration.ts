@@ -92,6 +92,11 @@ export class CSSStyleDeclaration {
 		return s.owner.computed ? '' : serializeDecls(s.decls);
 	}
 
+	*[Symbol.iterator](): Generator<string> {
+		const n = this.length;
+		for (let i = 0; i < n; i++) yield this.item(i);
+	}
+
 	set cssText(text: string) {
 		const s = state(this);
 		if (s.owner.computed) throw readonlyError();
@@ -138,9 +143,10 @@ export class CSSStyleDeclaration {
 	setProperty(property: string, value: string | null, priority: string | null = ''): void {
 		const s = state(this);
 		if (s.owner.computed) throw readonlyError();
-		const name = String(property);
+		// WebIDL's ToString, which throws on a Symbol where String() doesn't.
+		const name = `${property}`;
 		if (!s.owner.filter && !name.startsWith('--') && !knownProperty(name)) return;
-		const text = value === null ? '' : String(value);
+		const text = value === null ? '' : `${value}`;
 		if (text.trim() === '') {
 			this.removeProperty(name);
 			return;
