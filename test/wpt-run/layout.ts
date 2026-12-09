@@ -1,3 +1,4 @@
+/* oxlint-disable bombshell-dev/max-params -- the flow helpers pass the layout state they share positionally. */
 // A stand-in for layout, enough for testdriver's pointer input and CSSOM View's geometry methods to find elements: a
 // block flow with inline runs, where an element's box comes from its specified px sizes (else the available width and
 // its content) and a text node is 8px a character by 16px a line. It is not CSS layout: floats, flex, grid, tables,
@@ -40,7 +41,8 @@ function intrinsic(el: Element): [number, number] | null {
 				const n = Number.parseInt(el.getAttribute(name) ?? '', 10);
 				return Number.isNaN(n) ? fallback : n;
 			};
-			const framed = el.localName === 'iframe' || el.localName === 'video' || el.localName === 'canvas';
+			const framed =
+				el.localName === 'iframe' || el.localName === 'video' || el.localName === 'canvas';
 			return [size('width', framed ? 300 : 0), size('height', framed ? 150 : 0)];
 		}
 		default:
@@ -107,7 +109,7 @@ export class Layout {
 		if (display === 'none') return false;
 		if (this.style(el).get('position') === 'absolute' || this.style(el).get('position') === 'fixed')
 			return true;
-		return !/^inline/.test(display) && display !== 'contents' ? true : this.#hasBlockChild(el);
+		return !display.startsWith('inline') && display !== 'contents' ? true : this.#hasBlockChild(el);
 	}
 
 	#hasBlockChild(el: Element): boolean {
@@ -121,7 +123,7 @@ export class Layout {
 		const display = s.get('display');
 		if (display === 'none') return 0;
 		if (display !== 'contents') this.#reserve(el);
-		const out =s.get('position') === 'absolute' || s.get('position') === 'fixed';
+		const out = s.get('position') === 'absolute' || s.get('position') === 'fixed';
 		const top = out ? px(s.get('top')) : Number.NaN;
 		const left = out ? px(s.get('left')) : Number.NaN;
 		const num = (n: string) => px(s.get(n)) || 0;
@@ -130,8 +132,10 @@ export class Layout {
 		const ml = out ? 0 : num('margin-left');
 		const mr = out ? 0 : num('margin-right');
 		const frame = (a: string, b: string) => num(a) + num(b);
-		const padX = frame('padding-left', 'padding-right') + frame('border-left-width', 'border-right-width');
-		const padY = frame('padding-top', 'padding-bottom') + frame('border-top-width', 'border-bottom-width');
+		const padX =
+			frame('padding-left', 'padding-right') + frame('border-left-width', 'border-right-width');
+		const padY =
+			frame('padding-top', 'padding-bottom') + frame('border-top-width', 'border-bottom-width');
 		const borderBox = s.get('box-sizing') === 'border-box';
 		const atomic = intrinsic(el);
 		const specified = (prop: string, extra: number) => {
@@ -161,7 +165,12 @@ export class Layout {
 		let natural = 0;
 		if (!atomic) {
 			const innerW = Number.isNaN(width) ? w : Math.max(0, width - padX);
-			const r = this.#flow(el, left0 + num('border-left-width') + num('padding-left'), top0 + padY / 2, innerW);
+			const r = this.#flow(
+				el,
+				left0 + num('border-left-width') + num('padding-left'),
+				top0 + padY / 2,
+				innerW,
+			);
 			content = r.height;
 			natural = r.width;
 		}
@@ -275,7 +284,12 @@ export class Layout {
 			const parent = el.parentElement ?? (el._parentIncl() as Element | null);
 			const inherited = parent ? (layers.get(parent) ?? 0) : 0;
 			const state = this.#doc._x.nodeState(el._id);
-			let layer = (state & (State.Modal | State.PopoverOpen)) !== 0 ? 1000 : inherited >= 1000 ? inherited : 0;
+			let layer =
+				(state & (State.Modal | State.PopoverOpen)) !== 0
+					? 1000
+					: inherited >= 1000
+						? inherited
+						: 0;
 			let z = 0;
 			if (layer < 1000 && s.get('position') !== 'static') {
 				const zi = Number.parseInt(s.get('z-index'), 10);

@@ -18,8 +18,10 @@ import type { CSSStyleSheet } from '../../src/cssom/rules.ts';
 import { State, Tree } from '../../src/tree-source.ts';
 import { addListener, dispatch, removeListener } from './events.ts';
 import { existsSync, readFileSync } from 'node:fs';
+import vm from 'node:vm';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Layout } from './layout.ts';
+import { parseXml } from './xml.ts';
 import { PreferenceManager } from './preferences.ts';
 
 // ---- Style sheet loading ----
@@ -401,7 +403,8 @@ export class Node extends EventTargetBase {
 		// Leaving the document also takes a modal dialog or an open popover out of the top layer.
 		if (this instanceof Element)
 			for (const e of [this, ...this._descendants()])
-				if (e instanceof Element && e._topLayer()) e._setState(State.Modal | State.PopoverOpen, false);
+				if (e instanceof Element && e._topLayer())
+					e._setState(State.Modal | State.PopoverOpen, false);
 		const focused = this._doc._focused;
 		if (!focused) return;
 		for (let n: Node | null = focused; n; n = n._parentIncl())
@@ -1645,6 +1648,7 @@ export class Element extends Node {
 		this._setState(State.Focus | State.FocusWithin, on);
 		this._setState(State.FocusVisible, on && visible);
 		let crossed = false;
+		// oxlint-disable-next-line typescript/no-this-alias -- `inner` is the element whose top layer status cuts the chain.
 		let inner: Element = this;
 		for (let p = this._parentIncl(); p; p = p._parentIncl()) {
 			// A top layer element is rendered outside its ancestors: they don't contain the focus.
@@ -1660,6 +1664,7 @@ export class Element extends Node {
 
 	/** @internal Sets or clears a user-action bit on the element and its shadow-including ancestors, up to a top layer element. */
 	_setChain(bit: number, on: boolean): void {
+		// oxlint-disable-next-line typescript/no-this-alias -- `n` walks from this element up the chain.
 		for (let n: Node | null = this; n; n = n._parentIncl()) {
 			if (!(n instanceof Element)) continue;
 			n._setState(bit, on);
@@ -2219,7 +2224,12 @@ export class HTMLIFrameElement extends HTMLElement {
 				html = null;
 			}
 		}
-		const document = html === null ? createHTMLDocument() : parseDocument(html);
+		const document =
+			html === null
+				? createHTMLDocument()
+				: isXmlAddress(address?.url)
+					? parseXmlDocument(html)
+					: parseDocument(html);
 		document._owner = this;
 		document._address = address ?? { url: 'about:blank', base: this.baseURI };
 		const saved = current;
@@ -2240,6 +2250,8 @@ export class HTMLIFrameElement extends HTMLElement {
 		const frame = { window, document };
 		this._frame = frame;
 		parent._frames.add(this);
+		// A document loaded from a file runs its inline scripts, which set the globals the parent's test reads.
+		if (src !== null && srcdoc === null) runInlineScripts(window, document);
 		document._setLoaded(false);
 		setTimeout(() => {
 			if (this._frame !== frame) return;
@@ -2295,10 +2307,64 @@ function namedProperties(document: Document): object {
 	});
 }
 
+/** Whether a document's address says it is XML (an XHTML, XML or SVG file). */
+function isXmlAddress(url: string | undefined): boolean {
+	if (!url) return false;
+	try {
+		return /\.(xhtml|xht|xml|svg)$/i.test(new URL(url).pathname);
+	} catch {
+		return false;
+	}
+}
+
+/** An XML document for text, empty when the text isn't well formed. */
+function parseXmlDocument(text: string): XMLDocument {
+	const doc = new XMLDocument(false);
+	try {
+		parseXml(text, doc);
+	} catch {
+		while (doc.firstChild) doc.removeChild(doc.firstChild);
+	}
+	return doc;
+}
+
+/** Runs the document's classic inline scripts in its window, in order; one that throws doesn't stop the next. */
+function runInlineScripts(window: Window, document: Document): void {
+	const context = vm.isContext(window) ? window : vm.createContext(window);
+	for (const script of document._descendants()) {
+		if (!(script instanceof Element) || script.localName !== 'script') continue;
+		const type = (script.getAttribute('type') ?? '').toLowerCase();
+		if (
+			script.hasAttribute('src') ||
+			!['', 'text/javascript', 'application/javascript'].includes(type)
+		)
+			continue;
+		try {
+			vm.runInContext(script.textContent ?? '', context);
+		} catch {
+			// The test that needed it fails on its own.
+		}
+	}
+}
+
+/** DOMParser (DOM Parsing): HTML into an HTML document, the XML types into an XML document. */
+export class DOMParser {
+	parseFromString(text: string, type: string): Document {
+		const t = String(type).toLowerCase();
+		if (t === 'text/html') return parseDocument(String(text));
+		if (['text/xml', 'application/xml', 'application/xhtml+xml', 'image/svg+xml'].includes(t))
+			return parseXmlDocument(String(text));
+		throw new TypeError(
+			`The provided value '${type}' is not a valid enum value of type DOMParserSupportedType`,
+		);
+	}
+}
+
 /** A document for HTML text, with scripts left inert. */
 function parseDocument(html: string): Document {
 	const doc = new Document();
-	for (const c of parseTree(html, { scripting: true }).children) doc.appendChild(doc._build(c));
+	const parsed = parseTree(html, { scripting: true });
+	for (const c of parsed.children) doc.appendChild(doc._build(c));
 	return doc;
 }
 
@@ -2747,7 +2813,8 @@ export class Document extends Node {
 	 */
 	_refreshChains(): void {
 		const clear = (el: Element | null, bits: number) => {
-			for (let n: Node | null = el; n; n = n._parentIncl()) if (n instanceof Element) n._setState(bits, false);
+			for (let n: Node | null = el; n; n = n._parentIncl())
+				if (n instanceof Element) n._setState(bits, false);
 		};
 		clear(this._hovered, State.Hover);
 		this._hovered?._setChain(State.Hover, true);
@@ -2779,6 +2846,8 @@ export class Document extends Node {
 	#settled = false;
 	/** Computed styles read during one layout, by node id. */
 	#boxStyles = new Map<number, CSSStyleProperties>();
+	/** The synthetic layout of the round being laid out, when a size needed it. */
+	#roundLayout: Layout | null = null;
 
 	constructor(html = true) {
 		super();
@@ -2807,6 +2876,7 @@ export class Document extends Node {
 			};
 		}
 		this._tree.createRoot(false);
+		if (!html) this._tree.setXml(true);
 		engine.x.cascadeResetProbe();
 		this._nodes = new Map([[0, this]]);
 		this._html = html;
@@ -2980,6 +3050,37 @@ export class Document extends Node {
 	_mutated(): void {
 		this._generation++;
 		this.#sheetsDirty = true;
+		this.#updateQuirks();
+	}
+
+	#quirks = 'no-quirks';
+
+	/**
+	 * Sets the tree's quirks mode from the doctype, as HTML's parser would: none is quirks mode, the plain `html`
+	 * doctype is not, and a public identifier is quirks mode but for the XHTML 1.0 and HTML 4.01 transitional and
+	 * frameset ones (limited, the latter with a system identifier). The identifiers HTML lists beyond those aren't
+	 * read. An XML document, or one without a root element yet, has no quirks.
+	 */
+	#updateQuirks(): void {
+		if (!this._html || this.parentNode !== null) return;
+		let mode = 'no-quirks';
+		if (this.documentElement) {
+			const doctype = this._children().find((n): n is DocumentType => n instanceof DocumentType);
+			if (!doctype) mode = 'quirks';
+			else {
+				const pub = doctype.publicId.toLowerCase();
+				const sys = doctype.systemId;
+				if (doctype.name.toLowerCase() !== 'html') mode = 'quirks';
+				else if (/^-\/\/w3c\/\/dtd xhtml 1\.0 (transitional|frameset)\/\//.test(pub))
+					mode = 'limited-quirks';
+				else if (/^-\/\/w3c\/\/dtd html 4\.01 (transitional|frameset)\/\//.test(pub))
+					mode = sys === '' ? 'quirks' : 'limited-quirks';
+				else if (pub !== '' && pub !== '-//w3c//dtd html 4.0//en') mode = 'quirks';
+			}
+		}
+		if (mode === this.#quirks) return;
+		this.#quirks = mode;
+		this._tree.setQuirksMode(mode as 'quirks');
 	}
 
 	/** @internal A sheet's rules changed. */
@@ -3059,6 +3160,7 @@ export class Document extends Node {
 				if (round === 0 && restyled === 0 && this.#settled) return;
 				this.#settled = false;
 				this.#boxStyles.clear();
+				this.#roundLayout = null;
 				const n = e.check('containers', x.cascadeContainersProbe());
 				const ids = Array.from(new Int32Array(x.memory.buffer, x.region(R_MOUT), n));
 				let changed = false;
@@ -3077,11 +3179,26 @@ export class Document extends Node {
 					this.#settled = true;
 					break;
 				}
+				// Reported sizes restyle: what layout.ts found is stale.
+				this._generation++;
 			}
+			// Sizes that still change after the rounds (a cycle: a container's max-width set by a query on its own
+			// width) stay as reported until something else changes, rather than redoing the rounds on every read.
+			this.#settled = true;
 		} finally {
 			this.#layingOut = false;
+			this.#roundLayout = null;
 			this.#boxStyles.clear();
 		}
+	}
+
+	/** Whether every ancestor of element id lays its children out in block flow (not flex, grid, table or inline). */
+	#blockParent(id: number, style: (n: number) => CSSStyleProperties): boolean {
+		for (let p = this._elementParent(id); p >= 0; p = this._elementParent(p)) {
+			if (!/^(block|flow-root|list-item)$/.test(style(p).getPropertyValue('display').trim()))
+				return false;
+		}
+		return true;
 	}
 
 	/** @internal Element id's content box [width, height] in px as its computed styles state it, NaN where unknown. */
@@ -3114,6 +3231,27 @@ export class Document extends Node {
 			if (pct) {
 				const parent = this._elementParent(id);
 				size = parent < 0 ? NaN : (this._contentBox(parent)[i] * Number(pct[1])) / 100;
+			}
+			// An auto width of an in-flow block-level box is the containing block's: layout.ts has it.
+			if (
+				Number.isNaN(size) &&
+				prop === 'width' &&
+				/^(block|flex|grid|flow-root|list-item)$/.test(display) &&
+				/^(static|relative)$/.test(cs.getPropertyValue('position')) &&
+				cs.getPropertyValue('float') === 'none' &&
+				cs.getPropertyValue('width') === 'auto' &&
+				this.#blockParent(id, style)
+			) {
+				const el = this._node(id) as Element;
+				const rect = (this.#roundLayout ??= new Layout(this)).rects.get(el)?.[0];
+				if (rect) {
+					let content = rect.width;
+					for (const side of sides) {
+						content -= px(cs.getPropertyValue(`padding-${side}`)) || 0;
+						content -= px(cs.getPropertyValue(`border-${side}-width`)) || 0;
+					}
+					return Math.max(content, 0);
+				}
 			}
 			if (Number.isNaN(size)) return NaN;
 			if (cs.getPropertyValue('box-sizing') === 'border-box') {
@@ -3547,8 +3685,30 @@ const navigators = new WeakMap<Window, object>();
 /** Node's navigator, read before any window's scope can shadow it. */
 const hostNavigator = globalThis.navigator as Navigator | undefined;
 
+/** Whether the element is in its document's flat tree, in a document that is rendered (CSSOM §getComputedStyle). */
+function inFlatTree(element: Element): boolean {
+	let n: Node = element;
+	for (;;) {
+		const p = n.parentNode;
+		if (p === null) return false;
+		if (p instanceof Document) {
+			const owner = p._owner;
+			return owner === null || (!owner._unrendered() && inFlatTree(owner));
+		}
+		if (p instanceof ShadowRoot) n = p.host;
+		else if (p instanceof Element && p._shadow) {
+			const slot = assignedSlotOf(n);
+			if (!slot) return false;
+			n = slot;
+		} else n = p;
+	}
+}
+
 let frameIds = 0;
-const frameQueues = new WeakMap<object, { callbacks: Map<number, (t: number) => void>; timer?: unknown }>();
+const frameQueues = new WeakMap<
+	object,
+	{ callbacks: Map<number, (t: number) => void>; timer?: unknown }
+>();
 
 function frameQueue(doc: Document | null | undefined) {
 	const key = doc ?? globalThis;
@@ -3609,6 +3769,10 @@ export class Window extends EventTargetBase {
 
 	getComputedStyle(element: Element, pseudo?: string | null): CSSStyleProperties {
 		const doc = element._doc;
+		// CSSOM §getComputedStyle: an element with no box in the flat tree (detached, outside it, or in a frame that
+		// isn't rendered) has an empty declaration.
+		if (!inFlatTree(element))
+			return new CSSStyleProperties([], { computed: () => [], computedShorthand: () => '' });
 		const host: ComputeHost = {
 			engine: doc._engine,
 			flush: () => doc._flush(),

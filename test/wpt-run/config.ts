@@ -40,13 +40,7 @@ import {
 	CSSViewTransitionRule,
 } from '../../src/cssom/rules-at.ts';
 import { dispatch } from './events.ts';
-import {
-	installInput,
-	KeyboardEvent,
-	MouseEvent,
-	PointerEvent,
-	UIEvent,
-} from './input.ts';
+import { installInput, KeyboardEvent, MouseEvent, PointerEvent, UIEvent } from './input.ts';
 import {
 	CharacterData,
 	Comment,
@@ -55,6 +49,7 @@ import {
 	DocumentFragment,
 	DocumentType,
 	DOMImplementation,
+	DOMParser,
 	DOMTokenList,
 	Element,
 	FocusEvent,
@@ -156,6 +151,7 @@ const config: Config = {
 		DocumentFragment,
 		DocumentType,
 		DOMImplementation,
+		DOMParser,
 		DOMTokenList,
 		Element,
 		FocusEvent,

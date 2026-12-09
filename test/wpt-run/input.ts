@@ -1,10 +1,11 @@
+/* oxlint-disable bombshell-dev/max-params, bombshell-dev/no-generic-error -- the event helpers mirror the DOM's event init shapes, and testdriver rejects with plain Errors. */
 // User input for the test DOM, through testdriver: keyboard events from `send_keys` and key actions, and a mouse that
 // moves, presses and releases over layout.ts's boxes (`test_driver.click` and pointer actions). Each does what a
 // browser does that CSS can see: it dispatches the events, sets the user-action state the engine reads (:hover,
 // :active, :focus, :focus-visible), and runs the default actions focus and click have. The harness supplies key
 // actions (`dispatch`, `isFocusable`); the pointer is added here, by wrapping `test_driver_internal`.
 import { State } from '../../src/tree-source.ts';
-import { Document, Element, HTMLInputElement, ShadowRoot } from './dom.ts';
+import { Element, HTMLInputElement, type Document, type ShadowRoot } from './dom.ts';
 import type { Node } from './dom.ts';
 import { flatChildren } from './layout.ts';
 
@@ -107,7 +108,8 @@ export class KeyboardEvent extends UIEvent {
 
 function walk(node: Node, out: Element[]): void {
 	if (node instanceof Element) out.push(node);
-	for (const child of node instanceof Element ? flatChildren(node) : node._children()) walk(child, out);
+	for (const child of node instanceof Element ? flatChildren(node) : node._children())
+		walk(child, out);
 }
 
 /** The elements sequential focus navigation visits, in order: positive tabindex ascending, then the rest in tree order. */
@@ -176,7 +178,7 @@ export function createKeyboard(doc: Document): Dispatch {
 			if (!target.dispatchEvent(press)) return;
 		}
 		if (e.altKey && e.key.length === 1) accessKey(doc, e.key);
-		else if (e.key === 'Tab' && !shortcut) tabTo(doc, e.shiftKey);
+		else if (e.key === 'Tab' && !shortcut) tabTo(doc, e.shiftKey === true);
 		else if (e.key === 'Enter') activate(target, true);
 		else if (printable && target instanceof HTMLInputElement && target._textEditable())
 			target.value += e.key;
@@ -302,7 +304,8 @@ function moveTo(doc: Document, x: number, y: number): void {
 
 /** The closest flat-tree ancestor-or-self that can take focus. */
 function focusableFrom(el: Element | null): Element | null {
-	for (let n: Node | null = el; n; n = n._parentIncl()) if (n instanceof Element && n._focusable()) return n;
+	for (let n: Node | null = el; n; n = n._parentIncl())
+		if (n instanceof Element && n._focusable()) return n;
 	return null;
 }
 
@@ -432,7 +435,6 @@ function moveAction(doc: Document, a: Action): void {
 function sleep(ms: number): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, ms));
 }
-
 
 /** WebDriver's key values for the private-use code points testdriver sends, and the keys they name. */
 const KEYS: Record<string, { key: string; code: string; location?: number }> = {
