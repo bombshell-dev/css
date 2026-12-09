@@ -329,11 +329,17 @@ has checked; the host does, and tells it with `setState(el, bits)` (`Tree.setSta
 | 4096 | `ST_INDETERMINATE` | `:indeterminate` on a checkbox |
 | 8192 | `ST_DEFINED` | `:defined` on a custom element |
 | 16384 | `ST_USER_INTERACTED` | `:user-valid`, `:user-invalid` |
+| 32768, 65536, 131072 | `ST_PLAYING`, `ST_PAUSED`, `ST_SEEKING` | `:playing`, `:paused`, `:seeking` |
+| 262144, 524288 | `ST_BUFFERING`, `ST_STALLED` | `:buffering`, `:stalled` |
+| 1048576, 2097152 | `ST_MUTED`, `ST_VOLUME_LOCKED` | `:muted`, `:volume-locked` |
+| 4194304, 8388608 | `ST_AUTOFILL`, `ST_PICTURE_IN_PICTURE` | `:autofill`, `:picture-in-picture` |
 
 The host sets each bit where the pseudo-class holds, ancestors included: `:focus-within` on every shadow-including
 ancestor of the focused element, `:focus` on a shadow host whose tree holds the focus. A change is logged like an
-attribute change (`changesOf` carries `(old ^ new) << CHG_STATE_SHIFT`), and the rule index's `DEP_STATE` and the
-cascade restyle what reads it. `setValue(el, off, len)` sets a form control's current value (`len < 0` drops it, so
+attribute change (`stateChangesOf()` holds the bits that flipped), and the cascade restyles what reads
+them: `riStateDeps()` is the state bits some rule reads. A custom element's states (`:state()`, CustomStateSet) are a
+separate run, `setCustomStates(el, off, len)`: the states' bytes, NUL-separated. A change logs `CHG_CUSTOM_STATE`,
+and rules with `:state()` set `DEP_CUSTOM_STATE`. `setValue(el, off, len)` sets a form control's current value (`len < 0` drops it, so
 the `value` attribute or a `textarea`'s text applies); `:placeholder-shown`, `:dir(auto)` on controls and the validity
 pseudo-classes read it, and it logs `CHG_TEXT`. Everything else (`:disabled`, `:read-write`, `:required`, `:lang()`,
 `:dir()`, `:heading()`, `:open` on `details`/`dialog`, `:default`, `:in-range`, `:valid`) the matcher derives from the
@@ -342,8 +348,10 @@ tree and its attributes.
 **Shadow trees.** `attachShadow(host)` returns a new shadow root (an `NK_FRAGMENT` linked to its host:
 `shadowRootOf(host)`, `hostOf(root)`; the host's DOM children stay light children). Matching knows the tree it runs
 for: `matchesIn(c, node, scope, tree)` evaluates `:host`, `:host()`, `:host-context()` (featureless: only these match
-the host from inside its tree), `::slotted()` against the slot an element is assigned to by name, and `::part()`
-against the `part` attribute. The cascade scopes a sheet with `sheetScope(s, root)` and orders contexts by CSS Cascade
+the host from inside its tree), `::slotted()` against the slot an element is assigned to, and `::part()` against the
+`part` attribute and the `exportparts` of the hosts in between (CSS Shadow Parts 1 §4.2, the part element map).
+Slots assign by name unless `setSlotAssignment(root, 1)` makes the shadow root's assignment manual; then
+`setManualSlot(node, slot)` assigns a host child to a slot (-1 clears it), as `HTMLSlotElement.assign()` does. The cascade scopes a sheet with `sheetScope(s, root)` and orders contexts by CSS Cascade
 5 §6.1 (an outer tree's normal declarations win over an inner's, its important ones lose); elements inherit through the
 flat tree.
 

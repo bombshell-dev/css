@@ -55,8 +55,8 @@
 // The change log tells a cascade what kind of change marked those bits, so it can apply a policy wider than the bits
 // (@bomb.sh/ui's style RFC: a change some selector depends on restyles the whole document). Writers that mark a
 // connected node log CHG_TREE (insert, remove, move, slot assignment), CHG_TEXT (data), CHG_CUSTOM_STATE (custom
-// states), the state bits that flipped (stateChangesOf) and the name ids of attributes set or removed; release logs the freed ids, whose old records are void. changesReset
-// starts a new log.
+// states), the state bits that flipped (stateChangesOf) and the name ids of attributes set or removed; release logs
+// the freed ids, whose old records are void. changesReset starts a new log.
 import { getI32, setI32, memMove, divU } from './mem.zena';
 import { regBase, regLen, regClear, regPush, fail } from './region.zena';
 import { IN_BASE, R_NODE, R_NATTR, R_NSTR, R_MOUT } from './layout.zena';
