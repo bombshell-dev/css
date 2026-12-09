@@ -20,6 +20,18 @@ import { addListener, dispatch, removeListener } from './events.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+	formElements,
+	formOwner,
+	inputType,
+	isValid,
+	multiOf,
+	resetMulti,
+	sanitize,
+	ValidityState,
+	willValidate,
+} from './forms.ts';
+import type { Control } from './forms.ts';
 import { Layout } from './layout.ts';
 import { parseXml } from './xml.ts';
 import { PreferenceManager } from './preferences.ts';
@@ -1743,10 +1755,14 @@ export class Element extends Node {
 		if (this._doc._focused === this) this._unfocus(null);
 	}
 
+	/** @internal Runs as the element loses focus, before blur is dispatched. */
+	_onBlur(): void {}
+
 	/** @internal */
 	_unfocus(next: Element | null): void {
 		this._doc._focused = null;
 		this._focusBits(false);
+		this._onBlur();
 		this.dispatchEvent(new FocusEvent('blur', { relatedTarget: next }));
 		this.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: next }));
 	}
@@ -1880,7 +1896,31 @@ export class HTMLElement extends Element {
 	}
 
 	click(): void {
-		this.dispatchEvent(new Event('click', { bubbles: true, cancelable: true }));
+		if (this.matches(':disabled')) return;
+		if (this.dispatchEvent(new Event('click', { bubbles: true, cancelable: true })))
+			this._buttonActivation();
+	}
+
+	/**
+	 * @internal The activation behavior of a submit or reset button (HTML §4.10.5, §4.10.6): its form submits or
+	 * resets. Whether the element is a button of either kind.
+	 */
+	_buttonActivation(): boolean {
+		if (this.namespaceURI !== HTML_NS) return false;
+		let kind: 'submit' | 'reset' | null = null;
+		if (this.localName === 'button') {
+			const t = (this.getAttribute('type') ?? '').toLowerCase();
+			kind = t === 'reset' ? 'reset' : t === 'button' ? null : 'submit';
+		} else if (this.localName === 'input') {
+			const t = inputType(this);
+			kind = t === 'submit' || t === 'image' ? 'submit' : t === 'reset' ? 'reset' : null;
+		}
+		if (kind === null) return false;
+		if (this.matches(':disabled')) return true;
+		const form = formOwner(this) as HTMLFormElement | null;
+		if (kind === 'submit') form?._submit(this);
+		else form?.reset();
+		return true;
 	}
 
 	// Popovers (HTML §6.12): the open ones are in the top layer, and :popover-open. No light dismiss or auto
@@ -2444,11 +2484,132 @@ class HTMLDisableableElement extends HTMLElement {
 	}
 }
 
-export class HTMLButtonElement extends HTMLDisableableElement {}
-export class HTMLFieldSetElement extends HTMLDisableableElement {}
+/** The constraint validation API of the listed form controls (HTML §4.10.20). */
+class HTMLConstrainedElement extends HTMLDisableableElement {
+	/** @internal */
+	_custom = '';
+	/** @internal Whether the user's last edit set the value. */
+	_userDirty = false;
+	/** @internal Whether the user edited the control since it last lost focus. */
+	_edited = false;
+	#validity: ValidityState | undefined;
+
+	constructor() {
+		super();
+		this._doc._controls.add(this);
+	}
+
+	get form(): HTMLFormElement | null {
+		return formOwner(this) as HTMLFormElement | null;
+	}
+
+	get willValidate(): boolean {
+		return willValidate(this);
+	}
+
+	get validity(): ValidityState {
+		return (this.#validity ??= new ValidityState(this as unknown as Control));
+	}
+
+	get validationMessage(): string {
+		if (!willValidate(this) || isValid(this as unknown as Control)) return '';
+		return this._custom === '' ? 'Constraints not satisfied' : this._custom;
+	}
+
+	setCustomValidity(message: string): void {
+		this._custom = String(message);
+	}
+
+	checkValidity(): boolean {
+		if (!willValidate(this) || isValid(this as unknown as Control)) return true;
+		this.dispatchEvent(new Event('invalid', { cancelable: true }));
+		return false;
+	}
+
+	reportValidity(): boolean {
+		return this.checkValidity();
+	}
+
+	/** @internal HTML's user interacted flag, which :user-valid and :user-invalid need. */
+	_markInteracted(): void {
+		this._setState(State.UserInteracted, true);
+	}
+
+	/** @internal The reset algorithm: back to the default value and checkedness, user interaction forgotten. */
+	_reset(): void {
+		this._custom = this._custom;
+		this._userDirty = false;
+		this._edited = false;
+		this._setState(State.UserInteracted, false);
+	}
+
+	override _onBlur(): void {
+		if (this._edited) {
+			this._edited = false;
+			this._markInteracted();
+		}
+	}
+}
+
+export class HTMLButtonElement extends HTMLConstrainedElement {}
+export class HTMLFieldSetElement extends HTMLConstrainedElement {}
 export class HTMLOptGroupElement extends HTMLDisableableElement {}
 
-export class HTMLTextAreaElement extends HTMLDisableableElement {
+export class HTMLFormElement extends HTMLElement {
+	get elements(): Element[] {
+		return formElements(this);
+	}
+
+	get length(): number {
+		return this.elements.length;
+	}
+
+	get noValidate(): boolean {
+		return this.hasAttribute('novalidate');
+	}
+
+	set noValidate(v: boolean) {
+		this.toggleAttribute('novalidate', Boolean(v));
+	}
+
+	/** Statically validates the constraints: each invalid control gets an invalid event. */
+	checkValidity(): boolean {
+		const invalid = this.elements.filter(
+			(e) => willValidate(e) && !isValid(e as unknown as Control),
+		);
+		for (const e of invalid) e.dispatchEvent(new Event('invalid', { cancelable: true }));
+		return invalid.length === 0;
+	}
+
+	reportValidity(): boolean {
+		return this.checkValidity();
+	}
+
+	/** Validates and, when the form is valid, fires submit; no navigation follows. */
+	requestSubmit(submitter?: Element | null): void {
+		this._submit(submitter ?? null);
+	}
+
+	/** Submits without validating or firing submit, which navigation would follow. */
+	submit(): void {}
+
+	reset(): void {
+		if (!this.dispatchEvent(new Event('reset', { bubbles: true, cancelable: true }))) return;
+		for (const e of this.elements) (e as HTMLConstrainedElement)._reset?.();
+	}
+
+	/** @internal HTML's submit algorithm as far as selectors see it: every control counts as interacted with. */
+	_submit(submitter: Element | null): void {
+		for (const e of this.elements) (e as HTMLConstrainedElement)._markInteracted?.();
+		const skip = this.noValidate || submitter?.hasAttribute('formnovalidate');
+		if (!skip && !this.checkValidity()) return;
+		const event = new Event('submit', { bubbles: true, cancelable: true });
+		Object.defineProperty(event, 'submitter', { value: submitter });
+		this.dispatchEvent(event);
+	}
+}
+
+export class HTMLTextAreaElement extends HTMLConstrainedElement {
 	#value: string | null = null;
 
 	get value(): string {
@@ -2457,7 +2618,23 @@ export class HTMLTextAreaElement extends HTMLDisableableElement {
 
 	set value(v: string) {
 		this.#value = String(v);
+		this._userDirty = false;
 		this._doc._tree.setValue(this._id, this.#value);
+	}
+
+	/** @internal A user's edit of the value. */
+	_userEdit(value: string): void {
+		this.#value = value;
+		this._userDirty = true;
+		this._edited = true;
+		this._doc._tree.setValue(this._id, value);
+		this.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+	}
+
+	override _reset(): void {
+		super._reset();
+		this.#value = null;
+		this._doc._tree.setValue(this._id, null);
 	}
 
 	get defaultValue(): string {
@@ -2563,25 +2740,78 @@ export class HTMLSelectElement extends HTMLDisableableElement {
 	}
 }
 
-export class HTMLInputElement extends HTMLDisableableElement {
+export class HTMLInputElement extends HTMLConstrainedElement {
 	// The value and checkedness are the control's own once set (HTML's dirty flags); the store holds them for
 	// :placeholder-shown, :dir(), :checked and validity.
 	#value: string | null = null;
 
 	get value(): string {
-		const type = this.type.toLowerCase();
+		const type = inputType(this);
 		if (type === 'checkbox' || type === 'radio') return this.getAttribute('value') ?? 'on';
-		return this.#value ?? this.getAttribute('value') ?? '';
+		return this.#value ?? sanitize(type, this.getAttribute('value') ?? '');
 	}
 
 	set value(v: string) {
-		const type = this.type.toLowerCase();
+		const type = inputType(this);
 		if (type === 'checkbox' || type === 'radio') {
 			this.setAttribute('value', v);
 			return;
 		}
-		this.#value = String(v);
+		this.#value = sanitize(type, String(v));
+		this._userDirty = false;
+		resetMulti(this);
 		this._doc._tree.setValue(this._id, this.#value);
+	}
+
+	/** @internal A user's edit of the value: it counts as the user's, and fires input. */
+	_userEdit(value: string): void {
+		this.#value = sanitize(inputType(this), value);
+		this._userDirty = true;
+		this._edited = true;
+		this._doc._tree.setValue(this._id, this.#value);
+		this.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+	}
+
+	/**
+	 * @internal A key for the field editor of a date, time or datetime-local input; whether the editor used it (else
+	 * the key does what it does elsewhere). The value follows the fields at once, and the user interacted flag with it.
+	 */
+	_multiKey(key: string, shift: boolean): boolean {
+		const m = multiOf(this);
+		if (!m) return false;
+		if (key === 'Tab') return m.tab(shift);
+		let used: boolean;
+		if (key === 'Backspace' || key === 'Delete') {
+			m.clear();
+			used = true;
+		} else used = key.length === 1 && m.press(key);
+		if (!used) return key.length === 1;
+		const next = m.value();
+		if (next !== this.value) {
+			this.#value = next;
+			this._userDirty = true;
+			this._doc._tree.setValue(this._id, next);
+			this._markInteracted();
+			this.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+		}
+		return true;
+	}
+
+	override _onBlur(): void {
+		super._onBlur();
+		const m = multiOf(this);
+		if (m) m.index = 0;
+	}
+
+	override _reset(): void {
+		super._reset();
+		this.#value = null;
+		resetMulti(this);
+		this._doc._tree.setValue(this._id, null);
+		const type = inputType(this);
+		if (type === 'checkbox' || type === 'radio') {
+			this._setState(State.CheckedSet | State.Checked, false);
+		}
 	}
 
 	get defaultValue(): string {
@@ -2731,7 +2961,6 @@ for (const [name, tags] of Object.entries({
 	HTMLTableElement: ['table'],
 	HTMLTableRowElement: ['tr'],
 	HTMLTableCellElement: ['td', 'th'],
-	HTMLFormElement: ['form'],
 	HTMLLabelElement: ['label'],
 	HTMLPreElement: ['pre'],
 	HTMLBRElement: ['br'],
@@ -2757,6 +2986,7 @@ Object.assign(HTML_CLASSES, {
 	slot: HTMLSlotElement,
 	button: HTMLButtonElement,
 	fieldset: HTMLFieldSetElement,
+	form: HTMLFormElement,
 	optgroup: HTMLOptGroupElement,
 	textarea: HTMLTextAreaElement,
 	option: HTMLOptionElement,
@@ -3096,8 +3326,26 @@ export class Document extends Node {
 		this.#cascadeDirty = true;
 	}
 
+	/** @internal Every form control wrapped so far, whose validity the engine reads as a state bit. */
+	readonly _controls = new Set<Element>();
+
+	/**
+	 * @internal Sets State.ValidityFailed on each form control that is a candidate for constraint validation and
+	 * isn't valid, and clears it elsewhere (docs/host-api.md): the engine counts the bit as a failure it can't compute.
+	 */
+	_syncValidity(): void {
+		for (const el of this.querySelectorAll('input, textarea, select, button'))
+			this._controls.add(el);
+		for (const el of this._controls) {
+			const failed = willValidate(el) && !isValid(el as Control);
+			const has = (this._x.nodeState(el._id) & State.ValidityFailed) !== 0;
+			if (failed !== has) el._setState(State.ValidityFailed, failed);
+		}
+	}
+
 	/** @internal A selector list compiled for matching, or a SyntaxError. */
 	_selector(text: string): number {
+		if (/valid/i.test(text)) this._syncValidity();
 		const e = this._engine;
 		const list = e.check('compileSelector', e.x.probeSelector(e.input(String(text))));
 		if (list < 0) throw new DOMException(`'${text}' is not a valid selector`, 'SyntaxError');
@@ -3107,6 +3355,7 @@ export class Document extends Node {
 	/** @internal Brings the engine's sheets up to date. */
 	_flush(): void {
 		this._viewportSize();
+		this._syncValidity();
 		const sheets = [...this.styleSheets, ...this.#adopted].filter(
 			(s) => !s.disabled && this._mediaMatches(s.media.mediaText),
 		);

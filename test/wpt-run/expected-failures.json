@@ -7095,9 +7095,6 @@
 	"css/selectors/invalidation/user-action-pseudo-classes-in-has.html": [
 		"CSS Selectors Invalidation: user-action pseudo classes in :has() argument"
 	],
-	"css/selectors/invalidation/user-valid-user-invalid.html": [
-		":user-valid and :user-invalid should invalidate after user input."
-	],
 	"css/selectors/media/sound-state.html": [
 		"WPT harness completion"
 	],
@@ -7116,35 +7113,5 @@
 	"css/selectors/user-action-pseudo-top-layer.html": [
 		"User action pseudo-classes on customizable-select (open)",
 		"User action pseudo-classes on popover (popover)"
-	],
-	"css/selectors/user-invalid.html": [
-		":user-invalid selector properly interacts with submit & reset buttons",
-		":user-invalid selector should respond to user action",
-		"A required checkbox should match :user-invalid if the user unchecks it and blurs.",
-		"A required date should match :user-invalid if the user unchecks it and blurs.",
-		"A required radio should match :user-invalid if it is not checked.",
-		"required-input: A required input or textarea should match :user-invalid if a user types into it and then clears it before blurring.",
-		"required-textarea: A required input or textarea should match :user-invalid if a user types into it and then clears it before blurring."
-	],
-	"css/selectors/user-valid-user-invalid-multifield-inputs.tentative.html": [
-		"<input type=date> keyboard behavior for :user-valid/:user-invalid.",
-		"<input type=datetime-local> keyboard behavior for :user-valid/:user-invalid.",
-		"<input type=time> keyboard behavior for :user-valid/:user-invalid."
-	],
-	"css/selectors/user-valid.html": [
-		":user-valid selector properly interacts with submit & reset buttons",
-		":user-valid selector should respond to user action",
-		"Checkboxes should match :user-valid after the user clicks on it.",
-		"Date inputs should match :user-valid after the user types a value into it.",
-		"Radios should match :user-valid after the user clicks on it."
-	],
-	"css/selectors/valid-invalid-form-fieldset.html": [
-		"form and fieldset elements should match :valid/:invalid but not :user-valid/:user-invalid."
-	],
-	"css/selectors/valid-invalid-pseudo.html": [
-		"Does not fire event when querying invalid form",
-		"Does not fire event when querying invalid input",
-		"Does not fire event when querying valid form",
-		"Does not fire event when querying valid input"
 	]
 }

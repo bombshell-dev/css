@@ -268,7 +268,8 @@ export function sameLonghand(longhand: string, a: string, b: string): boolean {
 	// other axis needs it.
 	const edge = longhand === 'background-position-x' ? 'left' : 'top';
 	if (longhand === 'background-position-x' || longhand === 'background-position-y') {
-		const bare = (v: string) => v.replace(new RegExp(`(^|, )${edge} (?=[-+.\\d]|[a-z-]+\\()`, 'g'), '$1');
+		const bare = (v: string) =>
+			v.replace(new RegExp(`(^|, )${edge} (?=[-+.\\d]|[a-z-]+\\()`, 'g'), '$1');
 		return bare(a) === bare(b);
 	}
 	return SIDED.has(longhand) && shortSides(a) === shortSides(b);

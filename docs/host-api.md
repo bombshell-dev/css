@@ -61,6 +61,16 @@ call, because a DOM's `style` attribute and its `element.style` are the same sta
 - the DOM's mutations: `insert` moves an attached node, `setAttribute`, `removeAttribute`, `setData`, `setState`
   (user-action, form, media, autofill and picture-in-picture state as `State` bits) and `release` (frees a detached
   subtree's ids).
+- Form validity. `:valid` and `:invalid` read what the engine can compute from the tree (`required`, an e-mail
+  type mismatch, `min` and `max` on number and range inputs, and the values the host gave with `setValue`).
+  A validity failure it can't compute, which the host sees in `ValidityState`, is `State.ValidityFailed`:
+  `customError` (`setCustomValidity`), `patternMismatch`, a URL `typeMismatch`, `stepMismatch`, `tooShort` and
+  `tooLong` (only after the user edited the value), `badInput`. The host sets the bit on each control that has one
+  and clears it when none is left; the engine counts it as invalid wherever the control is a candidate for
+  constraint validation, so forms and fieldsets holding it are `:invalid` too. `:user-valid` and `:user-invalid`
+  additionally need `State.UserInteracted`, which the host sets when HTML's user-interacted flag is set (the user
+  edited the control and it lost focus, the user checked or unchecked it, or a submission attempt validated the
+  form) and clears when the form resets.
 - `setCustomStates(el, states)`: a custom element's CustomStateSet, which `:state()` reads. A state holding NUL is
   left out.
 - `setSlotAssignment(root, 'named' | 'manual')` and `assignSlot(node, slot | null)`: a shadow root's slot assignment

@@ -65,6 +65,7 @@ export const State = {
 	VolumeLocked: 2097152,
 	Autofill: 4194304,
 	PictureInPicture: 8388608,
+	ValidityFailed: 16777216,
 } as const;
 
 /** Invalidation bits (`Tree.dirty`): style to recompute, a descendant's style to recompute, output to rebuild. */

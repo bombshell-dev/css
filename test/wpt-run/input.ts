@@ -5,7 +5,14 @@
 // :active, :focus, :focus-visible), and runs the default actions focus and click have. The harness supplies key
 // actions (`dispatch`, `isFocusable`); the pointer is added here, by wrapping `test_driver_internal`.
 import { State } from '../../src/tree-source.ts';
-import { Element, HTMLInputElement, type Document, type ShadowRoot } from './dom.ts';
+import {
+	Element,
+	HTMLElement,
+	HTMLInputElement,
+	HTMLTextAreaElement,
+	type Document,
+	type ShadowRoot,
+} from './dom.ts';
 import type { Node } from './dom.ts';
 import { flatChildren } from './layout.ts';
 
@@ -177,11 +184,20 @@ export function createKeyboard(doc: Document): Dispatch {
 			const press = new KeyboardEvent('keypress', init);
 			if (!target.dispatchEvent(press)) return;
 		}
+		const multi = target instanceof HTMLInputElement && !shortcut ? target : null;
 		if (e.altKey && e.key.length === 1) accessKey(doc, e.key);
-		else if (e.key === 'Tab' && !shortcut) tabTo(doc, e.shiftKey === true);
-		else if (e.key === 'Enter') activate(target, true);
-		else if (printable && target instanceof HTMLInputElement && target._textEditable())
-			target.value += e.key;
+		else if (e.key !== 'Tab' && multi?._multiKey(e.key, e.shiftKey === true)) return;
+		else if (e.key === 'Tab' && !shortcut) {
+			// The field editor of a date or time input keeps Tab until its last field (or first, backwards).
+			if (!multi?._multiKey('Tab', e.shiftKey === true)) tabTo(doc, e.shiftKey === true);
+		} else if (e.key === 'Enter') {
+			if (!implicitSubmit(target)) activate(target, true);
+		} else if (
+			(printable || e.key === 'Backspace') &&
+			(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) &&
+			target._textEditable()
+		)
+			target._userEdit(e.key === 'Backspace' ? target.value.slice(0, -1) : target.value + e.key);
 	};
 }
 
@@ -197,6 +213,29 @@ function accessKey(doc: Document, key: string): void {
 	if (!target) return;
 	if (target._focusable()) target._focusWith('keyboard');
 	else click(target);
+}
+
+/** Enter in a single-line text control submits its form (HTML implicit submission); whether it did. */
+function implicitSubmit(target: Element): boolean {
+	if (!(target instanceof HTMLInputElement) || !target.form) return false;
+	const type = (target.getAttribute('type') ?? 'text').toLowerCase();
+	if (
+		['checkbox', 'radio', 'submit', 'button', 'reset', 'image', 'file', 'range', 'color'].includes(
+			type,
+		)
+	)
+		return false;
+	const form = target.form;
+	const button = form.elements.find(
+		(e) =>
+			(e.localName === 'button' &&
+				!['reset', 'button'].includes((e.getAttribute('type') ?? '').toLowerCase())) ||
+			(e.localName === 'input' &&
+				['submit', 'image'].includes((e.getAttribute('type') ?? '').toLowerCase())),
+	);
+	if (button) click(button);
+	else form._submit(null);
+	return true;
 }
 
 /** The activation behavior a key press has: a link, button or checkbox is clicked. */
@@ -373,9 +412,10 @@ function activation(el: Element): boolean {
 		if (type === 'checkbox' || type === 'radio') {
 			if (type === 'radio' && el.checked) return true;
 			el.checked = type === 'radio' ? true : !el.checked;
+			el._markInteracted();
 			el.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
 			el.dispatchEvent(new Event('change', { bubbles: true }));
-		}
+		} else el._buttonActivation();
 		return true;
 	}
 	if (el.localName === 'label') {
@@ -396,7 +436,11 @@ function activation(el: Element): boolean {
 			details.toggleAttribute('open');
 		return true;
 	}
-	return el.localName === 'a' || el.localName === 'button';
+	if (el.localName === 'button') {
+		(el as HTMLElement)._buttonActivation();
+		return true;
+	}
+	return el.localName === 'a';
 }
 
 interface Action {
