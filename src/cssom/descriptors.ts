@@ -112,6 +112,35 @@ const LENGTH = new Set([
 	'dvw',
 	'dvh',
 ]);
+/** CSS Values 4's math functions, the only functions a numeric descriptor value may be. */
+const MATH_FUNCTIONS = new Set([
+	'calc',
+	'min',
+	'max',
+	'clamp',
+	'round',
+	'mod',
+	'rem',
+	'sin',
+	'cos',
+	'tan',
+	'asin',
+	'acos',
+	'atan',
+	'atan2',
+	'pow',
+	'sqrt',
+	'hypot',
+	'log',
+	'exp',
+	'abs',
+	'sign',
+	'progress',
+	'calc-size',
+	'random',
+	'sibling-index',
+	'sibling-count',
+]);
 /** A property that takes a math function of each kind, which serializes it. */
 const CARRIER: Record<Kind, [string, string]> = {
 	number: ['font-weight', ''],
@@ -159,7 +188,7 @@ function numeric(
 		if (n < min || n > max) return null;
 		return { text: `${serializeNumber(n)}${kind === 'percentage' ? '%' : ''}`, value: n };
 	}
-	if (t.kind !== K.Function) return null;
+	if (t.kind !== K.Function || !MATH_FUNCTIONS.has(t.value.toLowerCase())) return null;
 	const [property] = CARRIER[kind];
 	const text = asProperty(property, c.map((x) => x.raw).join(''));
 	return text === null ? null : { text, value: Number.NaN };

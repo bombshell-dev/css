@@ -213,6 +213,9 @@ export function splitCommas(tokens: Token[]): Token[][] {
 export function normalizeTokens(tokens: Token[], lowercase = true): string {
 	let out = '';
 	let space = false;
+	// Inside selector(), whitespace is kept as written (collapsed): `:` there starts a pseudo-class.
+	let selectorDepth = 0;
+	let depth = 0;
 	for (const t of tokens) {
 		if (t.kind === K.EOF) break;
 		if (t.kind === K.Whitespace) {
@@ -222,16 +225,24 @@ export function normalizeTokens(tokens: Token[], lowercase = true): string {
 		const closes = t.kind === K.RParen || t.kind === K.RBracket;
 		const sticky = closes || t.kind === K.Colon || t.kind === K.Comma;
 		const last = out[out.length - 1];
+		const inSelector = selectorDepth > 0;
 		if (
 			out !== '' &&
-			!sticky &&
 			last !== '(' &&
 			last !== '[' &&
-			(space || last === ':' || last === ',')
+			(inSelector ? space && !closes : !sticky && (space || last === ':' || last === ','))
 		)
 			out += ' ';
 		space = false;
 		out += tokenText(t, lowercase);
+		if (t.kind === K.Function || t.kind === K.LParen || t.kind === K.LBracket) {
+			depth++;
+			if (selectorDepth === 0 && t.kind === K.Function && t.value.toLowerCase() === 'selector')
+				selectorDepth = depth;
+		} else if (closes && depth > 0) {
+			if (depth === selectorDepth) selectorDepth = 0;
+			depth--;
+		}
 	}
 	return out;
 }

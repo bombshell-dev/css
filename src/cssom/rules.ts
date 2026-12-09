@@ -11,6 +11,7 @@ import {
 	compileSupports,
 	layerName,
 	parseDecls,
+	parser,
 	parseRaw,
 	setDecl,
 } from './compile.ts';
@@ -25,7 +26,7 @@ import {
 import { MediaList } from './media.ts';
 import './rules-at.ts';
 import { serializeUrl } from './serialize.ts';
-import { K, normalizeTokens, splitCommas } from './syntax.ts';
+import { K, normalizeTokens, splitCommas, tokenize } from './syntax.ts';
 import type { RawItem, RawRule, Token } from './syntax.ts';
 import {
 	adopt,
@@ -304,8 +305,27 @@ export class CSSImportRule extends CSSRule {
 		return this.#supports;
 	}
 
+	#sheet: CSSStyleSheet | undefined;
+
+	/** The imported sheet: what the host's loader gives for the URL, or an empty sheet when it gives nothing. */
 	get styleSheet(): CSSStyleSheet | null {
-		return null;
+		if (!this.#sheet) {
+			const base = this.parentStyleSheet?.href ?? sheetHost.base();
+			let href: string;
+			try {
+				href = new URL(this.#href, base).href;
+			} catch {
+				href = this.#href;
+			}
+			constructing = true;
+			try {
+				this.#sheet = new CSSStyleSheet();
+			} finally {
+				constructing = false;
+			}
+			this.#sheet._import(this, href, this.#media, sheetHost.load(href) ?? '');
+		}
+		return this.#sheet;
 	}
 
 	override _groupable(): boolean {
@@ -498,12 +518,16 @@ function buildImport(prelude: Token[]): CSSImportRule | null {
 		layer = '';
 		i++;
 	} else if (t[i]?.kind === K.Function && t[i]!.value.toLowerCase() === 'layer') {
+		const at = i;
 		const start = ++i;
 		while (t[i] && t[i]!.kind !== K.RParen) i++;
 		const name = layerName(t.slice(start, i));
-		if (name === null) return null;
-		layer = name;
-		i++;
+		// An invalid layer() isn't a layer: it and what follows are the media query list (which it makes invalid).
+		if (name === null) i = at;
+		else {
+			layer = name;
+			i++;
+		}
 	}
 	skip();
 	let supports: string | null = null;
@@ -549,6 +573,25 @@ function buildNamespace(prelude: Token[]): CSSNamespaceRule | null {
 	return null;
 }
 
+/** Whether nothing but whitespace follows the text's first rule (which ends at its block or, a statement, at `;`). */
+function oneRule(text: string): boolean {
+	const tokens = tokenize(parser(), text);
+	let depth = 0;
+	for (const [i, t] of tokens.entries()) {
+		if (
+			t.kind === K.LBrace ||
+			t.kind === K.LParen ||
+			t.kind === K.LBracket ||
+			t.kind === K.Function
+		)
+			depth++;
+		else if (t.kind === K.RBrace || t.kind === K.RParen || t.kind === K.RBracket) depth--;
+		const end = depth === 0 && (t.kind === K.RBrace || t.kind === K.Semicolon);
+		if (end) return tokens.slice(i + 1).every((x) => x.kind === K.Whitespace || x.kind === K.EOF);
+	}
+	return true;
+}
+
 /** CSSOM's parse a CSS rule: exactly one rule, or (nested) a non-empty declaration list. */
 function parseOneRule(text: string, nested: boolean, sheet: CSSStyleSheet | null): CSSRule {
 	const saved = namespaces;
@@ -563,7 +606,7 @@ function parseOneRule(text: string, nested: boolean, sheet: CSSStyleSheet | null
 function parseOne(text: string, nested: boolean): CSSRule {
 	const items = parseRaw(text);
 	const rules = items.filter((i): i is RawRule => i.type === 'qualified' || i.type === 'at');
-	if (rules.length === 1 && items.length === 1) {
+	if (rules.length === 1 && items.length === 1 && oneRule(text)) {
 		const r = buildRule(rules[0]!, nested);
 		if (r) return r;
 	}
@@ -594,8 +637,20 @@ export class CSSStyleSheet {
 	#disabled = false;
 	readonly #constructed: boolean;
 	#title: string | null = null;
+	#href: string | null = null;
+	#ownerRule: CSSImportRule | null = null;
 
-	constructor(options: { media?: string | MediaList; disabled?: boolean } = {}) {
+	constructor(options: { media?: string | MediaList; disabled?: boolean; baseURL?: string } = {}) {
+		if (options.baseURL !== undefined) {
+			try {
+				new URL(String(options.baseURL), sheetHost.base());
+			} catch {
+				throw new DOMException(
+					`${String(options.baseURL)} is not a valid base URL`,
+					'NotAllowedError',
+				);
+			}
+		}
 		this.#constructed = !constructing;
 		const media = options.media;
 		this.#media = new MediaList(
@@ -610,7 +665,7 @@ export class CSSStyleSheet {
 	}
 
 	get href(): string | null {
-		return null;
+		return this.#href;
 	}
 
 	get ownerNode(): unknown {
@@ -618,11 +673,11 @@ export class CSSStyleSheet {
 	}
 
 	get ownerRule(): CSSRule | null {
-		return null;
+		return this.#ownerRule;
 	}
 
 	get parentStyleSheet(): CSSStyleSheet | null {
-		return null;
+		return this.#ownerRule?.parentStyleSheet ?? null;
 	}
 
 	get title(): string | null {
@@ -753,6 +808,8 @@ export class CSSStyleSheet {
 		} finally {
 			namespaces = saved;
 		}
+		// The rules replaced leave the sheet.
+		for (const r of this._rules) r._parent = NONE;
 		this._rules.splice(0, this._rules.length, ...rules);
 		for (const r of rules) adopt(r, this.#childParent());
 		this.#source = text;
@@ -772,6 +829,19 @@ export class CSSStyleSheet {
 	}
 
 	/** @internal */
+	/** @internal An @import's sheet: its rule, URL, media (the rule's) and text. */
+	_import(rule: CSSImportRule, href: string, media: MediaList, text: string): void {
+		this.#ownerRule = rule;
+		this.#href = href;
+		this.#media = media;
+		this.#load(text, false);
+	}
+
+	/** @internal */
+	_setHref(href: string | null): void {
+		this.#href = href;
+	}
+
 	_init(text: string, owner: SheetOwner | null, title: string | null, media: string): void {
 		this.#owner = owner;
 		this.#title = title;
@@ -788,6 +858,20 @@ export class CSSStyleSheet {
 	_setOwner(owner: SheetOwner | null): void {
 		this.#owner = owner;
 	}
+}
+
+/** What the host gives the CSSOM: the base URL of a document's sheets, and the text of a sheet at a URL. */
+export interface SheetHost {
+	base(): string;
+	load(href: string): string | null;
+}
+
+const sheetHost: SheetHost = { base: () => 'about:blank', load: () => null };
+
+/** Sets how @import rules find their sheets. */
+export function setSheetHost(host: SheetHost): void {
+	sheetHost.base = host.base;
+	sheetHost.load = host.load;
 }
 
 /** A sheet for a `<style>` element (or any owner node), parsed from its text. */

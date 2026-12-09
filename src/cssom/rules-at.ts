@@ -4,9 +4,9 @@
 // Paged Media's CSSPageRule and CSSMarginRule, CSS Animations' CSSKeyframesRule and CSSKeyframeRule, CSS Transitions
 // 2's CSSStartingStyleRule, CSS View Transitions 2's CSSViewTransitionRule and CSS Anchor Positioning's
 // CSSPositionTryRule. Each registers its builder (rule-base.ts's atRules); descriptors parse in descriptors.ts.
-import { compileDecl, parser, parseRaw, setDecl } from './compile.ts';
+import { parser, parseRaw } from './compile.ts';
 import type { Decl } from './compile.ts';
-import { CSSStyleDeclaration, declsOfBlock, serializeDecls, setDeclOwner } from './declaration.ts';
+import type { CSSStyleDeclaration } from './declaration.ts';
 import {
 	CSSDescriptors,
 	compileDescriptors,
@@ -374,6 +374,17 @@ function counterStyleRuleName(text: string): string | null {
 const COUNTER_ORDER = Object.keys(COUNTER_STYLE);
 
 export class CSSCounterStyleRule extends TopLevelRule {
+	// The descriptor attributes, defined on the prototype below.
+	declare system: string;
+	declare symbols: string;
+	declare additiveSymbols: string;
+	declare negative: string;
+	declare prefix: string;
+	declare suffix: string;
+	declare range: string;
+	declare pad: string;
+	declare speakAs: string;
+	declare fallback: string;
 	#name: string;
 	readonly #values: Map<string, string>;
 
@@ -588,7 +599,16 @@ function pageSelectors(tokens: Token[]): string | null {
 	return out.join(', ');
 }
 
-const PAGE_SET: DescriptorSet = { descriptors: PAGE, property: () => true, important: true };
+/**
+ * The properties the page context drops: transforms, which don't apply to pages. Other properties are kept even when
+ * they don't apply (CSS Paged Media 3 §7), as the margin boxes may inherit them.
+ */
+const NOT_PAGE_PROPERTY = /^(?:transform|translate$|rotate$|scale$|perspective)/;
+const PAGE_SET: DescriptorSet = {
+	descriptors: PAGE,
+	property: (name) => !NOT_PAGE_PROPERTY.test(name),
+	important: true,
+};
 const MARGIN_SET: DescriptorSet = { descriptors: {}, property: () => true, important: true };
 
 export class CSSPageDescriptors extends CSSDescriptors {}
@@ -768,15 +788,17 @@ function keyText(text: string): string | null {
 	return out.length === 0 ? null : out.join(', ');
 }
 
-/** A keyframe's declarations: `!important` ones are ignored (CSS Animations 1 §3). */
-function keyframeDecls(items: RawDecl[]): Decl[] {
-	const out: Decl[] = [];
-	for (const i of items) {
-		if (i.important) continue;
-		for (const d of compileDecl(i.name, i.value, false) ?? []) setDecl(out, d);
-	}
-	return out;
-}
+/**
+ * A keyframe's declarations (CSS Animations 1 §3): `!important` ones are ignored, and so are the animation properties
+ * but animation-timing-function and animation-composition, which apply per keyframe.
+ */
+const KEYFRAME_SET: DescriptorSet = {
+	descriptors: {},
+	property: (name) =>
+		!name.startsWith('animation') ||
+		name === 'animation-timing-function' ||
+		name === 'animation-composition',
+};
 
 export class CSSKeyframeRule extends CSSRule {
 	#key: string;
@@ -786,7 +808,7 @@ export class CSSKeyframeRule extends CSSRule {
 	constructor(key: string, decls: Decl[]) {
 		super();
 		this.#key = key;
-		this.#style = new CSSStyleDeclaration(decls, { rule: this, changed: () => this._changed() });
+		this.#style = new CSSDescriptors(KEYFRAME_SET, decls, this, () => this._changed());
 	}
 
 	get type(): number {
@@ -822,7 +844,7 @@ export class CSSKeyframeRule extends CSSRule {
 	}
 
 	_cssText(): string {
-		return block(this.#key, serializeDecls(declsOfBlock(this.#style)));
+		return block(this.#key, serializeBlock(descriptorDecls(this.#style as CSSDescriptors)));
 	}
 }
 
@@ -830,9 +852,7 @@ function buildKeyframe(raw: RawItem): CSSKeyframeRule | null {
 	if (raw.type !== 'qualified' || !raw.block) return null;
 	const k = keyText(raw.preludeText);
 	if (k === null) return null;
-	const rule = new CSSKeyframeRule(k, keyframeDecls(blockDecls(raw.block)));
-	setDeclOwner(rule.style, { rule, changed: () => rule._changed() });
-	return rule;
+	return new CSSKeyframeRule(k, compileDescriptors(KEYFRAME_SET, blockDecls(raw.block)));
 }
 
 /** A keyframes rule's name as written: an identifier other than a CSS-wide keyword, `none` or `default`, or a string. */

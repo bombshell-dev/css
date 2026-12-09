@@ -12,10 +12,112 @@ import { CSS, registerProperty } from '../../src/cssom/css.ts';
 import { CSSStyleDeclaration, loadDecls } from '../../src/cssom/declaration.ts';
 import { Engine, Origin } from '../../src/cssom/engine.ts';
 import { indexed } from '../../src/cssom/indexed.ts';
-import { createSheet, setSheetOwner, sheetText } from '../../src/cssom/rules.ts';
+import { createSheet, setSheetHost, setSheetOwner, sheetText } from '../../src/cssom/rules.ts';
 import type { CSSStyleSheet } from '../../src/cssom/rules.ts';
 import { Tree } from '../../src/tree-source.ts';
 import { addListener, dispatch, removeListener } from './events.ts';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+// ---- Style sheet loading ----
+
+/** The test server's origin, and the checkout it serves. */
+const ORIGIN = 'https://web-platform.test';
+const WPT_ROOT = process.env['WPT_HARNESS']
+	? pathToFileURL(`${process.env['WPT_HARNESS']}/wpt/`)
+	: null;
+
+/** An encoding label's encoding name, or null for a label TextDecoder doesn't know. */
+function encodingOf(label: string): string | null {
+	try {
+		return new TextDecoder(label.trim()).encoding;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * CSS Syntax 3's decode of a style sheet's bytes (§3.2): a BOM, else the HTTP charset (from the WPT server's
+ * `.headers` file), else an `@charset` rule (UTF-16 labels meaning UTF-8), else the environment encoding (the
+ * document's), else UTF-8.
+ */
+function decodeSheet(bytes: Buffer, http: string | null, environment: string | null): string {
+	const bom: [number[], string][] = [
+		[[0xef, 0xbb, 0xbf], 'utf-8'],
+		[[0xfe, 0xff], 'utf-16be'],
+		[[0xff, 0xfe], 'utf-16le'],
+	];
+	for (const [mark, encoding] of bom)
+		if (mark.every((b, i) => bytes[i] === b)) return new TextDecoder(encoding).decode(bytes);
+	let encoding = http === null ? null : encodingOf(http);
+	if (encoding === null) {
+		const m = /^@charset "([^"]*)";/.exec(bytes.subarray(0, 1024).toString('latin1'));
+		if (m) {
+			encoding = encodingOf(m[1]!);
+			if (encoding === 'utf-16be' || encoding === 'utf-16le') encoding = 'utf-8';
+		}
+	}
+	if (encoding === null && environment !== null) encoding = encodingOf(environment);
+	return new TextDecoder(encoding ?? 'utf-8').decode(bytes);
+}
+
+/** The charset of a file's `Content-Type` in its WPT `.headers` file, or null. */
+function httpCharset(file: string): string | null {
+	if (!existsSync(`${file}.headers`)) return null;
+	const m = /^content-type:.*;\s*charset=([^;\s]+)/im.exec(readFileSync(`${file}.headers`, 'utf8'));
+	return m ? m[1]!.replace(/^"|"$/g, '') : null;
+}
+
+/**
+ * A style sheet's text, for a `data:` URL or a file the test server serves from the WPT checkout; null when there is
+ * none (the fetch fails). environment: the referring document's encoding.
+ */
+export function loadSheet(href: string, environment: string | null = null): string | null {
+	let url: URL;
+	try {
+		url = new URL(href);
+	} catch {
+		return null;
+	}
+	if (url.protocol === 'data:') {
+		const comma = href.indexOf(',');
+		if (comma < 0) return null;
+		const head = href.slice(5, comma);
+		const body = href.slice(comma + 1);
+		try {
+			return head.endsWith(';base64')
+				? Buffer.from(decodeURIComponent(body), 'base64').toString('utf8')
+				: decodeURIComponent(body);
+		} catch {
+			return null;
+		}
+	}
+	if (url.origin !== ORIGIN || !WPT_ROOT) return null;
+	const fileURL = new URL(`.${url.pathname}`, WPT_ROOT);
+	if (!fileURL.href.startsWith(WPT_ROOT.href)) return null;
+	const file = fileURLToPath(fileURL);
+	if (!existsSync(file)) return null;
+	try {
+		return decodeSheet(readFileSync(file), httpCharset(file), environment);
+	} catch {
+		return null;
+	}
+}
+
+setSheetHost({
+	base: () => (globalThis as { location?: { href: string } }).location?.href ?? 'about:blank',
+	load: loadSheet,
+});
+
+/** HTML's style sheet ready steps for an element whose sheet has loaded: a `load` event, once the task is done. */
+function fireSheetLoad(el: HTMLElement & { onload: ((e: Event) => unknown) | null }): void {
+	setTimeout(() => {
+		if (!el.isConnected) return;
+		const event = new Event('load');
+		el.dispatchEvent(event);
+		el.onload?.call(el, event);
+	}, 0);
+}
 
 export const HTML_NS = 'http://www.w3.org/1999/xhtml';
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -71,6 +173,145 @@ function eventPath(target: object): object[] {
 		if (top instanceof Document && top.defaultView) path.push(top.defaultView);
 	}
 	return path;
+}
+
+// ---- Mutation observers (DOM §4.3): attribute records ----
+
+interface ObserveOptions {
+	attributes?: boolean;
+	attributeOldValue?: boolean;
+	attributeFilter?: string[];
+	childList?: boolean;
+	characterData?: boolean;
+	characterDataOldValue?: boolean;
+	subtree?: boolean;
+}
+
+interface Registration {
+	observer: MutationObserver;
+	options: ObserveOptions;
+}
+
+const registrations = new WeakMap<object, Registration[]>();
+
+export class MutationRecord {
+	readonly type: string;
+	readonly target: Node;
+	readonly attributeName: string | null;
+	readonly attributeNamespace: string | null;
+	readonly oldValue: string | null;
+	readonly addedNodes: Node[] = [];
+	readonly removedNodes: Node[] = [];
+	readonly previousSibling: Node | null = null;
+	readonly nextSibling: Node | null = null;
+
+	/** @internal */
+	constructor(init: {
+		type: string;
+		target: Node;
+		name: string;
+		namespace: string | null;
+		oldValue: string | null;
+	}) {
+		this.type = init.type;
+		this.target = init.target;
+		this.attributeName = init.name;
+		this.attributeNamespace = init.namespace;
+		this.oldValue = init.oldValue;
+	}
+}
+
+export class MutationObserver {
+	readonly #callback: (records: MutationRecord[], observer: MutationObserver) => void;
+	#records: MutationRecord[] = [];
+	readonly #targets = new Set<object>();
+	#scheduled = false;
+
+	constructor(callback: (records: MutationRecord[], observer: MutationObserver) => void) {
+		if (typeof callback !== 'function')
+			throw new TypeError('MutationObserver: the callback is not a function');
+		this.#callback = callback;
+	}
+
+	observe(target: Node, options: ObserveOptions = {}): void {
+		const o = { ...options };
+		if (
+			(o.attributeOldValue !== undefined || o.attributeFilter !== undefined) &&
+			o.attributes === undefined
+		)
+			o.attributes = true;
+		if (o.characterDataOldValue !== undefined && o.characterData === undefined)
+			o.characterData = true;
+		if (!o.childList && !o.attributes && !o.characterData)
+			throw new TypeError('MutationObserver: observe needs childList, attributes or characterData');
+		if (o.attributeOldValue && !o.attributes)
+			throw new TypeError('MutationObserver: attributeOldValue needs attributes');
+		const list = (registrations.get(target) ?? []).filter((r) => r.observer !== this);
+		list.push({ observer: this, options: o });
+		registrations.set(target, list);
+		this.#targets.add(target);
+	}
+
+	disconnect(): void {
+		for (const t of this.#targets) {
+			const list = registrations.get(t);
+			if (list)
+				registrations.set(
+					t,
+					list.filter((r) => r.observer !== this),
+				);
+		}
+		this.#targets.clear();
+		this.#records = [];
+	}
+
+	takeRecords(): MutationRecord[] {
+		const r = this.#records;
+		this.#records = [];
+		return r;
+	}
+
+	/** @internal Queues a record, and the notification of the observer in a microtask. */
+	_enqueue(record: MutationRecord): void {
+		this.#records.push(record);
+		if (this.#scheduled) return;
+		this.#scheduled = true;
+		queueMicrotask(() => {
+			this.#scheduled = false;
+			const records = this.takeRecords();
+			if (records.length > 0) this.#callback.call(this, records, this);
+		});
+	}
+}
+
+/** DOM's queue a mutation record of an attribute change on target, for the observers interested in it. */
+function queueAttributeRecord(
+	target: Node,
+	name: string,
+	namespace: string | null,
+	oldValue: string | null,
+): void {
+	const interested = new Map<MutationObserver, string | null>();
+	for (let node: Node | null = target; node; node = node.parentNode) {
+		for (const { observer, options } of registrations.get(node) ?? []) {
+			if (node !== target && !options.subtree) continue;
+			if (!options.attributes) continue;
+			if (
+				options.attributeFilter &&
+				(namespace !== null || !options.attributeFilter.includes(name))
+			)
+				continue;
+			if (!interested.has(observer) || options.attributeOldValue)
+				interested.set(
+					observer,
+					options.attributeOldValue ? oldValue : (interested.get(observer) ?? null),
+				);
+		}
+	}
+	for (const [observer, old] of interested)
+		observer._enqueue(
+			new MutationRecord({ type: 'attributes', target, name, namespace, oldValue: old }),
+		);
 }
 
 // ---- Nodes ----
@@ -273,7 +514,7 @@ export class Node extends EventTargetBase {
 		for (const e of child instanceof Element
 			? [child, ...child._descendants()]
 			: child._descendants())
-			if (e instanceof HTMLStyleElement) e._detach();
+			if (e instanceof HTMLStyleElement || e instanceof HTMLLinkElement) e._detach();
 		return child;
 	}
 
@@ -933,6 +1174,7 @@ export class Element extends Node {
 		const n = this.#attrName(name);
 		if (!/^[^\s"'>/=\0]+$/.test(n))
 			throw new DOMException(`Invalid attribute name ${name}`, 'InvalidCharacterError');
+		queueAttributeRecord(this, n, null, this.getAttribute(n));
 		this._doc._tree.setAttribute(this._id, { localName: n, value: String(value) });
 		this._attributeChanged(n);
 	}
@@ -941,6 +1183,7 @@ export class Element extends Node {
 		const colon = qualified.indexOf(':');
 		const prefix = colon < 0 ? null : qualified.slice(0, colon);
 		const localName = colon < 0 ? qualified : qualified.slice(colon + 1);
+		queueAttributeRecord(this, localName, ns || null, this.getAttributeNS(ns, localName));
 		this._doc._tree.setAttribute(this._id, {
 			namespace: ns || null,
 			prefix,
@@ -952,6 +1195,8 @@ export class Element extends Node {
 
 	removeAttribute(name: string): void {
 		const n = this.#attrName(name);
+		const old = this.getAttribute(n);
+		if (old !== null) queueAttributeRecord(this, n, null, old);
 		if (this._doc._tree.removeAttribute(this._id, { localName: n })) this._attributeChanged(n);
 	}
 
@@ -1252,6 +1497,17 @@ export class HTMLStyleElement extends HTMLElement {
 		return this._sheet.sheet;
 	}
 
+	onload: ((event: Event) => unknown) | null = null;
+	onerror: ((event: Event) => unknown) | null = null;
+
+	/**
+	 * @internal Connected: the sheet loads, and since @import fetches nothing here, it has loaded once the task that
+	 * inserted the element is done (HTML's "the style element is ready").
+	 */
+	override _inserted(): void {
+		if (this.isConnected) fireSheetLoad(this);
+	}
+
 	/** @internal Removed from its document: the sheet goes with it, and forgets its owner. */
 	_detach(): void {
 		if (this._sheet) setSheetOwner(this._sheet.sheet, null);
@@ -1285,8 +1541,59 @@ export class HTMLStyleElement extends HTMLElement {
 }
 
 export class HTMLLinkElement extends HTMLElement {
+	/** @internal */
+	_sheet: { href: string; media: string; sheet: CSSStyleSheet } | undefined;
+	onload: ((event: Event) => unknown) | null = null;
+	onerror: ((event: Event) => unknown) | null = null;
+
+	/** Whether the link is to a style sheet: `rel` has `stylesheet`, and not `alternate` (an alternative sheet). */
+	#isStyleSheet(): boolean {
+		const rel = this.rel.toLowerCase().split(/[\t\n\f\r ]+/);
+		return rel.includes('stylesheet') && !rel.includes('alternate');
+	}
+
+	/** The sheet, once a style sheet link with an href that loads is connected. */
 	get sheet(): CSSStyleSheet | null {
-		return null;
+		if (!this.isConnected || !this.#isStyleSheet()) return null;
+		const raw = this.getAttribute('href');
+		if (raw === null || raw === '') return null;
+		const type = this.getAttribute('type');
+		if (type !== null && type !== '' && type.toLowerCase() !== 'text/css') return null;
+		let href: string;
+		try {
+			href = new URL(raw, this.baseURI).href;
+		} catch {
+			return null;
+		}
+		const media = this.getAttribute('media') ?? '';
+		if (!this._sheet || this._sheet.href !== href || this._sheet.media !== media) {
+			// HTML's fallback encoding for a linked style sheet: the link's charset, when it is an encoding, else the
+			// document's.
+			const own = this.getAttribute('charset');
+			const meta = this._doc.querySelector('meta[charset]')?.getAttribute('charset') ?? null;
+			const text = loadSheet(href, own !== null && encodingOf(own) !== null ? own : meta);
+			if (text === null) return null;
+			const doc = this._doc;
+			const sheet = createSheet(
+				text,
+				{ node: this, changed: () => doc._sheetsChanged() },
+				this.getAttribute('title'),
+				media,
+			);
+			sheet._setHref(href);
+			this._sheet = { href, media, sheet };
+		}
+		return this._sheet.sheet;
+	}
+
+	override _inserted(): void {
+		if (this.isConnected && this.#isStyleSheet()) fireSheetLoad(this);
+	}
+
+	/** @internal */
+	_detach(): void {
+		if (this._sheet) setSheetOwner(this._sheet.sheet, null);
+		this._sheet = undefined;
 	}
 
 	get rel(): string {
@@ -1628,7 +1935,10 @@ export class Document extends Node {
 	get styleSheets(): CSSStyleSheet[] & { item(i: number): CSSStyleSheet | null } {
 		if (this.#sheetsDirty) {
 			this.#sheets = this._descendants()
-				.filter((e): e is HTMLStyleElement => e instanceof HTMLStyleElement)
+				.filter(
+					(e): e is HTMLStyleElement | HTMLLinkElement =>
+						e instanceof HTMLStyleElement || e instanceof HTMLLinkElement,
+				)
 				.map((e) => e.sheet)
 				.filter((s): s is CSSStyleSheet => s !== null);
 			this.#sheetsDirty = false;
