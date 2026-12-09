@@ -12,16 +12,7 @@ import { compile, css } from './values.ts';
 import type { Value } from './values.ts';
 
 /** `file: name` of the cases the engine fails, with why. */
-const LAYER_IN_MEDIA =
-	'layer order counts an @layer block inside @media that does not apply: slice F records a layer where it first appears, not per condition';
-const KNOWN: Record<string, string> = {
-	'css-cascade/layer-media-query.html: C1 Reordering (500px wide)': LAYER_IN_MEDIA,
-	'css-cascade/layer-media-query.html: C2 Reordering (500px wide)': LAYER_IN_MEDIA,
-	"css-cascade/revert-layer-005.html: important 'revert-layer'":
-		"an important revert-layer rolls back to the next entry in cascade order (the later layer's important red), as CSS Cascade 5 words it; WPT expects the earlier layers' normal value",
-	'css-variables/vars-background-shorthand-001.html: variables in background shorthand':
-		'the background shorthand sets background-color only; its other longhands take their initial values',
-};
+const KNOWN: Record<string, string> = {};
 
 function build(w: WptEl, ids: Map<string, RefElement>): RefElement {
 	const e = el(w.name, w.attrs ?? {}, ...(w.children ?? []).map((c) => build(c, ids)));

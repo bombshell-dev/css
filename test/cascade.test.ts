@@ -149,7 +149,12 @@ describe('defaulting', () => {
 	});
 
 	it('resets what a shorthand leaves out, layer by layer', () => {
-		const { p, span, text } = setup(`
+		const {
+			e,
+			p,
+			span,
+			text: own,
+		} = setup(`
 			#d { border-image-width: 2; font-kerning: none }
 			p {
 				border-image-width: 3; border: 1px solid; font-kerning: none; font: bold 10px serif;
@@ -157,11 +162,13 @@ describe('defaulting', () => {
 			}
 			span { animation: x 1s, y 2s 3s; place-content: baseline; white-space: pre-line }
 		`);
+		// A value reset to its initial value may be left out of the record.
+		const text = (n: typeof p, prop: string) => own(n, prop) ?? e.initial[e.id(prop)];
 		expect(text(p, 'border-image-width')).toBe('1');
 		expect(text(p, 'font-kerning')).toBe('auto');
 		expect(text(p, 'font-weight')).toBe('700');
 		expect(text(p, 'background-repeat')).toBe('no-repeat, repeat');
-		expect(text(p, 'background-color')).toBe('rgb(255, 0, 0)');
+		expect(text(p, 'background-color')).toBe('red');
 		expect(text(p, 'list-style-type')).toBe('none');
 		expect(text(p, 'list-style-image')).toBe('none');
 		expect(text(p, 'grid-template-areas')).toBe('"a"');

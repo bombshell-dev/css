@@ -19,9 +19,9 @@
 // - timeline-trigger-range: an activation range, then `/` and an active range; timeline-trigger: a name, a source and
 //   a range. environment: a map, an intensity and a rotation.
 import {
-  CDV_INITIAL, lhCount, lhAt, pidOf, put, putRest, outCount, itemsOf, layersOf, groupOf, commaOf, isSlash, kwIs,
-  kwAccepts, isKeyword, isNumeric, isLengthPct, isTime, isNumber, isColorRecord, isImageRecord, isString, isFunc,
-  funcIs, isDashed, isLightDarkColor, initial, compileWord, findOut, outValAt, outSet,
+  CDV_INITIAL, lhCount, lhAt, pidOf, put, putRest, outCount, itemsOf, listItems, isPosition, layersOf, groupOf,
+  commaOf, isSlash, kwIs, kwAccepts, isKeyword, isNumeric, isLengthPct, isTime, isNumber, isImageRecord, isString,
+  funcIs, isDashed, isLightDarkColor, initial, compileWord,
 } from './cascade-expand-core.zena';
 import { V_NUM, valKind, valF64 } from './values-core.zena';
 
@@ -146,14 +146,11 @@ function isSideY(v: i32): boolean {
   return kwIs(v, 'top') || kwIs(v, 'bottom') || kwIs(v, 'y-start') || kwIs(v, 'y-end');
 }
 
-function isPositionItem(v: i32): boolean {
-  return isLengthPct(v) || isSideX(v) || isSideY(v) || kwIs(v, 'center');
-}
-
 var posX: i32 = -1;
 var posY: i32 = -1;
 
-// Splits position items [from, to) of it into posX and posY (Backgrounds 4's background-position-x and -y).
+// Splits position items [from, to) of it (a <position>'s, values-image.zena's) into posX and posY (Backgrounds 4's
+// background-position-x and -y).
 function splitPosition(it: FixedArray<i32>, from: i32, to: i32): void {
   let n = to - from;
   posX = -1;
@@ -213,13 +210,6 @@ function splitPosition(it: FixedArray<i32>, from: i32, to: i32): void {
 
 function centerKw(l: i32): i32 {
   return compileWord(l, 'center');
-}
-
-// The end of the position run starting at item i of it (at most four items).
-function positionEnd(it: FixedArray<i32>, i: i32, to: i32): i32 {
-  var e = i;
-  while (e < to && e - i < 4 && isPositionItem(it[e])) e = e + 1;
-  return e;
 }
 
 // The end of the size after a `/` at item i of it: one or two items.
@@ -286,12 +276,12 @@ export function expandBackground(prop: i32, v: i32): void {
     var i = 0;
     while (i < to) {
       let x = it[i];
-      if (isPositionItem(x) && cell(l, B_X) == CDV_INITIAL) {
-        let e = positionEnd(it, i, to);
-        splitPosition(it, i, e);
+      if (isPosition(x) && cell(l, B_X) == CDV_INITIAL) {
+        let pos = listItems(x);
+        splitPosition(pos, 0, pos.length);
         setCell(l, B_X, posX);
         setCell(l, B_Y, posY);
-        i = e;
+        i = i + 1;
         if (i < to && isSlash(it[i])) {
           let se = sizeEnd(it, i, to);
           setCell(l, B_SIZE, groupOf(it, i + 1, se));
@@ -354,7 +344,7 @@ export function expandBgPosition(prop: i32, v: i32): void {
   cellsBegin(n, 2);
   var l = 0;
   while (l < n) {
-    let it = itemsOf(layers[l]);
+    let it = listItems(layers[l]);
     splitPosition(it, 0, it.length);
     setCell(l, 0, posX);
     setCell(l, 1, posY);
@@ -388,10 +378,9 @@ export function expandMask(prop: i32, v: i32): void {
     var i = 0;
     while (i < to) {
       let x = it[i];
-      if (isPositionItem(x) && cell(l, M_POS) == CDV_INITIAL) {
-        let e = positionEnd(it, i, to);
-        setCell(l, M_POS, groupOf(it, i, e));
-        i = e;
+      if (isPosition(x) && cell(l, M_POS) == CDV_INITIAL) {
+        setCell(l, M_POS, x);
+        i = i + 1;
         if (i < to && isSlash(it[i])) {
           let se = sizeEnd(it, i, to);
           setCell(l, M_SIZE, groupOf(it, i + 1, se));

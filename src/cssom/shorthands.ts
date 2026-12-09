@@ -181,7 +181,8 @@ function serializeList(name: string, lhs: readonly string[], list: Decl[]): stri
 	};
 	const s = serializeShorthand(name, lhs, parts);
 	// The serialization must set exactly these longhands again; when it wouldn't, the shorthand can't express them.
-	const text = (typeof s === 'string' ? [s] : s).find((t) => t !== '' && roundTrips(name, t, values)) ?? '';
+	const text =
+		(typeof s === 'string' ? [s] : s).find((t) => t !== '' && roundTrips(name, t, values)) ?? '';
 	if (memo.size > 4096) memo.clear();
 	memo.set(key, text);
 	return text;
@@ -243,6 +244,8 @@ function allValue(byName: Map<string, Decl>, t: Table): string {
 function blockShorthand(d: Decl, byName: Map<string, Decl>, done: Set<string>): string | null {
 	for (const s of shorthandsOf(d.name)) {
 		const lhs = longhandsOf(s)!;
+		// A shorthand of one longhand (color-adjust, inset-top, ...) would only rename the declaration.
+		if (lhs.length === 1) continue;
 		const list: Decl[] = [];
 		for (const l of lhs) {
 			const x = byName.get(l);

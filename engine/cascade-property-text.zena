@@ -1,0 +1,606 @@
+// Registered custom properties' computed values as text (CSS Properties and Values API 1 §2.4, CSSOM's serialization
+// rules). A registered property's computed value is what var() substitutes and what getComputedStyle reads, so it is
+// kept as text, like every custom property's value in a record.
+//
+// textComputed computes a value record (engine/values.zena) against the element's context, which
+// engine/cascade-compute-calc.zena holds, and writes it to the end of R_CSCR: numbers in canonical units, math
+// simplified (CSS Values 4 §10.10), colors resolved (CSS Color 4: legacy sRGB forms as rgb()), strings and urls quoted.
+// Numbers follow CSSOM's <number> serialization: at most six decimals, no exponent.
+import { getU8, setU8 } from './mem.zena';
+import { regBase, regLen, regPush } from './region.zena';
+import { R_CSCR } from './layout.zena';
+import { atomAddr, atomLen } from './atoms.zena';
+import { UNITS, FNS, ROUNDING, SPACES, HUES } from './values-data.zena';
+import {
+  V_NUM, V_KEYWORD, V_WIDE, V_STRING, V_URL, V_UNPARSED, V_COLOR, V_LIST, V_FUNC, V_MATH, V_MIX, V_LIGHT_DARK,
+  V_DELIM, U_NONE, U_PERCENT, U_OTHER, NUMF_CONST, valKind, valSub, valFlags, valWord, valF64, valAddr,
+} from './values-core.zena';
+import { canon, computeMath } from './cascade-compute-calc.zena';
+import { M_CALC, M_SUM, M_NEGATE, M_PRODUCT, M_INVERT, M_ROUND } from './values-math.zena';
+import { ffloor, isNaN, isInf } from './cascade-compute-math.zena';
+import { COLORF_LEGACY, CS_SRGB } from './values-color.zena';
+import { CS_HSL, CS_HWB, CS_LAB, CS_OKLCH } from './values-color-space.zena';
+
+@intrinsic('i64.trunc_sat_f64_s')
+declare function toI64(x: f64): i64;
+
+@intrinsic('i64.div_u')
+declare function div64(a: i64, b: i64): i64;
+
+function rem64(a: i64, b: i64): i64 {
+  return a - div64(a, b) * b;
+}
+
+// ---- Output ----
+
+export function textByte(c: i32): void {
+  setU8(regPush(R_CSCR, 1), c);
+}
+
+export function textStr(s: String): void {
+  var i = 0;
+  while (i < s.length) {
+    textByte(s.getByteAt(i));
+    i = i + 1;
+  }
+}
+
+// Appends n bytes at address p, which must lie below R_CSCR (the input, atoms, R_VAL).
+export function textBytes(p: i32, n: i32): void {
+  var i = 0;
+  while (i < n) {
+    textByte(getU8(p + i));
+    i = i + 1;
+  }
+}
+
+function textAtom(a: i32): void {
+  textBytes(atomAddr(a), atomLen(a));
+}
+
+// Appends the word at index idx of the word list t.
+function textWord(t: i32, idx: i32): void {
+  var s = t;
+  var k = 0;
+  while (getU8(s) != 0) {
+    var e = s;
+    while (getU8(e) != 32) e = e + 1;
+    if (k == idx) {
+      textBytes(s, e - s);
+      return;
+    }
+    k = k + 1;
+    s = e + 1;
+  }
+}
+
+function digits(v: i64): void {
+  if (v >= 10) digits(div64(v, 10));
+  textByte(48 + (rem64(v, 10) as i32));
+}
+
+// A number as CSSOM serializes <number>: rounded to six decimals, trailing zeros dropped, no exponent, -0 as 0.
+export function textNumber(v: f64): void {
+  if (isNaN(v)) {
+    textStr('NaN');
+    return;
+  }
+  if (isInf(v)) {
+    if (v < 0.0) textByte(45);
+    textStr('infinity');
+    return;
+  }
+  var x = v;
+  var neg = false;
+  if (x < 0.0) {
+    neg = true;
+    x = -x;
+  }
+  if (x >= 9000000000000.0) {
+    // Beyond six decimals' reach in an i64: whole digits only.
+    if (neg) textByte(45);
+    var whole = ffloor(x);
+    var stack = new FixedArray<i32>(400, 0);
+    var n = 0;
+    while (whole >= 1.0 && n < 400) {
+      let q = ffloor(whole / 10.0);
+      var d = (whole - q * 10.0);
+      if (d < 0.0) d = 0.0;
+      if (d > 9.0) d = 9.0;
+      stack[n] = toI64(d) as i32;
+      n = n + 1;
+      whole = q;
+    }
+    while (n > 0) {
+      n = n - 1;
+      textByte(48 + stack[n]);
+    }
+    return;
+  }
+  let scaled = toI64(ffloor(x * 1000000.0 + 0.5));
+  if (scaled == 0) {
+    textByte(48);
+    return;
+  }
+  if (neg) textByte(45);
+  digits(div64(scaled, 1000000));
+  var frac = rem64(scaled, 1000000);
+  if (frac != 0) {
+    textByte(46);
+    var div: i64 = 100000;
+    while (frac != 0) {
+      textByte(48 + (div64(frac, div) as i32));
+      frac = rem64(frac, div);
+      div = div64(div, 10);
+    }
+  }
+}
+
+// Unit u's name (V_NUM's sub), aux's atom for U_OTHER.
+function textUnit(u: i32, aux: i32): void {
+  if (u == U_NONE) return;
+  if (u == U_PERCENT) {
+    textByte(37);
+    return;
+  }
+  if (u == U_OTHER) {
+    textAtom(aux);
+    return;
+  }
+  textWord(UNITS, u - 2);
+}
+
+function hexDigit(d: i32): i32 {
+  if (d < 10) return 48 + d;
+  return 87 + d;
+}
+
+// `\` and the code point's hex digits and a space (CSSOM's serialize a character as code point).
+function textHexEscape(c: i32): void {
+  textByte(92);
+  if (c >= 16) textByte(hexDigit(c >> 4));
+  textByte(hexDigit(c & 15));
+  textByte(32);
+}
+
+// CSSOM's serialize an identifier, for the UTF-8 bytes [p, p + n).
+export function textIdent(p: i32, n: i32): void {
+  if (n == 1 && getU8(p) == 45) {
+    textByte(92);
+    textByte(45);
+    return;
+  }
+  var i = 0;
+  while (i < n) {
+    let c = getU8(p + i);
+    if (c == 0) {
+      textByte(0xef);
+      textByte(0xbf);
+      textByte(0xbd);
+    } else if ((c >= 1 && c <= 0x1f) || c == 0x7f) {
+      textHexEscape(c);
+    } else if (c >= 48 && c <= 57 && (i == 0 || (i == 1 && getU8(p) == 45))) {
+      textHexEscape(c);
+    } else if (c >= 0x80 || c == 45 || c == 95 || (c >= 48 && c <= 57) || (c >= 65 && c <= 90) ||
+      (c >= 97 && c <= 122)) {
+      textByte(c);
+    } else {
+      textByte(92);
+      textByte(c);
+    }
+    i = i + 1;
+  }
+}
+
+// CSSOM's serialize a string, for the UTF-8 bytes [p, p + n).
+export function textString(p: i32, n: i32): void {
+  textByte(34);
+  var i = 0;
+  while (i < n) {
+    let c = getU8(p + i);
+    if (c == 0) {
+      textByte(0xef);
+      textByte(0xbf);
+      textByte(0xbd);
+    } else if ((c >= 1 && c <= 0x1f) || c == 0x7f) {
+      textHexEscape(c);
+    } else if (c == 34 || c == 92) {
+      textByte(92);
+      textByte(c);
+    } else {
+      textByte(c);
+    }
+    i = i + 1;
+  }
+  textByte(34);
+}
+
+// ---- Values ----
+
+// Writes the computed form of value record off.
+export function textComputed(off: i32): void {
+  let k = valKind(off);
+  if (k == V_NUM) {
+    plainNum(canon(off));
+    return;
+  }
+  if (k == V_MATH) {
+    let r = computeMath(off);
+    if (valKind(r) == V_NUM) {
+      plainNum(r);
+    } else {
+      mathText(r, true);
+    }
+    return;
+  }
+  if (k == V_COLOR) {
+    colorText(off);
+    return;
+  }
+  if (k == V_LIGHT_DARK) {
+    // The used color scheme is light: no color-scheme reaches the engine's elements.
+    textComputed(valWord(off, 1));
+    return;
+  }
+  if (k == V_LIST) {
+    let n = valWord(off, 1);
+    var i = 0;
+    while (i < n) {
+      if (i > 0) {
+        if (valSub(off) == 1) textByte(44);
+        textByte(32);
+      }
+      textComputed(valWord(off, 2 + i));
+      i = i + 1;
+    }
+    return;
+  }
+  if (k == V_FUNC) {
+    let name = valWord(off, 1);
+    let form = valSub(off);
+    if (name >= 0) funcName(name);
+    if (form == 1) {
+      textByte(91);
+    } else if (form == 3) {
+      textByte(123);
+    } else {
+      textByte(40);
+    }
+    let args = valWord(off, 2);
+    if (args >= 0) textComputed(args);
+    if (form == 1) {
+      textByte(93);
+    } else if (form == 3) {
+      textByte(125);
+    } else {
+      textByte(41);
+    }
+    return;
+  }
+  if (k == V_MIX) {
+    mixText(off);
+    return;
+  }
+  specified(off);
+}
+
+// A function's name; the transform functions with an axis keep CSS Transforms' spelling (translateX, not translatex).
+function funcName(a: i32): void {
+  let p = atomAddr(a);
+  let n = atomLen(a);
+  var axis = false;
+  if (n >= 6) {
+    let last = getU8(p + n - 1);
+    if (last == 120 || last == 121 || last == 122) {
+      axis = spellsPrefix(p, n - 1, 'translate') || spellsPrefix(p, n - 1, 'scale') ||
+        spellsPrefix(p, n - 1, 'rotate') || spellsPrefix(p, n - 1, 'skew');
+    }
+  }
+  if (!axis) {
+    textBytes(p, n);
+    return;
+  }
+  textBytes(p, n - 1);
+  textByte(getU8(p + n - 1) - 32);
+}
+
+function spellsPrefix(p: i32, n: i32, s: String): boolean {
+  if (n != s.length) return false;
+  var i = 0;
+  while (i < n) {
+    if (getU8(p + i) != s.getByteAt(i)) return false;
+    i = i + 1;
+  }
+  return true;
+}
+
+// Writes record off as specified: keywords, strings, urls, delimiters and unparsed text.
+function specified(off: i32): void {
+  let k = valKind(off);
+  if (k == V_KEYWORD) {
+    if (valSub(off) == 1) {
+      textByte(35);
+      let a = valWord(off, 1);
+      textIdent(atomAddr(a), atomLen(a));
+      return;
+    }
+    textAtom(valWord(off, 1));
+    return;
+  }
+  if (k == V_WIDE) {
+    textAtom(valWord(off, 1));
+    return;
+  }
+  if (k == V_STRING) {
+    textString(valAddr(off) + 8, valWord(off, 1));
+    return;
+  }
+  if (k == V_URL) {
+    textStr('url(');
+    textString(valAddr(off) + 8, valWord(off, 1));
+    textByte(41);
+    return;
+  }
+  if (k == V_UNPARSED) {
+    textBytes(valAddr(off) + 8, valWord(off, 1));
+    return;
+  }
+  if (k == V_DELIM) {
+    textByte(valWord(off, 1));
+    return;
+  }
+}
+
+function plainNum(off: i32): void {
+  if ((valFlags(off) & NUMF_CONST) != 0) {
+    textNumber(valF64(off, 8));
+    return;
+  }
+  textNumber(valF64(off, 8));
+  textUnit(valSub(off), valWord(off, 1));
+}
+
+// CSS Values 4's serialization of a simplified math tree.
+function mathText(off: i32, top: boolean): void {
+  if (valKind(off) != V_MATH) {
+    plainNum(off);
+    return;
+  }
+  let op = valSub(off);
+  let n = valWord(off, 1);
+  if (op == M_CALC) {
+    let a = valWord(off, 2);
+    if (top) textStr('calc(');
+    if (!top) textByte(40);
+    if (valKind(a) == V_MATH && valSub(a) == M_SUM) {
+      sumTerms(a);
+    } else if (valKind(a) == V_MATH && valSub(a) == M_PRODUCT) {
+      productTerms(a);
+    } else {
+      mathText(a, false);
+    }
+    textByte(41);
+    return;
+  }
+  if (op == M_NEGATE) {
+    textStr('-1 * ');
+    mathText(valWord(off, 2), false);
+    return;
+  }
+  if (op == M_INVERT) {
+    textStr('1 / ');
+    mathText(valWord(off, 2), false);
+    return;
+  }
+  if (op == M_SUM) {
+    if (top) {
+      textStr('calc(');
+    } else {
+      textByte(40);
+    }
+    sumTerms(off);
+    textByte(41);
+    return;
+  }
+  if (op == M_PRODUCT) {
+    if (top) textStr('calc(');
+    productTerms(off);
+    if (top) textByte(41);
+    return;
+  }
+  textWord(FNS, op - 4);
+  textByte(40);
+  if (op == M_ROUND) {
+    let strategy = (valFlags(off) >> 8) & 0xff;
+    if (strategy != 0) {
+      textWord(ROUNDING, strategy);
+      textStr(', ');
+    }
+  }
+  var i = 0;
+  while (i < n) {
+    if (i > 0) textStr(', ');
+    let c = valWord(off, 2 + i);
+    if (c < 0) {
+      textStr('none');
+    } else {
+      mathText(c, false);
+    }
+    i = i + 1;
+  }
+  textByte(41);
+}
+
+function sumTerms(off: i32): void {
+  let n = valWord(off, 1);
+  var i = 0;
+  while (i < n) {
+    let a = valWord(off, 2 + i);
+    if (i == 0) {
+      mathText(a, false);
+    } else if (valKind(a) == V_MATH && valSub(a) == M_NEGATE) {
+      textStr(' - ');
+      mathText(valWord(a, 2), false);
+    } else if (valKind(a) == V_NUM && valF64(a, 8) < 0.0) {
+      textStr(' - ');
+      textNumber(-valF64(a, 8));
+      textUnit(valSub(a), valWord(a, 1));
+    } else {
+      textStr(' + ');
+      mathText(a, false);
+    }
+    i = i + 1;
+  }
+}
+
+function productTerms(off: i32): void {
+  let n = valWord(off, 1);
+  var i = 0;
+  while (i < n) {
+    let a = valWord(off, 2 + i);
+    if (i == 0) {
+      mathText(a, false);
+    } else if (valKind(a) == V_MATH && valSub(a) == M_INVERT) {
+      textStr(' / ');
+      mathText(valWord(a, 2), false);
+    } else {
+      textStr(' * ');
+      mathText(a, false);
+    }
+    i = i + 1;
+  }
+}
+
+// ---- Colors ----
+
+function byte255(v: f64): i32 {
+  var x = v;
+  if (x < 0.0) x = 0.0;
+  if (x > 1.0) x = 1.0;
+  return toI64(ffloor(x * 255.0 + 0.5 + 0.000000001)) as i32;
+}
+
+function textInt(n: i32): void {
+  digits(n as i64);
+}
+
+// A computed color (CSS Color 4 §15's serialization; legacy sRGB forms as rgb() or rgba()).
+function colorText(off: i32): void {
+  let space = valSub(off);
+  let flags = valFlags(off);
+  let none = flags & 15;
+  let a = valF64(off, 8);
+  let b = valF64(off, 16);
+  let c = valF64(off, 24);
+  let alpha = valF64(off, 32);
+  if ((flags & COLORF_LEGACY) != 0 && none == 0) {
+    if (alpha >= 1.0) {
+      textStr('rgb(');
+    } else {
+      textStr('rgba(');
+    }
+    textInt(byte255(a));
+    textStr(', ');
+    textInt(byte255(b));
+    textStr(', ');
+    textInt(byte255(c));
+    if (alpha < 1.0) {
+      textStr(', ');
+      textNumber(alpha);
+    }
+    textByte(41);
+    return;
+  }
+  if (space == CS_SRGB && (flags & COLORF_LEGACY) != 0) {
+    textStr('rgb(');
+    channel(a * 255.0, none, 0, false);
+    textByte(32);
+    channel(b * 255.0, none, 1, false);
+    textByte(32);
+    channel(c * 255.0, none, 2, false);
+    alphaText(alpha, none);
+    textByte(41);
+    return;
+  }
+  if (space == CS_HSL || space == CS_HWB) {
+    textWord(SPACES, space);
+    textByte(40);
+    channel(a, none, 0, false);
+    textByte(32);
+    channel(b, none, 1, true);
+    textByte(32);
+    channel(c, none, 2, true);
+    alphaText(alpha, none);
+    textByte(41);
+    return;
+  }
+  if (space >= CS_LAB && space <= CS_OKLCH) {
+    textWord(SPACES, space);
+    textByte(40);
+  } else {
+    textStr('color(');
+    textWord(SPACES, space);
+    textByte(32);
+  }
+  channel(a, none, 0, false);
+  textByte(32);
+  channel(b, none, 1, false);
+  textByte(32);
+  channel(c, none, 2, false);
+  alphaText(alpha, none);
+  textByte(41);
+}
+
+function channel(v: f64, none: i32, i: i32, pct: boolean): void {
+  if ((none & (1 << i)) != 0) {
+    textStr('none');
+    return;
+  }
+  textNumber(v);
+  if (pct) textByte(37);
+}
+
+function alphaText(alpha: f64, none: i32): void {
+  if ((none & 8) != 0) {
+    textStr(' / none');
+  } else if (alpha < 1.0) {
+    textStr(' / ');
+    textNumber(alpha);
+  }
+}
+
+// color-mix() with its colors computed; the mix itself is kept (CSS Color 5's mixing is another worker's).
+function mixText(off: i32): void {
+  let space = valSub(off);
+  let hue = valFlags(off) & 0xff;
+  let n = valWord(off, 1);
+  textStr('color-mix(');
+  if (!(space == 5 && hue == 0)) {
+    textStr('in ');
+    textWord(SPACES, space);
+    if (hue != 0) {
+      textByte(32);
+      textWord(HUES, hue);
+      textStr(' hue');
+    }
+    textStr(', ');
+  }
+  var i = 0;
+  while (i < n) {
+    if (i > 0) textStr(', ');
+    textComputed(valWord(off, 2 + i * 4));
+    let pct = valF64(off, 16 + i * 16);
+    if (!isNaN(pct)) {
+      textByte(32);
+      textNumber(pct);
+      textByte(37);
+    }
+    i = i + 1;
+  }
+  textByte(41);
+}
+
+// The length of R_CSCR, for callers that measure what they wrote.
+export function textLen(): i32 {
+  return regLen(R_CSCR);
+}

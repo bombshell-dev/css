@@ -38,7 +38,9 @@ const LISTS = {
 	TYPES:
 		'length length-percentage percentage number integer angle time resolution flex color string url ' +
 		'custom-ident ident dashed-ident any function frequency angle-percentage time-percentage ' +
-		'frequency-percentage zero dimension declaration-value any-value hash-token opentype-tag opentype-language-tag light-dark-image',
+		'frequency-percentage zero dimension declaration-value any-value hash-token opentype-tag opentype-language-tag ' +
+		// values-image.zena's types.
+		'image url-set position bg-position object-fit-value',
 	// Keywords <custom-ident> never is.
 	RESERVED: 'initial inherit unset revert revert-layer default',
 	// values-math.zena's M_* from M_CALC.
@@ -755,10 +757,10 @@ function expansionKind(r, { rowOf, single }) {
 	const check = (n) => {
 		if (n.t === 'prop' && rowOf.get(n.name) && leavesOf(n.name).every((l) => own.has(l))) {
 			for (const l of leavesOf(n.name)) refs.add(l);
-		}
-		else if (n.t === 'lit' && n.c === '/') {
+		} else if (n.t === 'lit' && n.c === '/') {
 			// a separator
-		} else if (n.t === 'any' || n.t === 'all' || n.t === 'seq' || n.t === 'alt') n.kids.forEach(check);
+		} else if (n.t === 'any' || n.t === 'all' || n.t === 'seq' || n.t === 'alt')
+			n.kids.forEach(check);
 		else if (n.t === 'mult' && n.min === 0 && n.max === 1) check(n.child);
 		else if (n.t === 'req') check(n.child);
 		else ok = false;

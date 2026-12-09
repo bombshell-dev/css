@@ -1,0 +1,1004 @@
+// Registered custom properties (CSS Properties and Values API 1): the registrations, their syntax definitions, and
+// parsing and computing a value against one.
+//
+// ## Registrations
+//
+// A registration comes from CSS.registerProperty() (propertyRegister) or from an @property rule
+// (engine/flatten.zena's PR_* records, offered by engine/cascade-sheets.zena). An API registration wins over every
+// rule (§2.1). Among rules for one name, the one in the strongest layer wins (CSS Cascade 5: name-defining at-rules
+// follow layer order), then the last in document order; the sheets offer each rule with its normal-importance sort
+// key and its position. A rule inside an @media that doesn't apply isn't offered.
+//
+// Descriptors follow the editor's draft of 27 November 2026 (§3): every descriptor is optional and an invalid one is
+// ignored. syntax defaults to "*", inherits to true, initial-value to the guaranteed-invalid value; an initial-value
+// that doesn't parse against the syntax, or isn't computationally independent, is ignored. registerProperty throws
+// (status) for a name that isn't a custom property name, an invalid syntax, an initial value that doesn't parse or
+// isn't computationally independent, and a name already registered through the API.
+//
+// ## Syntax definitions
+//
+// A syntax string (CSS Values 5 §3.3) is `*`, or components separated by `|`: a supported data type name in angle
+// brackets, or an identifier (not a CSS-wide keyword or `default`), each optionally followed directly by `+` (a space
+// list) or `#` (a comma list); <transform-list> takes no multiplier. Identifiers may be escaped. A value matches the
+// first component that matches all of it.
+//
+// ## Computed values
+//
+// computeRegistered parses a value's text against a registration and writes its computed value as text
+// (engine/cascade-property-text.zena). While the cascade decides font-size or line-height (the unit guard), a value
+// that would need the font metrics being decided is a dependency cycle (§2.7.1): em, ex, cap, ch, ic and lh for
+// font-size, lh for line-height, and the root-relative units on the root element.
+import { getU8, memMove } from './mem.zena';
+import { regBase, regLen, regClear, regPush } from './region.zena';
+import { R_CSCR, R_ASTR, IN_BASE } from './layout.zena';
+import { atom, atomAddr, atomLen, atomCount, atomTok } from './atoms.zena';
+import { fillTokens, tokKind, tokValAddr, tokValLen, tokFlags } from './tokens.zena';
+import {
+  K_IDENT, K_FUNCTION, K_NUMBER, K_PERCENTAGE, K_DIMENSION, K_STRING, K_URL, K_COMMA, K_WHITESPACE, K_BAD_STRING,
+  K_BAD_URL, K_SEMICOLON, K_DELIM, K_LPAREN, K_LBRACKET, K_LBRACE, K_RPAREN, K_RBRACKET, K_RBRACE,
+} from './tokenizer.zena';
+import { tokStart } from './tokens.zena';
+import { compileValue, propertyId } from './values.zena';
+import {
+  V_NUM, V_KEYWORD, V_STRING, V_URL, V_MATH, V_LIST, V_FUNC, U_PX, U_NONE, T_NUMBER, T_LENGTH, T_PERCENT, T_PCT,
+  T_ANGLE, T_TIME, T_RES, NUMF_INT, valMark, valReset, valKind, valSub, valFlags, valWord, valF64, putNum, putWord,
+  putText, compEnd, skipWS, closeOf, wordIndex,
+} from './values-core.zena';
+import { numToken, parseMath, mathOp, typeOf } from './values-math.zena';
+import { parseColor } from './values-color.zena';
+import { generic } from './values-grammar.zena';
+import { RESERVED, SUBSTITUTIONS } from './values-data.zena';
+import { ensureInput, pidOf } from './cascade-expand.zena';
+import { canon, computeMath, setPercent } from './cascade-compute-calc.zena';
+import { ffloor } from './cascade-compute-math.zena';
+import {
+  textComputed, textIdent, textNumber, textByte, textStr, textString, textBytes,
+} from './cascade-property-text.zena';
+
+// Data types, a component's type; Y_IDENT is a literal identifier.
+let Y_LENGTH: i32 = 0;
+let Y_NUMBER: i32 = 1;
+let Y_PERCENTAGE: i32 = 2;
+let Y_LENGTH_PERCENTAGE: i32 = 3;
+let Y_STRING: i32 = 4;
+let Y_COLOR: i32 = 5;
+let Y_IMAGE: i32 = 6;
+let Y_URL: i32 = 7;
+let Y_INTEGER: i32 = 8;
+let Y_ANGLE: i32 = 9;
+let Y_TIME: i32 = 10;
+let Y_RESOLUTION: i32 = 11;
+let Y_TRANSFORM_FUNCTION: i32 = 12;
+let Y_CUSTOM_IDENT: i32 = 13;
+let Y_TRANSFORM_LIST: i32 = 14;
+let Y_IDENT: i32 = 15;
+
+// The status registerProperty reports.
+export let REG_OK: i32 = 0;
+export let REG_SYNTAX: i32 = 1;
+export let REG_MODIFIED: i32 = 2;
+
+function grown(a: FixedArray<i32>, n: i32): FixedArray<i32> {
+  if (n < a.length) return a;
+  var size = a.length * 2;
+  if (size == 0) size = 16;
+  while (size <= n) size = size * 2;
+  let b = new FixedArray<i32>(size, 0);
+  var i = 0;
+  while (i < a.length) {
+    b[i] = a[i];
+    i = i + 1;
+  }
+  return b;
+}
+
+function isWS(c: i32): boolean {
+  return c == 32 || c == 9 || c == 10 || c == 12 || c == 13;
+}
+
+// ---- Syntax definitions ----
+
+// Components: type, multiplier (0 none, 1 `+`, 2 `#`), and an identifier's decoded bytes in idBytes.
+var cType: FixedArray<i32> = new FixedArray<i32>(32, 0);
+var cMult: FixedArray<i32> = new FixedArray<i32>(32, 0);
+var cIdOff: FixedArray<i32> = new FixedArray<i32>(32, 0);
+var cIdLen: FixedArray<i32> = new FixedArray<i32>(32, 0);
+var nComp: i32 = 0;
+var idBytes: FixedArray<i32> = new FixedArray<i32>(256, 0);
+var nId: i32 = 0;
+
+// compileSyntax's component count: 0 for the universal syntax, -1 when the string isn't a valid syntax.
+var synCount: i32 = 0;
+
+function typeName(p: i32, n: i32): i32 {
+  if (eq(p, n, 'length')) return Y_LENGTH;
+  if (eq(p, n, 'number')) return Y_NUMBER;
+  if (eq(p, n, 'percentage')) return Y_PERCENTAGE;
+  if (eq(p, n, 'length-percentage')) return Y_LENGTH_PERCENTAGE;
+  if (eq(p, n, 'string')) return Y_STRING;
+  if (eq(p, n, 'color')) return Y_COLOR;
+  if (eq(p, n, 'image')) return Y_IMAGE;
+  if (eq(p, n, 'url')) return Y_URL;
+  if (eq(p, n, 'integer')) return Y_INTEGER;
+  if (eq(p, n, 'angle')) return Y_ANGLE;
+  if (eq(p, n, 'time')) return Y_TIME;
+  if (eq(p, n, 'resolution')) return Y_RESOLUTION;
+  if (eq(p, n, 'transform-function')) return Y_TRANSFORM_FUNCTION;
+  if (eq(p, n, 'custom-ident')) return Y_CUSTOM_IDENT;
+  if (eq(p, n, 'transform-list')) return Y_TRANSFORM_LIST;
+  return -1;
+}
+
+// Whether the n bytes at p are s exactly.
+function eq(p: i32, n: i32, s: String): boolean {
+  if (n != s.length) return false;
+  var i = 0;
+  while (i < n) {
+    if (getU8(p + i) != s.getByteAt(i)) return false;
+    i = i + 1;
+  }
+  return true;
+}
+
+function isHex(c: i32): boolean {
+  return (c >= 48 && c <= 57) || (c >= 97 && c <= 102) || (c >= 65 && c <= 70);
+}
+
+function hexValue(c: i32): i32 {
+  if (c <= 57) return c - 48;
+  return (c | 32) - 87;
+}
+
+function nameStart(c: i32): boolean {
+  return (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95 || c >= 128;
+}
+
+function nameChar(c: i32): boolean {
+  return nameStart(c) || (c >= 48 && c <= 57) || c == 45;
+}
+
+// Whether bytes [i, i + 2) of [.., b) at p start an escape.
+function escapeAt(p: i32, i: i32, b: i32): boolean {
+  return i + 1 < b && getU8(p + i) == 92 && getU8(p + i + 1) != 10 && getU8(p + i + 1) != 13 &&
+    getU8(p + i + 1) != 12;
+}
+
+function putId(c: i32): void {
+  idBytes = grown(idBytes, nId);
+  idBytes[nId] = c;
+  nId = nId + 1;
+}
+
+function putIdCodePoint(cp: i32): void {
+  if (cp < 0x80) {
+    putId(cp);
+  } else if (cp < 0x800) {
+    putId(0xc0 | (cp >> 6));
+    putId(0x80 | (cp & 0x3f));
+  } else if (cp < 0x10000) {
+    putId(0xe0 | (cp >> 12));
+    putId(0x80 | ((cp >> 6) & 0x3f));
+    putId(0x80 | (cp & 0x3f));
+  } else {
+    putId(0xf0 | (cp >> 18));
+    putId(0x80 | ((cp >> 12) & 0x3f));
+    putId(0x80 | ((cp >> 6) & 0x3f));
+    putId(0x80 | (cp & 0x3f));
+  }
+}
+
+// Decodes the identifier at byte i of [.., b) at p onto idBytes (CSS Syntax 3's consume an ident sequence). Returns
+// where it ends, or -1 when no identifier starts at i.
+function ident(p: i32, i: i32, b: i32): i32 {
+  let c = getU8(p + i);
+  var ok = nameStart(c) || escapeAt(p, i, b);
+  if (c == 45) {
+    ok = i + 1 < b && (nameStart(getU8(p + i + 1)) || getU8(p + i + 1) == 45 || escapeAt(p, i + 1, b));
+  }
+  if (!ok) return -1;
+  var j = i;
+  while (j < b) {
+    let d = getU8(p + j);
+    if (escapeAt(p, j, b)) {
+      j = j + 1;
+      if (isHex(getU8(p + j))) {
+        var cp = 0;
+        var k = 0;
+        while (j < b && k < 6 && isHex(getU8(p + j))) {
+          cp = cp * 16 + hexValue(getU8(p + j));
+          j = j + 1;
+          k = k + 1;
+        }
+        if (j < b && isWS(getU8(p + j))) j = j + 1;
+        if (cp == 0 || (cp >= 0xd800 && cp <= 0xdfff) || cp > 0x10ffff) cp = 0xfffd;
+        putIdCodePoint(cp);
+      } else {
+        putId(getU8(p + j));
+        j = j + 1;
+        while (j < b && (getU8(p + j) & 0xc0) == 0x80) {
+          putId(getU8(p + j));
+          j = j + 1;
+        }
+      }
+    } else if (nameChar(d)) {
+      putId(d);
+      j = j + 1;
+    } else {
+      break;
+    }
+  }
+  return j;
+}
+
+// Whether idBytes [from, from + n) is a word of the list at t, ASCII case-insensitively.
+function idIsWord(t: i32, from: i32, n: i32): boolean {
+  var s = t;
+  while (getU8(s) != 0) {
+    var e = s;
+    while (getU8(e) != 32) e = e + 1;
+    if (e - s == n) {
+      var j = 0;
+      while (j < n) {
+        var c = idBytes[from + j];
+        if (c >= 65 && c <= 90) c = c + 32;
+        if (c != getU8(s + j)) break;
+        j = j + 1;
+      }
+      if (j == n) return true;
+    }
+    s = e + 1;
+  }
+  return false;
+}
+
+// Compiles the syntax string of n bytes at p onto the component pool. Returns the first component; synCount says how
+// many (0 universal, -1 invalid, and then nothing was added).
+function compileSyntax(p: i32, n: i32): i32 {
+  let first = nComp;
+  let firstId = nId;
+  var a = 0;
+  var b = n;
+  while (a < b && isWS(getU8(p + a))) a = a + 1;
+  while (b > a && isWS(getU8(p + b - 1))) b = b - 1;
+  synCount = -1;
+  if (b - a == 1 && getU8(p + a) == 42) {
+    synCount = 0;
+    return first;
+  }
+  var i = a;
+  while (true) {
+    while (i < b && isWS(getU8(p + i))) i = i + 1;
+    if (i >= b) return undo(first, firstId);
+    var ty = -1;
+    var idOff = 0;
+    var idLen = 0;
+    if (getU8(p + i) == 60) {
+      var j = i + 1;
+      while (j < b && getU8(p + j) != 62) j = j + 1;
+      if (j >= b) return undo(first, firstId);
+      ty = typeName(p + i + 1, j - i - 1);
+      if (ty < 0) return undo(first, firstId);
+      i = j + 1;
+    } else {
+      idOff = nId;
+      let e = ident(p, i, b);
+      if (e < 0) return undo(first, firstId);
+      idLen = nId - idOff;
+      if (idIsWord(RESERVED, idOff, idLen)) return undo(first, firstId);
+      ty = Y_IDENT;
+      i = e;
+    }
+    var mult = 0;
+    if (i < b && getU8(p + i) == 43) {
+      mult = 1;
+      i = i + 1;
+    } else if (i < b && getU8(p + i) == 35) {
+      mult = 2;
+      i = i + 1;
+    }
+    if (ty == Y_TRANSFORM_LIST && mult != 0) return undo(first, firstId);
+    cType = grown(cType, nComp);
+    cMult = grown(cMult, nComp);
+    cIdOff = grown(cIdOff, nComp);
+    cIdLen = grown(cIdLen, nComp);
+    cType[nComp] = ty;
+    cMult[nComp] = mult;
+    cIdOff[nComp] = idOff;
+    cIdLen[nComp] = idLen;
+    nComp = nComp + 1;
+    while (i < b && isWS(getU8(p + i))) i = i + 1;
+    if (i == b) break;
+    if (getU8(p + i) != 124) return undo(first, firstId);
+    i = i + 1;
+  }
+  synCount = nComp - first;
+  return first;
+}
+
+function undo(first: i32, firstId: i32): i32 {
+  nComp = first;
+  nId = firstId;
+  synCount = -1;
+  return first;
+}
+
+// ---- Registrations ----
+
+var rName: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var rFirst: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var rCount: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var rInherits: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var rInitial: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var nReg: i32 = 0;
+// Atom to registration + 1 (0: none).
+var regMap: FixedArray<i32> = new FixedArray<i32>(256, 0);
+// The registrations with an initial value, by atom.
+var sorted: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var nSorted: i32 = 0;
+
+// API registrations: name, syntax text (-1: "*"), inherits, initial text (-1: none). Validated when made.
+var aName: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var aSyntax: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var aInherits: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var aInitial: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var nApi: i32 = 0;
+
+// Rules offered by the sheets: name, syntax, inherits, initial, sort key, position.
+var oName: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var oSyntax: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var oInherits: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var oInitial: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var oKey: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var oOrder: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var nOffer: i32 = 0;
+
+var dirty: boolean = false;
+
+// Whether an API registration was added since the last rebuild.
+export function propertiesDirty(): boolean {
+  return dirty;
+}
+
+export function propertiesBegin(): void {
+  nOffer = 0;
+}
+
+// Offers an @property rule's descriptors (engine/flatten.zena's PR_* fields) with its sort key and position.
+export function propertiesOffer(name: i32, syntax: i32, inherits: i32, initial: i32, key: i32, order: i32): void {
+  oName = grown(oName, nOffer);
+  oSyntax = grown(oSyntax, nOffer);
+  oInherits = grown(oInherits, nOffer);
+  oInitial = grown(oInitial, nOffer);
+  oKey = grown(oKey, nOffer);
+  oOrder = grown(oOrder, nOffer);
+  oName[nOffer] = name;
+  oSyntax[nOffer] = syntax;
+  oInherits[nOffer] = inherits;
+  oInitial[nOffer] = initial;
+  oKey[nOffer] = key;
+  oOrder[nOffer] = order;
+  nOffer = nOffer + 1;
+}
+
+// Rebuilds the registrations from the API's and the offered rules.
+export function propertiesEnd(): void {
+  dirty = false;
+  nComp = 0;
+  nId = 0;
+  nReg = 0;
+  if (regMap.length < atomCount()) {
+    var size = regMap.length;
+    while (size < atomCount()) size = size * 2;
+    regMap = new FixedArray<i32>(size, 0);
+  } else {
+    var z = 0;
+    while (z < regMap.length) {
+      regMap[z] = 0;
+      z = z + 1;
+    }
+  }
+  var a = 0;
+  while (a < nApi) {
+    add(aName[a], aSyntax[a], aInherits[a], aInitial[a]);
+    a = a + 1;
+  }
+  var o = 0;
+  while (o < nOffer) {
+    let name = oName[o];
+    if (regMap[name] == 0) {
+      // The winning rule for this name.
+      var best = o;
+      var k = o + 1;
+      while (k < nOffer) {
+        if (oName[k] == name && (oKey[k] > oKey[best] || (oKey[k] == oKey[best] && oOrder[k] > oOrder[best]))) {
+          best = k;
+        }
+        k = k + 1;
+      }
+      add(name, oSyntax[best], oInherits[best], oInitial[best]);
+    }
+    o = o + 1;
+  }
+  // The registrations that have an initial value, sorted by atom.
+  nSorted = 0;
+  var r = 0;
+  while (r < nReg) {
+    if (rInitial[r] >= 0) {
+      sorted = grown(sorted, nSorted);
+      var j = nSorted - 1;
+      while (j >= 0 && rName[sorted[j]] > rName[r]) {
+        sorted[j + 1] = sorted[j];
+        j = j - 1;
+      }
+      sorted[j + 1] = r;
+      nSorted = nSorted + 1;
+    }
+    r = r + 1;
+  }
+}
+
+// Adds a registration; an invalid syntax is "*", an absent or invalid inherits true, and an initial value that
+// doesn't parse or isn't computationally independent is none.
+function add(name: i32, syntax: i32, inherits: i32, initial: i32): void {
+  var first = nComp;
+  var count = 0;
+  if (syntax >= 0) {
+    first = compileSyntax(atomAddr(syntax), atomLen(syntax));
+    count = synCount;
+    if (count < 0) count = 0;
+  }
+  let r = nReg;
+  rName = grown(rName, r);
+  rFirst = grown(rFirst, r);
+  rCount = grown(rCount, r);
+  rInherits = grown(rInherits, r);
+  rInitial = grown(rInitial, r);
+  rName[r] = name;
+  rFirst[r] = first;
+  rCount[r] = count;
+  rInherits[r] = 1;
+  if (inherits == 0) rInherits[r] = 0;
+  rInitial[r] = -1;
+  nReg = nReg + 1;
+  regMap[name] = r + 1;
+  if (initial >= 0 && initialValid(first, count, atomAddr(initial), atomLen(initial))) rInitial[r] = initial;
+}
+
+// The registration of custom property atom a, or -1.
+export function regOf(a: i32): i32 {
+  if (a < 0 || a >= regMap.length) return -1;
+  return regMap[a] - 1;
+}
+
+export function regInherits(r: i32): boolean {
+  return rInherits[r] != 0;
+}
+
+export function regUniversal(r: i32): boolean {
+  return rCount[r] == 0;
+}
+
+export function regInitial(r: i32): i32 {
+  return rInitial[r];
+}
+
+export function regName(r: i32): i32 {
+  return rName[r];
+}
+
+// The registrations with an initial value, in atom order.
+export function regSortedCount(): i32 {
+  return nSorted;
+}
+
+export function regSorted(i: i32): i32 {
+  return sorted[i];
+}
+
+// ---- registerProperty ----
+
+// CSS.registerProperty's checks and registration (§4.1). The name, syntax and initial value are input bytes at the
+// given offsets (len -1: absent). Returns REG_*.
+export function propertyRegister(nameOff: i32, nameLen: i32, synOff: i32, synLen: i32, inherits: i32, iniOff: i32,
+  iniLen: i32): i32 {
+  if (nameLen < 3 || getU8(IN_BASE + nameOff) != 45 || getU8(IN_BASE + nameOff + 1) != 45) return REG_SYNTAX;
+  // The atoms first: interning moves no input.
+  let name = atom(IN_BASE + nameOff, nameLen);
+  var syntax = -1;
+  if (synLen >= 0) syntax = atom(IN_BASE + synOff, synLen);
+  var initial = -1;
+  if (iniLen >= 0) initial = atom(IN_BASE + iniOff, iniLen);
+  var a = 0;
+  while (a < nApi) {
+    if (aName[a] == name) return REG_MODIFIED;
+    a = a + 1;
+  }
+  // Check the syntax and initial value on a scratch copy of the pool.
+  let saveComp = nComp;
+  let saveId = nId;
+  var first = nComp;
+  var count = 0;
+  if (syntax >= 0) {
+    first = compileSyntax(atomAddr(syntax), atomLen(syntax));
+    count = synCount;
+  }
+  var ok = count >= 0;
+  // Only the universal syntax may go without an initial value.
+  if (ok && initial < 0 && count > 0) ok = false;
+  if (ok && initial >= 0) ok = initialValid(first, count, atomAddr(initial), atomLen(initial));
+  nComp = saveComp;
+  nId = saveId;
+  if (!ok) return REG_SYNTAX;
+  aName = grown(aName, nApi);
+  aSyntax = grown(aSyntax, nApi);
+  aInherits = grown(aInherits, nApi);
+  aInitial = grown(aInitial, nApi);
+  aName[nApi] = name;
+  aSyntax[nApi] = syntax;
+  aInherits[nApi] = inherits;
+  aInitial[nApi] = initial;
+  nApi = nApi + 1;
+  dirty = true;
+  return REG_OK;
+}
+
+// Forgets every API registration (a new document).
+export function propertiesReset(): void {
+  nApi = 0;
+  dirty = true;
+}
+
+// ---- Parsing against a syntax ----
+
+// The matched component's items: their records and the component.
+var items: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var nItems: i32 = 0;
+var matched: i32 = -1;
+
+// Copies the n bytes at address p (outside the regions R_VAL and above: atoms or R_CSCR, by region and offset) to
+// the input and tokenizes them. Returns the end token.
+function tokenize(reg: i32, off: i32, n: i32): i32 {
+  ensureInput(n);
+  memMove(IN_BASE, regBase(reg) + off, n);
+  return fillTokens(n) - 1;
+}
+
+// Whether tokens [first, end) are a CSS-wide keyword alone.
+function wideTokens(first: i32, end: i32): boolean {
+  let f = skipWS(first, end);
+  if (f >= end || tokKind(f) != K_IDENT || skipWS(f + 1, end) != end) return false;
+  return wordIndex(RESERVED, tokValAddr(f), tokValLen(f)) >= 0 && !tokIs(f, 'default');
+}
+
+function tokIs(i: i32, s: String): boolean {
+  let n = tokValLen(i);
+  if (n != s.length) return false;
+  let p = tokValAddr(i);
+  var k = 0;
+  while (k < n) {
+    var c = getU8(p + k);
+    if (c >= 65 && c <= 90) c = c + 32;
+    if (c != s.getByteAt(k)) return false;
+    k = k + 1;
+  }
+  return true;
+}
+
+// Parses tokens [first, end) against the count components from first. Records the matched component and its items;
+// false when none matches.
+function parseTokens(first: i32, count: i32, f: i32, e: i32): boolean {
+  var c = first;
+  while (c < first + count) {
+    let mark = valMark();
+    if (matchComp(c, f, e)) {
+      matched = c;
+      return true;
+    }
+    valReset(mark);
+    c = c + 1;
+  }
+  return false;
+}
+
+function matchComp(c: i32, f: i32, e: i32): boolean {
+  nItems = 0;
+  var ty = cType[c];
+  var mult = cMult[c];
+  if (ty == Y_TRANSFORM_LIST) {
+    ty = Y_TRANSFORM_FUNCTION;
+    mult = 1;
+  }
+  var q = skipWS(f, e);
+  if (q >= e) return false;
+  while (true) {
+    let r = matchOne(ty, c, q, e);
+    if (r < 0) return false;
+    q = skipWS(r, e);
+    if (q >= e) return true;
+    if (mult == 0) return false;
+    if (mult == 2) {
+      if (tokKind(q) != K_COMMA) return false;
+      q = skipWS(q + 1, e);
+      if (q >= e) return false;
+    }
+  }
+  return false;
+}
+
+function item(r: i32): void {
+  items = grown(items, nItems);
+  items[nItems] = r;
+  nItems = nItems + 1;
+}
+
+// Matches one value of type at token q. Returns the token after it, or -1.
+function matchOne(ty: i32, c: i32, q: i32, e: i32): i32 {
+  let k = tokKind(q);
+  let ce = compEnd(q, e);
+  if (ty <= Y_PERCENTAGE || ty == Y_LENGTH_PERCENTAGE || (ty >= Y_INTEGER && ty <= Y_RESOLUTION)) {
+    var r = -1;
+    if (k == K_NUMBER || k == K_PERCENTAGE || k == K_DIMENSION) {
+      r = numToken(q);
+    } else if (mathOp(q) >= 0) {
+      var basis = -1;
+      if (ty == Y_LENGTH_PERCENTAGE) basis = T_LENGTH;
+      r = parseMath(q, ce, basis);
+    }
+    if (r < 0) return -1;
+    let t = typeOf(r);
+    let zero = k == K_NUMBER && valF64(r, 8) == 0.0;
+    var ok = false;
+    if (ty == Y_LENGTH) ok = t == T_LENGTH || zero;
+    if (ty == Y_LENGTH_PERCENTAGE) ok = t == T_LENGTH || t == T_PERCENT || t == (T_LENGTH | T_PCT) || zero;
+    if (ty == Y_NUMBER) ok = t == T_NUMBER;
+    if (ty == Y_INTEGER) ok = t == T_NUMBER && (valKind(r) == V_MATH || (valFlags(r) & NUMF_INT) != 0);
+    if (ty == Y_PERCENTAGE) ok = t == T_PERCENT;
+    if (ty == Y_ANGLE) ok = t == T_ANGLE;
+    if (ty == Y_TIME) ok = t == T_TIME;
+    if (ty == Y_RESOLUTION) ok = t == T_RES && (valKind(r) == V_MATH || valF64(r, 8) >= 0.0);
+    if (!ok) return -1;
+    if (zero && (ty == Y_LENGTH || ty == Y_LENGTH_PERCENTAGE)) r = putNum(U_PX, 0, 0.0, NUMF_INT);
+    item(r);
+    return ce;
+  }
+  if (ty == Y_STRING) {
+    if (k != K_STRING) return -1;
+    item(putText(V_STRING, tokValAddr(q), tokValLen(q)));
+    return ce;
+  }
+  if (ty == Y_COLOR) {
+    let r = parseColor(q, ce);
+    if (r < 0) return -1;
+    item(r);
+    return ce;
+  }
+  if (ty == Y_IMAGE) {
+    if (k == K_IDENT) return -1;
+    let r = compileValue(bgImage(), q, ce);
+    if (r < 0) return -1;
+    item(r);
+    return ce;
+  }
+  if (ty == Y_URL) {
+    if (k == K_URL) {
+      item(putText(V_URL, tokValAddr(q), tokValLen(q)));
+      return ce;
+    }
+    if (k == K_FUNCTION && (tokIs(q, 'url') || tokIs(q, 'src'))) {
+      let s = skipWS(q + 1, ce - 1);
+      if (s < ce - 1 && tokKind(s) == K_STRING && skipWS(s + 1, ce - 1) == ce - 1) {
+        item(putText(V_URL, tokValAddr(s), tokValLen(s)));
+        return ce;
+      }
+    }
+    return -1;
+  }
+  if (ty == Y_TRANSFORM_FUNCTION) {
+    if (k != K_FUNCTION || !transformName(q) || skipWS(q + 1, ce - 1) >= ce - 1) return -1;
+    let r = generic(q, ce);
+    if (r < 0) return -1;
+    item(r);
+    return ce;
+  }
+  if (ty == Y_CUSTOM_IDENT) {
+    if (k != K_IDENT || wordIndex(RESERVED, tokValAddr(q), tokValLen(q)) >= 0) return -1;
+    item(putWord(V_KEYWORD, 0, atomTok(q)));
+    return ce;
+  }
+  // A literal identifier, compared code point for code point.
+  if (k != K_IDENT || tokValLen(q) != cIdLen[c]) return -1;
+  let p = tokValAddr(q);
+  var i = 0;
+  while (i < cIdLen[c]) {
+    if (getU8(p + i) != idBytes[cIdOff[c] + i]) return -1;
+    i = i + 1;
+  }
+  item(putWord(V_KEYWORD, 0, atomTok(q)));
+  return ce;
+}
+
+var bgImageId: i32 = -2;
+
+// background-image, whose grammar is a list of <image> or none.
+function bgImage(): i32 {
+  if (bgImageId == -2) bgImageId = pidOf('background-image');
+  return bgImageId;
+}
+
+// CSS Transforms 1 and 2's transform functions.
+function transformName(q: i32): boolean {
+  return tokIs(q, 'matrix') || tokIs(q, 'matrix3d') || tokIs(q, 'translate') || tokIs(q, 'translatex') ||
+    tokIs(q, 'translatey') || tokIs(q, 'translatez') || tokIs(q, 'translate3d') || tokIs(q, 'scale') ||
+    tokIs(q, 'scalex') || tokIs(q, 'scaley') || tokIs(q, 'scalez') || tokIs(q, 'scale3d') || tokIs(q, 'rotate') ||
+    tokIs(q, 'rotatex') || tokIs(q, 'rotatey') || tokIs(q, 'rotatez') || tokIs(q, 'rotate3d') || tokIs(q, 'skew') ||
+    tokIs(q, 'skewx') || tokIs(q, 'skewy') || tokIs(q, 'perspective');
+}
+
+// Whether tokens [first, end) are a <declaration-value>?: blocks matched, no bad tokens, no top-level `;` or `!`.
+function declarationValue(first: i32, end: i32): boolean {
+  var closers = new FixedArray<i32>(16, 0);
+  var depth = 0;
+  var i = first;
+  while (i < end) {
+    let k = tokKind(i);
+    if (k == K_BAD_STRING || k == K_BAD_URL) return false;
+    if (depth == 0 && (k == K_SEMICOLON || (k == K_DELIM && getU8(IN_BASE + tokStart(i)) == 33))) return false;
+    var closer = -1;
+    if (k == K_FUNCTION || k == K_LPAREN) closer = K_RPAREN;
+    if (k == K_LBRACKET) closer = K_RBRACKET;
+    if (k == K_LBRACE) closer = K_RBRACE;
+    if (closer >= 0) {
+      closers = grown(closers, depth);
+      closers[depth] = closer;
+      depth = depth + 1;
+    }
+    if (k == K_RPAREN || k == K_RBRACKET || k == K_RBRACE) {
+      if (depth == 0 || closers[depth - 1] != k) return false;
+      depth = depth - 1;
+    }
+    i = i + 1;
+  }
+  return true;
+}
+
+function hasSubstitution(first: i32, end: i32): boolean {
+  var i = first;
+  while (i < end) {
+    if (tokKind(i) == K_FUNCTION && wordIndex(SUBSTITUTIONS, tokValAddr(i), tokValLen(i)) >= 0) return true;
+    i = i + 1;
+  }
+  return false;
+}
+
+// Units: font-relative (em ex cap ch ic lh), root-relative (rem rex rcap rch ric rlh), container (cq*).
+let U_EM: i32 = 9;
+let U_RLH: i32 = 20;
+let U_LH: i32 = 19;
+let U_CQW: i32 = 45;
+let U_CQMAX: i32 = 50;
+// usesUnits' sets.
+let US_INDEPENDENT: i32 = 0;
+let US_FONT_SIZE: i32 = 1;
+let US_LINE_HEIGHT: i32 = 2;
+
+function unitIn(u: i32, set: i32, root: boolean): boolean {
+  if (set == US_INDEPENDENT) return (u >= U_EM && u <= U_RLH) || (u >= U_CQW && u <= U_CQMAX);
+  let font = u >= U_EM && u <= U_RLH && ((u - U_EM) & 1) == 0;
+  let rooted = u >= U_EM && u <= U_RLH && ((u - U_EM) & 1) == 1;
+  if (set == US_FONT_SIZE) return font || (root && rooted);
+  return u == U_LH || (root && u == U_RLH);
+}
+
+// Whether value record off holds a unit of set.
+function usesUnits(off: i32, set: i32, root: boolean): boolean {
+  if (off < 0) return false;
+  let k = valKind(off);
+  if (k == V_NUM) return unitIn(valSub(off), set, root);
+  if (k == V_MATH || k == V_LIST) {
+    let n = valWord(off, 1);
+    var i = 0;
+    while (i < n) {
+      if (usesUnits(valWord(off, 2 + i), set, root)) return true;
+      i = i + 1;
+    }
+    return false;
+  }
+  if (k == V_FUNC) return usesUnits(valWord(off, 2), set, root);
+  return false;
+}
+
+// Whether the initial value of n bytes at p parses against the syntax and is computationally independent (§4.1): no
+// arbitrary substitution function, no font-relative, root-relative or container units, not a CSS-wide keyword.
+function initialValid(first: i32, count: i32, p: i32, n: i32): boolean {
+  let off = p - regBase(R_ASTR);
+  let e = tokenize(R_ASTR, off, n);
+  if (wideTokens(0, e) || hasSubstitution(0, e)) return false;
+  if (count == 0) return declarationValue(0, e);
+  let mark = valMark();
+  var ok = parseTokens(first, count, 0, e);
+  if (ok) {
+    var i = 0;
+    while (i < nItems) {
+      if (usesUnits(items[i], US_INDEPENDENT, false)) ok = false;
+      i = i + 1;
+    }
+  }
+  valReset(mark);
+  return ok;
+}
+
+// ---- Computing ----
+
+// The unit guard: 0 none, US_FONT_SIZE while font-size is decided, US_LINE_HEIGHT while line-height is; and whether
+// the element is the root.
+var guard: i32 = 0;
+var guardRoot: boolean = false;
+
+export function propertyGuard(set: i32, root: boolean): void {
+  guard = set;
+  guardRoot = root;
+}
+
+// computeRegistered's result for a dependency cycle.
+export let CR_CYCLE: i32 = -2;
+
+// Parses the n bytes at offset off of region reg against registration r (not universal) and writes the computed
+// value as text to the end of R_CSCR, after truncating R_CSCR to cut (-1: no truncation; the bytes may lie past cut).
+// Returns 0, -1 when the value doesn't parse, or CR_CYCLE.
+export function computeRegistered(r: i32, reg: i32, off: i32, n: i32, cut: i32): i32 {
+  let e = tokenize(reg, off, n);
+  if (cut >= 0) {
+    regClear(R_CSCR);
+    regPush(R_CSCR, cut);
+  }
+  let mark = valMark();
+  if (!parseTokens(rFirst[r], rCount[r], 0, e)) {
+    valReset(mark);
+    return -1;
+  }
+  if (guard != 0) {
+    var i = 0;
+    while (i < nItems) {
+      if (usesUnits(items[i], guard, guardRoot)) {
+        valReset(mark);
+        return CR_CYCLE;
+      }
+      i = i + 1;
+    }
+  }
+  setPercent(0, 0.0);
+  let ty = cType[matched];
+  var mult = cMult[matched];
+  if (ty == Y_TRANSFORM_LIST) mult = 1;
+  var i = 0;
+  while (i < nItems) {
+    if (i > 0) {
+      if (mult == 2) textByte(44);
+      textByte(32);
+    }
+    let it = items[i];
+    if (ty == Y_IDENT || ty == Y_CUSTOM_IDENT) {
+      let a = valWord(it, 1);
+      textIdent(atomAddr(a), atomLen(a));
+    } else if (ty == Y_INTEGER) {
+      var v = it;
+      if (valKind(v) == V_MATH) v = computeMath(v);
+      if (valKind(v) == V_NUM) {
+        textNumber(ffloor(valF64(v, 8) + 0.5));
+      } else {
+        textComputed(v);
+      }
+    } else {
+      textComputed(it);
+    }
+    i = i + 1;
+  }
+  valReset(mark);
+  return 0;
+}
+
+// Writes registration r's initial value, computed for the element, to the end of R_CSCR. False when it has none.
+export function computeInitial(r: i32): boolean {
+  let a = rInitial[r];
+  if (a < 0) return false;
+  if (rCount[r] == 0) {
+    textInitialRaw(a);
+    return true;
+  }
+  let saveGuard = guard;
+  guard = 0;
+  let s = computeRegistered(r, R_ASTR, atomAddr(a) - regBase(R_ASTR), atomLen(a), -1);
+  guard = saveGuard;
+  return s == 0;
+}
+
+// The universal syntax's initial value: its text, whitespace-trimmed.
+function textInitialRaw(a: i32): void {
+  textBytes(atomAddr(a), atomLen(a));
+}
+
+// Whether the component the last computeRegistered matched is <url> (attr()-tainted values can't be urls).
+export function matchedUrl(): boolean {
+  return matched >= 0 && cType[matched] == Y_URL;
+}
+
+// attr()'s type(): parses the valLen bytes at offset valOff of valReg against the syntax string of synLen bytes at
+// offset synOff of synReg. Returns 1 when the value matches, 0 when it doesn't, 2 for the universal syntax, and -1 for
+// a syntax that isn't valid or names <url> (CSS Values 5 §7.7).
+export function syntaxMatch(synReg: i32, synOff: i32, synLen: i32, valReg: i32, valOff: i32, valLen: i32): i32 {
+  let saveComp = nComp;
+  let saveId = nId;
+  let first = compileSyntax(regBase(synReg) + synOff, synLen);
+  let count = synCount;
+  var result = -1;
+  if (count == 0) {
+    result = 2;
+  } else if (count > 0) {
+    var c = first;
+    while (c < first + count && cType[c] != Y_URL) c = c + 1;
+    if (c == first + count) {
+      let e = tokenize(valReg, valOff, valLen);
+      result = 0;
+      if (!wideTokens(0, e) && !hasSubstitution(0, e)) {
+        let mark = valMark();
+        if (parseTokens(first, count, 0, e)) result = 1;
+        valReset(mark);
+      }
+    }
+  }
+  nComp = saveComp;
+  nId = saveId;
+  return result;
+}
+
+// A range style query's operand (CSS Conditional 5): the numeric value of the n bytes at offset off of reg, computed
+// for the element, as numType (T_*) and numValue in canonical units. False when it isn't one number, percentage or
+// dimension.
+export var numType: i32 = 0;
+export var numValue: f64 = 0.0;
+
+export function numericValue(reg: i32, off: i32, n: i32): boolean {
+  let e = tokenize(reg, off, n);
+  let f = skipWS(0, e);
+  if (f >= e) return false;
+  let ce = compEnd(f, e);
+  if (skipWS(ce, e) != e) return false;
+  let mark = valMark();
+  var r = -1;
+  let k = tokKind(f);
+  if (k == K_NUMBER || k == K_PERCENTAGE || k == K_DIMENSION) {
+    r = numToken(f);
+  } else if (mathOp(f) >= 0) {
+    r = parseMath(f, ce, -1);
+  }
+  var ok = false;
+  if (r >= 0) {
+    setPercent(0, 0.0);
+    var c = r;
+    if (valKind(r) == V_MATH) {
+      c = computeMath(r);
+    } else {
+      c = canon(r);
+    }
+    if (valKind(c) == V_NUM) {
+      numType = typeOf(c);
+      numValue = valF64(c, 8);
+      ok = true;
+    }
+  }
+  valReset(mark);
+  return ok;
+}
+
+// Whether any custom property is registered.
+export function propertiesAny(): boolean {
+  return nReg > 0;
+}
+
+// registerProperty's input: the name's nameLen bytes, then the syntax's synLen bytes and the initial value's iniLen
+// bytes (-1: absent), back to back from the input's start.
+export function propertyRegisterInput(nameLen: i32, synLen: i32, inherits: i32, iniLen: i32): i32 {
+  var syn = 0;
+  if (synLen > 0) syn = synLen;
+  return propertyRegister(0, nameLen, nameLen, synLen, inherits, nameLen + syn, iniLen);
+}

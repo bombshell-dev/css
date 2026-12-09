@@ -237,7 +237,8 @@ the style IR is meant to cross into tty's module, and that crossing is the case 
   `nodeAttrUri`, `nameLookup`, `nameText`, `nameTextLen`
 - selectors: `selectorMatches`, `selectorClosest`, `selectorQuery`, `selectorQueryAll`, `results`
 - sheets: `sheetAdd`, `sheetReplace`, `sheetRemove`
-- environment: `env`, `viewportDependent`, `resolveInherited`
+- environment: `env`, `envSet` (env() variables), `viewportDependent`, `resolveInherited`
+- registration: `registerProperty` (CSS.registerProperty)
 - lifecycle and records: `update`, `compute`, `recordOf`, `recordAddr`, `recordSize`
 - properties and atoms: `propertyCount`, `propertyName`, `propertyInherited`, `propertyInitial`, `values`,
   `atomAddr`, `atomLen`

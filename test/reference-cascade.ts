@@ -949,18 +949,25 @@ class ElementStyle {
 				candidates = candidates.filter((c) => ORIGIN_RANK[c.d.origin] < ORIGIN_RANK[w.d.origin]);
 			} else if (piece.kind === 'wide' && piece.name === 'revert-layer') {
 				// As if no declaration in w's layer (of its origin and importance; the style attribute and the unlayered
-				// declarations are layers of their own) existed. With nothing left in its origin that is a revert.
-				candidates = candidates.filter(
-					(c) =>
-						!(
-							c.d.origin === w.d.origin &&
-							c.d.important === w.d.important &&
-							c.d.inline === w.d.inline &&
-							c.d.layer === w.d.layer
-						),
-				);
+				// declarations are layers of their own) existed. An important one rolls back to below its layer's normal
+				// level, so everything between the two goes too: weaker important layers, stronger normal ones and the
+				// style attribute's normal declarations (7.3.5). In the style attribute it reverts only the style
+				// attribute. With nothing left in its origin that is a revert.
+				candidates = candidates.filter((c) => !this.#revertedLayer(c, w));
 			} else return piece;
 		}
+	}
+
+	/** Whether a revert-layer won by w takes candidate c out of the cascade. */
+	#revertedLayer(c: Entry, w: Entry): boolean {
+		if (c.d.origin !== w.d.origin) return false;
+		if (!w.d.important) {
+			return !c.d.important && c.d.inline === w.d.inline && (w.d.inline || c.d.layer === w.d.layer);
+		}
+		if (w.d.inline) return c.d.inline;
+		if (c.d.inline) return !c.d.important;
+		const position = (d: Declared): number => Math.abs(this.#layerRank(d));
+		return position(c.d) >= position(w.d);
 	}
 
 	/** The piece an entry gives `property`, substituting first when it is pending. Null: invalid at computed-value time. */

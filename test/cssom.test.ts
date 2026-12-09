@@ -131,7 +131,11 @@ describe('CSSStyleDeclaration', () => {
 		const cases: [string, string, string][] = [
 			['margin', '1px 2px 1px 2px', '1px 2px'],
 			['border', 'red 1px solid', '1px solid red'],
-			['background', 'url(a) center / cover, red border-area', 'url("a") center center / cover, red border-area'],
+			[
+				'background',
+				'url(a) center / cover, red border-area',
+				'url("a") center center / cover, red border-area',
+			],
 			['font', 'bold 12px/1.5 serif', 'bold 12px / 1.5 serif'],
 			['flex', '1', '1 1 0%'],
 			['list-style', 'none inside', 'inside none'],
@@ -140,7 +144,7 @@ describe('CSSStyleDeclaration', () => {
 			['animation', '1s -3s, a', '1s -3s, a'],
 			['transition', 'opacity 1s, color 2s 3s ease-in', 'opacity 1s, color 2s ease-in 3s'],
 			['white-space', 'preserve nowrap', 'pre'],
-			['text-box', 'trim-both ex', 'ex'],
+			['text-box', 'trim-both cap alphabetic', 'cap alphabetic'],
 			['place-content', 'baseline', 'baseline start'],
 			['column-rule', 'repeat(2, thin, red)', 'repeat(2, thin, red)'],
 			['rule-inset', '1px / 2px', '1px 1px / 2px 2px'],

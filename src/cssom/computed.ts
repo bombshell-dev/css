@@ -18,7 +18,15 @@ import { serializeNumber } from './serialize.ts';
 import type { ResolvedColor } from './color.ts';
 import { isColorValue, resolveColor, resolvedColorText } from './color.ts';
 import type { Value } from './values.ts';
-import { decodeValue, serializeColor, serializeValue } from './values.ts';
+import {
+	GRADIENT_NAME,
+	LIST_POSITION,
+	LIST_PRELUDE,
+	decodeValue,
+	gradientFuncText,
+	serializeColor,
+	serializeValue,
+} from './values.ts';
 import { computedShorthand } from './shorthands.ts';
 
 /** What getComputedStyle needs from the document that owns the element. */
@@ -120,16 +128,159 @@ function resolveColors(v: Value, c: Context): Value {
 	return v;
 }
 
+// ---- Images and <position> (CSS Images 4, CSS Values 4) ----
+
+type Num = Extract<Value, { kind: 'num' }>;
+
+const pct = (value: number): Num => ({
+	kind: 'num',
+	value,
+	unit: '%',
+	int: Number.isInteger(value),
+});
+
+// Flow-relative and axis keywords as physical ones, for a horizontal-tb, ltr writing mode (docs/gaps.md).
+const PHYSICAL: Record<string, string> = {
+	'x-start': 'left',
+	'x-end': 'right',
+	'y-start': 'top',
+	'y-end': 'bottom',
+	'inline-start': 'left',
+	'inline-end': 'right',
+	'block-start': 'top',
+	'block-end': 'bottom',
+};
+
+/** `100% - offset` for an offset from the right or bottom edge. */
+function fromFarEdge(o: Value): Value {
+	if (o.kind === 'num' && o.unit === '%') return pct(100 - o.value);
+	// A sum of numbers, as computed calc() leaves a percentage and lengths.
+	const terms: Num[] =
+		o.kind === 'num'
+			? [o]
+			: o.kind === 'math' &&
+				  o.op === 'calc' &&
+				  o.args[0]?.kind === 'math' &&
+				  o.args[0].op === 'sum' &&
+				  o.args[0].args.every((a) => a?.kind === 'num')
+				? (o.args[0].args as Num[])
+				: [];
+	if (!terms.length) return { kind: 'unparsed', text: `calc(100% - ${serializeValue(o)})` };
+	const p = terms.filter((t) => t.unit === '%').reduce((s, t) => s + t.value, 0);
+	let text = `${serializeNumber(100 - p)}%`;
+	for (const t of terms) {
+		if (t.unit === '%') continue;
+		text +=
+			t.value < 0
+				? ` + ${serializeNumber(-t.value)}${t.unit}`
+				: ` - ${serializeNumber(t.value)}${t.unit}`;
+	}
+	return { kind: 'unparsed', text: `calc(${text})` };
+}
+
+/**
+ * A <position>'s computed value (CSS Values 4 §4.4.4): a pair of offsets from the left and top edges, a keyword as
+ * its percentage and an offset from the right or bottom as `100% - offset`.
+ */
+function positionOffsets(v: Extract<Value, { kind: 'list' }>): Value {
+	// Axis entries in order: a keyword, an offset, or (in the three- and four-value forms) an edge and its offset.
+	const entries: { edge: string; offset: Value | null }[] = [];
+	for (const item of v.items) {
+		const last = entries[entries.length - 1];
+		if (item.kind === 'keyword') entries.push({ edge: item.name, offset: null });
+		else if (v.items.length > 2 && last?.offset === null) last.offset = item;
+		else entries.push({ edge: '', offset: item });
+	}
+	const edges = entries.map((e, i) => {
+		if (e.edge === 'start') return { ...e, edge: i === 0 ? 'top' : 'left' };
+		if (e.edge === 'end') return { ...e, edge: i === 0 ? 'bottom' : 'right' };
+		return { ...e, edge: PHYSICAL[e.edge] ?? e.edge };
+	});
+	if (edges[0]!.edge === 'top' || edges[0]!.edge === 'bottom') edges.reverse();
+	const items = edges.map(({ edge, offset }): Value => {
+		if (edge === 'center') return pct(50);
+		if (edge === 'right' || edge === 'bottom') return offset ? fromFarEdge(offset) : pct(100);
+		return offset ?? pct(0);
+	});
+	return { kind: 'list', sep: ' ', items, flags: LIST_POSITION };
+}
+
+/**
+ * background-position-x's or -y's computed value (Backgrounds 4), as background-position's: each layer's offset from
+ * the left or top edge, a keyword as its percentage and an offset from the right or bottom as `100% - offset`.
+ */
+function axisOffsets(v: Value): Value {
+	const one = (item: Value): Value => {
+		const parts = item.kind === 'list' && item.sep === ' ' ? item.items : [item];
+		const [edge, offset = null] =
+			parts[0]?.kind === 'keyword' ? [parts[0].name, parts[1]] : ['', parts[0]];
+		const physical = PHYSICAL[edge] ?? edge;
+		if (physical === 'center') return pct(50);
+		if (physical === 'right' || physical === 'bottom')
+			return offset ? fromFarEdge(offset) : pct(100);
+		return offset ?? pct(0);
+	};
+	if (v.kind === 'list' && v.sep === ',') return { ...v, items: v.items.map(one) };
+	return one(v);
+}
+
+const clampNum = (v: Value, [lo, hi]: [number, number]): Value =>
+	v.kind === 'num' ? { ...v, value: Math.min(hi, Math.max(lo, v.value)) } : v;
+
+/**
+ * Computed image values: <position>s as offsets, a radial gradient's size at least 0 (a calc() the range clamps) and
+ * cross-fade()'s percentages within [0%, 100%].
+ */
+function computedImages(v: Value): Value {
+	switch (v.kind) {
+		case 'list': {
+			const items = v.items.map(computedImages);
+			if (v.flags !== undefined && v.flags & LIST_POSITION) return positionOffsets({ ...v, items });
+			return { ...v, items };
+		}
+		case 'func': {
+			let args = v.args.map(computedImages);
+			if (v.name.endsWith('radial-gradient'))
+				args = args.map((a, i) => (i === 0 ? radialSize(a) : a));
+			if (v.name === 'cross-fade') {
+				args = args.map((a) =>
+					a.kind === 'list' ? { ...a, items: [a.items[0]!, clampNum(a.items[1]!, [0, 100])] } : a,
+				);
+			}
+			return { ...v, args };
+		}
+	}
+	return v;
+}
+
+/** A radial gradient's prelude with negative computed sizes as 0 (<length-percentage [0,inf]>). */
+function radialSize(prelude: Value): Value {
+	if (prelude.kind !== 'list' || prelude.flags === undefined || !(prelude.flags & LIST_PRELUDE))
+		return prelude;
+	const end = prelude.items.findIndex(
+		(p) => p.kind === 'keyword' && (p.name === 'at' || p.name === 'in'),
+	);
+	return {
+		...prelude,
+		items: prelude.items.map((p, i) => (end < 0 || i < end ? clampNum(p, [0, Infinity]) : p)),
+	};
+}
+
 /** A computed value as CSSOM serializes it. */
 function computedText(v: Value): string {
+	return computedTextOf(computedImages(v));
+}
+
+function computedTextOf(v: Value): string {
 	switch (v.kind) {
 		case 'color':
 			return serializeColor(v, false);
 		case 'list':
-			return v.items.map(computedText).join(v.sep === ',' ? ', ' : ' ');
+			return v.items.map(computedTextOf).join(v.sep === ',' ? ', ' : ' ');
 		case 'func': {
+			if (GRADIENT_NAME.test(v.name)) return gradientFuncText(v, computedTextOf);
 			const [open, close] = ['()', '[]', '()', '{}'][v.form]!;
-			return `${v.name}${open}${v.args.map(computedText).join(', ')}${close}`;
+			return `${v.name}${open}${v.args.map(computedTextOf).join(', ')}${close}`;
 		}
 	}
 	return serializeValue(v);
@@ -291,6 +442,9 @@ class Computed {
 			if (fs?.kind === 'num') return `${serializeNumber(v.value * fs.value)}px`;
 		}
 		if (name === 'letter-spacing' && v.kind === 'num' && v.value === 0) return 'normal';
+		if (name === 'background-position-x' || name === 'background-position-y') {
+			return computedText(axisOffsets(v));
+		}
 		const ctx = this.#colorContext(node, this.#colorOf(node));
 		const colorText = (c: Value) => {
 			const r = resolveColor(this.#engine, c, ctx, serializeValue);

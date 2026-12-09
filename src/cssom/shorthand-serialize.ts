@@ -75,8 +75,7 @@ function def(names: string | readonly string[], s: Serializer): void {
 	for (const n of typeof names === 'string' ? [names] : names) SERIALIZERS.set(n, s);
 }
 
-const boxOf: Serializer = (p, lhs) =>
-	box(p.v(lhs[0]!), p.v(lhs[1]!), p.v(lhs[2]!), p.v(lhs[3]!));
+const boxOf: Serializer = (p, lhs) => box(p.v(lhs[0]!), p.v(lhs[1]!), p.v(lhs[2]!), p.v(lhs[3]!));
 const pairOf: Serializer = (p, lhs) => pair(p.v(lhs[0]!), p.v(lhs[1]!));
 
 def(
@@ -245,7 +244,13 @@ def(
 
 /** border-image and mask-border: a source, slice / width / outset, a repeat (and a mode). */
 const imageBorder: Serializer = (p, lhs) => {
-	const [source, slice, width, outset, ...rest] = lhs as [string, string, string, string, ...string[]];
+	const [source, slice, width, outset, ...rest] = lhs as [
+		string,
+		string,
+		string,
+		string,
+		...string[],
+	];
 	const out: string[] = [];
 	if (!p.initial(source)) out.push(p.v(source));
 	if (!p.initial(outset)) out.push(`${p.v(slice)} / ${p.v(width)} / ${p.v(outset)}`);
@@ -379,7 +384,8 @@ def('background', (p) => {
 		const clip = at('background-clip');
 		if (keep('background-origin') || keep('background-clip')) {
 			if (origin === clip) parts.push(origin);
-			else if ((clip === 'border-area' || clip === 'text') && origin === 'border-box') parts.push(clip);
+			else if ((clip === 'border-area' || clip === 'text') && origin === 'border-box')
+				parts.push(clip);
 			else parts.push(origin, clip);
 		}
 		out.push(parts.length > 0 ? parts.join(' ') : 'none');
@@ -492,7 +498,8 @@ def('transition', (p) => {
 		const keep = (l: string) => !initialItem(p, l, at(l));
 		const parts: string[] = [];
 		if (keep('transition-property')) parts.push(at('transition-property'));
-		if (keep('transition-duration') || keep('transition-delay')) parts.push(at('transition-duration'));
+		if (keep('transition-duration') || keep('transition-delay'))
+			parts.push(at('transition-duration'));
 		if (keep('transition-timing-function')) parts.push(at('transition-timing-function'));
 		if (keep('transition-delay')) parts.push(at('transition-delay'));
 		if (keep('transition-behavior')) parts.push(at('transition-behavior'));
@@ -698,7 +705,11 @@ def('-webkit-line-clamp', (p) => {
 // ---- Grid ----
 
 function isIdent(s: string): boolean {
-	return /^(-?[a-zA-Z_\u0080-\u{10ffff}\\]|--)[\w\u0080-\u{10ffff}\\-]*$/u.test(s) && s !== 'auto' && s !== 'span';
+	return (
+		/^(-?[a-zA-Z_\u0080-\u{10ffff}\\]|--)[\w\u0080-\u{10ffff}\\-]*$/u.test(s) &&
+		s !== 'auto' &&
+		s !== 'span'
+	);
 }
 
 /** Lines joined by ` / `, trailing ones left out where the omitted form gives them (defaults: whose line). */
@@ -858,7 +869,12 @@ def(
 // ---- Corners ----
 
 /** Radii (as border-radius's or a two-corner form's) then shapes, each left out when initial. */
-function corners(radius: Serializer, shape: Serializer, radii: number[], shapes: number[]): Serializer {
+function corners(
+	radius: Serializer,
+	shape: Serializer,
+	radii: number[],
+	shapes: number[],
+): Serializer {
 	return (p, lhs) => {
 		const r = radii.map((i) => lhs[i]!);
 		const s = shapes.map((i) => lhs[i]!);
@@ -876,7 +892,16 @@ const radius2: Serializer = (p, lhs) => {
 	return h === v ? h : `${h} / ${v}`;
 };
 def('corner', corners(SERIALIZERS.get('border-radius')!, boxOf, [4, 5, 6, 7], [0, 1, 2, 3]));
-for (const side of ['top', 'right', 'bottom', 'left', 'block-start', 'block-end', 'inline-start', 'inline-end']) {
+for (const side of [
+	'top',
+	'right',
+	'bottom',
+	'left',
+	'block-start',
+	'block-end',
+	'inline-start',
+	'inline-end',
+]) {
 	def(`corner-${side}`, corners(radius2, pairOf, [0, 1], [2, 3]));
 }
 for (const c of [
@@ -889,7 +914,15 @@ for (const c of [
 	'end-start',
 	'end-end',
 ]) {
-	def(`corner-${c}`, corners((p, l) => p.v(l[0]!), (p, l) => p.v(l[0]!), [0], [1]));
+	def(
+		`corner-${c}`,
+		corners(
+			(p, l) => p.v(l[0]!),
+			(p, l) => p.v(l[0]!),
+			[0],
+			[1],
+		),
+	);
 }
 
 /** The bidirectional shorthands: the column shorthand's value, when the row longhands match the column ones. */

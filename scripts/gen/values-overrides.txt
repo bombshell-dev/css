@@ -77,8 +77,6 @@ text-box;initial;
 # Prose-defined: CSS UI 4's nav-* take an ID selector and a target name string.
 <id>;syntax;<hash-token>
 <target-name>;syntax;<string>
-# Prose-defined: Images 4's url-set is an image-set() of urls.
-<url-set>;syntax;<image-set()>
 
 # Keywords the specs exclude from a <custom-ident> in prose, which webref's grammars don't carry.
 # Grid 1: a grid line's name can't be span or auto.
@@ -161,15 +159,15 @@ display;syntax;<display-outside> || <display-inside> | <display-listitem> | <dis
 # <opentype-language-tag> is the engine's name for that string.
 font-language-override;syntax;normal | <opentype-language-tag>
 
-# Color 5 extends <image> with light-dark() of two images. <light-dark-image> is the engine's: it records the pair as
-# a V_LIGHT_DARK, as light-dark() colors are, so computed values pick by color-scheme. Browsers and WPT also take
-# WebKit's legacy -webkit-cross-fade(), which no spec defines.
-<image>;syntax;<url> | <image()> | <image-set()> | <cross-fade()> | <element()> | <gradient> | <light-dark-image> | -webkit-cross-fade( <image> , <image> , <percentage [0,100]> )
+# Images 3 makes scale-down alone mean contain scale-down, so the canonical form drops contain. <object-fit-value> is
+# the engine's (values-image.zena), which writes the canonical form. <image>, <url-set>, <position> and <bg-position>
+# are the engine's too (values.mjs's TYPES).
+object-fit;syntax;fill | none | <object-fit-value>
 
 # Fonts 4's font-synthesis also sets font-synthesis-position, which its grammar names; the extract lists three.
 font-synthesis;longhands;font-synthesis-weight font-synthesis-style font-synthesis-small-caps font-synthesis-position
+# Fonts 4's font-synthesis-style takes oblique-only, and the shorthand's grammar in the editor's draft does too.
+font-synthesis;syntax;none | [ weight || [ style | oblique-only ] || small-caps || position ]
 
 # Scroll Animations 1's view-timeline also sets view-timeline-inset, which its grammar names; the extract lists two.
 view-timeline;longhands;view-timeline-name view-timeline-axis view-timeline-inset
-# Fonts 4's font-synthesis-style takes oblique-only, and the shorthand's grammar in the editor's draft does too.
-font-synthesis;syntax;none | [ weight || [ style | oblique-only ] || small-caps || position ]

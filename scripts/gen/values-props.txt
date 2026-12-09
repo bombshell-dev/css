@@ -482,7 +482,7 @@ nav-down;-;auto;;auto | <id> [ current | root | <target-name> ]?
 nav-left;-;auto;;auto | <id> [ current | root | <target-name> ]?
 nav-right;-;auto;;auto | <id> [ current | root | <target-name> ]?
 nav-up;-;auto;;auto | <id> [ current | root | <target-name> ]?
-object-fit;-;fill;;fill | none | [ contain | cover ] || scale-down
+object-fit;-;fill;;fill | none | <object-fit-value>
 object-position;-;50% 50%;;<position>
 object-view-box;-;none;;none | <basic-shape-rect>
 offset;-;;c offset-path offset-distance offset-rotate offset-anchor offset-position;[ <'offset-position'>? [ <'offset-path'> [ <'offset-distance'> || <'offset-rotate'> ]? ]? ]! [ / <'offset-anchor'> ]?
@@ -844,50 +844,6 @@ zoom;-;1;;<number [0,inf]> | <percentage [0,inf]>
 <saturate()>;;;;saturate( [ <number [0,inf]> | <percentage [0,inf]> ]? )
 <bg-layer>;;;;<bg-image> || <bg-position> [ / <bg-size> ]? || <repeat-style> || <attachment> || <visual-box> || <bg-clip>
 <bg-image>;;;;<image> | none
-<image>;;;;<url> | <image()> | <image-set()> | <cross-fade()> | <element()> | <gradient> | <light-dark-image> | -webkit-cross-fade( <image> , <image> , <percentage [0,100]> )
-<image()>;;;;image( <image-tags>? [ <image-src>? , <color>? ]! )
-<image-tags>;;;;ltr | rtl
-<image-src>;;;;<url> | <string>
-<image-set()>;;;;image-set( <image-set-option># )
-<image-set-option>;;;;[ <image> | <string> ] [ <resolution> || type( <string> ) ]?
-<cross-fade()>;;;;cross-fade( <cf-image># )
-<cf-image>;;;;[ <image> | <color> ] && <percentage [0,100]>?
-<element()>;;;;element( <id-selector> )
-<id-selector>;;;;<hash-token>
-<gradient>;;;;<linear-gradient()> | <repeating-linear-gradient()> | <radial-gradient()> | <repeating-radial-gradient()> | <conic-gradient()> | <repeating-conic-gradient()>
-<linear-gradient()>;;;;linear-gradient( <linear-gradient-syntax> )
-<linear-gradient-syntax>;;;;[ [ <angle> | <zero> | to <side-or-corner> ] || <color-interpolation-method> ]? , <color-stop-list>
-<side-or-corner>;;;;[ left | right ] || [ top | bottom ]
-<color-interpolation-method>;;;;in [ <rectangular-color-space> | <polar-color-space> <hue-interpolation-method>? | <custom-color-space> ]
-<rectangular-color-space>;;;;srgb | srgb-linear | display-p3 | display-p3-linear | a98-rgb | prophoto-rgb | rec2020 | lab | oklab | <xyz-space>
-<xyz-space>;;;;xyz | xyz-d50 | xyz-d65
-<polar-color-space>;;;;hsl | hwb | lch | oklch
-<hue-interpolation-method>;;;;[ shorter | longer | increasing | decreasing ] hue
-<custom-color-space>;;;;<dashed-ident>
-<color-stop-list>;;;;<linear-color-stop> , [ <linear-color-hint>? , <linear-color-stop> ]#?
-<linear-color-stop>;;;;<color> <color-stop-length>?
-<color-stop-length>;;;;<length-percentage>{1,2}
-<linear-color-hint>;;;;<length-percentage>
-<repeating-linear-gradient()>;;;;repeating-linear-gradient( <linear-gradient-syntax> )
-<radial-gradient()>;;;;radial-gradient( <radial-gradient-syntax> )
-<radial-gradient-syntax>;;;;[ [ <radial-shape> || <radial-size> ]? [ at <position> ]? || <color-interpolation-method> ]? , <color-stop-list>
-<radial-shape>;;;;circle | ellipse
-<radial-size>;;;;<radial-extent> | <length [0,inf]> | <length-percentage [0,inf]>{2}
-<radial-extent>;;;;closest-corner | closest-side | farthest-corner | farthest-side
-<position>;;;;<position-one> | <position-two> | <position-four>
-<position-one>;;;;left | center | right | top | bottom | x-start | x-end | y-start | y-end | block-start | block-end | inline-start | inline-end | <length-percentage>
-<position-two>;;;;[ left | center | right | x-start | x-end ] && [ top | center | bottom | y-start | y-end ] | [ left | center | right | x-start | x-end | <length-percentage> ] [ top | center | bottom | y-start | y-end | <length-percentage> ] | [ block-start | center | block-end ] && [ inline-start | center | inline-end ] | [ start | center | end ]{2}
-<position-four>;;;;[ left | right | x-start | x-end ] <length-percentage> && [ top | bottom | y-start | y-end ] <length-percentage> | [ block-start | block-end ] <length-percentage> && [ inline-start | inline-end ] <length-percentage> | [ [ start | end ] <length-percentage> ]{2}
-<repeating-radial-gradient()>;;;;repeating-radial-gradient( <radial-gradient-syntax> )
-<conic-gradient()>;;;;conic-gradient( <conic-gradient-syntax> )
-<conic-gradient-syntax>;;;;[ [ from [ <angle> | <zero> ] ]? [ at <position> ]? || <color-interpolation-method> ]? , <angular-color-stop-list>
-<angular-color-stop-list>;;;;<angular-color-stop> , [ <angular-color-hint>? , <angular-color-stop> ]#?
-<angular-color-stop>;;;;<color> <color-stop-angle>?
-<color-stop-angle>;;;;[ <angle-percentage> | <zero> ]{1,2}
-<angular-color-hint>;;;;<angle-percentage> | <zero>
-<repeating-conic-gradient()>;;;;repeating-conic-gradient( <conic-gradient-syntax> )
-<bg-position>;;;;<position> | <position-three>
-<position-three>;;;;[ left | center | right ] && [ top | bottom ] <length-percentage> | [ left | right ] <length-percentage> && [ top | center | bottom ]
 <bg-size>;;;;[ <length-percentage [0,inf]> | auto ]{1,2} | cover | contain
 <repeat-style>;;;;repeat-x | repeat-y | repeat-block | repeat-inline | <repetition>{1,2}
 <repetition>;;;;repeat | space | round | no-repeat
@@ -971,6 +927,12 @@ zoom;-;1;;<number [0,inf]> | <percentage [0,inf]>
 <anchor-side>;;;;inside | outside | top | left | right | bottom | start | end | self-start | self-end | <percentage> | center
 <spread-shadow>;;;;<'box-shadow-color'>? && [ none | <length>{2} ] [ <'box-shadow-blur'> <'box-shadow-spread'>? ]? && <'box-shadow-position'>?
 <clip-source>;;;;<url>
+<color-interpolation-method>;;;;in [ <rectangular-color-space> | <polar-color-space> <hue-interpolation-method>? | <custom-color-space> ]
+<rectangular-color-space>;;;;srgb | srgb-linear | display-p3 | display-p3-linear | a98-rgb | prophoto-rgb | rec2020 | lab | oklab | <xyz-space>
+<xyz-space>;;;;xyz | xyz-d50 | xyz-d65
+<polar-color-space>;;;;hsl | hwb | lch | oklch
+<hue-interpolation-method>;;;;[ shorter | longer | increasing | decreasing ] hue
+<custom-color-space>;;;;<dashed-ident>
 <gap-rule-list>;;;;<gap-rule-or-repeat>#
 <gap-rule-or-repeat>;;;;<gap-rule> | <gap-repeat-rule>
 <gap-rule>;;;;<line-width> || <line-style> || <color>
@@ -995,12 +957,13 @@ zoom;-;1;;<number [0,inf]> | <percentage [0,inf]>
 <auto-repeat-line-width>;;;;repeat( auto , <line-width># )
 <content-replacement>;;;;<image>
 <alt-text>;;;;[ <string> | <counter> | <attr()> ]+
+<element()>;;;;element( <id-selector> )
+<id-selector>;;;;<hash-token>
 <content-level>;;;;element | content | text | <attr()> | <counter>
 <corner-shape-value>;;;;round | scoop | bevel | notch | square | squircle | <superellipse()>
 <superellipse()>;;;;superellipse( <number> | infinity | -infinity )
 <reversed-counter-name>;;;;reversed( <counter-name> )
 <cursor-image>;;;;[ <url> | <url-set> ] <number>{2}?
-<url-set>;;;;<image-set()>
 <cursor-predefined>;;;;auto | default | none | context-menu | help | pointer | progress | wait | cell | crosshair | text | vertical-text | alias | copy | move | no-drop | not-allowed | grab | grabbing | e-resize | n-resize | ne-resize | nw-resize | s-resize | se-resize | sw-resize | w-resize | ew-resize | ns-resize | nesw-resize | nwse-resize | col-resize | row-resize | all-scroll | zoom-in | zoom-out
 <display-outside>;;;;block | inline | run-in
 <display-inside>;;;;flow | flow-root | table | flex | grid | ruby
@@ -1083,6 +1046,7 @@ zoom;-;1;;<number [0,inf]> | <percentage [0,inf]>
 <offset-path>;;;;<ray()> | <url> | <basic-shape>
 <ray()>;;;;ray( <angle> && <ray-size>? && contain? && [ at <position> ]? )
 <ray-size>;;;;<radial-extent> | sides
+<radial-extent>;;;;closest-corner | closest-side | farthest-corner | farthest-side
 <opacity-value>;;;;<number> | <percentage>
 <outline-line-style>;;;;none | auto | dotted | dashed | solid | double | groove | ridge | inset | outset
 <transform-list>;;;;<transform-function>+

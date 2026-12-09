@@ -603,7 +603,7 @@ describe('property table', () => {
 			'font-size',
 			'font-family',
 			'visibility',
-			'white-space',
+			'white-space-collapse',
 			'cursor',
 			'line-height',
 		]) {

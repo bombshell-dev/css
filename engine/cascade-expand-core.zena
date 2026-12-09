@@ -202,9 +202,18 @@ export function outTruncate(n: i32): void {
 
 // ---- Components ----
 
-// Components of a value: a space-separated list's items, or the value itself. Callers keep their own copies when they
-// load another value.
+// Components of a value: a space-separated list's items, or the value itself. A <position> or gradient prelude list
+// (values-image.zena's LISTF_POSITION and LISTF_PRELUDE) is one component.
 export function itemsOf(v: i32): FixedArray<i32> {
+  if (v >= 0 && valKind(v) == V_LIST && (valFlags(v) & 6) != 0) {
+    var one = new FixedArray<i32>(1, v);
+    return one;
+  }
+  return listItems(v);
+}
+
+// A space-separated list's items, whatever its flags, or the value itself.
+export function listItems(v: i32): FixedArray<i32> {
   if (v >= 0 && valKind(v) == V_LIST && valSub(v) == 0) {
     let n = valWord(v, 1);
     var out = new FixedArray<i32>(n, 0);
@@ -215,8 +224,13 @@ export function itemsOf(v: i32): FixedArray<i32> {
     }
     return out;
   }
-  var one = new FixedArray<i32>(1, v);
-  return one;
+  var single = new FixedArray<i32>(1, v);
+  return single;
+}
+
+// Whether v is a <position> (values-image.zena's LISTF_POSITION list).
+export function isPosition(v: i32): boolean {
+  return v >= 0 && valKind(v) == V_LIST && (valFlags(v) & 2) != 0;
 }
 
 // The groups of a comma-separated value: a comma list's items, or the value itself.
