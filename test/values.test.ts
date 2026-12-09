@@ -1,7 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { atomText, input } from './probe.ts';
-import { compile, css, decode, parseNumber, supports, valueProbe } from './values.ts';
+import { compile, css, decode, mineWpt, parseNumber, supports, valueProbe } from './values.ts';
+import type { Value, WptCase } from './values.ts';
 
 // A seeded PRNG (mulberry32), so a failure reproduces.
 function rng(seed: number) {
@@ -627,5 +628,91 @@ describe('property table', () => {
 	it('compiles every grammar', () => {
 		// A value no grammar accepts walks every alternative of every grammar.
 		for (const name of names.slice(1)) expect(compile(x, `${name}: )`)).toBeNull();
+	});
+});
+
+// WPT's css-color and css-values parsing tests as case lists (test/values.ts's mineWpt), kept in values-wpt.json.
+// Set WPT_DIR to a wpt checkout's css directory to regenerate it.
+const SNAPSHOT = new URL('./values-wpt.json', import.meta.url);
+const WPT_DIRS = ['css-color/parsing', 'css-values'];
+// Features the engine doesn't parse yet: relative colors, alpha(), contrast-color(), color layers, sibling-index(),
+// progress(), random(), *-mix() other than color-mix(), and typed arithmetic beyond Values 3 products.
+const UNSUPPORTED =
+	/\bfrom\b|alpha\(|contrast-color|sibling-|color-layers|progress\(|random|(?<!color)-mix\(/;
+// Values whose grammar here is approximate (generic functions), so they accept what WPT rejects.
+const APPROXIMATE = /gradient\(|hue-rotate\(|rotate\(/;
+
+describe.runIf(process.env.WPT_DIR)('WPT snapshot', () => {
+	it('regenerates values-wpt.json', () => {
+		const dir = process.env.WPT_DIR!;
+		const cases: WptCase[] = [];
+		for (const sub of WPT_DIRS) {
+			for (const f of readdirSync(`${dir}/${sub}`)
+				.filter((n) => n.endsWith('.html'))
+				.sort()) {
+				cases.push(...mineWpt(`${sub}/${f}`, readFileSync(`${dir}/${sub}/${f}`, 'utf8')));
+			}
+		}
+		// One case per line, as [file, property, value, valid, expected?], so diffs stay readable.
+		const rows = cases.map((c) =>
+			JSON.stringify([
+				c.file,
+				c.property,
+				c.value,
+				c.valid,
+				...(c.expected === undefined ? [] : [c.expected]),
+			]),
+		);
+		writeFileSync(SNAPSHOT, `[\n${rows.join(',\n')}\n]\n`);
+	});
+});
+
+function closeEnough(got: string, want: string): boolean {
+	const num = /([-+]?[\d.]+(?:e[-+]?\d+)?)/;
+	const a = got.split(num);
+	const b = want.split(num);
+	if (a.length !== b.length) return false;
+	return a.every((s, i) => {
+		if (i % 2 === 0) return s === b[i];
+		const y = Number(b[i]);
+		return Math.abs(Number(s) - y) <= Math.max(0.011, 0.006 * Math.abs(y));
+	});
+}
+
+describe.runIf(existsSync(SNAPSHOT))('WPT parsing cases', () => {
+	const x = valueProbe();
+	type Row = [string, string, string, boolean, string?];
+	const rows = existsSync(SNAPSHOT) ? (JSON.parse(readFileSync(SNAPSHOT, 'utf8')) as Row[]) : [];
+	const all = rows.map(([file, property, value, valid, expected]): WptCase => ({
+		file,
+		property,
+		value,
+		valid,
+		expected,
+	}));
+	const known = (c: WptCase) => compile(x, `${c.property}: initial`) !== null;
+	const cases = all.filter(
+		(c) =>
+			!UNSUPPORTED.test(c.value) && !(c.valid === false && APPROXIMATE.test(c.value)) && known(c),
+	);
+
+	it(`accepts and rejects as WPT does (${cases.length} of ${all.length} cases)`, () => {
+		const wrong = cases
+			.filter((c) => (compile(x, `${c.property}: ${c.value}`) !== null) !== c.valid)
+			.map((c) => `${c.file}: ${c.valid ? 'valid' : 'invalid'} ${c.property}: ${c.value}`);
+		expect(wrong).toEqual([]);
+		expect(cases.length).toBeGreaterThan(1000);
+	});
+
+	it('resolves colors to the values WPT expects', () => {
+		const colors = cases.filter(
+			(c) => c.valid && c.property === 'color' && c.expected && !c.expected.includes('calc('),
+		);
+		const wrong = colors
+			.map((c) => [c, css(compile(x, `${c.property}: ${c.value}`) as Value)] as const)
+			.filter(([c, got]) => !closeEnough(got, c.expected!))
+			.map(([c, got]) => `${c.value}: ${got}, expected ${c.expected}`);
+		expect(wrong).toEqual([]);
+		expect(colors.length).toBeGreaterThan(600);
 	});
 });

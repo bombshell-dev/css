@@ -304,3 +304,66 @@ export function css(v: Value | null): string {
 			return v.char;
 	}
 }
+
+// ---- WPT case lists ----
+
+export interface WptCase {
+	file: string;
+	property: string;
+	value: string;
+	valid: boolean;
+	/** The serialization WPT expects, when it gives one. */
+	expected?: string;
+}
+
+const STR = String.raw`("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\x60[^\x60$]*\x60)`;
+const unquote = (s: string) => {
+	const body = s.slice(1, -1);
+	return s[0] === '`'
+		? body
+		: (JSON.parse(`"${body.replace(/\\'/g, "'").replace(/"/g, '\\"')}"`) as string);
+};
+
+/**
+ * Reads WPT parsing tests (which run through CSSOM) as case lists: direct test_valid_value, test_invalid_value and
+ * fuzzy_test_valid_color calls, and `[value, expected]` arrays that a loop passes to one of them. Cases built from
+ * template expressions are skipped.
+ */
+export function mineWpt(file: string, html: string): WptCase[] {
+	const out: WptCase[] = [];
+	const call = new RegExp(
+		String.raw`(test_valid_value|test_invalid_value)\(\s*${STR}\s*,\s*${STR}(?!\s*\+)(?:\s*,\s*${STR})?`,
+		'g',
+	);
+	for (const m of html.matchAll(call)) {
+		const c: WptCase = {
+			file,
+			property: unquote(m[2]!),
+			value: unquote(m[3]!),
+			valid: m[1] === 'test_valid_value',
+		};
+		if (m[4]) c.expected = unquote(m[4]);
+		out.push(c);
+	}
+	const fuzzy = new RegExp(String.raw`fuzzy_test_valid_color\(\s*${STR}(?:\s*,\s*${STR})?`, 'g');
+	for (const m of html.matchAll(fuzzy)) {
+		const c: WptCase = { file, property: 'color', value: unquote(m[1]!), valid: true };
+		if (m[2]) c.expected = unquote(m[2]);
+		out.push(c);
+	}
+	const loop =
+		/(test_valid_value|test_invalid_value|fuzzy_test_valid_color)\(\s*(?:"([\w-]+)"\s*,\s*)?test\[0\]/.exec(
+			html,
+		);
+	if (loop) {
+		const valid = loop[1] !== 'test_invalid_value';
+		const property = loop[2] ?? 'color';
+		const entry = new RegExp(String.raw`^\s*\[\s*${STR}\s*(?:,\s*${STR}\s*)?\]`, 'gm');
+		for (const m of html.matchAll(entry)) {
+			const c: WptCase = { file, property, value: unquote(m[1]!), valid };
+			if (valid && m[2]) c.expected = unquote(m[2]);
+			out.push(c);
+		}
+	}
+	return out;
+}
