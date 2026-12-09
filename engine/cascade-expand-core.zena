@@ -80,19 +80,57 @@ function addLonghand(id: i32): void {
   nlh = nlh + 1;
 }
 
-// The id of the property named by bytes [from, to) of s, or -1.
-export function pidRange(s: String, from: i32, to: i32): i32 {
-  let n = to - from;
+// Property names hashed to ids (open addressing; 0 is empty, as id 0 is no property), built on first use.
+let NAME_SLOTS: i32 = 4096;
+var nameIds: FixedArray<i32> = new FixedArray<i32>(0, 0);
+
+// FNV-1a of the n bytes at p.
+function hashAt(p: i32, n: i32): i32 {
+  var h = -2128831035;
+  var k = 0;
+  while (k < n) {
+    h = (h ^ getU8(p + k)) * 16777619;
+    k = k + 1;
+  }
+  return h;
+}
+
+function hashOf(s: String, from: i32, to: i32): i32 {
+  var h = -2128831035;
+  var k = from;
+  while (k < to) {
+    h = (h ^ s.getByteAt(k)) * 16777619;
+    k = k + 1;
+  }
+  return h;
+}
+
+function buildNames(): void {
+  nameIds = new FixedArray<i32>(NAME_SLOTS, 0);
   let count = propCount();
   var id = 1;
   while (id < count) {
+    var slot = hashAt(propAddr(id, 0), propLen(id, 0)) & (NAME_SLOTS - 1);
+    while (nameIds[slot] != 0) slot = (slot + 1) & (NAME_SLOTS - 1);
+    nameIds[slot] = id;
+    id = id + 1;
+  }
+}
+
+// The id of the property named by bytes [from, to) of s, or -1.
+export function pidRange(s: String, from: i32, to: i32): i32 {
+  if (nameIds.length == 0) buildNames();
+  let n = to - from;
+  var slot = hashOf(s, from, to) & (NAME_SLOTS - 1);
+  while (nameIds[slot] != 0) {
+    let id = nameIds[slot];
     if (propLen(id, 0) == n) {
       let p = propAddr(id, 0);
       var k = 0;
       while (k < n && getU8(p + k) == s.getByteAt(from + k)) k = k + 1;
       if (k == n) return id;
     }
-    id = id + 1;
+    slot = (slot + 1) & (NAME_SLOTS - 1);
   }
   return -1;
 }
