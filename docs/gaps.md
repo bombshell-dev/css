@@ -73,6 +73,17 @@ viewport, math simplified, font-size, line-height, font-weight and border widths
   its arguments are numbers (percentages there stay unresolved).
 - Resolved values that need layout: percentages, `auto` and intrinsic sizes of width, height, margins, paddings and
   insets; `transform` as a matrix; grid track lists.
+- `transform` resolves to a matrix only when the transform list has no percentages, or the border box is known in px
+  (width, height, padding and border all px); otherwise the list is kept.
+- `color-layers()` parses and serializes, but its computed value (compositing the layers with the blend modes) isn't
+  computed yet; Color 6's ED specifies the syntax but not the resolved form.
+- Powerless components (`color-computed-powerless`): relative colors whose origin is a legacy `hsl()` or `hwb()`
+  literal are resolved from the origin's serialized `rgb()` text, which is quantized to 8 bits, so `l`, `s` and the
+  powerless-hue epsilons come out as 50.1961% instead of 50%. The record's own channels need to be used.
+- `animation-duration: auto` computes to `0s` only with `animation-timeline: auto`; that dependency between
+  longhands isn't modeled. `-webkit-perspective` accepts a bare number in `compileDecl` only, not in stylesheet text.
+- Path data (`path()`, `shape()`, `offset-path`) serializes as absolute commands; `shape-outside: path()` isn't
+  converted.
 - Measured by WPT's `*-computed.html` tests and `getComputedStyle` serialization.
 - Text and font properties (WPT css-fonts, css-text, css-text-decor, css-lists parsing) still open:
   - `text-align: match-parent` computes from the parent's `text-align` and `direction`; `computedValue` has no parent
@@ -142,6 +153,9 @@ Left:
 Lower priority, because they are not properties or values:
 
 - At-rules skipped today: `@starting-style`, `@font-face`, `@keyframes`, `@page`, `@import`.
-- Selectors the matcher doesn't support: `:lang`, `:dir`, `:enabled`/`:disabled`, `:target`, `:defined`, form and
-  media pseudo-classes, `:host`, attributes in other namespaces, XML documents, and pseudo-elements after
-  `::details-content`.
+- Selectors the matcher doesn't support: media pseudo-classes (`:playing`, `:muted`, ...), `:autofill`, `:visited`
+  (never matches, by design), `:picture-in-picture`, `:state()`, `::cue`, attributes in other namespaces, XML
+  documents. Pseudo-elements match through `::slotted()` and `::part()` and compute on demand, but nothing renders
+  them, and `::first-line` / `::first-letter` don't inherit into their text. `:dir(auto)` approximates the bidi
+  algorithm with a strong-character scan. Slots assign by name only (no manual assignment).
+- `@scope` rules match in the document's context (not a shadow tree's) and never style a pseudo-element.

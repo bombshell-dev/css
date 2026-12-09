@@ -52,7 +52,7 @@ export function parseScope(prelude: Token[]): ScopePrelude | null {
 		i++;
 		skip();
 		const b = block(t, i);
-		end = b && compileSelector(b.text, true, true);
+		end = b && compileSelector(b.text, true, { scoped: true });
 		if (!b || end === null) return null;
 		i = b.next;
 		skip();

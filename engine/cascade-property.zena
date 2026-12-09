@@ -1018,3 +1018,31 @@ export function propertyRegisterInput(nameLen: i32, synLen: i32, inherits: i32, 
   if (synLen > 0) syn = synLen;
   return propertyRegister(0, nameLen, nameLen, synLen, inherits, nameLen + syn, iniLen);
 }
+
+// The CSSOM's check of an @property rule's descriptors: the input holds the syntax's synLen bytes (-1: absent) then
+// the initial value's iniLen bytes (-1: absent). Returns 0 for an invalid syntax, else 1, plus 2 when the initial
+// value parses against the syntax and is computationally independent. Registers nothing.
+export function propertyCheck(synLen: i32, iniLen: i32): i32 {
+  var syn = 0;
+  if (synLen > 0) syn = synLen;
+  var syntax = -1;
+  if (synLen >= 0) syntax = atom(IN_BASE, synLen);
+  var initial = -1;
+  if (iniLen >= 0) initial = atom(IN_BASE + syn, iniLen);
+  let saveComp = nComp;
+  let saveId = nId;
+  var first = nComp;
+  var count = 0;
+  if (syntax >= 0) {
+    first = compileSyntax(atomAddr(syntax), atomLen(syntax));
+    count = synCount;
+  }
+  var out = 0;
+  if (count >= 0) {
+    out = 1;
+    if (initial >= 0 && initialValid(first, count, atomAddr(initial), atomLen(initial))) out = 3;
+  }
+  nComp = saveComp;
+  nId = saveId;
+  return out;
+}

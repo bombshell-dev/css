@@ -124,3 +124,28 @@ describe('inherit() and env()', () => {
 		expect(custom('--c')).toBe('3px');
 	});
 });
+
+describe('substitution serialization', () => {
+	const result = (value: string, t1: string) => {
+		const { p, custom } = setup(`p { --t1: ${t1}; --result: ${value} }`);
+		return custom(p, '--result');
+	};
+
+	it('leaves out the comments next to a substitution and keeps the ones inside', () => {
+		expect(result('a/* comment */b', 'x')).toBe('a/* comment */b');
+		expect(result('a/* comment */var(--t1)', 'b')).toBe('a/**/b');
+		expect(result('var(--t1)/* comment */b', 'a')).toBe('a/**/b');
+		expect(result('var(--t1)b', 'a/* comment */')).toBe('a/**/b');
+		expect(result('a /* c */var(--t1)', 'b')).toBe('a b');
+		expect(result('a/* c */ var(--t1)', 'b')).toBe('a b');
+	});
+
+	it('puts no comment after a string or a closing bracket', () => {
+		expect(result('var(--t1)b', "'a/* unfinished '")).toBe("'a/* unfinished 'b");
+		expect(result('var(--t1)b', '"a/* unfinished "')).toBe('"a/* unfinished "b');
+		expect(result('var(--t1)b', `'a " '/* comment */`)).toBe(`'a " 'b`);
+		expect(result('var(--t1)b', 'f(x)')).toBe('f(x)b');
+		expect(result('var(--t1)b', 'a\\"')).toBe('a\\"/**/b');
+		expect(result('var(--t1)b', 'a')).toBe('a/**/b');
+	});
+});

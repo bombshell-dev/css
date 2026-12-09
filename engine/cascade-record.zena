@@ -23,13 +23,13 @@ import { regBase, regLen, regClear, regPush } from './region.zena';
 import { R_VAL, R_CREC, R_CHASH, R_CBUILD } from './layout.zena';
 import {
   V_NUM, V_KEYWORD, V_WIDE, V_STRING, V_URL, V_UNPARSED, V_COLOR, V_LIST, V_FUNC, V_MATH, V_MIX, V_LIGHT_DARK,
-  V_DELIM, V_CFN, V_CONTRAST,
+  V_DELIM, V_CFN, V_CONTRAST, V_LAYERS,
 } from './values-core.zena';
 
 // Records laid out as a header, a count n and n child offsets (-1 for an absent child).
 function hasKids(kind: i32): boolean {
   return kind == V_LIST || kind == V_MATH || kind == V_MIX || kind == V_LIGHT_DARK || kind == V_CFN ||
-    kind == V_CONTRAST;
+    kind == V_CONTRAST || kind == V_LAYERS;
 }
 
 let RH_REFS: i32 = 0;

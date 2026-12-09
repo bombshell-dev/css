@@ -23,6 +23,8 @@
 // and its percentage (a V_NUM percentage or a V_MATH tree, -1 when omitted).
 // V_LIGHT_DARK: header, the count 2, the light color's offset, the dark color's offset.
 // V_CONTRAST: header, the count 1, the color's offset.
+// V_LAYERS: header (V_LAYERS, the blend mode's index in BLEND_NAMES, 0 for normal), the count n, then n color offsets, the
+// topmost layer first. Not resolved to a color yet: Color 6 leaves the blend's color space and alpha open.
 // currentcolor and the system colors are V_KEYWORD records.
 import { getU8, setI32, setF64 } from './mem.zena';
 import { tokKind, tokValAddr, tokValLen, tokStart, tokNumAddr, tokNumLen } from './tokens.zena';
@@ -34,7 +36,7 @@ import { atomTokLower } from './atoms.zena';
 import { NAMED, NAMED_RGB } from './values-data.zena';
 import { parseNumber } from './values-number.zena';
 import {
-  V_COLOR, V_KEYWORD, V_MIX, V_LIGHT_DARK, V_CFN, V_CONTRAST, V_MATH, V_NUM, T_NUMBER, T_PERCENT, T_ANGLE, U_NONE,
+  V_COLOR, V_KEYWORD, V_MIX, V_LIGHT_DARK, V_CFN, V_CONTRAST, V_LAYERS, V_MATH, V_NUM, T_NUMBER, T_PERCENT, T_ANGLE, U_NONE,
   U_PERCENT, U_DEG, U_GRAD, U_RAD, U_TURN, valNew, valAddr, header, valMark, valReset, putWord, putNum, closeOf,
   compEnd, skipWS, tokIs, wordIndex, unitOf, lower, valKind, valSub, valF64,
 } from './values-core.zena';
@@ -60,6 +62,10 @@ export let CFN_ALPHA: i32 = 2;
 export let SPACE_NAMES: String =
   'srgb hsl hwb lab lch oklab oklch srgb-linear display-p3 a98-rgb prophoto-rgb rec2020 xyz-d50 xyz-d65 ' +
   'display-p3-linear xyz ';
+// color-layers()'s blend modes (Compositing 1 §10), as <blend-mode> lists them but for plus-lighter.
+let BLEND_NAMES: String =
+  'normal multiply screen overlay darken lighten color-dodge color-burn hard-light soft-light difference exclusion ' +
+  'hue saturation color luminosity ';
 // Hue interpolation methods, HUE_* order: shorter longer increasing decreasing.
 let HUE_NAMES: String = 'shorter longer increasing decreasing ';
 // The system colors (CSS Color 4 §6.2), then the deprecated ones (Appendix A), in values-color-compute.zena's order.
@@ -738,6 +744,8 @@ function color(i: i32, end: i32): i32 {
     r = lightDark(i + 1, close);
   } else if (tokIs(i, 'contrast-color')) {
     r = contrastColor(i + 1, close);
+  } else if (tokIs(i, 'color-layers')) {
+    r = layersFn(i + 1, close);
   } else if (gather(i + 1, close)) {
     if (tokIs(i, 'rgb') || tokIs(i, 'rgba')) {
       r = rgbFn();
@@ -784,6 +792,52 @@ export function putLightDark(light: i32, dark: i32): i32 {
   let off = putKids(V_LIGHT_DARK, 0, 0, 2);
   setKid(off, 0, light);
   setKid(off, 1, dark);
+  return off;
+}
+
+// color-layers([<blend-mode> ,]? <color>#).
+function layersFn(first: i32, close: i32): i32 {
+  var j = skipWS(first, close);
+  var blend = 0;
+  if (j < close && tokKind(j) == K_IDENT) {
+    let b = strIndex(BLEND_NAMES, tokValAddr(j), tokValLen(j));
+    if (b >= 0) {
+      j = skipWS(j + 1, close);
+      if (j >= close || tokKind(j) != K_COMMA) return -1;
+      j = skipWS(j + 1, close);
+      blend = b;
+    }
+  }
+  // Colors are collected first, then copied into the record, since parsing them writes records.
+  var colors = new FixedArray<i32>(8, -1);
+  var count = 0;
+  while (true) {
+    if (j >= close) return -1;
+    let next = compEnd(j, close);
+    let c = parseColor(j, close);
+    if (c < 0) return -1;
+    if (count == colors.length) {
+      var bigger = new FixedArray<i32>(count * 2, -1);
+      var k = 0;
+      while (k < count) {
+        bigger[k] = colors[k];
+        k = k + 1;
+      }
+      colors = bigger;
+    }
+    colors[count] = c;
+    count = count + 1;
+    j = skipWS(next, close);
+    if (j >= close) break;
+    if (tokKind(j) != K_COMMA) return -1;
+    j = skipWS(j + 1, close);
+  }
+  let off = putKids(V_LAYERS, blend, 0, count);
+  var i = 0;
+  while (i < count) {
+    setKid(off, i, colors[i]);
+    i = i + 1;
+  }
   return off;
 }
 

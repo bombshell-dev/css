@@ -1,0 +1,1086 @@
+// Slice G: what the matcher (engine/match.zena) reads from the tree store beyond names: attributes by name, the
+// shadow-including tree, slot assignment, and the HTML states that pseudo-classes test (HTML §4.16.3): language,
+// directionality, heading levels and form controls. Nothing here reads selector records.
+//
+// The host's interactive state is the store's state bits (engine/source.zena's ST_*) and form control values
+// (setValue); everything else derives from the tree.
+import { getU8 } from './mem.zena';
+import {
+  NK_DOCUMENT, NK_FRAGMENT, NK_ELEMENT, NK_TEXT, NS_HTML, ST_CHECKED_SET, ST_CHECKED, ST_INDETERMINATE,
+  parentOf, firstChild, nextSibling, kindOf, qOf, stateOf, dataAddr, dataLen, attrCount, attrQ, attrNameAddr,
+  attrNameLen, attrValueAddr, attrValueLen, hasValue, valueAddr, valueLen, hostOf, shadowRootOf, nameAddr, nameLen,
+} from './source.zena';
+import { nameHasUpper } from './source-names.zena';
+import {
+  HA_A, HA_AREA, HA_TYPE, HA_CHECKED, HA_SELECTED, HA_INPUT, HA_OPTION, HA_LANG, HA_XML_LANG, HA_DIR, HA_BDI,
+  HA_SCRIPT, HA_STYLE, HA_TEXTAREA, HA_H1, HA_H6, HA_BUTTON, HA_SELECT, HA_FIELDSET, HA_LEGEND, HA_OPTGROUP,
+  HA_DISABLED, HA_READONLY, HA_REQUIRED, HA_PLACEHOLDER, HA_VALUE, HA_FORM, HA_DETAILS, HA_DIALOG, HA_OPEN,
+  HA_CONTENTEDITABLE, HA_PROGRESS, HA_NAME, HA_SLOT, HA_MULTIPLE, HA_MIN, HA_MAX, HA_HREF,
+} from './source-atoms.zena';
+
+// ---- Bytes ----
+
+export function lower(c: i32): i32 {
+  if (c >= 65 && c <= 90) return c + 32;
+  return c;
+}
+
+export function same(p: i32, q: i32, n: i32, ci: boolean): boolean {
+  var i = 0;
+  if (ci) {
+    while (i < n) {
+      if (lower(getU8(p + i)) != lower(getU8(q + i))) return false;
+      i = i + 1;
+    }
+  } else {
+    while (i < n) {
+      if (getU8(p + i) != getU8(q + i)) return false;
+      i = i + 1;
+    }
+  }
+  return true;
+}
+
+export function eq(p: i32, n: i32, q: i32, m: i32, ci: boolean): boolean {
+  return n == m && same(p, q, n, ci);
+}
+
+// Whether the n bytes at p are s (lowercase ASCII), ASCII case-insensitively.
+export function isLiteral(p: i32, n: i32, s: String): boolean {
+  if (n != s.length) return false;
+  var i = 0;
+  while (i < n) {
+    if (lower(getU8(p + i)) != s.getByteAt(i)) return false;
+    i = i + 1;
+  }
+  return true;
+}
+
+export function isSpace(c: i32): boolean {
+  return c == 32 || c == 9 || c == 10 || c == 12 || c == 13;
+}
+
+// ---- Tree ----
+
+export function isElement(n: i32): boolean {
+  return n >= 0 && kindOf(n) == NK_ELEMENT;
+}
+
+export function isHtml(el: i32): boolean {
+  return (qOf(el) >> 16) == NS_HTML;
+}
+
+// Whether el is the HTML element with html atom name a.
+function isA(el: i32, a: i32): boolean {
+  return qOf(el) == a;
+}
+
+// The node's parent, or a shadow root's host: the shadow-including parent (DOM §4.8).
+export function hostParent(n: i32): i32 {
+  let p = parentOf(n);
+  if (p >= 0) return p;
+  return hostOf(n);
+}
+
+// The parent element of el, crossing from a shadow root to its host.
+export function parentElementIncl(el: i32): i32 {
+  let p = hostParent(el);
+  if (p >= 0 && kindOf(p) == NK_FRAGMENT) return hostOf(p);
+  if (isElement(p)) return p;
+  return -1;
+}
+
+// The root of n's tree: the document (node 0), a shadow root, a fragment or a detached node's top.
+export function treeRoot(n: i32): i32 {
+  var c = n;
+  while (parentOf(c) >= 0) c = parentOf(c);
+  return c;
+}
+
+// Where tree comes among the trees whose rules can apply to element el, in shadow-including tree order: 0 el's own,
+// negative the outer trees (::part, nearest -1), then the trees of the slots el is assigned through (1 up), then el's
+// shadow tree (:host) last. CSS Cascade 5 §6.1's context: normal declarations from an earlier tree win.
+export function treeRank(el: i32, tree: i32): i32 {
+  let own = treeRoot(el);
+  if (tree == own) return 0;
+  if (tree == shadowRootOf(el)) return 0x10000;
+  var k = 1;
+  var slot = assignedSlot(el);
+  while (slot >= 0) {
+    if (treeRoot(slot) == tree) return k;
+    k = k + 1;
+    slot = assignedSlot(slot);
+  }
+  var d = -1;
+  var h = hostOf(own);
+  while (h >= 0) {
+    let t = treeRoot(h);
+    if (t == tree) return d;
+    d = d - 1;
+    h = hostOf(t);
+  }
+  return 0;
+}
+
+// The next node after n in document order within root's subtree, -1 past its end.
+export function following(n: i32, root: i32): i32 {
+  let f = firstChild(n);
+  if (f >= 0) return f;
+  var m = n;
+  while (m != root && m >= 0) {
+    let s = nextSibling(m);
+    if (s >= 0) return s;
+    m = parentOf(m);
+  }
+  return -1;
+}
+
+// ---- Attributes ----
+
+// The first attribute of el without a namespace named n (an html atom id), whose lowercase spelling is s: HTML
+// elements compare it ASCII case-insensitively. -1 when there is none.
+export function findAttr(el: i32, n: i32, s: String): i32 {
+  let html = isHtml(el);
+  let count = attrCount(el);
+  var i = 0;
+  while (i < count) {
+    let q = attrQ(el, i);
+    if ((q >> 16) == 0) {
+      let a = q & 0xffff;
+      if (a == n) return i;
+      if (html && nameHasUpper(a) && isLiteral(attrNameAddr(el, i), attrNameLen(el, i), s)) return i;
+    }
+    i = i + 1;
+  }
+  return -1;
+}
+
+// The first attribute of el without a namespace whose name is s (lowercase), compared ASCII case-insensitively: for
+// names that aren't html atoms.
+export function findAttrNamed(el: i32, s: String): i32 {
+  let count = attrCount(el);
+  var i = 0;
+  while (i < count) {
+    if ((attrQ(el, i) >> 16) == 0 && isLiteral(attrNameAddr(el, i), attrNameLen(el, i), s)) return i;
+    i = i + 1;
+  }
+  return -1;
+}
+
+function has(el: i32, n: i32, s: String): boolean {
+  return findAttr(el, n, s) >= 0;
+}
+
+// Whether attribute i of el is s (lowercase), ASCII case-insensitively.
+function attrIs(el: i32, i: i32, s: String): boolean {
+  return i >= 0 && isLiteral(attrValueAddr(el, i), attrValueLen(el, i), s);
+}
+
+// ---- Shadow trees and slots ----
+
+// The slot that slottable n (an element or text node whose parent is a shadow host) is assigned to, or -1 (DOM's
+// find a slot, named assignment): the first slot in tree order in the host's shadow tree whose name is n's slot name.
+export function assignedSlot(n: i32): i32 {
+  let host = parentOf(n);
+  if (!isElement(host)) return -1;
+  let sr = shadowRootOf(host);
+  if (sr < 0) return -1;
+  var np = 0;
+  var nn = 0;
+  if (kindOf(n) == NK_ELEMENT) {
+    let a = findAttr(n, HA_SLOT, 'slot');
+    if (a >= 0) {
+      np = attrValueAddr(n, a);
+      nn = attrValueLen(n, a);
+    }
+  } else if (kindOf(n) != NK_TEXT) {
+    return -1;
+  }
+  var c = following(sr, sr);
+  while (c >= 0) {
+    if (isElement(c) && isA(c, HA_SLOT)) {
+      let a = findAttr(c, HA_NAME, 'name');
+      var sn = 0;
+      var sp = 0;
+      if (a >= 0) {
+        sp = attrValueAddr(c, a);
+        sn = attrValueLen(c, a);
+      }
+      if (eq(sp, sn, np, nn, false)) return c;
+    }
+    c = following(c, sr);
+  }
+  return -1;
+}
+
+// The first node assigned to slot el, or -1.
+export function firstAssigned(slot: i32): i32 {
+  let sr = treeRoot(slot);
+  let host = hostOf(sr);
+  if (host < 0) return -1;
+  var c = firstChild(host);
+  while (c >= 0) {
+    if (assignedSlot(c) == slot) return c;
+    c = nextSibling(c);
+  }
+  return -1;
+}
+
+// ---- Language (HTML §3.2.6.2) ----
+
+var langAt: i32 = -1;
+var langIndex: i32 = -1;
+
+// Finds el's language: the nearest shadow-including inclusive ancestor with xml:lang (in the XML namespace) or, on an
+// HTML element, lang. Sets langAt and langIndex to that element and attribute; false when none has one.
+export function findLang(el: i32): boolean {
+  var c = el;
+  while (c >= 0) {
+    if (isElement(c)) {
+      let count = attrCount(c);
+      var i = 0;
+      while (i < count) {
+        let q = attrQ(c, i);
+        if (q == (HA_XML_LANG | (2 << 16))) {
+          langAt = c;
+          langIndex = i;
+          return true;
+        }
+        i = i + 1;
+      }
+      if (isHtml(c)) {
+        let a = findAttr(c, HA_LANG, 'lang');
+        if (a >= 0) {
+          langAt = c;
+          langIndex = a;
+          return true;
+        }
+      }
+    }
+    c = hostParent(c);
+  }
+  return false;
+}
+
+// Whether the subtag [p, p + n) is a wildcard.
+function isStar(p: i32, n: i32): boolean {
+  return n == 1 && getU8(p) == 42;
+}
+
+// The end of the subtag starting at k in the n bytes at p.
+function subtagEnd(p: i32, k: i32, n: i32): i32 {
+  var j = k;
+  while (j < n && getU8(p + j) != 45) j = j + 1;
+  return j;
+}
+
+// Whether the tag's subtags are 1 to 8 ASCII alphanumerics (BCP 47's well-formedness, loosely).
+function wellFormed(p: i32, n: i32): boolean {
+  var k = 0;
+  while (k <= n) {
+    let e = subtagEnd(p, k, n);
+    if (e - k < 1 || e - k > 8) return false;
+    var j = k;
+    while (j < e) {
+      let c = lower(getU8(p + j));
+      if (!((c >= 97 && c <= 122) || (c >= 48 && c <= 57))) return false;
+      j = j + 1;
+    }
+    k = e + 1;
+  }
+  return true;
+}
+
+// Whether language tag (t, tn) matches language range (r, rn) by RFC 4647 §3.3.2's extended filtering, which
+// Selectors 4 §7.2 uses: subtags compare case-insensitively, `*` matches any subtag, and a range subtag may skip
+// tag subtags that aren't singletons. The empty range matches the empty tag only.
+export function langMatches(t: i32, tn: i32, r: i32, rn: i32): boolean {
+  if (rn == 0) return tn == 0;
+  if (tn == 0 || !wellFormed(t, tn)) return false;
+  var rk = 0;
+  var tk = 0;
+  var re = subtagEnd(r, 0, rn);
+  var te = subtagEnd(t, 0, tn);
+  if (!isStar(r, re) && !eq(r, re, t, te, true)) return false;
+  rk = re + 1;
+  tk = te + 1;
+  while (rk <= rn) {
+    re = subtagEnd(r, rk, rn);
+    if (isStar(r + rk, re - rk)) {
+      rk = re + 1;
+    } else if (tk > tn) {
+      return false;
+    } else {
+      te = subtagEnd(t, tk, tn);
+      if (eq(r + rk, re - rk, t + tk, te - tk, true)) {
+        rk = re + 1;
+        tk = te + 1;
+      } else if (te - tk == 1) {
+        return false;
+      } else {
+        tk = te + 1;
+      }
+    }
+  }
+  return true;
+}
+
+// Whether el's language matches range (r, rn).
+export function langOf(el: i32, r: i32, rn: i32): boolean {
+  if (!findLang(el)) return false;
+  return langMatches(attrValueAddr(langAt, langIndex), attrValueLen(langAt, langIndex), r, rn);
+}
+
+// ---- Directionality (HTML §3.2.6.4) ----
+
+export let DIR_LTR: i32 = 1;
+export let DIR_RTL: i32 = 2;
+let DIR_AUTO: i32 = 3;
+
+// The state of el's dir attribute: 0 undefined (absent or invalid), DIR_LTR, DIR_RTL or DIR_AUTO.
+function dirState(el: i32): i32 {
+  if (!isHtml(el)) return 0;
+  let a = findAttr(el, HA_DIR, 'dir');
+  if (a < 0) return 0;
+  if (attrIs(el, a, 'ltr')) return DIR_LTR;
+  if (attrIs(el, a, 'rtl')) return DIR_RTL;
+  if (attrIs(el, a, 'auto')) return DIR_AUTO;
+  return 0;
+}
+
+// The bidi class of code point c, approximated by blocks (UAX 9): DIR_LTR for L, DIR_RTL for R and AL, 0 otherwise.
+function strong(c: i32): i32 {
+  if (c < 0x41) return 0;
+  if (c <= 0x5a || (c >= 0x61 && c <= 0x7a)) return DIR_LTR;
+  if (c < 0xaa) return 0;
+  if (c == 0xaa || c == 0xb5 || c == 0xba) return DIR_LTR;
+  if (c < 0xc0 || c == 0xd7 || c == 0xf7) return 0;
+  if (c < 0x2b9) return DIR_LTR;
+  if (c < 0x370) return if ((c >= 0x2bb && c <= 0x2c1) || c == 0x2d0 || c == 0x2d1 || (c >= 0x2e0 && c <= 0x2e4) ||
+    c == 0x2ee) DIR_LTR else 0;
+  if (c < 0x590) return if (c == 0x37e || c == 0x384 || c == 0x385 || c == 0x387 || c == 0x3f6 ||
+    (c >= 0x483 && c <= 0x489) || c == 0x58a || c == 0x58d || c == 0x58e || c == 0x58f) 0 else DIR_LTR;
+  if (c < 0x600) {
+    if (c == 0x5be || c == 0x5c0 || c == 0x5c3 || c == 0x5c6 || c >= 0x5d0) return DIR_RTL;
+    return 0;
+  }
+  if (c < 0x700) {
+    if (c <= 0x607 || c == 0x609 || c == 0x60a || c == 0x60c || (c >= 0x60e && c <= 0x61a)) return 0;
+    if ((c >= 0x64b && c <= 0x66c) || c == 0x670 || (c >= 0x6d6 && c <= 0x6e4) || c == 0x6e7 || c == 0x6e8 ||
+      (c >= 0x6e9 && c <= 0x6ed) || (c >= 0x6f0 && c <= 0x6f9)) return 0;
+    return DIR_RTL;
+  }
+  if (c < 0x900) {
+    if (c == 0x711 || (c >= 0x730 && c <= 0x74a) || (c >= 0x7a6 && c <= 0x7b0) || (c >= 0x7eb && c <= 0x7f3) ||
+      (c >= 0x7f6 && c <= 0x7f9) || c == 0x7fd || (c >= 0x816 && c <= 0x82d && c != 0x81a && c != 0x824 &&
+      c != 0x828) || (c >= 0x859 && c <= 0x85b) || (c >= 0x890 && c <= 0x89f) || c >= 0x8ca) return 0;
+    return DIR_RTL;
+  }
+  // Combining marks, punctuation, symbols and other neutral blocks.
+  if ((c >= 0x1ab0 && c <= 0x1aff) || (c >= 0x1dc0 && c <= 0x1dff) || (c >= 0x2000 && c <= 0x2bff) ||
+    (c >= 0x2e00 && c <= 0x2fff) || (c >= 0x3000 && c <= 0x3004) || (c >= 0x3008 && c <= 0x3020) ||
+    (c >= 0x302a && c <= 0x3030) || (c >= 0xd800 && c <= 0xf8ff) || (c >= 0xfe00 && c <= 0xfe6f) ||
+    (c >= 0xff00 && c <= 0xff20) || (c >= 0xff3b && c <= 0xff40) || (c >= 0xff5b && c <= 0xff65) ||
+    (c >= 0xffe0 && c <= 0xffff) || (c >= 0x1f000 && c <= 0x1faff) || (c >= 0xe0000 && c <= 0xe0fff)) return 0;
+  if ((c >= 0xfb1d && c <= 0xfdff) || (c >= 0xfe70 && c <= 0xfefe)) {
+    if (c == 0xfb1e || c == 0xfb29 || (c >= 0xfd3e && c <= 0xfd4f) || c == 0xfdcf || c >= 0xfdfd) return 0;
+    return DIR_RTL;
+  }
+  if ((c >= 0x10800 && c <= 0x10fff) || (c >= 0x1e800 && c <= 0x1efff)) return DIR_RTL;
+  return DIR_LTR;
+}
+
+// The direction of the first strong character in the n bytes of UTF-8 at p, 0 for none.
+function firstStrong(p: i32, n: i32): i32 {
+  var i = 0;
+  while (i < n) {
+    let b = getU8(p + i);
+    var c = b;
+    var len = 1;
+    if (b >= 0xf0) {
+      c = ((b & 7) << 18) | ((getU8(p + i + 1) & 63) << 12) | ((getU8(p + i + 2) & 63) << 6) |
+        (getU8(p + i + 3) & 63);
+      len = 4;
+    } else if (b >= 0xe0) {
+      c = ((b & 15) << 12) | ((getU8(p + i + 1) & 63) << 6) | (getU8(p + i + 2) & 63);
+      len = 3;
+    } else if (b >= 0xc0) {
+      c = ((b & 31) << 6) | (getU8(p + i + 1) & 63);
+      len = 2;
+    }
+    let d = strong(c);
+    if (d != 0) return d;
+    i = i + len;
+  }
+  return 0;
+}
+
+// The input types (codes for inputType).
+let IT_TEXT: i32 = 0;
+let IT_HIDDEN: i32 = 1;
+let IT_SEARCH: i32 = 2;
+let IT_TEL: i32 = 3;
+let IT_URL: i32 = 4;
+let IT_EMAIL: i32 = 5;
+let IT_PASSWORD: i32 = 6;
+let IT_DATE: i32 = 7;
+let IT_MONTH: i32 = 8;
+let IT_WEEK: i32 = 9;
+let IT_TIME: i32 = 10;
+let IT_DATETIME: i32 = 11;
+let IT_NUMBER: i32 = 12;
+let IT_RANGE: i32 = 13;
+let IT_COLOR: i32 = 14;
+let IT_CHECKBOX: i32 = 15;
+let IT_RADIO: i32 = 16;
+let IT_FILE: i32 = 17;
+let IT_SUBMIT: i32 = 18;
+let IT_IMAGE: i32 = 19;
+let IT_RESET: i32 = 20;
+let IT_BUTTON: i32 = 21;
+
+let INPUT_TYPES = [
+  'text', 'hidden', 'search', 'tel', 'url', 'email', 'password', 'date', 'month', 'week', 'time', 'datetime-local',
+  'number', 'range', 'color', 'checkbox', 'radio', 'file', 'submit', 'image', 'reset', 'button',
+];
+
+// An input element's type state (HTML §4.10.5): missing and invalid values are text.
+function inputType(el: i32): i32 {
+  let a = findAttr(el, HA_TYPE, 'type');
+  if (a < 0) return IT_TEXT;
+  let p = attrValueAddr(el, a);
+  let n = attrValueLen(el, a);
+  var t = 0;
+  while (t < INPUT_TYPES.length) {
+    if (isLiteral(p, n, INPUT_TYPES[t])) return t;
+    t = t + 1;
+  }
+  return IT_TEXT;
+}
+
+function isInput(el: i32): boolean {
+  return isA(el, HA_INPUT);
+}
+
+// Whether el is an auto-directionality form-associated element: an input whose type is text-like or a button, or a
+// textarea.
+function autoDirControl(el: i32): boolean {
+  if (isA(el, HA_TEXTAREA)) return true;
+  if (!isInput(el)) return false;
+  let t = inputType(el);
+  return t <= IT_PASSWORD || t == IT_SUBMIT || t == IT_RESET || t == IT_BUTTON;
+}
+
+// Form control el's value: the host's (setValue), else its default value (an input's `value` attribute, a textarea's
+// child text). Sets valP and valN.
+var valP: i32 = 0;
+var valN: i32 = 0;
+
+function controlValue(el: i32): void {
+  if (hasValue(el)) {
+    valP = valueAddr(el);
+    valN = valueLen(el);
+    return;
+  }
+  valP = 0;
+  valN = 0;
+  if (isA(el, HA_TEXTAREA)) {
+    let c = firstChild(el);
+    if (c >= 0 && kindOf(c) == NK_TEXT) {
+      valP = dataAddr(c);
+      valN = dataLen(c);
+    }
+    return;
+  }
+  let a = findAttr(el, HA_VALUE, 'value');
+  if (a >= 0) {
+    valP = attrValueAddr(el, a);
+    valN = attrValueLen(el, a);
+  }
+}
+
+// HTML's contained text auto directionality: the first strong character of root's descendant text, skipping bdi,
+// script, style and textarea elements, elements with a valid dir attribute, and what they contain. A slot in a
+// shadow tree gives its host's directionality. 0 when there is none.
+function containedTextDir(root: i32): i32 {
+  var c = firstChild(root);
+  while (c >= 0) {
+    let k = kindOf(c);
+    var skip = false;
+    if (k == NK_ELEMENT) {
+      skip = isA(c, HA_BDI) || isA(c, HA_SCRIPT) || isA(c, HA_STYLE) || isA(c, HA_TEXTAREA) || dirState(c) != 0;
+      if (!skip && isA(c, HA_SLOT)) {
+        let host = hostOf(treeRoot(c));
+        if (host >= 0) return directionality(host);
+      }
+    } else if (k == NK_TEXT) {
+      let d = firstStrong(dataAddr(c), dataLen(c));
+      if (d != 0) return d;
+    }
+    if (k == NK_ELEMENT && !skip && firstChild(c) >= 0) {
+      c = firstChild(c);
+    } else {
+      // The next node in tree order within root.
+      var m = c;
+      c = -1;
+      while (m != root && m >= 0) {
+        let s = nextSibling(m);
+        if (s >= 0) {
+          c = s;
+          break;
+        }
+        m = parentOf(m);
+      }
+    }
+  }
+  return 0;
+}
+
+// HTML's auto directionality of el, 0 for null.
+function autoDir(el: i32): i32 {
+  if (autoDirControl(el)) {
+    controlValue(el);
+    let d = firstStrong(valP, valN);
+    if (d != 0) return d;
+    if (valN > 0) return DIR_LTR;
+    return 0;
+  }
+  if (isA(el, HA_SLOT) && hostOf(treeRoot(el)) >= 0) {
+    var n = firstChild(hostOf(treeRoot(el)));
+    while (n >= 0) {
+      if (assignedSlot(n) == el) {
+        if (kindOf(n) == NK_TEXT) {
+          let d = firstStrong(dataAddr(n), dataLen(n));
+          if (d != 0) return d;
+        } else if (kindOf(n) == NK_ELEMENT) {
+          let d = autoDir(n);
+          if (d != 0) return d;
+        }
+      }
+      n = nextSibling(n);
+    }
+    return 0;
+  }
+  return containedTextDir(el);
+}
+
+// el's directionality (HTML §3.2.6.4): DIR_LTR or DIR_RTL. The parent is the shadow-including one.
+export function directionality(el: i32): i32 {
+  var c = el;
+  while (true) {
+    let d = dirState(c);
+    if (d == DIR_LTR || d == DIR_RTL) return d;
+    if (isInput(c) && d == 0 && inputType(c) == IT_TEL) return DIR_LTR;
+    if (d == DIR_AUTO || (d == 0 && isA(c, HA_BDI))) {
+      let r = autoDir(c);
+      if (r == 0) return DIR_LTR;
+      return r;
+    }
+    let p = parentElementIncl(c);
+    if (p < 0) return DIR_LTR;
+    c = p;
+  }
+  return DIR_LTR;
+}
+
+// ---- Headings (HTML's heading levels, with headingoffset and headingreset) ----
+
+// The value of attribute i parsed by HTML's rules for non-negative integers, or -1.
+function nonNegative(el: i32, i: i32): i32 {
+  let p = attrValueAddr(el, i);
+  let n = attrValueLen(el, i);
+  var k = 0;
+  while (k < n && isSpace(getU8(p + k))) k = k + 1;
+  if (k < n && getU8(p + k) == 43) k = k + 1;
+  if (k >= n || getU8(p + k) < 48 || getU8(p + k) > 57) return -1;
+  var v = 0;
+  while (k < n && getU8(p + k) >= 48 && getU8(p + k) <= 57) {
+    if (v < 1000) v = v * 10 + getU8(p + k) - 48;
+    k = k + 1;
+  }
+  return v;
+}
+
+// el's heading level: h1 to h6 with their heading offset (the headingoffset values of their shadow-including
+// inclusive ancestors up to the first with headingreset), at most 9; 0 when el isn't a heading.
+export function headingLevel(el: i32): i32 {
+  let q = qOf(el);
+  if (q < HA_H1 || q > HA_H6) return 0;
+  var level = q - HA_H1 + 1;
+  var c = el;
+  while (c >= 0) {
+    if (isElement(c) && isHtml(c)) {
+      let a = findAttrNamed(c, 'headingoffset');
+      if (a >= 0) {
+        let v = nonNegative(c, a);
+        if (v > 0) level = level + v;
+      }
+      if (findAttrNamed(c, 'headingreset') >= 0) break;
+    }
+    if (level > 9) return 9;
+    c = parentElementIncl(c);
+  }
+  if (level > 9) return 9;
+  return level;
+}
+
+// ---- Links ----
+
+export function isLink(el: i32): boolean {
+  let a = qOf(el);
+  return (a == HA_A || a == HA_AREA) && findAttr(el, HA_HREF, 'href') >= 0;
+}
+
+// ---- Form controls (HTML §4.10, §4.16.3) ----
+
+// Whether el is a listed form control that can be disabled: button, input, select, textarea, fieldset.
+function disablable(el: i32): boolean {
+  let q = qOf(el);
+  return q == HA_BUTTON || q == HA_INPUT || q == HA_SELECT || q == HA_TEXTAREA || q == HA_FIELDSET;
+}
+
+// Whether el is inside a disabled fieldset, not inside that fieldset's first legend child.
+function inDisabledFieldset(el: i32): boolean {
+  var child = el;
+  var p = parentOf(el);
+  while (isElement(p)) {
+    if (isA(p, HA_FIELDSET) && has(p, HA_DISABLED, 'disabled')) {
+      // The fieldset's first legend child.
+      var first = firstChild(p);
+      while (first >= 0 && !(isElement(first) && isA(first, HA_LEGEND))) first = nextSibling(first);
+      if (first != child) return true;
+    }
+    child = p;
+    p = parentOf(p);
+  }
+  return false;
+}
+
+// Whether el is actually disabled (HTML §4.16.3 :disabled). -1 when el can't be disabled at all.
+function disabledState(el: i32): i32 {
+  if (!isElement(el) || !isHtml(el)) return -1;
+  let q = qOf(el);
+  if (q == HA_OPTGROUP) return if (has(el, HA_DISABLED, 'disabled')) 1 else 0;
+  if (q == HA_OPTION) {
+    if (has(el, HA_DISABLED, 'disabled')) return 1;
+    let p = parentOf(el);
+    if (isElement(p) && isA(p, HA_OPTGROUP) && has(p, HA_DISABLED, 'disabled')) return 1;
+    return 0;
+  }
+  if (!disablable(el)) return -1;
+  if (has(el, HA_DISABLED, 'disabled')) return 1;
+  return if (inDisabledFieldset(el)) 1 else 0;
+}
+
+export function isDisabled(el: i32): boolean {
+  return disabledState(el) == 1;
+}
+
+export function isEnabled(el: i32): boolean {
+  return disabledState(el) == 0;
+}
+
+// Whether the readonly attribute applies to input el's type.
+function readonlyApplies(t: i32): boolean {
+  return t == IT_TEXT || t == IT_SEARCH || t == IT_TEL || t == IT_URL || t == IT_EMAIL || t == IT_PASSWORD ||
+    (t >= IT_DATE && t <= IT_NUMBER);
+}
+
+// Whether el is editable through contenteditable: its nearest ancestor with the attribute says true.
+function editable(el: i32): boolean {
+  var c = el;
+  while (isElement(c)) {
+    if (isHtml(c)) {
+      let a = findAttr(c, HA_CONTENTEDITABLE, 'contenteditable');
+      if (a >= 0) {
+        if (attrIs(c, a, 'false')) return false;
+        if (attrValueLen(c, a) == 0 || attrIs(c, a, 'true') || attrIs(c, a, 'plaintext-only')) return true;
+      }
+    }
+    c = parentOf(c);
+  }
+  return false;
+}
+
+// :read-write: a mutable input whose type takes readonly, a mutable textarea, or an editable element.
+export function isReadWrite(el: i32): boolean {
+  if (isInput(el)) {
+    if (!readonlyApplies(inputType(el))) return false;
+    return !has(el, HA_READONLY, 'readonly') && !isDisabled(el);
+  }
+  if (isA(el, HA_TEXTAREA)) return !has(el, HA_READONLY, 'readonly') && !isDisabled(el);
+  return isHtml(el) && editable(el);
+}
+
+// Whether the placeholder attribute applies to el.
+function placeholderApplies(el: i32): boolean {
+  if (isA(el, HA_TEXTAREA)) return true;
+  if (!isInput(el)) return false;
+  let t = inputType(el);
+  return t == IT_TEXT || t == IT_SEARCH || t == IT_TEL || t == IT_URL || t == IT_EMAIL || t == IT_PASSWORD ||
+    t == IT_NUMBER;
+}
+
+export function placeholderShown(el: i32): boolean {
+  if (!placeholderApplies(el)) return false;
+  if (findAttr(el, HA_PLACEHOLDER, 'placeholder') < 0) return false;
+  controlValue(el);
+  return valN == 0;
+}
+
+// Whether the required attribute applies to el: -1 when el isn't a control it applies to.
+function requiredState(el: i32): i32 {
+  if (!isHtml(el)) return -1;
+  if (isInput(el)) {
+    let t = inputType(el);
+    if (t == IT_HIDDEN || t == IT_RANGE || t == IT_COLOR || t >= IT_SUBMIT) return -1;
+  } else if (!isA(el, HA_SELECT) && !isA(el, HA_TEXTAREA)) {
+    return -1;
+  }
+  return if (has(el, HA_REQUIRED, 'required')) 1 else 0;
+}
+
+export function isRequired(el: i32): boolean {
+  return requiredState(el) == 1;
+}
+
+export function isOptional(el: i32): boolean {
+  return requiredState(el) == 0;
+}
+
+// The form owner of el: its nearest form ancestor (the form attribute isn't followed), or -1.
+function formOwner(el: i32): i32 {
+  var p = parentOf(el);
+  while (isElement(p)) {
+    if (isA(p, HA_FORM)) return p;
+    p = parentOf(p);
+  }
+  return -1;
+}
+
+// The select element an option belongs to, or -1.
+function selectOf(opt: i32): i32 {
+  var p = parentOf(opt);
+  if (isElement(p) && isA(p, HA_OPTGROUP)) p = parentOf(p);
+  if (isElement(p) && isA(p, HA_SELECT)) return p;
+  return -1;
+}
+
+// Whether option el is selected by its own state: the host's selectedness, else its `selected` attribute.
+function ownSelected(el: i32): boolean {
+  let st = stateOf(el);
+  if ((st & ST_CHECKED_SET) != 0) return (st & ST_CHECKED) != 0;
+  return has(el, HA_SELECTED, 'selected');
+}
+
+// The options of select s in tree order: the first after option o (o -1 for the first), or -1.
+function nextOption(s: i32, o: i32): i32 {
+  var c = -1;
+  if (o < 0) {
+    c = following(s, s);
+  } else {
+    c = following(o, s);
+  }
+  while (c >= 0) {
+    if (isElement(c) && isA(c, HA_OPTION) && selectOf(c) == s) return c;
+    c = following(c, s);
+  }
+  return -1;
+}
+
+// The option a single-choice select displays as selected (HTML's selectedness setting algorithm): the last with
+// selectedness, else the first that isn't disabled.
+function selectedOption(s: i32): i32 {
+  var last = -1;
+  var first = -1;
+  var o = nextOption(s, -1);
+  while (o >= 0) {
+    if (ownSelected(o)) last = o;
+    if (first < 0 && !isDisabled(o)) first = o;
+    o = nextOption(s, o);
+  }
+  if (last >= 0) return last;
+  return first;
+}
+
+function isMultiple(s: i32): boolean {
+  if (has(s, HA_MULTIPLE, 'multiple')) return true;
+  let a = findAttrNamed(s, 'size');
+  return a >= 0 && nonNegative(s, a) > 1;
+}
+
+// Whether input el's checkedness is set: the host's, else its `checked` attribute.
+function checkedness(el: i32): boolean {
+  let st = stateOf(el);
+  if ((st & ST_CHECKED_SET) != 0) return (st & ST_CHECKED) != 0;
+  return has(el, HA_CHECKED, 'checked');
+}
+
+// :checked: a checked checkbox or radio button, or a selected option.
+export function isChecked(el: i32): boolean {
+  if (!isHtml(el)) return false;
+  if (isA(el, HA_OPTION)) {
+    let s = selectOf(el);
+    if (s < 0 || isMultiple(s)) return ownSelected(el);
+    return selectedOption(s) == el;
+  }
+  if (!isInput(el)) return false;
+  let t = inputType(el);
+  return (t == IT_CHECKBOX || t == IT_RADIO) && checkedness(el);
+}
+
+// The name of radio button el, as (radioP, radioN); false when it has none.
+var radioP: i32 = 0;
+var radioN: i32 = 0;
+
+function radioName(el: i32): boolean {
+  let a = findAttr(el, HA_NAME, 'name');
+  if (a < 0 || attrValueLen(el, a) == 0) return false;
+  radioP = attrValueAddr(el, a);
+  radioN = attrValueLen(el, a);
+  return true;
+}
+
+// Whether a radio button in el's group (same form owner and name, in the same tree) is checked.
+function groupChecked(el: i32): boolean {
+  if (checkedness(el)) return true;
+  if (!radioName(el)) return false;
+  let p = radioP;
+  let n = radioN;
+  let owner = formOwner(el);
+  let root = treeRoot(el);
+  var c = following(root, root);
+  while (c >= 0) {
+    if (c != el && isElement(c) && isInput(c) && inputType(c) == IT_RADIO && formOwner(c) == owner) {
+      let a = findAttr(c, HA_NAME, 'name');
+      if (a >= 0 && eq(attrValueAddr(c, a), attrValueLen(c, a), p, n, false) && checkedness(c)) return true;
+    }
+    c = following(c, root);
+  }
+  return false;
+}
+
+// :indeterminate: a checkbox the host flagged, a radio button whose group has none checked, a progress bar without
+// a value.
+export function isIndeterminate(el: i32): boolean {
+  if (!isHtml(el)) return false;
+  if (isInput(el)) {
+    let t = inputType(el);
+    if (t == IT_CHECKBOX) return (stateOf(el) & ST_INDETERMINATE) != 0;
+    if (t == IT_RADIO) return !groupChecked(el);
+    return false;
+  }
+  if (isA(el, HA_PROGRESS)) return findAttr(el, HA_VALUE, 'value') < 0;
+  return false;
+}
+
+// Whether el is a submit button: a button whose type is submit (or missing or invalid), or an input of type submit
+// or image.
+function isSubmit(el: i32): boolean {
+  if (isInput(el)) {
+    let t = inputType(el);
+    return t == IT_SUBMIT || t == IT_IMAGE;
+  }
+  if (!isA(el, HA_BUTTON)) return false;
+  let a = findAttr(el, HA_TYPE, 'type');
+  return a < 0 || !(attrIs(el, a, 'reset') || attrIs(el, a, 'button'));
+}
+
+// :default: its form's default button (the first submit button it owns), a checkbox or radio button with `checked`,
+// an option with `selected`.
+export function isDefault(el: i32): boolean {
+  if (!isHtml(el)) return false;
+  if (isA(el, HA_OPTION)) return has(el, HA_SELECTED, 'selected');
+  if (isInput(el)) {
+    let t = inputType(el);
+    if (t == IT_CHECKBOX || t == IT_RADIO) return has(el, HA_CHECKED, 'checked');
+  }
+  if (!isSubmit(el)) return false;
+  let form = formOwner(el);
+  if (form < 0) return false;
+  var c = following(form, form);
+  while (c >= 0) {
+    if (isElement(c) && isSubmit(c) && formOwner(c) == form) return c == el;
+    c = following(c, form);
+  }
+  return false;
+}
+
+// :open: details and dialog elements with `open`.
+export function isOpen(el: i32): boolean {
+  return (isA(el, HA_DETAILS) || isA(el, HA_DIALOG)) && has(el, HA_OPEN, 'open');
+}
+
+// The number in the n bytes at p by HTML's rules for floating-point numbers, loosely; NaN when it isn't one.
+function number(p: i32, n: i32): f64 {
+  var k = 0;
+  var neg = false;
+  if (k < n && getU8(p) == 45) {
+    neg = true;
+    k = 1;
+  }
+  if (k >= n) return 0.0 / 0.0;
+  var v: f64 = 0.0;
+  var digits = 0;
+  while (k < n && getU8(p + k) >= 48 && getU8(p + k) <= 57) {
+    v = v * 10.0 + ((getU8(p + k) - 48) as f64);
+    k = k + 1;
+    digits = digits + 1;
+  }
+  if (k < n && getU8(p + k) == 46) {
+    k = k + 1;
+    var scale: f64 = 0.1;
+    while (k < n && getU8(p + k) >= 48 && getU8(p + k) <= 57) {
+      v = v + scale * ((getU8(p + k) - 48) as f64);
+      scale = scale / 10.0;
+      k = k + 1;
+      digits = digits + 1;
+    }
+  }
+  if (digits == 0 || k != n) return 0.0 / 0.0;
+  if (neg) return 0.0 - v;
+  return v;
+}
+
+function attrNumber(el: i32, n: i32, s: String): f64 {
+  let a = findAttr(el, n, s);
+  if (a < 0) return 0.0 / 0.0;
+  return number(attrValueAddr(el, a), attrValueLen(el, a));
+}
+
+// Whether el is a candidate for constraint validation (HTML §4.10.20.1), loosely: a listed control that isn't
+// barred (hidden, reset and button inputs, button elements that aren't submit buttons, disabled controls, readonly
+// inputs).
+function candidate(el: i32): boolean {
+  if (!isHtml(el)) return false;
+  if (isInput(el)) {
+    let t = inputType(el);
+    if (t == IT_HIDDEN || t == IT_RESET || t == IT_BUTTON) return false;
+    if (readonlyApplies(t) && has(el, HA_READONLY, 'readonly')) return false;
+  } else if (isA(el, HA_BUTTON)) {
+    if (!isSubmit(el)) return false;
+  } else if (!isA(el, HA_SELECT) && !isA(el, HA_TEXTAREA)) {
+    return false;
+  }
+  if (isA(el, HA_TEXTAREA) && has(el, HA_READONLY, 'readonly')) return false;
+  return !isDisabled(el);
+}
+
+// Whether input el has range limitations it overflows or underflows: number and range types against min and max.
+// -1 when it has no range limitations, 1 in range, 0 out of range.
+export function rangeState(el: i32): i32 {
+  if (!isInput(el) || !candidate(el)) return -1;
+  let t = inputType(el);
+  if (t != IT_NUMBER && t != IT_RANGE) return -1;
+  let lo = attrNumber(el, HA_MIN, 'min');
+  let hi = attrNumber(el, HA_MAX, 'max');
+  if (t == IT_RANGE) return 1;
+  if (lo != lo && hi != hi) return -1;
+  controlValue(el);
+  let v = number(valP, valN);
+  if (v != v) return 1;
+  if (lo == lo && v < lo) return 0;
+  if (hi == hi && v > hi) return 0;
+  return 1;
+}
+
+// Whether the n bytes at p are an e-mail address by HTML's valid e-mail address grammar, loosely: one `@` with
+// something on either side and no whitespace.
+function emailOk(p: i32, n: i32): boolean {
+  var at = -1;
+  var i = 0;
+  while (i < n) {
+    let c = getU8(p + i);
+    if (isSpace(c)) return false;
+    if (c == 64) {
+      if (at >= 0) return false;
+      at = i;
+    }
+    i = i + 1;
+  }
+  return at > 0 && at < n - 1;
+}
+
+// Whether control el suffers from a validity failure the engine can see: a missing required value, an e-mail type
+// mismatch or a range overflow.
+function invalidControl(el: i32): boolean {
+  if (isInput(el)) {
+    let t = inputType(el);
+    if (has(el, HA_REQUIRED, 'required') && requiredState(el) == 1) {
+      if (t == IT_CHECKBOX) {
+        if (!checkedness(el)) return true;
+      } else if (t == IT_RADIO) {
+        if (!groupChecked(el)) return true;
+      } else if (t != IT_FILE) {
+        controlValue(el);
+        if (valN == 0) return true;
+      }
+    }
+    if (t == IT_EMAIL) {
+      controlValue(el);
+      if (valN > 0 && !emailOk(valP, valN)) return true;
+    }
+    return rangeState(el) == 0;
+  }
+  if (isA(el, HA_TEXTAREA)) {
+    if (!has(el, HA_REQUIRED, 'required')) return false;
+    controlValue(el);
+    return valN == 0;
+  }
+  if (isA(el, HA_SELECT)) {
+    if (!has(el, HA_REQUIRED, 'required')) return false;
+    if (isMultiple(el)) {
+      var o = nextOption(el, -1);
+      while (o >= 0) {
+        if (ownSelected(o)) return false;
+        o = nextOption(el, o);
+      }
+      return true;
+    }
+    let s = selectedOption(el);
+    if (s < 0) return true;
+    controlValue(s);
+    // An option's value is its value attribute, else its text; only an empty value attribute is "no value" here.
+    return findAttr(s, HA_VALUE, 'value') >= 0 && valN == 0;
+  }
+  return false;
+}
+
+// :valid and :invalid: 1 valid, 0 invalid, -1 neither. Forms and fieldsets are invalid when a control they hold is.
+export function validity(el: i32): i32 {
+  if (!isHtml(el)) return -1;
+  if (isA(el, HA_FORM) || isA(el, HA_FIELDSET)) {
+    var c = following(el, el);
+    while (c >= 0) {
+      if (isElement(c) && candidate(c) && invalidControl(c)) return 0;
+      c = following(c, el);
+    }
+    return 1;
+  }
+  if (!candidate(el)) return -1;
+  return if (invalidControl(el)) 0 else 1;
+}
+
+// :defined (HTML §4.13.4): every element but a custom element whose definition hasn't run (the host's ST_DEFINED).
+export function isCustomName(el: i32): boolean {
+  if (!isHtml(el)) return false;
+  let p = nameAddr(el);
+  let n = nameLen(el);
+  if (n < 2 || getU8(p) < 97 || getU8(p) > 122) return false;
+  var dash = false;
+  var i = 0;
+  while (i < n) {
+    let c = getU8(p + i);
+    if (c == 45) dash = true;
+    if (c >= 65 && c <= 90) return false;
+    i = i + 1;
+  }
+  if (!dash) return false;
+  return !(isLiteral(p, n, 'annotation-xml') || isLiteral(p, n, 'color-profile') || isLiteral(p, n, 'font-face') ||
+    isLiteral(p, n, 'font-face-src') || isLiteral(p, n, 'font-face-uri') || isLiteral(p, n, 'font-face-format') ||
+    isLiteral(p, n, 'font-face-name') || isLiteral(p, n, 'missing-glyph'));
+}
+
+export function isDocumentNode(n: i32): boolean {
+  return n >= 0 && kindOf(n) == NK_DOCUMENT;
+}

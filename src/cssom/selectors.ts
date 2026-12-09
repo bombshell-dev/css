@@ -18,12 +18,15 @@ const SK_NOT = 10;
 const SK_HAS = 11;
 const SK_NTH = 12;
 const SK_NEST = 13;
+const SK_RAW = 14;
 const NS_ANY = 1;
 const NS_NONE = 2;
 const AF_I = 4;
 const AF_S = 8;
 const SF_FUNC = 16;
 const SF_IMPLIED = 32;
+const NS_NAMED = 64;
+const SF_PREFIX = 128;
 const AO = ['', '=', '~=', '|=', '^=', '$=', '*='] as const;
 const NTH = ['nth-child', 'nth-last-child', 'nth-of-type', 'nth-last-of-type'] as const;
 // Pseudo ids whose argument is a selector list, and the one whose arguments are integers.
@@ -32,7 +35,12 @@ const PS_HOST_CONTEXT = 64;
 const PS_HEADING = 65;
 const PS_CUE = 87;
 const PS_SLOTTED = 89;
-const LIST_ARG = new Set([PS_HOST, PS_HOST_CONTEXT, PS_CUE, PS_SLOTTED]);
+const PS_VIEW_TRANSITION_GROUP = 91;
+const PS_VIEW_TRANSITION_NEW = 94;
+const PS_SCROLL_BUTTON = 97;
+const PS_HAS_SLOTTED = 98;
+const PS_PART = 88;
+const LIST_ARG = new Set([PS_HOST, PS_HOST_CONTEXT, PS_CUE, PS_SLOTTED, PS_HAS_SLOTTED]);
 
 function anb(a: number, b: number): string {
 	if (a === 0) return String(b);
@@ -42,19 +50,37 @@ function anb(a: number, b: number): string {
 	return head;
 }
 
+/** The namespaces a selector was compiled with: the default one, and the namespace of each prefix. */
+export interface SelectorNamespaces {
+	default: string | null;
+	prefixes: ReadonlyMap<string, string>;
+}
+
+const NO_NAMESPACES: SelectorNamespaces = { default: null, prefixes: new Map() };
+
 /** Serializes the selector list record at word index list. */
-export function serializeSelectorList(engine: Engine, list: number): string {
-	return serializeList(engine, { list, scoped: false });
+// oxlint-disable-next-line bombshell-dev/max-params -- the namespaces are optional context for the one record.
+export function serializeSelectorList(
+	engine: Engine,
+	list: number,
+	namespaces: SelectorNamespaces = NO_NAMESPACES,
+): string {
+	return serializeList(engine, { list, scoped: false, namespaces });
 }
 
 /** A scoped style rule's selector list (CSS Cascade 6), serialized relative to its scoping root. */
-export function serializeScopedSelectorList(engine: Engine, list: number): string {
-	return serializeList(engine, { list, scoped: true });
+// oxlint-disable-next-line bombshell-dev/max-params -- the namespaces are optional context for the one record.
+export function serializeScopedSelectorList(
+	engine: Engine,
+	list: number,
+	namespaces: SelectorNamespaces = NO_NAMESPACES,
+): string {
+	return serializeList(engine, { list, scoped: true, namespaces });
 }
 
 function serializeList(
 	engine: Engine,
-	{ list, scoped }: { list: number; scoped: boolean },
+	{ list, scoped, namespaces }: { list: number; scoped: boolean; namespaces: SelectorNamespaces },
 ): string {
 	const w = engine.words(R_SEL);
 	const text = (a: number) => engine.atom(a);
@@ -67,17 +93,30 @@ function serializeList(
 		const a = w[s + 1]!;
 		const b = w[s + 2]!;
 		const c = w[s + 3]!;
-		// CSSOM's serialize a simple selector, with no default namespace (the engine has no @namespace): `*|` on a type
-		// or universal selector is the same as none, and so is `|` on an attribute.
+		// CSSOM's serialize a simple selector: a type or universal selector's namespace is written unless it is the
+		// default namespace, and `*|` only when there is a default namespace (without one, it is the same as none).
+		// An attribute's `|` is the same as none.
 		const ns = flags & NS_ANY ? '*|' : flags & NS_NONE ? '|' : '';
-		const elementNs = ns === '*|' ? '' : ns;
+		const elementNs = (uri: number) => {
+			if (flags & NS_NAMED) {
+				const u = text(uri);
+				if (u === namespaces.default) return '';
+				for (const [prefix, v] of namespaces.prefixes)
+					if (v === u) return `${serializeIdent(prefix)}|`;
+				return '';
+			}
+			return ns === '*|' && namespaces.default === null ? '' : ns;
+		};
 		switch (kind) {
 			case SK_TYPE:
-				return elementNs + serializeIdent(text(b));
-			case SK_UNIVERSAL:
-				return elementNs !== '' || alone ? `${elementNs}*` : '';
+				return elementNs(c) + serializeIdent(text(b));
+			case SK_UNIVERSAL: {
+				if (flags & SF_IMPLIED) return '';
+				const prefix = elementNs(a);
+				return prefix !== '' || alone ? `${prefix}*` : '';
+			}
 			case SK_CLASS:
-				return `.${serializeIdent(text(a))}`;
+				return `.${serializeIdent(text(a))}${flags & SF_PREFIX ? '*' : ''}`;
 			case SK_ID:
 				return `#${serializeIdent(text(a))}`;
 			case SK_ATTR: {
@@ -92,14 +131,20 @@ function serializeList(
 				let out = (kind === SK_PSEUDO ? ':' : '::') + serializeIdent(text(a));
 				if (flags & SF_FUNC) {
 					let inner: string;
+					const n = LIST_ARG.has(aux) ? 0 : w[b]!;
+					const items = Array.from({ length: n }, (_, k) => w[b + 1 + k]!);
 					if (LIST_ARG.has(aux)) inner = listText(b);
+					else if (aux >= PS_VIEW_TRANSITION_GROUP && aux <= PS_VIEW_TRANSITION_NEW) {
+						// The name (-1 `*`, -2 none), then classes.
+						const [name, ...classes] = items as [number, ...number[]];
+						inner = name === -1 ? '*' : name === -2 ? '' : serializeIdent(text(name));
+						for (const c of classes) inner += `.${serializeIdent(text(c))}`;
+					} else if (aux === PS_SCROLL_BUTTON) inner = items[0] === -1 ? '*' : text(items[0]!);
 					else {
-						const n = w[b]!;
-						const items = Array.from({ length: n }, (_, k) => w[b + 1 + k]!);
 						const parts = items.map((v) =>
-							aux === PS_HEADING ? String(v) : text(v) === '*' ? '*' : serializeIdent(text(v)),
+							aux === PS_HEADING ? String(v) : serializeIdent(text(v)),
 						);
-						inner = parts.join(text(a) === 'part' ? ' ' : ', ');
+						inner = parts.join(aux === PS_PART ? ' ' : ', ');
 					}
 					out += `(${inner})`;
 				}
@@ -117,6 +162,8 @@ function serializeList(
 				return `:${NTH[aux]}(${anb(a, b)}${c >= 0 ? ` of ${listText(c)}` : ''})`;
 			case SK_NEST:
 				return flags & SF_IMPLIED ? '' : '&';
+			case SK_RAW:
+				return text(a);
 		}
 		return '';
 	}

@@ -346,6 +346,7 @@ export function serializeValue(v: Value): string {
 		case 'mix':
 		case 'light-dark':
 		case 'contrast':
+		case 'layers':
 			return serializeColorRecord(v, serializeValue);
 		case 'list':
 			return v.items.map(serializeValue).join(v.sep === ',' ? ', ' : ' ');

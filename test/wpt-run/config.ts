@@ -21,6 +21,24 @@ import {
 	CSSStyleSheet,
 	CSSSupportsRule,
 } from '../../src/cssom/rules.ts';
+import {
+	CSSCounterStyleRule,
+	CSSFontFaceDescriptors,
+	CSSFontFaceRule,
+	CSSFontFeatureValuesMap,
+	CSSFontFeatureValuesRule,
+	CSSFontPaletteValuesRule,
+	CSSKeyframeRule,
+	CSSKeyframesRule,
+	CSSMarginRule,
+	CSSPageDescriptors,
+	CSSPageRule,
+	CSSPositionTryDescriptors,
+	CSSPositionTryRule,
+	CSSPropertyRule,
+	CSSStartingStyleRule,
+	CSSViewTransitionRule,
+} from '../../src/cssom/rules-at.ts';
 import { dispatch } from './events.ts';
 import {
 	CharacterData,
@@ -32,12 +50,16 @@ import {
 	DOMImplementation,
 	DOMTokenList,
 	Element,
+	FocusEvent,
 	HTMLCollection,
 	htmlInterfaces,
 	MathMLElement,
+	MutationObserver,
+	MutationRecord,
 	Node,
 	NodeList,
 	ProcessingInstruction,
+	ShadowRoot,
 	SVGElement,
 	Text,
 	Window,
@@ -63,7 +85,7 @@ const files: string[] = selection ? (JSON.parse(readFileSync(selection, 'utf8'))
 function path(target: object): object[] {
 	const out: object[] = [target];
 	if (target instanceof Node) {
-		for (let p = target.parentNode; p; p = p.parentNode) out.push(p);
+		for (let p = target._parentIncl(); p; p = p._parentIncl()) out.push(p);
 		const top = out[out.length - 1];
 		if (top instanceof Document && top.defaultView) out.push(top.defaultView);
 	}
@@ -89,7 +111,23 @@ const config: Config = {
 		Comment,
 		CSSConditionRule,
 		CSSContainerRule,
+		CSSCounterStyleRule,
 		CSSCustomMediaRule,
+		CSSFontFaceDescriptors,
+		CSSFontFaceRule,
+		CSSFontFeatureValuesMap,
+		CSSFontFeatureValuesRule,
+		CSSFontPaletteValuesRule,
+		CSSKeyframeRule,
+		CSSKeyframesRule,
+		CSSMarginRule,
+		CSSPageDescriptors,
+		CSSPageRule,
+		CSSPositionTryDescriptors,
+		CSSPositionTryRule,
+		CSSPropertyRule,
+		CSSStartingStyleRule,
+		CSSViewTransitionRule,
 		CSSGroupingRule,
 		CSSImportRule,
 		CSSLayerBlockRule,
@@ -110,12 +148,16 @@ const config: Config = {
 		DOMImplementation,
 		DOMTokenList,
 		Element,
+		FocusEvent,
 		HTMLCollection,
 		MathMLElement,
 		MediaList,
+		MutationObserver,
+		MutationRecord,
 		Node,
 		NodeList,
 		ProcessingInstruction,
+		ShadowRoot,
 		StyleSheet: CSSStyleSheet,
 		SVGElement,
 		Text,

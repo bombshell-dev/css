@@ -37,7 +37,7 @@ import { WIDE, SUBSTITUTIONS, NAMED_SUBSTITUTIONS } from './values-data.zena';
 import { parseNumber as numberImpl } from './values-number.zena';
 import {
   V_WIDE, V_UNPARSED, V_KEYWORD, U_NONE, NUMF_INT, putWord, putText, putNum, valMark, valReset, wordIndex,
-  srcAddr, srcLen, unitAt, closeOf, skipWS,
+  putUnparsed, unitAt, closeOf, skipWS,
 } from './values-core.zena';
 import { putColor, CS_SRGB, COLORF_LEGACY, COLORF_NAMED } from './values-color.zena';
 import { setMathDeclaration } from './values-math.zena';
@@ -174,11 +174,11 @@ export function compileValue(prop: i32, first: i32, end: i32): i32 {
   }
   if (prop == P_CUSTOM) {
     if (!wellFormed(f, e) || !namesOk(f, e)) return -1;
-    return putText(V_UNPARSED, srcAddr(f), srcLen(f, e));
+    return putUnparsed(f, e);
   }
   if (substitutes(f, e)) {
     if (!wellFormed(f, e) || !namesOk(f, e)) return -1;
-    return putText(V_UNPARSED, srcAddr(f), srcLen(f, e));
+    return putUnparsed(f, e);
   }
   setMathDeclaration(atomLower(propAddr(prop, PART_NAME), propLen(prop, PART_NAME)), f);
   return matchProperty(prop, f, e);
@@ -194,12 +194,24 @@ function substitutes(first: i32, end: i32): boolean {
   return false;
 }
 
+// Whether function token i is attr(), ASCII case-insensitively.
+function isAttr(i: i32): boolean {
+  if (tokValLen(i) != 4) return false;
+  let p = tokValAddr(i);
+  return (getU8(p) | 32) == 97 && (getU8(p + 1) | 32) == 116 && (getU8(p + 2) | 32) == 116 && (getU8(p + 3) | 32) == 114;
+}
+
 // Whether every var() and inherit() in tokens [first, end) has arguments CSS Variables 2 accepts at parse time: a
 // non-empty first argument (the name, which may itself be a substitution, checked at computed-value time) and no `!`
-// or `;` at the top level of the arguments.
+// or `;` at the top level of the arguments. An attr() needs its first argument too (CSS Values 5's <attr-name>).
 function namesOk(first: i32, end: i32): boolean {
   var i = first;
   while (i < end) {
+    if (tokKind(i) == K_FUNCTION && isAttr(i)) {
+      let close = closeOf(i, end);
+      let a = skipWS(i + 1, close);
+      if (a >= close || tokKind(a) == K_COMMA) return false;
+    }
     if (tokKind(i) == K_FUNCTION && wordIndex(NAMED_SUBSTITUTIONS, tokValAddr(i), tokValLen(i)) >= 0) {
       let close = closeOf(i, end);
       let a = skipWS(i + 1, close);
@@ -222,6 +234,10 @@ function namesOk(first: i32, end: i32): boolean {
 // Whether tokens [first, end) can be a custom property's value (CSS Syntax 3's <declaration-value>): no bad strings
 // or urls, no unmatched `)`, `]` or `}`, and no top-level `!` delimiter or `;` (which only a declaration in an
 // @supports condition can hold).
+// A closer must match its opener: a `)` inside a `{}` block is unmatched. `want` holds the closing token kind of each
+// open function or block, innermost last.
+var want: FixedArray<i32> = new FixedArray<i32>(16, 0);
+
 function wellFormed(first: i32, end: i32): boolean {
   var depth = 0;
   var i = first;
@@ -229,9 +245,24 @@ function wellFormed(first: i32, end: i32): boolean {
     let k = tokKind(i);
     if (k == K_BAD_STRING || k == K_BAD_URL) return false;
     if (depth == 0 && (k == K_SEMICOLON || (k == K_DELIM && getU8(IN_BASE + tokStart(i)) == 33))) return false;
-    if (k == K_FUNCTION || k == K_LPAREN || k == K_LBRACKET || k == K_LBRACE) depth = depth + 1;
+    if (k == K_FUNCTION || k == K_LPAREN || k == K_LBRACKET || k == K_LBRACE) {
+      if (depth == want.length) {
+        let grown = new FixedArray<i32>(want.length * 2, 0);
+        var c = 0;
+        while (c < depth) {
+          grown[c] = want[c];
+          c = c + 1;
+        }
+        want = grown;
+      }
+      var close = K_RPAREN;
+      if (k == K_LBRACKET) close = K_RBRACKET;
+      if (k == K_LBRACE) close = K_RBRACE;
+      want[depth] = close;
+      depth = depth + 1;
+    }
     if (k == K_RPAREN || k == K_RBRACKET || k == K_RBRACE) {
-      if (depth == 0) return false;
+      if (depth == 0 || want[depth - 1] != k) return false;
       depth = depth - 1;
     }
     i = i + 1;

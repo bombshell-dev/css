@@ -197,3 +197,8 @@ ruby-overhang;syntax;auto | spaces | none
 # Text 4's text-spacing takes normal for either part: WPT's text-spacing-valid.html has `normal normal` and
 # `trim-start normal`, though the extract's <autospace> has no normal.
 text-spacing;syntax;none | auto | <spacing-trim> || [ normal | <autospace> ]
+
+# Masking 1 §7.1 defines clip's rect() with commas, `rect(<top>, <right>, <bottom>, <left>)`, and keeps the space-separated
+# form for compatibility; webref names both that and Shapes 1's rect() `<rect()>`, so clip got the shape's grammar,
+# which has no commas and takes percentages.
+clip;syntax;rect( [ <length> | auto ]#{4,4} ) | rect( [ <length> | auto ]{4} ) | auto

@@ -26,10 +26,9 @@
 //   specificity of whichever parent selector matched (`specificity_top_level*`, `nested_group_rule`) are transcribed
 //   without specificity. The same goes for the `.nested_pseudo::after` case, whose point is that a bare declaration in
 //   a group rule can match a pseudo-element.
-// - `:is(.test-1, !&)` and `:is(.test-2, :unknown(div,&))` (nest-containing-forgiving.html), and
-//   `:is(*, ::before) *` (contextually-invalid-selectors-002.html) print with the invalid argument dropped, as
-//   test/selectors.ts's forgiving list does; browsers keep the original text in CSSOM. The first two keep no implied
-//   `&` because the dropped argument contained one, which their specificity (0,1,0, not 0,2,0) shows.
+// - `:is(.test-1, !&)` and `:is(.test-2, :unknown(div,&))` (nest-containing-forgiving.html) keep their invalid
+//   argument as written, and no implied `&` because that argument contains one, which their specificity (0,1,0, not
+//   0,2,0) shows.
 // - Rules that WPT does not assert on but that the tests' own CSS parses to are included (`error3234 {**** ::}` is a
 //   style rule with no valid declarations; `display:hover {}` is a style rule, as `color:hover {}` is in
 //   nested-declarations-cssom.html).
@@ -1148,7 +1147,7 @@ export const wptCases: WptCase[] = [
 	// nest-containing-forgiving.html: the dropped argument still contains `&`, so no `&` is implied (specificity 0,1,0).
 	{
 		file: 'nest-containing-forgiving.html',
-		name: ':is(.test-1, !&) keeps .test-1 and implies no &',
+		name: ':is(.test-1, !&) implies no &',
 		css: `
   .does-not-exist {
     :is(.test-1, !&) {
@@ -1157,13 +1156,13 @@ export const wptCases: WptCase[] = [
   }`,
 		rules: [
 			'.does-not-exist /* 0,1,0 */ { }',
-			':is(.test-1) /* 0,1,0 */ { background-color: green }',
+			':is(.test-1, !&) /* 0,1,0 */ { background-color: green }',
 		],
 		specificity: true,
 	},
 	{
 		file: 'nest-containing-forgiving.html',
-		name: ':is(.test-2, :unknown(div,&)) keeps .test-2 and implies no &',
+		name: ':is(.test-2, :unknown(div,&)) implies no &',
 		css: `
   .does-not-exist {
     :is(.test-2, :unknown(div,&)) {
@@ -1172,7 +1171,7 @@ export const wptCases: WptCase[] = [
   }`,
 		rules: [
 			'.does-not-exist /* 0,1,0 */ { }',
-			':is(.test-2) /* 0,1,0 */ { background-color: green }',
+			':is(.test-2, :unknown(div,&)) /* 0,1,0 */ { background-color: green }',
 		],
 		specificity: true,
 	},
@@ -1209,7 +1208,7 @@ export const wptCases: WptCase[] = [
 	},
 	{
 		file: 'contextually-invalid-selectors-002.html',
-		name: ':is(*, ::before) drops the ::before and adds no specificity',
+		name: ':is(*, ::before) keeps the ::before as written and adds no specificity',
 		css: `
     div {
         color: green;
@@ -1228,7 +1227,7 @@ export const wptCases: WptCase[] = [
 		rules: [
 			'div /* 0,0,1 */ { color: green; background-color: currentcolor; width: 100px; height: 100px }',
 			'p /* 0,0,1 */ { color: initial }',
-			':is(*) * /* 0,0,0 */ { color: purple }',
+			':is(*, ::before) * /* 0,0,0 */ { color: purple }',
 		],
 		specificity: true,
 	},

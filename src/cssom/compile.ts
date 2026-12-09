@@ -6,11 +6,14 @@ import { containerConditions } from './container.ts';
 import type { ContainerCondition } from './container.ts';
 import { Engine, R_COND } from './engine.ts';
 import { serializeScopedSelectorList, serializeSelectorList } from './selectors.ts';
-import { serializeIdent } from './serialize.ts';
-import { K, normalizeTokens, parseSheet, splitCommas, tokenize } from './syntax.ts';
+import type { SelectorNamespaces } from './selectors.ts';
+import { serializeIdent, serializeUrl } from './serialize.ts';
+import { K, normalizeTokens, parseDeclList, parseSheet, splitCommas, tokenize } from './syntax.ts';
 import type { RawItem, Token } from './syntax.ts';
 import { expandShorthand, longhandsOf } from './shorthands.ts';
 import { canonical } from './text-values.ts';
+import { hasInvalidPath } from './shapes.ts';
+import { canonicalValue, legacyPerspective } from './transforms.ts';
 import { decodeValue, serializeValue } from './values.ts';
 import type { Value } from './values.ts';
 
@@ -34,6 +37,12 @@ export interface Decl {
 	pending?: string;
 }
 
+/** A sheet's @namespace rule: the prefix ('' for the default namespace) and the namespace. */
+export interface Namespace {
+	prefix: string;
+	uri: string;
+}
+
 /** Parses text as a stylesheet into raw rules, clearing the parser's compiled records first. */
 export function parseRaw(text: string): RawItem[] {
 	const e = parser();
@@ -42,17 +51,39 @@ export function parseRaw(text: string): RawItem[] {
 }
 
 /** A selector list serialized, or null when it is invalid (nested: as a nested style rule's prelude). */
-export function compileSelector(text: string, nested: boolean, scoped = false): string | null {
+/** How a selector compiles: as a scoped style rule's (relative to :scope), and the namespaces declared for it. */
+export interface SelectorContext {
+	scoped?: boolean;
+	namespaces?: readonly Namespace[];
+}
+
+export function compileSelector(
+	text: string,
+	nested: boolean,
+	{ scoped = false, namespaces = [] }: SelectorContext = {},
+): string | null {
 	const e = parser();
+	e.x.probeNamespaceClear();
+	const prefixes = new Map<string, string>();
+	const ctx: SelectorNamespaces = { default: null, prefixes };
+	for (const ns of namespaces) {
+		const len = e.input(
+			`${ns.prefix === '' ? '' : `${serializeIdent(ns.prefix)} `}${serializeUrl(ns.uri)}`,
+		);
+		if (e.x.probeNamespace(len) !== 1) continue;
+		if (ns.prefix === '') ctx.default = ns.uri;
+		else prefixes.set(ns.prefix, ns.uri);
+	}
 	const len = e.input(text);
 	const list = e.check('compileSelector', nested ? e.x.probeNested(len) : e.x.probeSelector(len));
+	e.x.probeNamespaceClear();
 	if (list < 0) return null;
-	return scoped ? serializeScopedSelectorList(e, list) : serializeSelectorList(e, list);
+	return scoped ? serializeScopedSelectorList(e, list, ctx) : serializeSelectorList(e, list, ctx);
 }
 
 /** A specified value as a declaration of longhand `name` keeps it. */
 export function specifiedText(name: string, v: Value): string {
-	return serializeValue(canonical(name, v, serializeValue));
+	return serializeValue(canonicalValue(name, canonical(name, v, serializeValue)));
 }
 
 /**
@@ -76,6 +107,9 @@ export function propertyNames(): readonly string[] {
 	return [...parser().propNames.slice(1), ...parser().aliasNames];
 }
 
+/** Properties that take a path(), whose data the grammar doesn't check. */
+const PATH_PROPERTIES = new Set(['clip-path', 'shape-outside', 'offset-path']);
+
 /**
  * The declaration compiled, as the longhand declarations it sets (a shorthand's expanded), or null when the property
  * is unknown or the value invalid.
@@ -85,10 +119,12 @@ export function compileDecl(rawName: string, value: string, important: boolean):
 	const e = parser();
 	if (e.propId(name) < 0) return null;
 	if (longhandsOf(name)) return expandShorthand(name, value, important);
-	const len = e.input(`${serializeIdent(name)}:${value}`);
+	const len = e.input(`${serializeIdent(name)}:${legacyPerspective(rawName, value)}`);
 	const rec = e.check('compileValue', e.x.probeValue(len));
 	if (rec < 0) return null;
-	return [{ name, value: specifiedText(name, decodeValue(e, rec)), important }];
+	const decoded = decodeValue(e, rec);
+	if (PATH_PROPERTIES.has(name) && hasInvalidPath(decoded)) return null;
+	return [{ name, value: specifiedText(name, decoded), important }];
 }
 
 /**
@@ -96,11 +132,10 @@ export function compileDecl(rawName: string, value: string, important: boolean):
  * an earlier one is important and it isn't.
  */
 export function parseDecls(text: string): Decl[] {
-	const items = parseRaw(`x{${text}\n}`);
-	const rule = items[0];
+	const e = parser();
+	e.x.cascadeSheetsClear();
 	const out: Decl[] = [];
-	if (!rule || rule.type === 'decl' || rule.type === 'nested' || !rule.block) return out;
-	const raw = rule.block.flatMap((i) =>
+	const raw = parseDeclList(e, text).flatMap((i) =>
 		i.type === 'decl' ? [i] : i.type === 'nested' ? i.decls : [],
 	);
 	for (const d of raw) {

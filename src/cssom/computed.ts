@@ -32,6 +32,8 @@ import {
 } from './values.ts';
 import { computedShorthand } from './shorthands.ts';
 import { canonical, computed as computedRewrite, paletteMixText } from './text-values.ts';
+import type { Box } from './transforms.ts';
+import { computedValue, originValue, resolveLength, transformMatrix } from './transforms.ts';
 
 /** What getComputedStyle needs from the document that owns the element. */
 export interface ComputeHost {
@@ -42,7 +44,12 @@ export interface ComputeHost {
 	parent(node: number): number;
 	/** Whether the element is in the document; a shorthand of one that isn't reads as ''. */
 	connected?(node: number): boolean;
+	/** The element's pseudo-element to read instead (engine/selectors.zena's PS_* id). */
+	pseudo?: number;
 }
+
+/** The id the pseudo-element's record stands under: its parent is the element. */
+const PSEUDO_NODE = 0x3fffffff;
 
 interface Props {
 	names: string[];
@@ -101,7 +108,7 @@ interface Context {
 }
 
 // Image functions whose arguments hold colors and images to resolve.
-const IMAGE_FUNCTIONS = /gradient$|^image$|^image-set$|cross-fade$/;
+const IMAGE_FUNCTIONS = /gradient$|^image$|^image-set$|cross-fade$|^drop-shadow$/;
 
 /** v with its colors resolved (CSS Color 4 "resolving color values"), including those inside image functions. */
 function resolveColors(v: Value, c: Context): Value {
@@ -205,7 +212,10 @@ function fromFarEdge(o: Value): Value {
  * A <position>'s computed value (CSS Values 4 §4.4.4): a pair of offsets from the left and top edges, a keyword as
  * its percentage and an offset from the right or bottom as `100% - offset`.
  */
-function positionOffsets(v: Extract<Value, { kind: 'list' }>, physical: Physical): Value {
+function positionOffsets(
+	v: Extract<Value, { kind: 'list' }>,
+	{ physical, box = null }: { physical: Physical; box?: Box | null },
+): Value {
 	// Axis entries in order: a keyword, an offset, or (in the three- and four-value forms) an edge and its offset.
 	const entries: { edge: string; offset: Value | null }[] = [];
 	for (const item of v.items) {
@@ -220,9 +230,19 @@ function positionOffsets(v: Extract<Value, { kind: 'list' }>, physical: Physical
 		return { ...e, edge: physical[e.edge] ?? e.edge };
 	});
 	if (edges[0]!.edge === 'top' || edges[0]!.edge === 'bottom') edges.reverse();
-	const items = edges.map(({ edge, offset }): Value => {
+	const basis = box ? [box.width, box.height] : null;
+	const items = edges.map(({ edge, offset }, i): Value => {
+		const far = edge === 'right' || edge === 'bottom';
+		// With a box, an offset is a length in px, from the far edge for right and bottom.
+		const px = basis
+			? resolveLength(offset ?? pct(far ? 0 : edge === 'center' ? 50 : 0), basis[i]!)
+			: null;
+		if (px !== null && basis) {
+			const at = edge === 'center' ? basis[i]! / 2 : far ? basis[i]! - px : px;
+			return { kind: 'num', value: Math.round(at * 1e6) / 1e6, unit: 'px', int: false };
+		}
 		if (edge === 'center') return pct(50);
-		if (edge === 'right' || edge === 'bottom') return offset ? fromFarEdge(offset) : pct(100);
+		if (far) return offset ? fromFarEdge(offset) : pct(100);
 		return offset ?? pct(0);
 	});
 	return { kind: 'list', sep: ' ', items, flags: LIST_POSITION };
@@ -262,7 +282,7 @@ function computedImages(v: Value, physical: Physical = PHYSICAL): Value {
 		case 'list': {
 			const items = v.items.map((i) => computedImages(i, physical));
 			if (v.flags !== undefined && v.flags & LIST_POSITION)
-				return positionOffsets({ ...v, items }, physical);
+				return positionOffsets({ ...v, items }, { physical });
 			return { ...v, items };
 		}
 		case 'func': {
@@ -331,6 +351,9 @@ class Computed {
 	readonly #color = new Map<number, ResolvedColor | null>();
 	readonly #scheme = new Map<number, number>();
 	readonly #values = new Map<number, (Value | null)[]>();
+	/** The pseudo-element's record and its element, once decls computed it. */
+	#pseudoRec = -1;
+	#origin = -1;
 
 	constructor(host: ComputeHost) {
 		this.#engine = host.engine;
@@ -339,10 +362,18 @@ class Computed {
 		this.#props = props.get(host.engine)!;
 	}
 
+	#record(node: number): number {
+		return node === PSEUDO_NODE ? this.#pseudoRec : this.#engine.x.cascadeRecordOf(node);
+	}
+
+	#parent(node: number): number {
+		return node === PSEUDO_NODE ? this.#origin : this.#host.parent(node);
+	}
+
 	/** The value of property p in node's record, or null when it's absent (inherited or initial). */
 	#own(node: number, p: number): Value | null {
 		const x = this.#engine.x;
-		const rec = x.cascadeRecordOf(node);
+		const rec = this.#record(node);
 		if (rec < 0) return null;
 		const off = x.cascadeRecordValue(rec, p);
 		return off < 0
@@ -359,7 +390,7 @@ class Computed {
 
 	#root(node: number): number {
 		let n = node;
-		for (let p = this.#host.parent(n); p >= 0; p = this.#host.parent(n)) n = p;
+		for (let p = this.#parent(n); p >= 0; p = this.#parent(n)) n = p;
 		return n;
 	}
 
@@ -378,7 +409,7 @@ class Computed {
 		const known = this.#color.get(node);
 		if (known !== undefined) return known;
 		const p = this.#engine.propId('color');
-		const parent = this.#host.parent(node);
+		const parent = this.#parent(node);
 		const parentColor = parent < 0 ? null : this.#colorOf(parent);
 		const v = this.#own(node, p) ?? (parent < 0 ? (this.#props.initial[p] ?? null) : null);
 		const color =
@@ -396,7 +427,7 @@ class Computed {
 	#schemeOf(node: number): number {
 		const known = this.#scheme.get(node);
 		if (known !== undefined) return known;
-		const parent = this.#host.parent(node);
+		const parent = this.#parent(node);
 		const v = this.#own(node, this.#engine.propId('color-scheme'));
 		let scheme = 0;
 		if (v === null) {
@@ -417,7 +448,7 @@ class Computed {
 		const known = this.#values.get(node);
 		if (known) return known;
 		const { names, inherited, initial } = this.#props;
-		const parent = this.#host.parent(node);
+		const parent = this.#parent(node);
 		const parentValues = parent < 0 ? null : this.#valuesOf(parent);
 		const own: boolean[] = [];
 		const out = names.map((_, p) => {
@@ -458,8 +489,8 @@ class Computed {
 	#key(node: number): Uint8Array[] {
 		const x = this.#engine.x;
 		const key: Uint8Array[] = [new Uint8Array(x.memory.buffer, x.env(), ENV_SIZE)];
-		for (let n = node; n >= 0; n = this.#host.parent(n)) {
-			const rec = x.cascadeRecordOf(n);
+		for (let n = node; n >= 0; n = this.#parent(n)) {
+			const rec = this.#record(n);
 			if (rec < 0) key.push(new Uint8Array(0));
 			else
 				key.push(
@@ -501,16 +532,73 @@ class Computed {
 			return k?.kind === 'keyword' ? k.name : '';
 		};
 		const physical = physicalKeywords(keyword('writing-mode'), keyword('direction'));
-		const resolved = resolveColors(v, { scheme: ctx.scheme, colorText });
 		const mode = keyword('writing-mode');
 		const vertical = mode !== '' && mode !== 'horizontal-tb';
-		const rewritten = computedRewrite(name, canonical(name, resolved, serializeValue), vertical);
-		return computedText(rewritten, physical);
+		const canonicalV = computedValue(name, v);
+		if (name === 'transform-origin')
+			return computedText(originValue(canonicalV, this.#box(values)));
+		if (name === 'perspective-origin' && canonicalV.kind === 'list') {
+			return computedText(positionOffsets(canonicalV, { physical, box: this.#box(values) }));
+		}
+		if (name === 'transform') {
+			const matrix = transformMatrix(canonicalV, this.#box(values));
+			if (matrix !== null) return matrix;
+		}
+		const resolved = resolveColors(canonicalV, { scheme: ctx.scheme, colorText });
+		return computedText(
+			computedRewrite(name, canonical(name, resolved, serializeValue), vertical),
+			physical,
+		);
+	}
+
+	/**
+	 * The element's border box in px when its width and height are, and nothing around them is a percentage: the
+	 * reference box of transform-origin and perspective-origin (CSS Transforms 1, transform-box's initial view-box is
+	 * the border box for a CSS box). The engine has no layout, so a size that isn't specified in px is unknown.
+	 */
+	#box(values: (Value | null)[]): Box | null {
+		const px = (name: string): number | null => {
+			const v = values[this.#engine.propId(name)];
+			return v?.kind === 'num' && v.unit === 'px' ? v.value : null;
+		};
+		const width = px('width');
+		const height = px('height');
+		if (width === null || height === null) return null;
+		const sizing = values[this.#engine.propId('box-sizing')];
+		if (sizing?.kind === 'keyword' && sizing.name === 'border-box') return { width, height };
+		const sum = (sides: string[]): number | null => {
+			let total = 0;
+			for (const side of sides) {
+				const n = px(side);
+				if (n === null) return null;
+				total += n;
+			}
+			return total;
+		};
+		const across = sum([
+			'padding-left',
+			'padding-right',
+			'border-left-width',
+			'border-right-width',
+		]);
+		const down = sum(['padding-top', 'padding-bottom', 'border-top-width', 'border-bottom-width']);
+		return across === null || down === null
+			? null
+			: { width: width + across, height: height + down };
 	}
 
 	decls(node: number): Decl[] {
 		const x = this.#engine.x;
 		this.#host.flush();
+		const pe = this.#host.pseudo;
+		if (pe !== undefined) {
+			this.#pseudoRec = this.#engine.check(
+				'cascadeComputePseudo',
+				x.cascadeComputePseudoProbe(node, pe),
+			);
+			this.#origin = node;
+			return this.#decls(PSEUDO_NODE);
+		}
 		this.#engine.check('cascadeCompute', x.cascadeComputeProbe(node));
 		let byNode = memo.get(this.#engine);
 		if (!byNode) memo.set(this.#engine, (byNode = new Map()));
@@ -525,7 +613,7 @@ class Computed {
 	/** Shorthand name's resolved value, from node's longhands: '' when they can't be expressed as it. */
 	shorthand(node: number, name: string): string {
 		const byName = new Map(this.decls(node).map((d) => [d.name, d.value]));
-		const values = this.#valuesOf(node);
+		const values = this.#valuesOf(this.#host.pseudo === undefined ? node : PSEUDO_NODE);
 		const { initial } = this.#props;
 		return computedShorthand(name, {
 			v: (l) => byName.get(l) ?? '',
@@ -553,7 +641,7 @@ class Computed {
 			const value = values[p] ? this.#resolved(node, p) : '';
 			if (value) out.push({ name: names[p]!, value, important: false });
 		}
-		const rec = x.cascadeRecordOf(node);
+		const rec = this.#record(node);
 		if (rec >= 0) {
 			const base = x.region(R_CREC) + x.cascadeRecordBody(rec);
 			const n = x.cascadeCustomCount(rec);

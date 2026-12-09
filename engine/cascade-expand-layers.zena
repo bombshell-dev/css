@@ -391,16 +391,18 @@ export function expandMask(prop: i32, v: i32): void {
         setCell(l, M_REPEAT, groupOf(it, i, e));
         i = e;
       } else if (isGeometryBox(x)) {
-        if (boxes == 0) {
+        // The first box is the origin, unless `no-clip` came first and is the clip; a second box is the clip.
+        if ((boxes & 1) == 0) {
           setCell(l, M_ORIGIN, x);
+          boxes = boxes | 1;
         } else {
           setCell(l, M_CLIP, x);
+          boxes = boxes | 2;
         }
-        boxes = boxes + 1;
         i = i + 1;
       } else if (kwIs(x, 'no-clip')) {
         setCell(l, M_CLIP, x);
-        boxes = boxes + 2;
+        boxes = boxes | 2;
         i = i + 1;
       } else if (kwIs(x, 'add') || kwIs(x, 'subtract') || kwIs(x, 'intersect') || kwIs(x, 'exclude')) {
         setCell(l, M_COMPOSITE, x);

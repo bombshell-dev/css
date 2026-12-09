@@ -90,6 +90,12 @@ describe('tokens', () => {
 			{ type: 'whitespace' },
 			{ type: 'hash', value: '1', id: true },
 		]);
+		// An escape at EOF sets an engine flag next to the id bit; the id bit still reads alone.
+		expect(shapes('#a\\')).toEqual([{ type: 'hash', value: 'a�', id: true }]);
+		expect(shapes('#1\\')).toEqual([{ type: 'hash', value: '1�', id: false }]);
+		expect(shapes('1.5e\\')).toEqual([
+			{ type: 'dimension', value: 1.5, unit: 'e�', integer: false },
+		]);
 		expect(shapes('# @media @1 @-x')).toEqual([
 			{ type: 'delim', value: '#' },
 			{ type: 'whitespace' },

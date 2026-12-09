@@ -31,13 +31,29 @@ export interface Attribute extends SourceAttribute {
 
 export type QuirksMode = 'no-quirks' | 'limited-quirks' | 'quirks';
 
-/** Bits of `TreeSource.state` and `Tree.setState`, one per user-action pseudo-class. */
+/**
+ * Bits of `TreeSource.state` and `Tree.setState`: the element state the host owns, which pseudo-classes read. The
+ * user-action ones; :target, :modal, :popover-open, :fullscreen; an open picker (:open on a select or input);
+ * checkedness or selectedness when the host has set it (`CheckedSet`, then `Checked`; otherwise the `checked` or
+ * `selected` attribute decides); a checkbox's :indeterminate; a custom element's definition (:defined); and user
+ * interaction with a form control (:user-valid, :user-invalid).
+ */
 export const State = {
 	Hover: 1,
 	Active: 2,
 	Focus: 4,
 	FocusVisible: 8,
 	FocusWithin: 16,
+	Target: 32,
+	Modal: 64,
+	PopoverOpen: 128,
+	Fullscreen: 256,
+	PickerOpen: 512,
+	CheckedSet: 1024,
+	Checked: 2048,
+	Indeterminate: 4096,
+	Defined: 8192,
+	UserInteracted: 16384,
 } as const;
 
 /** Invalidation bits (`Tree.dirty`): style to recompute, a descendant's style to recompute, output to rebuild. */
@@ -156,6 +172,8 @@ export interface StoreExports {
 	storeSetData(node: number, off: number, len: number): number;
 	storeAppendData(node: number, off: number, len: number): number;
 	storeState(node: number, bits: number): number;
+	storeAttachShadow(host: number): number;
+	storeSetValue(el: number, off: number, len: number): number;
 	storeMarkDirty(node: number, bits: number): number;
 	storeClearDirty(node: number, bits: number): number;
 	storeQuirksMode(): number;
@@ -174,6 +192,8 @@ export interface StoreExports {
 	nodePrefix(id: number): number;
 	nodeNsUri(id: number): number;
 	nodeContent(id: number): number;
+	nodeShadowRoot(id: number): number;
+	nodeHost(id: number): number;
 	nodeAttrCount(id: number): number;
 	nodeAttrQ(id: number, i: number): number;
 	nodeAttrValueAddr(id: number, i: number): number;
@@ -419,6 +439,31 @@ export class Tree implements TreeSink<number> {
 	/** Sets an element's user-action state, as `State` bits. */
 	setState(element: number, bits: number): void {
 		this.#check(this.#x.storeState(element, bits), 'set state');
+	}
+
+	/** Attaches a shadow root to element host and returns its id. */
+	attachShadow(host: number): number {
+		return this.#check(this.#x.storeAttachShadow(host), 'attach a shadow root');
+	}
+
+	/** An element's shadow root, or -1. */
+	shadowRoot(element: number): number {
+		return this.#x.nodeShadowRoot(element);
+	}
+
+	/** A shadow root's host, or -1. */
+	host(root: number): number {
+		return this.#x.nodeHost(root);
+	}
+
+	/** Sets a form control's current value; null drops it, so its default value (attribute or text) applies. */
+	setValue(element: number, value: string | null): void {
+		if (value === null) {
+			this.#check(this.#x.storeSetValue(element, 0, -1), 'set a value');
+			return;
+		}
+		const [o, n] = this.#put(value);
+		this.#check(this.#x.storeSetValue(element, o, n), 'set a value');
 	}
 
 	/** Detaches node and frees its subtree's ids for reuse. */

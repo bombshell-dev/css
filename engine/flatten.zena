@@ -118,7 +118,7 @@ import { atom, atomTok, atomTokLower } from './atoms.zena';
 import {
   compileSelectorList, compileNestedSelectorList, resolveNesting, setScopeAnchors, SL_SIZE, SL_FIRST, SL_COUNT, SL_SPEC, SL_MODE,
   SC_SIZE, SC_NEXT, SC_SUBJECT, SC_COUNT, SC_FLAGS, SP_SIZE, SP_LEFT, SP_COMB, SP_COUNT, SP_FLAGS, SS_A, SS_B, SS_C,
-  LM_NESTED, COMB_NONE, SK_NEST, SF_IMPLIED,
+  LM_NESTED, COMB_NONE, SK_NEST, SF_IMPLIED, selNamespaceClear, selNamespaceRule,
 } from './selectors.zena';
 import {
   compileMediaQueryList, compileContainer, evalSupports, compileCustomMedia, customMediaName,
@@ -273,6 +273,7 @@ export function flattenAppend(): i32 {
 }
 
 function run(): i32 {
+  selNamespaceClear();
   emit4(-1, 0, -1, 0);
   let tail = alloc(3);
   wr(tail, -1);
@@ -316,6 +317,7 @@ function run(): i32 {
     }
     n = n + 1;
   }
+  selNamespaceClear();
   return rd(base + FH_COUNT);
 }
 
@@ -383,6 +385,10 @@ function flattenAt(n: i32, owner: i32): void {
     // A statement: `@layer a, b;` declares layers; `@import ...;` and the rest are skipped.
     if (nameIs(name, 'layer') && owner < 0) layerStatement(first, end, cx[o + CX_LAYER], cx[o + CX_COND]);
     if (nameIs(name, 'custom-media') && owner < 0) customMedia(first, end);
+    // `@namespace` declares a namespace for the selectors after it, while no style rule has come first.
+    if (nameIs(name, 'namespace') && node(n, NODE_PARENT) == 0 && rd(base + FH_COUNT) == 0) {
+      selNamespaceRule(first, end);
+    }
   } else if (nameIs(name, 'media')) {
     cx[o + CX_COND] = emit4(FCK_MEDIA, compileMediaQueryList(first, end), cx[o + CX_COND], 0);
   } else if (nameIs(name, 'container')) {
