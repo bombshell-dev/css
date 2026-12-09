@@ -1,3 +1,4 @@
+/* oxlint-disable bombshell-dev/max-params -- shorthand helpers take a declaration's (name, value, important) and its longhands. */
 // Shorthands in the CSSOM (https://drafts.csswg.org/cssom/#serializing-css-values): a declaration block holds only
 // longhands. Setting a shorthand expands it as the cascade does (engine/cascade-expand.zena, through probeExpand),
 // and reading one serializes it from its longhands (shorthand-serialize.ts), or gives the empty string when they

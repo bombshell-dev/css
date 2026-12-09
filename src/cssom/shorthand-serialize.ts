@@ -1,3 +1,4 @@
+/* oxlint-disable bombshell-dev/max-params -- serializers take (parts, longhands, name) and box() the four sides in CSS order. */
 // Each shorthand's value from its longhands' values (CSSOM's "serialize a CSS value" for shorthands): the shortest
 // form that sets them, in the canonical order of the shorthand's grammar, or the empty string when its grammar can't
 // express them. The same rules serve specified values (style.getPropertyValue) and resolved values
