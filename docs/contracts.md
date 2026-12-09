@@ -32,7 +32,7 @@ slice's report so the integrator can accept it and update this page.
 [2048, 4096)  T_TOKENIZER  slice E's static tables (engine/chartable.zena)
 [4096, 65536) T_VALUES     slice D's static tables (engine/values-data.zena)
 65536         IN_BASE  input, then the decoded-value arena (3 bytes per input byte)
-...           regions  R_TOK, R_RULE, R_ASTR, R_ATOM, R_AIDX, R_SEL, R_COND, R_VAL
+...           regions  R_TOK, R_RULE, R_ASTR, R_ATOM, R_AIDX, R_SEL, R_COND, R_VAL, R_FLAT
 ```
 
 A region grows in place (`regPush`) by moving every region above it. **Hold indices and offsets, never addresses,
@@ -47,6 +47,7 @@ one.
 | `R_SEL` | compiled | B | selector records |
 | `R_COND` | compiled | C | condition records |
 | `R_VAL` | compiled | D | value records |
+| `R_FLAT` | compiled | F | flat style rules |
 
 ### Static tables
 
@@ -197,6 +198,41 @@ D also exports `propCount`, `propName`, `propInherited` and `initialValue` for t
 and the decode loop in `src/engine.ts`. The token records'
 layout and meaning are fixed. The tokenizer fuzz (`test/differential.test.ts`) must stay green. Measure with
 `node scripts/bench.ts`, and report engine time apart from JS object building.
+
+## Slice F: nesting expansion
+
+**Owns** `engine/flatten.zena` (and any `engine/flatten-*.zena`), `test/flatten.ts`, `test/flatten.test.ts`,
+`test/flatten-wpt.ts`, `test/reference-flatten.ts`, its probe section and the `R_FLAT` line in `engine/layout.zena`.
+
+`flatten(): i32` runs after `parseStylesheet` and turns `R_RULE` into a flat list of compiled style rules in `R_FLAT`,
+in document order, and returns the rule count. It compiles selector lists, conditions and values into `R_SEL`,
+`R_COND` and `R_VAL`. Its records never point into `R_TOK` or `R_RULE`, so both can be cleared afterwards.
+`engine/flatten.zena` documents the records and exports accessors for the cascade and the CSSOM adapter
+(`flatFirst`, `flatNext`, `ruleSelectors`, `ruleCondition`, `ruleLayer`, `ruleNested`, `ruleDecl`, `decl*`, `cond*`,
+`layer*`).
+
+- A style rule becomes a flat rule with its own leading declarations and its selector list, compiled with
+  `compileSelectorList` at top level, or with `compileNestedSelectorList` and `resolveNesting` against the nearest
+  enclosing style rule's list, parent first. It is kept even without declarations. A prelude that doesn't compile drops
+  the rule with everything in it. Every nested rule, kept or dropped, ends a run of declarations (CSS Syntax's consume a
+  block's contents), so when a style rule has no valid declarations of its own and only dropped rules come before a
+  nested declarations rule, that rule's declarations are the style rule's own.
+- A nested declarations rule, and the declarations directly in a group rule nested in a style rule, become a flat rule
+  flagged nested. Its selector list is one implied `&` resolved against the enclosing style rule, so it matches and has
+  specificity as `&` does. It is kept only when it holds a valid declaration. Outside a style rule, such declarations
+  are dropped.
+- Declarations compile with `propertyId` and `compileValue`. Invalid ones are dropped. `!important` and order are kept,
+  and each declaration holds its name's atom, which tells custom properties apart.
+- `@media` and `@container` add a condition, a reference to their `R_COND` record. A rule carries every enclosing one,
+  as a chain from the innermost out, and all of them must match. `@supports` is evaluated here: a false or invalid
+  block is dropped. An invalid `@container` prelude drops its block.
+- `@layer` blocks give each rule its innermost layer: a tree of layer records, named (found again by parent and name)
+  or anonymous (new each time), numbered in creation order. Ordering layers and `@layer` statements are the cascade's.
+- Every other at-rule, and every at-rule without a block, is skipped with its contents. `flattenAt` is where a later
+  wave adds one.
+
+**Test oracle:** `test/reference-flatten.ts`, written from CSS Nesting and CSS Syntax 3 without reading the engine,
+compared with it in a differential fuzz, and `wpt/css/css-nesting` read as a case list (`test/flatten-wpt.ts`).
 
 ## Probes and tests
 

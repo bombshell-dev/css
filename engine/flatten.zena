@@ -1,0 +1,559 @@
+// Slice F: nesting expansion (CSS Nesting, CSS Conditional, CSS Cascade 5's @layer names). Turns the parsed
+// stylesheet in R_RULE (engine/parser.zena) into a flat list of compiled style rules in R_FLAT, in document order,
+// for the cascade (slice H) and a CSSOM adapter (slice J). docs/contracts.md#slice-f-nesting-expansion.
+//
+// ## What becomes a flat rule
+//
+// - A style rule, with its own declarations (the ones before its first nested rule) and its compiled selector list:
+//   compileSelectorList at top level, compileNestedSelectorList inside another style rule, resolved against the
+//   nearest enclosing style rule's list. A style rule is kept even when it has no valid declarations. One whose
+//   prelude fails to compile is dropped with everything inside it. When a style rule has no valid declarations of its
+//   own and every rule in its block before a nested declarations rule was dropped, that rule's declarations are the
+//   style rule's own (adopt).
+// - A nested declarations rule (NK_NESTED_DECLS), and the declarations directly inside a group rule nested in a style
+//   rule. Each becomes a rule of its own (FRF_NESTED) whose list is a single implied `&` resolved against the
+//   enclosing style rule's list, so it matches and has specificity as `&` (`:is(parent)`) does. It is kept only when
+//   it holds a valid declaration. Outside a style rule (a top-level @media's declarations) these are dropped.
+//
+// Group rules: @media and @container add a condition (a reference to their R_COND record, evaluated later); a flat
+// rule carries every enclosing one, as a chain from the innermost out, which is a conjunction. @supports doesn't
+// depend on the environment, so it is evaluated here: a false or invalid block is dropped and a true one adds
+// nothing. An invalid @container prelude drops its block. @layer blocks record the layer each rule is in. Any other
+// at-rule, and any at-rule without a block, is skipped with its contents: flattenAt is where a later wave adds one.
+//
+// Declarations compile with propertyId and compileValue; an unknown property or an invalid value is dropped, and
+// !important and source order are kept.
+//
+// ## Records
+//
+// R_FLAT is an array of i32 words. Records are addressed by word index and link by word index, -1 for none. They hold
+// R_SEL, R_COND and R_VAL references and atoms, never tokens or R_RULE nodes, so R_TOK and R_RULE can be cleared
+// once flatten returns.
+//
+//   header   FH_SIZE words at word 0
+//            FH_FIRST        the first rule, -1 when none
+//            FH_COUNT        the number of rules
+//            FH_LAYERS       the first layer, -1 when none
+//            FH_LAYER_COUNT  the number of layers
+//   rule     FR_SIZE words, then FR_COUNT declarations of FD_SIZE words each, in source order
+//            FR_NEXT         the next rule in document order, -1 at the end
+//            FR_SEL          its selector list (an R_SEL word index), already resolved
+//            FR_COND         the innermost enclosing condition, -1 when unconditional
+//            FR_LAYER        the innermost enclosing layer, -1 when unlayered
+//            FR_FLAGS        FRF_NESTED: made from a nested declarations rule or a group rule's own declarations
+//            FR_COUNT        the number of declarations
+//   decl     FD_SIZE words
+//            FD_PROP         the property id (engine/values.zena; every custom property is P_CUSTOM)
+//            FD_VALUE        the value record (an R_VAL offset)
+//            FD_NAME         the property name's atom: lowercased, or exact for a custom property
+//            FD_FLAGS        FDF_IMPORTANT
+//   cond     FC_SIZE words, one per @media or @container rule, shared by every rule inside it
+//            FC_KIND         FCK_MEDIA or FCK_CONTAINER
+//            FC_REC          FCK_MEDIA: compileMediaQueryList's record; FCK_CONTAINER: compileContainer's first
+//                            condition (containerNext walks the rest, containerName gives each one's name)
+//            FC_PARENT       the enclosing condition, -1 for none
+//   layer    LY_SIZE words, created in document order
+//            LY_NEXT         the next layer created, -1 at the end
+//            LY_PARENT       the enclosing layer, -1 for a top-level one
+//            LY_NAME         this segment's name as an atom (exact), -1 for an anonymous layer
+//            LY_ORDER        the creation index, from 0
+//
+// `@layer a.b {}` makes layer b inside layer a. A named layer is found by its parent and name, so a second
+// `@layer a {}` reuses the first; every anonymous @layer block is a new layer. Ordering layers, and the @layer
+// statement that declares names ahead of use, are the cascade's.
+import { getU8, getI32, setI32, divU } from './mem.zena';
+import { regBase, regLen, regClear, regPush } from './region.zena';
+import {
+  IN_BASE, R_RULE, R_SEL, R_FLAT, NODE_SIZE, NODE_KIND, NODE_PARENT, NODE_CHILD, NODE_NEXT, NODE_NAME, NODE_FIRST,
+  NODE_END, NODE_BLOCK, NK_QUALIFIED, NK_AT, NK_DECL, NK_NESTED_DECLS, NF_IMPORTANT, K3_TRUE,
+} from './layout.zena';
+import { K_IDENT, K_DELIM } from './tokenizer.zena';
+import { tokKind, tokStart, tokValAddr, tokValLen } from './tokens.zena';
+import { atomTok, atomTokLower } from './atoms.zena';
+import {
+  compileSelectorList, compileNestedSelectorList, resolveNesting, SL_SIZE, SL_FIRST, SL_COUNT, SL_SPEC, SL_MODE,
+  SC_SIZE, SC_NEXT, SC_SUBJECT, SC_COUNT, SC_FLAGS, SP_SIZE, SP_LEFT, SP_COMB, SP_COUNT, SP_FLAGS, SS_A, SS_B, SS_C,
+  LM_NESTED, COMB_NONE, SK_NEST, SF_IMPLIED,
+} from './selectors.zena';
+import { compileMediaQueryList, compileContainer, evalSupports } from './conditions.zena';
+import { propertyId, compileValue, P_CUSTOM } from './values.zena';
+import { valMark, valReset } from './values-core.zena';
+
+export let FH_FIRST: i32 = 0;
+export let FH_COUNT: i32 = 1;
+export let FH_LAYERS: i32 = 2;
+export let FH_LAYER_COUNT: i32 = 3;
+export let FH_SIZE: i32 = 4;
+
+export let FR_NEXT: i32 = 0;
+export let FR_SEL: i32 = 1;
+export let FR_COND: i32 = 2;
+export let FR_LAYER: i32 = 3;
+export let FR_FLAGS: i32 = 4;
+export let FR_COUNT: i32 = 5;
+export let FR_SIZE: i32 = 6;
+export let FRF_NESTED: i32 = 1;
+
+export let FD_PROP: i32 = 0;
+export let FD_VALUE: i32 = 1;
+export let FD_NAME: i32 = 2;
+export let FD_FLAGS: i32 = 3;
+export let FD_SIZE: i32 = 4;
+export let FDF_IMPORTANT: i32 = 1;
+
+export let FC_KIND: i32 = 0;
+export let FC_REC: i32 = 1;
+export let FC_PARENT: i32 = 2;
+export let FC_SIZE: i32 = 4;
+export let FCK_MEDIA: i32 = 0;
+export let FCK_CONTAINER: i32 = 1;
+
+export let LY_NEXT: i32 = 0;
+export let LY_PARENT: i32 = 1;
+export let LY_NAME: i32 = 2;
+export let LY_ORDER: i32 = 3;
+export let LY_SIZE: i32 = 4;
+
+// ---- Words ----
+
+function rd(i: i32): i32 {
+  return getI32(regBase(R_FLAT) + (i << 2));
+}
+
+function wr(i: i32, v: i32): void {
+  setI32(regBase(R_FLAT) + (i << 2), v);
+}
+
+function alloc(n: i32): i32 {
+  let i = regLen(R_FLAT) >> 2;
+  regPush(R_FLAT, n << 2);
+  return i;
+}
+
+function emit4(a: i32, b: i32, c: i32, d: i32): i32 {
+  let i = alloc(4);
+  wr(i, a);
+  wr(i + 1, b);
+  wr(i + 2, c);
+  wr(i + 3, d);
+  return i;
+}
+
+// ---- Parsed nodes ----
+
+function node(n: i32, field: i32): i32 {
+  return getI32(regBase(R_RULE) + n * NODE_SIZE + field);
+}
+
+function kindOf(n: i32): i32 {
+  return node(n, NODE_KIND) & 255;
+}
+
+// ---- Context ----
+
+// What each parsed node passes to its children, CX words per node index: the nearest style rule at or above it (-1:
+// none; DROPPED: the node and everything inside it are dropped), and the innermost condition and layer. A style
+// rule's own slots also hold its resolved list, once a nested rule needs it its `&` list, and its own flat rule
+// while that rule can still take the declarations of a later nested declarations rule (see adopt), else -1.
+let CX: i32 = 6;
+let CX_OWNER: i32 = 0;
+let CX_COND: i32 = 1;
+let CX_LAYER: i32 = 2;
+let CX_LIST: i32 = 3;
+let CX_NEST: i32 = 4;
+let CX_OWN: i32 = 5;
+let DROPPED: i32 = -2;
+
+var cx: FixedArray<i32> = new FixedArray<i32>(256, 0);
+
+// The last rule written, to link the next one.
+var lastRule: i32 = -1;
+
+// Flattens the parsed stylesheet in R_RULE (parseStylesheet's output, whose tokens are still in R_TOK) into R_FLAT,
+// replacing what was there. Returns the number of rules. Selector lists, conditions and values compile into R_SEL,
+// R_COND and R_VAL, which it appends to.
+export function flatten(): i32 {
+  regClear(R_FLAT);
+  emit4(-1, 0, -1, 0);
+  lastRule = -1;
+  let count = divU(regLen(R_RULE), NODE_SIZE);
+  let need = count * CX;
+  if (need > cx.length) cx = new FixedArray<i32>(need, 0);
+  cx[CX_OWNER] = -1;
+  cx[CX_COND] = -1;
+  cx[CX_LAYER] = -1;
+  var n = 1;
+  while (n < count) {
+    let p = node(n, NODE_PARENT) * CX;
+    let o = n * CX;
+    let owner = cx[p + CX_OWNER];
+    cx[o + CX_OWNER] = owner;
+    cx[o + CX_COND] = cx[p + CX_COND];
+    cx[o + CX_LAYER] = cx[p + CX_LAYER];
+    if (owner != DROPPED) {
+      let k = kindOf(n);
+      if (k == NK_QUALIFIED) {
+        flattenStyle(n, owner);
+      } else if (k == NK_NESTED_DECLS) {
+        if (owner < 0) {
+          cx[o + CX_OWNER] = DROPPED;
+        } else if (node(n, NODE_PARENT) == owner && cx[owner * CX + CX_OWN] >= 0) {
+          adopt(n, owner);
+        } else {
+          rule(n, owner, true);
+        }
+      } else if (k == NK_AT) {
+        flattenAt(n, owner);
+      }
+    }
+    n = n + 1;
+  }
+  return rd(FH_COUNT);
+}
+
+// Style rule n inside the style rule owner (-1: at top level).
+function flattenStyle(n: i32, owner: i32): void {
+  let o = n * CX;
+  var list = -1;
+  if (owner < 0) {
+    list = compileSelectorList(node(n, NODE_FIRST), node(n, NODE_END));
+    if (list >= 0) resolveNesting(list, -1);
+  } else {
+    list = compileNestedSelectorList(node(n, NODE_FIRST), node(n, NODE_END));
+    if (list >= 0) resolveNesting(list, cx[owner * CX + CX_LIST]);
+  }
+  if (list < 0) {
+    cx[o + CX_OWNER] = DROPPED;
+    return;
+  }
+  kept(n, owner);
+  cx[o + CX_OWNER] = n;
+  cx[o + CX_LIST] = list;
+  cx[o + CX_NEST] = -1;
+  let r = rule(n, n, false);
+  cx[o + CX_OWN] = -1;
+  if (rd(r + FR_COUNT) == 0) cx[o + CX_OWN] = r;
+}
+
+// Rule n, inside the style rule owner (-1: none), is kept. When it is one of owner's own children, the declarations
+// after it are no longer owner's own.
+function kept(n: i32, owner: i32): void {
+  if (owner >= 0 && node(n, NODE_PARENT) == owner) cx[owner * CX + CX_OWN] = -1;
+}
+
+// Nested declarations rule n, whose parent is the style rule owner, when owner has no valid declarations of its own
+// and every rule before n in owner's block was dropped. CSS Syntax's consume a block's contents puts the declarations
+// before and after a nested rule in separate lists, and a style rule's declarations are the first item of its block
+// when that item is a list. A dropped rule leaves nothing between the lists, and a list with no valid declaration is
+// never made, so n's declarations are owner's own. A dropped rule writes nothing to R_FLAT, so owner's rule is still
+// the last record and they append to it.
+function adopt(n: i32, owner: i32): void {
+  let r = cx[owner * CX + CX_OWN];
+  var count = rd(r + FR_COUNT);
+  var c = node(n, NODE_CHILD);
+  while (c >= 0) {
+    if (kindOf(c) == NK_DECL && declaration(c)) count = count + 1;
+    c = node(c, NODE_NEXT);
+  }
+  wr(r + FR_COUNT, count);
+  if (count > 0) cx[owner * CX + CX_OWN] = -1;
+}
+
+// At-rule n inside the style rule owner (-1: none). Sets the context its children inherit, then writes its own
+// declarations as a nested rule when it is inside a style rule.
+function flattenAt(n: i32, owner: i32): void {
+  let o = n * CX;
+  let first = node(n, NODE_FIRST);
+  let end = node(n, NODE_END);
+  let name = node(n, NODE_NAME);
+  var keep = node(n, NODE_BLOCK) >= 0;
+  if (!keep) {
+    // A statement (`@import ...;`, `@layer a, b;`): nothing for this slice.
+  } else if (nameIs(name, 'media')) {
+    cx[o + CX_COND] = emit4(FCK_MEDIA, compileMediaQueryList(first, end), cx[o + CX_COND], 0);
+  } else if (nameIs(name, 'container')) {
+    let c = compileContainer(first, end);
+    if (c < 0) {
+      keep = false;
+    } else {
+      cx[o + CX_COND] = emit4(FCK_CONTAINER, c, cx[o + CX_COND], 0);
+    }
+  } else if (nameIs(name, 'supports')) {
+    keep = evalSupports(first, end) == K3_TRUE;
+  } else if (nameIs(name, 'layer')) {
+    let l = layerBlock(first, end, cx[o + CX_LAYER]);
+    if (l == DROPPED) {
+      keep = false;
+    } else {
+      cx[o + CX_LAYER] = l;
+    }
+  } else {
+    // @font-face, @keyframes, @page, @property, @scope, @starting-style, unknown: skipped with their contents.
+    keep = false;
+  }
+  if (!keep) {
+    cx[o + CX_OWNER] = DROPPED;
+    return;
+  }
+  kept(n, owner);
+  if (owner >= 0) rule(n, owner, true);
+}
+
+// Whether at-keyword token i's name is s, ASCII case-insensitively (s is lowercase).
+function nameIs(i: i32, s: String): boolean {
+  let n = tokValLen(i);
+  if (n != s.length) return false;
+  let p = tokValAddr(i);
+  var k = 0;
+  while (k < n) {
+    var c = getU8(p + k);
+    if (c >= 65 && c <= 90) c = c + 32;
+    if (c != s.getByteAt(k)) return false;
+    k = k + 1;
+  }
+  return true;
+}
+
+// ---- Rules ----
+
+// Writes a flat rule for the declarations directly inside node n, in the context of style rule owner. A nested rule
+// uses owner's `&` list and is written only when it holds a valid declaration. Returns the rule, or -1 when nothing
+// was written.
+function rule(n: i32, owner: i32, nested: boolean): i32 {
+  let o = n * CX;
+  let r = alloc(FR_SIZE);
+  wr(r + FR_NEXT, -1);
+  wr(r + FR_SEL, -1);
+  wr(r + FR_COND, cx[o + CX_COND]);
+  wr(r + FR_LAYER, cx[o + CX_LAYER]);
+  var flags = 0;
+  if (nested) flags = FRF_NESTED;
+  wr(r + FR_FLAGS, flags);
+  var count = 0;
+  var c = node(n, NODE_CHILD);
+  while (c >= 0) {
+    if (kindOf(c) == NK_DECL && declaration(c)) count = count + 1;
+    c = node(c, NODE_NEXT);
+  }
+  if (nested && count == 0) {
+    // Nothing to keep: give the words back.
+    let keepLen = r << 2;
+    regClear(R_FLAT);
+    regPush(R_FLAT, keepLen);
+    return -1;
+  }
+  wr(r + FR_COUNT, count);
+  if (nested) {
+    wr(r + FR_SEL, nestList(owner));
+  } else {
+    wr(r + FR_SEL, cx[owner * CX + CX_LIST]);
+  }
+  if (lastRule < 0) {
+    wr(FH_FIRST, r);
+  } else {
+    wr(lastRule + FR_NEXT, r);
+  }
+  lastRule = r;
+  wr(FH_COUNT, rd(FH_COUNT) + 1);
+  return r;
+}
+
+// Compiles declaration node d onto the end of R_FLAT. False when it is dropped.
+function declaration(d: i32): boolean {
+  let nameTok = node(d, NODE_NAME);
+  var a = atomTokLower(nameTok);
+  let prop = propertyId(a);
+  if (prop < 0) return false;
+  if (prop == P_CUSTOM) a = atomTok(nameTok);
+  let mark = valMark();
+  let v = compileValue(prop, node(d, NODE_FIRST), node(d, NODE_END));
+  if (v < 0) {
+    valReset(mark);
+    return false;
+  }
+  var flags = 0;
+  if (((node(d, NODE_KIND) >> 8) & NF_IMPORTANT) != 0) flags = FDF_IMPORTANT;
+  emit4(prop, v, a, flags);
+  return true;
+}
+
+// Style rule owner's `&` list: one complex selector of one compound holding an implied `&` resolved against owner's
+// list (engine/selectors.zena's records), made the first time a nested rule needs it.
+function nestList(owner: i32): i32 {
+  let o = owner * CX;
+  if (cx[o + CX_NEST] >= 0) return cx[o + CX_NEST];
+  let size = SL_SIZE + SC_SIZE + SP_SIZE + 4;
+  let list = regLen(R_SEL) >> 2;
+  let p = regPush(R_SEL, size << 2);
+  let complex = list + SL_SIZE;
+  let compound = complex + SC_SIZE;
+  let simple = compound + SP_SIZE;
+  setI32(p + ((SL_FIRST) << 2), complex);
+  setI32(p + ((SL_COUNT) << 2), 1);
+  setI32(p + ((SL_SPEC) << 2), -1);
+  setI32(p + ((SL_MODE) << 2), LM_NESTED);
+  let pc = p + (SL_SIZE << 2);
+  setI32(pc + (SC_NEXT << 2), -1);
+  setI32(pc + (SC_SUBJECT << 2), compound);
+  setI32(pc + (SC_COUNT << 2), 1);
+  setI32(pc + (SC_FLAGS << 2), 0);
+  let pp = pc + (SC_SIZE << 2);
+  setI32(pp + (SP_LEFT << 2), -1);
+  setI32(pp + (SP_COMB << 2), COMB_NONE);
+  setI32(pp + (SP_COUNT << 2), 1);
+  setI32(pp + (SP_FLAGS << 2), 0);
+  let ps = pp + (SP_SIZE << 2);
+  setI32(ps, SK_NEST | (SF_IMPLIED << 8));
+  setI32(ps + (SS_A << 2), -1);
+  setI32(ps + (SS_B << 2), -1);
+  setI32(ps + (SS_C << 2), -1);
+  resolveNesting(list, cx[o + CX_LIST]);
+  cx[o + CX_NEST] = list;
+  return list;
+}
+
+// ---- Conditions and layers ----
+
+function isDot(i: i32): boolean {
+  return tokKind(i) == K_DELIM && getU8(IN_BASE + tokStart(i)) == 46;
+}
+
+// Whether ident token i is a CSS-wide keyword, which a <layer-name> can't use.
+function cssWide(i: i32): boolean {
+  return nameIs(i, 'initial') || nameIs(i, 'inherit') || nameIs(i, 'unset') || nameIs(i, 'revert') ||
+    nameIs(i, 'revert-layer');
+}
+
+// The layer an @layer block with prelude [first, end) opens inside layer parent: a new anonymous one for an empty
+// prelude, or the named one for a single <layer-name> (`a` or `a.b.c`, no whitespace), created on first use. DROPPED
+// when the prelude is anything else, which makes the rule invalid.
+function layerBlock(first: i32, end: i32, parent: i32): i32 {
+  if (first == end) return layer(parent, -1);
+  var i = first;
+  while (true) {
+    if (tokKind(i) != K_IDENT || cssWide(i)) return DROPPED;
+    i = i + 1;
+    if (i == end) break;
+    if (!isDot(i) || i + 1 == end) return DROPPED;
+    i = i + 1;
+  }
+  var l = parent;
+  i = first;
+  while (i < end) {
+    l = layer(l, atomTok(i));
+    i = i + 2;
+  }
+  return l;
+}
+
+// The layer named name (-1: a new anonymous one) inside layer parent, created when missing.
+function layer(parent: i32, name: i32): i32 {
+  var prev = -1;
+  var l = rd(FH_LAYERS);
+  while (l >= 0) {
+    if (name >= 0 && rd(l + LY_PARENT) == parent && rd(l + LY_NAME) == name) return l;
+    prev = l;
+    l = rd(l + LY_NEXT);
+  }
+  let made = emit4(-1, parent, name, rd(FH_LAYER_COUNT));
+  if (prev < 0) {
+    wr(FH_LAYERS, made);
+  } else {
+    wr(prev + LY_NEXT, made);
+  }
+  wr(FH_LAYER_COUNT, rd(FH_LAYER_COUNT) + 1);
+  return made;
+}
+
+// ---- Accessors, for the cascade and the CSSOM adapter ----
+
+export function flatCount(): i32 {
+  return rd(FH_COUNT);
+}
+
+// The first rule, and the one after rule r; -1 past the end.
+export function flatFirst(): i32 {
+  return rd(FH_FIRST);
+}
+
+export function flatNext(r: i32): i32 {
+  return rd(r + FR_NEXT);
+}
+
+export function ruleSelectors(r: i32): i32 {
+  return rd(r + FR_SEL);
+}
+
+export function ruleCondition(r: i32): i32 {
+  return rd(r + FR_COND);
+}
+
+export function ruleLayer(r: i32): i32 {
+  return rd(r + FR_LAYER);
+}
+
+export function ruleNested(r: i32): boolean {
+  return (rd(r + FR_FLAGS) & FRF_NESTED) != 0;
+}
+
+export function ruleDeclCount(r: i32): i32 {
+  return rd(r + FR_COUNT);
+}
+
+// Rule r's i-th declaration record.
+export function ruleDecl(r: i32, i: i32): i32 {
+  return r + FR_SIZE + i * FD_SIZE;
+}
+
+export function declProp(d: i32): i32 {
+  return rd(d + FD_PROP);
+}
+
+export function declValue(d: i32): i32 {
+  return rd(d + FD_VALUE);
+}
+
+export function declName(d: i32): i32 {
+  return rd(d + FD_NAME);
+}
+
+export function declImportant(d: i32): boolean {
+  return (rd(d + FD_FLAGS) & FDF_IMPORTANT) != 0;
+}
+
+export function condKind(c: i32): i32 {
+  return rd(c + FC_KIND);
+}
+
+export function condRecord(c: i32): i32 {
+  return rd(c + FC_REC);
+}
+
+export function condParent(c: i32): i32 {
+  return rd(c + FC_PARENT);
+}
+
+export function layerCount(): i32 {
+  return rd(FH_LAYER_COUNT);
+}
+
+// The first layer created, and the one created after layer l; -1 past the end.
+export function layerFirst(): i32 {
+  return rd(FH_LAYERS);
+}
+
+export function layerNext(l: i32): i32 {
+  return rd(l + LY_NEXT);
+}
+
+export function layerParent(l: i32): i32 {
+  return rd(l + LY_PARENT);
+}
+
+export function layerName(l: i32): i32 {
+  return rd(l + LY_NAME);
+}
+
+export function layerOrder(l: i32): i32 {
+  return rd(l + LY_ORDER);
+}
