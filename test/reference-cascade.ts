@@ -331,22 +331,25 @@ function lineParts(c: string[]): { width: string; style: string; color: string }
 	};
 }
 
-/** A shorthand of `<line-width> || <line-style> || <color>` for the named sides' three longhands. */
-function line(name: string, sides: string[]): void {
-	const longhands = sides.flatMap((s) => [
-		`border-${s}-width`,
-		`border-${s}-style`,
-		`border-${s}-color`,
-	]);
+/**
+ * A shorthand of `<line-width> || <line-style> || <color>` for the named sides' three longhands, and the reset-only
+ * longhands `resets`.
+ */
+function line(name: string, sides: string[], resets: string[] = []): void {
+	const longhands = [
+		...sides.flatMap((s) => [`border-${s}-width`, `border-${s}-style`, `border-${s}-color`]),
+		...resets,
+	];
 	shorthand(name, longhands, (c) => {
 		const { width, style, color } = lineParts(c);
-		return new Map(
-			sides.flatMap((s): [string, string][] => [
+		return new Map([
+			...sides.flatMap((s): [string, string][] => [
 				[`border-${s}-width`, width],
 				[`border-${s}-style`, style],
 				[`border-${s}-color`, color],
 			]),
-		);
+			...resets.map((l): [string, string] => [l, initialOf(l)]),
+		]);
 	});
 }
 
@@ -376,7 +379,11 @@ for (const axis of ['block', 'inline']) {
 	line(`border-${axis}-start`, [`${axis}-start`]);
 	line(`border-${axis}-end`, [`${axis}-end`]);
 }
-line('border', SIDES);
+line(
+	'border',
+	SIDES,
+	['source', 'slice', 'width', 'outset', 'repeat'].map((k) => `border-image-${k}`),
+);
 for (const side of SIDES) line(`border-${side}`, [side]);
 
 shorthand(

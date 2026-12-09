@@ -1,0 +1,574 @@
+// Slice H: the font and text shorthands (engine/cascade-expand.zena explains the expansion).
+//
+// - font (Fonts 4): before the size, `normal`s and a style, small-caps (font-variant-caps), a weight and a
+//   <font-width-css3> keyword in any order; the size; `/ line-height`; the family list. Every other font-variant-*
+//   longhand and the reset-only longhands (font-feature-settings, font-kerning, ...) reset. A system font
+//   (caption, icon, ...) sets every longhand to the system's value, which here is the initial value.
+// - font-variant: `normal` resets every font-variant-* longhand, `none` sets font-variant-ligatures to none and
+//   resets the rest; otherwise each keyword or function goes to the longhand whose values it is one of.
+// - font-synthesis: `none`, or the listed features auto (oblique-only setting font-synthesis-style to that) and the
+//   rest none.
+// - white-space (Text 4): normal, pre, pre-wrap and pre-line stand for white-space-collapse and text-wrap-mode
+//   pairs; otherwise a collapse keyword and a wrap mode, either omitted resetting.
+// - text-align: justify-all sets both longhands to justify, match-parent both to match-parent; any other value
+//   sets text-align-all and resets text-align-last.
+// - vertical-align (Inline 3): first or last (baseline-source), an alignment-baseline and a baseline-shift.
+// - text-box: `normal` resets both; an edge without a trim sets the trim to trim-both.
+// - text-decoration-skip: none (no-skip, none, none, none) or auto (auto, none, start end, auto).
+// - text-spacing: none (space-all, no-autospace), auto, or a trim and an autospace, `normal` filling the one left.
+// - line-clamp (Overflow 4): none (auto, no-ellipsis, normal); otherwise max-lines takes the integer and auto (auto
+//   when both are omitted), block-ellipsis the ellipsis (ellipsis when omitted), and continue is collapse, or
+//   -webkit-legacy when given. -webkit-line-clamp: none as line-clamp's, an integer with ellipsis and
+//   -webkit-legacy.
+// - list-style: a position, an image and a type; `none` sets whichever of the image and type is otherwise unset,
+//   both when neither is.
+import {
+  CDV_INITIAL, lhCount, lhAt, pidOf, put, putRest, outCount, itemsOf, layersOf, groupOf, isSlash, kwIs, kwAccepts,
+  isKeyword, isNumber, isFunc, funcIs, compileWord,
+} from './cascade-expand-core.zena';
+import { valKind, valWord, V_URL, push, stackTop, putList } from './values-core.zena';
+
+var ready: boolean = false;
+var pFontStyle: i32 = -1;
+var pFontCaps: i32 = -1;
+var pFontWeight: i32 = -1;
+var pFontWidth: i32 = -1;
+var pFontSize: i32 = -1;
+var pLineHeight: i32 = -1;
+var pFontFamily: i32 = -1;
+var pWsCollapse: i32 = -1;
+var pWrapMode: i32 = -1;
+var pAlignAll: i32 = -1;
+var pAlignLast: i32 = -1;
+var pAlignBaseline: i32 = -1;
+var pBaselineShift: i32 = -1;
+var pBaselineSource: i32 = -1;
+var pBoxTrim: i32 = -1;
+var pBoxEdge: i32 = -1;
+var pSpacingTrim: i32 = -1;
+var pAutospace: i32 = -1;
+var pMaxLines: i32 = -1;
+var pBlockEllipsis: i32 = -1;
+var pContinue: i32 = -1;
+var pListPosition: i32 = -1;
+var pListImage: i32 = -1;
+var pListType: i32 = -1;
+
+function init(): void {
+  if (ready) return;
+  ready = true;
+  pFontStyle = pidOf('font-style');
+  pFontCaps = pidOf('font-variant-caps');
+  pFontWeight = pidOf('font-weight');
+  pFontWidth = pidOf('font-width');
+  pFontSize = pidOf('font-size');
+  pLineHeight = pidOf('line-height');
+  pFontFamily = pidOf('font-family');
+  pWsCollapse = pidOf('white-space-collapse');
+  pWrapMode = pidOf('text-wrap-mode');
+  pAlignAll = pidOf('text-align-all');
+  pAlignLast = pidOf('text-align-last');
+  pAlignBaseline = pidOf('alignment-baseline');
+  pBaselineShift = pidOf('baseline-shift');
+  pBaselineSource = pidOf('baseline-source');
+  pBoxTrim = pidOf('text-box-trim');
+  pBoxEdge = pidOf('text-box-edge');
+  pSpacingTrim = pidOf('text-spacing-trim');
+  pAutospace = pidOf('text-autospace');
+  pMaxLines = pidOf('max-lines');
+  pBlockEllipsis = pidOf('block-ellipsis');
+  pContinue = pidOf('continue');
+  pListPosition = pidOf('list-style-position');
+  pListImage = pidOf('list-style-image');
+  pListType = pidOf('list-style-type');
+}
+
+// Longhand l's value written s, or its initial value when s isn't one.
+function word(l: i32, s: String): i32 {
+  let r = compileWord(l, s);
+  if (r < 0) return CDV_INITIAL;
+  return r;
+}
+
+// ---- Collecting components per longhand ----
+
+var bag: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var bagSlot: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var nbag: i32 = 0;
+
+function bagAdd(slot: i32, v: i32): void {
+  if (nbag == bag.length) {
+    let b2 = new FixedArray<i32>(nbag * 2, 0);
+    let s2 = new FixedArray<i32>(nbag * 2, 0);
+    var i = 0;
+    while (i < nbag) {
+      b2[i] = bag[i];
+      s2[i] = bagSlot[i];
+      i = i + 1;
+    }
+    bag = b2;
+    bagSlot = s2;
+  }
+  bag[nbag] = v;
+  bagSlot[nbag] = slot;
+  nbag = nbag + 1;
+}
+
+// Slot's components, in order, as one value; CDV_INITIAL when there are none.
+function bagOf(slot: i32): i32 {
+  var n = 0;
+  var one = -1;
+  var i = 0;
+  while (i < nbag) {
+    if (bagSlot[i] == slot) {
+      n = n + 1;
+      one = bag[i];
+    }
+    i = i + 1;
+  }
+  if (n == 0) return CDV_INITIAL;
+  if (n == 1) return one;
+  let s = stackTop();
+  i = 0;
+  while (i < nbag) {
+    if (bagSlot[i] == slot) push(bag[i]);
+    i = i + 1;
+  }
+  return putList(0, s, false);
+}
+
+// ---- font ----
+
+function isSystemFont(v: i32): boolean {
+  return kwIs(v, 'caption') || kwIs(v, 'icon') || kwIs(v, 'menu') || kwIs(v, 'message-box') ||
+    kwIs(v, 'small-caption') || kwIs(v, 'status-bar');
+}
+
+function isWidthKeyword(v: i32): boolean {
+  return kwIs(v, 'ultra-condensed') || kwIs(v, 'extra-condensed') || kwIs(v, 'condensed') ||
+    kwIs(v, 'semi-condensed') || kwIs(v, 'semi-expanded') || kwIs(v, 'expanded') || kwIs(v, 'extra-expanded') ||
+    kwIs(v, 'ultra-expanded');
+}
+
+export function expandFont(prop: i32, v: i32): void {
+  init();
+  let mark = outCount();
+  let layers = layersOf(v);
+  let first = layers[0];
+  if (layers.length == 1 && isSystemFont(first)) {
+    putRest(prop, mark);
+    return;
+  }
+  let it = itemsOf(first);
+  var style = CDV_INITIAL;
+  var caps = CDV_INITIAL;
+  var weight = CDV_INITIAL;
+  var width = CDV_INITIAL;
+  var i = 0;
+  var size = -1;
+  while (i < it.length && size < 0) {
+    let x = it[i];
+    if (kwIs(x, 'normal')) {
+      i = i + 1;
+    } else if (kwIs(x, 'italic') || kwIs(x, 'left') || kwIs(x, 'right')) {
+      style = x;
+      i = i + 1;
+    } else if (kwIs(x, 'oblique')) {
+      var e = i + 1;
+      // An angle after oblique belongs to it; a size is a length or percentage, never an angle.
+      if (e < it.length - 1 && !isKeyword(it[e]) && kwAccepts(pFontStyle, x) && angleLike(it[e])) e = e + 1;
+      style = groupOf(it, i, e);
+      i = e;
+    } else if (kwIs(x, 'small-caps')) {
+      caps = x;
+      i = i + 1;
+    } else if (kwIs(x, 'bold') || kwIs(x, 'bolder') || kwIs(x, 'lighter') || isNumber(x)) {
+      weight = x;
+      i = i + 1;
+    } else if (isWidthKeyword(x)) {
+      width = x;
+      i = i + 1;
+    } else {
+      size = i;
+    }
+  }
+  if (size < 0) return;
+  var lh = CDV_INITIAL;
+  var j = size + 1;
+  if (j < it.length && isSlash(it[j])) {
+    lh = it[j + 1];
+    j = j + 2;
+  }
+  var family = groupOf(it, j, it.length);
+  if (layers.length > 1) {
+    let s = stackTop();
+    push(family);
+    var r = 1;
+    while (r < layers.length) {
+      push(layers[r]);
+      r = r + 1;
+    }
+    family = putList(1, s, false);
+  }
+  put(pFontStyle, style);
+  put(pFontCaps, caps);
+  put(pFontWeight, weight);
+  put(pFontWidth, width);
+  put(pFontSize, it[size]);
+  put(pLineHeight, lh);
+  put(pFontFamily, family);
+  putRest(prop, mark);
+}
+
+// An angle (a dimension or math value that isn't a length, percentage or number).
+function angleLike(v: i32): boolean {
+  let k = valKind(v);
+  if (k == 1) {
+    let u = valWord(v, 0) >> 8 & 0xff;
+    return u >= 51 && u <= 54;
+  }
+  if (k == 10) return (valWord(v, 0) & 0xff) == 2;
+  return false;
+}
+
+// ---- font-variant ----
+
+let FV_LIG: i32 = 0;
+let FV_CAPS: i32 = 1;
+let FV_ALT: i32 = 2;
+let FV_NUM: i32 = 3;
+let FV_EAST: i32 = 4;
+let FV_POS: i32 = 5;
+let FV_EMOJI: i32 = 6;
+
+function variantSlot(x: i32): i32 {
+  if (isFunc(x) || kwIs(x, 'historical-forms')) return FV_ALT;
+  if (kwIs(x, 'common-ligatures') || kwIs(x, 'no-common-ligatures') || kwIs(x, 'discretionary-ligatures') ||
+    kwIs(x, 'no-discretionary-ligatures') || kwIs(x, 'historical-ligatures') ||
+    kwIs(x, 'no-historical-ligatures') || kwIs(x, 'contextual') || kwIs(x, 'no-contextual')) return FV_LIG;
+  if (kwIs(x, 'small-caps') || kwIs(x, 'all-small-caps') || kwIs(x, 'petite-caps') ||
+    kwIs(x, 'all-petite-caps') || kwIs(x, 'unicase') || kwIs(x, 'titling-caps')) return FV_CAPS;
+  if (kwIs(x, 'lining-nums') || kwIs(x, 'oldstyle-nums') || kwIs(x, 'proportional-nums') ||
+    kwIs(x, 'tabular-nums') || kwIs(x, 'diagonal-fractions') || kwIs(x, 'stacked-fractions') ||
+    kwIs(x, 'ordinal') || kwIs(x, 'slashed-zero')) return FV_NUM;
+  if (kwIs(x, 'sub') || kwIs(x, 'super')) return FV_POS;
+  if (kwIs(x, 'text') || kwIs(x, 'emoji') || kwIs(x, 'unicode')) return FV_EMOJI;
+  return FV_EAST;
+}
+
+export function expandFontVariant(prop: i32, v: i32): void {
+  init();
+  let mark = outCount();
+  let it = itemsOf(v);
+  if (it.length == 1 && kwIs(it[0], 'normal')) {
+    putRest(prop, mark);
+    return;
+  }
+  if (it.length == 1 && kwIs(it[0], 'none')) {
+    put(lhAt(prop, FV_LIG), it[0]);
+    putRest(prop, mark);
+    return;
+  }
+  nbag = 0;
+  var i = 0;
+  while (i < it.length) {
+    bagAdd(variantSlot(it[i]), it[i]);
+    i = i + 1;
+  }
+  var s = 0;
+  while (s < 7 && s < lhCount(prop)) {
+    put(lhAt(prop, s), bagOf(s));
+    s = s + 1;
+  }
+  putRest(prop, mark);
+}
+
+// ---- font-synthesis ----
+
+export function expandSynthesis(prop: i32, v: i32): void {
+  init();
+  let it = itemsOf(v);
+  var s = 0;
+  while (s < lhCount(prop)) {
+    let l = lhAt(prop, s);
+    var on = false;
+    var i = 0;
+    while (i < it.length) {
+      if ((s == 0 && kwIs(it[i], 'weight')) || (s == 1 && kwIs(it[i], 'style')) ||
+        (s == 2 && kwIs(it[i], 'small-caps')) || (s == 3 && kwIs(it[i], 'position'))) on = true;
+      i = i + 1;
+    }
+    if (s == 1 && kwIn(it, 'oblique-only')) {
+      put(l, word(l, 'oblique-only'));
+    } else if (on) {
+      put(l, word(l, 'auto'));
+    } else {
+      put(l, word(l, 'none'));
+    }
+    s = s + 1;
+  }
+}
+
+function kwIn(it: FixedArray<i32>, s: String): boolean {
+  var i = 0;
+  while (i < it.length) {
+    if (kwIs(it[i], s)) return true;
+    i = i + 1;
+  }
+  return false;
+}
+
+// ---- white-space ----
+
+export function expandWhiteSpace(prop: i32, v: i32): void {
+  init();
+  let it = itemsOf(v);
+  let mark = outCount();
+  if (it.length == 1) {
+    let x = it[0];
+    if (kwIs(x, 'normal')) {
+      putRest(prop, mark);
+      return;
+    }
+    if (kwIs(x, 'pre')) {
+      put(pWsCollapse, word(pWsCollapse, 'preserve'));
+      put(pWrapMode, word(pWrapMode, 'nowrap'));
+      return;
+    }
+    if (kwIs(x, 'pre-wrap')) {
+      put(pWsCollapse, word(pWsCollapse, 'preserve'));
+      put(pWrapMode, CDV_INITIAL);
+      return;
+    }
+    if (kwIs(x, 'pre-line')) {
+      put(pWsCollapse, word(pWsCollapse, 'preserve-breaks'));
+      put(pWrapMode, CDV_INITIAL);
+      return;
+    }
+  }
+  var i = 0;
+  while (i < it.length) {
+    let x = it[i];
+    if (kwIs(x, 'wrap') || kwIs(x, 'nowrap')) {
+      put(pWrapMode, x);
+    } else if (kwAccepts(pWsCollapse, x)) {
+      put(pWsCollapse, x);
+    }
+    i = i + 1;
+  }
+  putRest(prop, mark);
+}
+
+// ---- text-align ----
+
+export function expandTextAlign(prop: i32, v: i32): void {
+  init();
+  if (kwIs(v, 'justify-all')) {
+    put(pAlignAll, word(pAlignAll, 'justify'));
+    put(pAlignLast, word(pAlignLast, 'justify'));
+    return;
+  }
+  put(pAlignAll, v);
+  if (kwIs(v, 'match-parent')) {
+    put(pAlignLast, word(pAlignLast, 'match-parent'));
+  } else {
+    put(pAlignLast, CDV_INITIAL);
+  }
+}
+
+// ---- vertical-align ----
+
+export function expandVerticalAlign(prop: i32, v: i32): void {
+  init();
+  let mark = outCount();
+  let it = itemsOf(v);
+  var i = 0;
+  while (i < it.length) {
+    let x = it[i];
+    if (kwIs(x, 'first') || kwIs(x, 'last')) {
+      put(pBaselineSource, x);
+    } else if (isKeyword(x) && kwAccepts(pAlignBaseline, x)) {
+      put(pAlignBaseline, x);
+    } else {
+      put(pBaselineShift, x);
+    }
+    i = i + 1;
+  }
+  putRest(prop, mark);
+}
+
+// ---- text-box ----
+
+export function expandTextBox(prop: i32, v: i32): void {
+  init();
+  let mark = outCount();
+  let it = itemsOf(v);
+  if (it.length == 1 && kwIs(it[0], 'normal')) {
+    putRest(prop, mark);
+    return;
+  }
+  var trim = -1;
+  var from = -1;
+  var to = -1;
+  var i = 0;
+  while (i < it.length) {
+    let x = it[i];
+    if (kwIs(x, 'none') || kwIs(x, 'trim-start') || kwIs(x, 'trim-end') || kwIs(x, 'trim-both')) {
+      trim = x;
+    } else {
+      if (from < 0) from = i;
+      to = i + 1;
+    }
+    i = i + 1;
+  }
+  if (trim < 0) trim = word(pBoxTrim, 'trim-both');
+  put(pBoxTrim, trim);
+  if (from >= 0) put(pBoxEdge, groupOf(it, from, to));
+  putRest(prop, mark);
+}
+
+// ---- text-decoration-skip ----
+
+export function expandDecoSkip(prop: i32, v: i32): void {
+  init();
+  let none = kwIs(v, 'none');
+  var s = 0;
+  while (s < lhCount(prop)) {
+    let l = lhAt(prop, s);
+    if (s == 0) {
+      if (none) {
+        put(l, word(l, 'no-skip'));
+      } else {
+        put(l, word(l, 'auto'));
+      }
+    } else if (s == 1) {
+      put(l, word(l, 'none'));
+    } else if (s == 2) {
+      if (none) {
+        put(l, word(l, 'none'));
+      } else {
+        put(l, word(l, 'start end'));
+      }
+    } else if (none) {
+      put(l, word(l, 'none'));
+    } else {
+      put(l, word(l, 'auto'));
+    }
+    s = s + 1;
+  }
+}
+
+// ---- text-spacing ----
+
+export function expandTextSpacing(prop: i32, v: i32): void {
+  init();
+  let it = itemsOf(v);
+  if (it.length == 1 && kwIs(it[0], 'none')) {
+    put(pSpacingTrim, word(pSpacingTrim, 'space-all'));
+    put(pAutospace, word(pAutospace, 'no-autospace'));
+    return;
+  }
+  if (it.length == 1 && kwIs(it[0], 'auto')) {
+    put(pSpacingTrim, word(pSpacingTrim, 'auto'));
+    put(pAutospace, word(pAutospace, 'auto'));
+    return;
+  }
+  nbag = 0;
+  var i = 0;
+  while (i < it.length) {
+    let x = it[i];
+    if (kwIs(x, 'normal')) {
+      // Both longhands' initial value: it stands for whichever the value leaves out.
+    } else if (kwAccepts(pSpacingTrim, x)) {
+      bagAdd(0, x);
+    } else {
+      bagAdd(1, x);
+    }
+    i = i + 1;
+  }
+  put(pSpacingTrim, bagOf(0));
+  put(pAutospace, bagOf(1));
+}
+
+// ---- line-clamp ----
+
+export function expandLineClamp(prop: i32, v: i32): void {
+  init();
+  let it = itemsOf(v);
+  if (it.length == 1 && kwIs(it[0], 'none')) {
+    put(pMaxLines, CDV_INITIAL);
+    put(pBlockEllipsis, CDV_INITIAL);
+    put(pContinue, CDV_INITIAL);
+    return;
+  }
+  // -webkit-line-clamp: <integer>.
+  if (prop == pidOf('-webkit-line-clamp')) {
+    put(pMaxLines, it[0]);
+    put(pBlockEllipsis, word(pBlockEllipsis, 'ellipsis'));
+    put(pContinue, word(pContinue, '-webkit-legacy'));
+    return;
+  }
+  nbag = 0;
+  var ellipsis = -1;
+  var legacy = false;
+  var i = 0;
+  while (i < it.length) {
+    let x = it[i];
+    if (kwIs(x, '-webkit-legacy')) {
+      legacy = true;
+    } else if (isNumber(x) || kwIs(x, 'auto')) {
+      bagAdd(0, x);
+    } else {
+      ellipsis = x;
+    }
+    i = i + 1;
+  }
+  put(pMaxLines, bagOf(0));
+  if (ellipsis < 0) ellipsis = word(pBlockEllipsis, 'ellipsis');
+  put(pBlockEllipsis, ellipsis);
+  if (legacy) {
+    put(pContinue, word(pContinue, '-webkit-legacy'));
+  } else {
+    put(pContinue, word(pContinue, 'collapse'));
+  }
+}
+
+// ---- list-style ----
+
+export function expandListStyle(prop: i32, v: i32): void {
+  init();
+  let mark = outCount();
+  let it = itemsOf(v);
+  var position = -1;
+  var image = -1;
+  var kind = -1;
+  var nones = 0;
+  var noneRec = -1;
+  var i = 0;
+  while (i < it.length) {
+    let x = it[i];
+    if (kwIs(x, 'none')) {
+      nones = nones + 1;
+      noneRec = x;
+    } else if ((kwIs(x, 'inside') || kwIs(x, 'outside')) && position < 0) {
+      position = x;
+    } else if (valKind(x) == V_URL || (isFunc(x) && !funcIs(x, 'symbols'))) {
+      image = x;
+    } else {
+      kind = x;
+    }
+    i = i + 1;
+  }
+  if (nones > 0 && image < 0 && kind < 0) {
+    image = noneRec;
+    kind = noneRec;
+  } else if (nones > 0 && image < 0) {
+    image = noneRec;
+  } else if (nones > 0 && kind < 0) {
+    kind = noneRec;
+  }
+  if (position >= 0) put(pListPosition, position);
+  if (image >= 0) put(pListImage, image);
+  if (kind >= 0) put(pListType, kind);
+  putRest(prop, mark);
+}

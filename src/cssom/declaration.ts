@@ -12,6 +12,7 @@ import {
 import type { Decl } from './compile.ts';
 import type { CSSRule } from './rules.ts';
 import { indexed } from './indexed.ts';
+import { declValue, longhandsOf, serializeBlock, shorthandValue } from './shorthands.ts';
 
 /** Where a declaration block's declarations come from and what a change notifies. */
 export interface DeclarationOwner {
@@ -21,6 +22,8 @@ export interface DeclarationOwner {
 	changed?(cssText: string): void;
 	/** For a computed style: the current declarations, read on every access. Makes the block read-only. */
 	computed?(): Decl[];
+	/** For a computed style: a shorthand's resolved value. */
+	computedShorthand?(name: string): string;
 }
 
 interface State {
@@ -40,9 +43,9 @@ function readonlyError(): DOMException {
 	return new DOMException('The declaration block is read-only', 'NoModificationAllowedError');
 }
 
-/** CSSOM's serialize a CSS declaration block. */
+/** CSSOM's serialize a CSS declaration block, with shorthands where the longhands allow them. */
 export function serializeDecls(decls: readonly Decl[]): string {
-	return decls.map((d) => `${d.name}: ${d.value}${d.important ? ' !important' : ''};`).join(' ');
+	return serializeBlock(decls);
 }
 
 function declsOf(s: State): Decl[] {
@@ -97,13 +100,26 @@ export class CSSStyleDeclaration {
 	}
 
 	getPropertyValue(property: string): string {
+		const s = state(this);
 		const name = propertyName(String(property));
-		return declsOf(state(this)).find((d) => d.name === name)?.value ?? '';
+		if (!name.startsWith('--') && longhandsOf(name)) {
+			if (s.owner.computedShorthand) return s.owner.computedShorthand(name);
+			const decls = declsOf(s);
+			return shorthandValue(name, (l) => decls.find((d) => d.name === l));
+		}
+		const d = declsOf(s).find((x) => x.name === name);
+		return d ? declValue(d) : '';
 	}
 
 	getPropertyPriority(property: string): string {
 		const name = propertyName(String(property));
-		return declsOf(state(this)).find((d) => d.name === name)?.important ? 'important' : '';
+		const decls = declsOf(state(this));
+		const lhs = name.startsWith('--') ? null : longhandsOf(name);
+		if (lhs) {
+			const all = lhs.every((l) => decls.find((d) => d.name === l)?.important);
+			return all ? 'important' : '';
+		}
+		return decls.find((d) => d.name === name)?.important ? 'important' : '';
 	}
 
 	setProperty(property: string, value: string | null, priority: string | null = ''): void {
@@ -118,23 +134,42 @@ export class CSSStyleDeclaration {
 		}
 		const p = String(priority ?? '');
 		if (p !== '' && p.toLowerCase() !== 'important') return;
-		const d = compileDecl(name, text, p !== '');
-		if (!d) return;
-		const i = s.decls.findIndex((o) => o.name === d.name);
-		if (i >= 0) s.decls[i] = d;
-		else s.decls.push(d);
-		changed(s);
+		const list = compileDecl(name, text, p !== '');
+		if (!list) return;
+		let updated = false;
+		for (const d of list) {
+			const i = s.decls.findIndex((o) => o.name === d.name);
+			if (i < 0) {
+				s.decls.push(d);
+				updated = true;
+				continue;
+			}
+			const o = s.decls[i]!;
+			if (o.value === d.value && o.important === d.important && o.pending === d.pending) continue;
+			s.decls[i] = d;
+			updated = true;
+		}
+		if (updated) changed(s);
 	}
 
 	removeProperty(property: string): string {
 		const s = state(this);
 		if (s.owner.computed) throw readonlyError();
 		const name = propertyName(String(property));
+		const lhs = name.startsWith('--') ? null : longhandsOf(name);
+		if (lhs) {
+			const value = this.getPropertyValue(name);
+			const set = new Set(lhs);
+			const before = s.decls.length;
+			s.decls = s.decls.filter((d) => !set.has(d.name));
+			if (s.decls.length !== before) changed(s);
+			return value;
+		}
 		const i = s.decls.findIndex((d) => d.name === name);
 		if (i < 0) return '';
 		const [old] = s.decls.splice(i, 1);
 		changed(s);
-		return old!.value;
+		return declValue(old!);
 	}
 }
 

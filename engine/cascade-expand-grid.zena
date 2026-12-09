@@ -1,0 +1,266 @@
+// Slice H: the grid shorthands (engine/cascade-expand.zena explains the expansion), as Grid 2 says.
+//
+// - grid-row, grid-column: a start line, then `/` and an end line. An omitted end is the start when the start is a
+//   lone <custom-ident>, else auto.
+// - grid-area: row-start / column-start / row-end / column-end; an omitted column-start, row-end or column-end is
+//   row-start, row-start or column-start respectively when that is a lone <custom-ident>, else auto.
+// - grid-template: `none`; rows / columns; or the areas form, whose strings make grid-template-areas, whose line
+//   names and sizes (auto where omitted) make grid-template-rows, adjacent line names merged into one set, and whose
+//   track list after `/` is grid-template-columns. Empty line name sets are dropped.
+// - grid: a grid-template value, with the auto longhands reset; `rows / auto-flow dense? auto-columns?` (auto-flow
+//   column); or `auto-flow dense? auto-rows? / columns` (auto-flow row).
+import {
+  CDV_INITIAL, lhAt, pidOf, put, putRest, outCount, itemsOf, groupOf, funcOf, slashIn, isSlash, kwIs, isKeyword,
+  isString, compileWord,
+} from './cascade-expand-core.zena';
+import { V_FUNC, valKind, valSub, valWord, push, stackTop, putList } from './values-core.zena';
+
+var ready: boolean = false;
+var pRows: i32 = -1;
+var pCols: i32 = -1;
+var pAreas: i32 = -1;
+var pAutoRows: i32 = -1;
+var pAutoCols: i32 = -1;
+var pAutoFlow: i32 = -1;
+
+function init(): void {
+  if (ready) return;
+  ready = true;
+  pRows = pidOf('grid-template-rows');
+  pCols = pidOf('grid-template-columns');
+  pAreas = pidOf('grid-template-areas');
+  pAutoRows = pidOf('grid-auto-rows');
+  pAutoCols = pidOf('grid-auto-columns');
+  pAutoFlow = pidOf('grid-auto-flow');
+}
+
+// ---- Lines ----
+
+// Whether line [from, to) of it is a lone <custom-ident>.
+function loneIdent(it: FixedArray<i32>, from: i32, to: i32): boolean {
+  return to - from == 1 && isKeyword(it[from]) && !kwIs(it[from], 'auto') && !kwIs(it[from], 'span');
+}
+
+// The lines of it, split at its slashes: starts in ls, ends in le; returns the count.
+var ls: FixedArray<i32> = new FixedArray<i32>(4, 0);
+var le: FixedArray<i32> = new FixedArray<i32>(4, 0);
+
+function splitLines(it: FixedArray<i32>): i32 {
+  var n = 0;
+  var from = 0;
+  while (n < 4) {
+    let s = slashIn(it, from, it.length);
+    ls[n] = from;
+    le[n] = s;
+    n = n + 1;
+    if (s >= it.length) return n;
+    from = s + 1;
+  }
+  return n;
+}
+
+// Line k's value, or when omitted, line d's when that is a lone <custom-ident>, else CDV_INITIAL (auto).
+function lineOr(it: FixedArray<i32>, n: i32, k: i32, d: i32): i32 {
+  if (k < n) return groupOf(it, ls[k], le[k]);
+  if (d < n && loneIdent(it, ls[d], le[d])) return it[ls[d]];
+  return CDV_INITIAL;
+}
+
+export function expandGridLine(prop: i32, v: i32): void {
+  init();
+  let it = itemsOf(v);
+  let n = splitLines(it);
+  put(lhAt(prop, 0), lineOr(it, n, 0, 0));
+  put(lhAt(prop, 1), lineOr(it, n, 1, 0));
+}
+
+// Longhands: grid-row-start grid-column-start grid-row-end grid-column-end.
+export function expandGridArea(prop: i32, v: i32): void {
+  init();
+  let it = itemsOf(v);
+  let n = splitLines(it);
+  put(lhAt(prop, 0), lineOr(it, n, 0, 0));
+  put(lhAt(prop, 1), lineOr(it, n, 1, 0));
+  put(lhAt(prop, 2), lineOr(it, n, 2, 0));
+  // An omitted column-start copies row-start, so an omitted column-end does too.
+  var d = 1;
+  if (n < 2) d = 0;
+  put(lhAt(prop, 3), lineOr(it, n, 3, d));
+}
+
+// ---- Templates ----
+
+function isNames(v: i32): boolean {
+  return v >= 0 && valKind(v) == V_FUNC && valSub(v) == 1;
+}
+
+// How many names line name set v holds.
+function nameCount(v: i32): i32 {
+  let args = valWord(v, 2);
+  if (args < 0 || valWord(args, 1) == 0) return 0;
+  let g = valWord(args, 2);
+  if (valKind(g) == 8 && valSub(g) == 0) return valWord(g, 1);
+  return 1;
+}
+
+function nameAt(v: i32, i: i32): i32 {
+  let g = valWord(valWord(v, 2), 2);
+  if (valKind(g) == 8 && valSub(g) == 0) return valWord(g, 2 + i);
+  return g;
+}
+
+// One line name set of the names in sets [from, to) of it; -1 when they hold none.
+function mergeNames(it: FixedArray<i32>, from: i32, to: i32): i32 {
+  var total = 0;
+  var i = from;
+  while (i < to) {
+    total = total + nameCount(it[i]);
+    i = i + 1;
+  }
+  if (total == 0) return -1;
+  if (to - from == 1) return it[from];
+  let s = stackTop();
+  i = from;
+  while (i < to) {
+    var k = 0;
+    let c = nameCount(it[i]);
+    while (k < c) {
+      push(nameAt(it[i], k));
+      k = k + 1;
+    }
+    i = i + 1;
+  }
+  let inner = putList(0, s, true);
+  let s2 = stackTop();
+  push(inner);
+  return funcOf(1, -1, putList(1, s2, false));
+}
+
+// Items [from, to) of it without empty line name sets, as one value; CDV_INITIAL when nothing is left.
+function tracks(it: FixedArray<i32>, from: i32, to: i32): i32 {
+  var keep = new FixedArray<i32>(to - from + 1, 0);
+  var n = 0;
+  var i = from;
+  while (i < to) {
+    if (!isNames(it[i]) || nameCount(it[i]) > 0) {
+      keep[n] = it[i];
+      n = n + 1;
+    }
+    i = i + 1;
+  }
+  if (n == 0) return CDV_INITIAL;
+  return groupOf(keep, 0, n);
+}
+
+// Puts grid-template's longhands for items [from, to) of it.
+function template(it: FixedArray<i32>, from: i32, to: i32): void {
+  if (to - from == 1 && kwIs(it[from], 'none')) {
+    put(pRows, CDV_INITIAL);
+    put(pCols, CDV_INITIAL);
+    put(pAreas, CDV_INITIAL);
+    return;
+  }
+  let slash = slashIn(it, from, to);
+  var strings = false;
+  var i = from;
+  while (i < slash) {
+    if (isString(it[i])) strings = true;
+    i = i + 1;
+  }
+  if (!strings) {
+    put(pRows, groupOf(it, from, slash));
+    put(pCols, tracks(it, slash + 1, to));
+    put(pAreas, CDV_INITIAL);
+    return;
+  }
+  // The areas form: line names, a string, a size, line names; again.
+  var areas = new FixedArray<i32>(slash - from, 0);
+  var na = 0;
+  var rows = new FixedArray<i32>((slash - from) * 2 + 2, 0);
+  var nr = 0;
+  i = from;
+  var runFrom = -1;
+  while (i <= slash) {
+    if (i < slash && isNames(it[i])) {
+      if (runFrom < 0) runFrom = i;
+      i = i + 1;
+    } else {
+      if (runFrom >= 0) {
+        let names = mergeNames(it, runFrom, i);
+        if (names >= 0) {
+          rows[nr] = names;
+          nr = nr + 1;
+        }
+        runFrom = -1;
+      }
+      if (i == slash) break;
+      areas[na] = it[i];
+      na = na + 1;
+      if (i + 1 < slash && !isNames(it[i + 1]) && !isString(it[i + 1])) {
+        rows[nr] = it[i + 1];
+        i = i + 2;
+      } else {
+        rows[nr] = compileWord(pRows, 'auto');
+        i = i + 1;
+      }
+      nr = nr + 1;
+    }
+  }
+  // The strings go to grid-template-areas first: groupOf builds from the stack.
+  let areasValue = groupOf(areas, 0, na);
+  put(pRows, groupOf(rows, 0, nr));
+  put(pCols, tracks(it, slash + 1, to));
+  put(pAreas, areasValue);
+}
+
+export function expandGridTemplate(prop: i32, v: i32): void {
+  init();
+  let it = itemsOf(v);
+  template(it, 0, it.length);
+}
+
+export function expandGrid(prop: i32, v: i32): void {
+  init();
+  let mark = outCount();
+  let it = itemsOf(v);
+  let slash = slashIn(it, 0, it.length);
+  var flowAt = -1;
+  var i = 0;
+  while (i < it.length) {
+    if (kwIs(it[i], 'auto-flow')) flowAt = i;
+    i = i + 1;
+  }
+  if (flowAt < 0) {
+    template(it, 0, it.length);
+    putRest(prop, mark);
+    return;
+  }
+  // The auto-flow side: auto-flow and dense in either order, then the auto track sizes.
+  var from = 0;
+  var to = slash;
+  if (flowAt > slash) {
+    from = slash + 1;
+    to = it.length;
+  }
+  var dense = false;
+  var sizes = from;
+  while (sizes < to && (kwIs(it[sizes], 'auto-flow') || kwIs(it[sizes], 'dense'))) {
+    if (kwIs(it[sizes], 'dense')) dense = true;
+    sizes = sizes + 1;
+  }
+  let auto = groupOf(it, sizes, to);
+  if (flowAt > slash) {
+    put(pRows, groupOf(it, 0, slash));
+    if (dense) {
+      put(pAutoFlow, compileWord(pAutoFlow, 'column dense'));
+    } else {
+      put(pAutoFlow, compileWord(pAutoFlow, 'column'));
+    }
+    if (auto >= 0) put(pAutoCols, auto);
+  } else {
+    put(pCols, groupOf(it, slash + 1, it.length));
+    if (dense) put(pAutoFlow, compileWord(pAutoFlow, 'dense'));
+    if (auto >= 0) put(pAutoRows, auto);
+  }
+  putRest(prop, mark);
+}

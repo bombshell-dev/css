@@ -849,10 +849,15 @@ function rest(p: i32): i32 {
   return lim;
 }
 
-// `||` (at least one child) and `&&` (every child; one that can match nothing may).
+// `||` (at least one child) and `&&` (every child; one that can match nothing may). Each child matches once, the
+// first that can taking each component. When that leaves the range unfinished with a child unused, the other ways
+// through are searched for the one that reaches farthest: in `list-style: none url(x)`, none goes to the type,
+// since url(x) needs the image.
 function some(b: i32, p: i32, every: boolean): i32 {
-  let first = pool[b + 1];
   let n = pool[b + 2];
+  let mark = valMark();
+  let base = stackTop();
+  let cap = ncap;
   var used = 0;
   var q = p;
   var progressed = true;
@@ -861,35 +866,109 @@ function some(b: i32, p: i32, every: boolean): i32 {
     var i = 0;
     while (i < n) {
       if ((used & (1 << i)) == 0) {
-        let mark = valMark();
-        let base = stackTop();
-        let cap = ncap;
-        let r = m(kids[first + i], q);
+        let r = tryKid(b, i, q);
         if (r > q) {
           used = used | (1 << i);
           q = r;
           progressed = true;
           break;
         }
-        reset(mark, base, cap);
       }
       i = i + 1;
     }
   }
-  if (used == 0 && !every) return -1;
-  if (every) {
+  let all = (1 << n) - 1;
+  if (used != all && skipWS(q, lim) < lim) {
+    let best = reach(b, 0, p, every);
+    if (best > q) {
+      reset(mark, base, cap);
+      return replay(b, p, every, best);
+    }
+  }
+  if (!finished(b, used, q, every)) {
+    reset(mark, base, cap);
+    return -1;
+  }
+  return q;
+}
+
+// Child i of `||` or `&&` node b at position p, kept when it matches something and undone otherwise.
+function tryKid(b: i32, i: i32, p: i32): i32 {
+  let mark = valMark();
+  let base = stackTop();
+  let cap = ncap;
+  let r = m(kids[pool[b + 1] + i], p);
+  if (r <= p) reset(mark, base, cap);
+  return r;
+}
+
+// Where child i of node b matched at p ends, with nothing kept.
+function probeKid(b: i32, i: i32, p: i32): i32 {
+  let mark = valMark();
+  let base = stackTop();
+  let cap = ncap;
+  let r = m(kids[pool[b + 1] + i], p);
+  reset(mark, base, cap);
+  return r;
+}
+
+// Whether node b may stop at q with the children in used matched.
+function finished(b: i32, used: i32, q: i32, every: boolean): boolean {
+  if (!every) return used != 0;
+  let n = pool[b + 2];
+  var i = 0;
+  while (i < n) {
+    if ((used & (1 << i)) == 0 && probeKid(b, i, q) != q) return false;
+    i = i + 1;
+  }
+  return true;
+}
+
+// The farthest node b can reach from q with the children in used already matched, or -1.
+function reach(b: i32, used: i32, q: i32, every: boolean): i32 {
+  let n = pool[b + 2];
+  var best = -1;
+  var i = 0;
+  while (i < n) {
+    if ((used & (1 << i)) == 0) {
+      let r = probeKid(b, i, q);
+      if (r > q) {
+        let x = reach(b, used | (1 << i), r, every);
+        if (x > best) best = x;
+        if (best >= 0 && skipWS(best, lim) >= lim) return best;
+      }
+    }
+    i = i + 1;
+  }
+  if (best < 0 && finished(b, used, q, every)) best = q;
+  return best;
+}
+
+// Matches node b from p along a way through that reaches target, keeping what the children push.
+function replay(b: i32, p: i32, every: boolean, target: i32): i32 {
+  let n = pool[b + 2];
+  var used = 0;
+  var q = p;
+  while (q < target) {
+    var moved = false;
     var i = 0;
-    while (i < n) {
+    while (i < n && !moved) {
       if ((used & (1 << i)) == 0) {
         let mark = valMark();
         let base = stackTop();
         let cap = ncap;
-        let r = m(kids[first + i], q);
-        reset(mark, base, cap);
-        if (r != q) return -1;
+        let r = m(kids[pool[b + 1] + i], q);
+        if (r > q && reach(b, used | (1 << i), r, every) == target) {
+          used = used | (1 << i);
+          q = r;
+          moved = true;
+        } else {
+          reset(mark, base, cap);
+        }
       }
       i = i + 1;
     }
+    if (!moved) return -1;
   }
   return q;
 }

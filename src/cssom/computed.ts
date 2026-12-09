@@ -19,6 +19,7 @@ import type { ResolvedColor } from './color.ts';
 import { isColorValue, resolveColor, resolvedColorText } from './color.ts';
 import type { Value } from './values.ts';
 import { decodeValue, serializeColor, serializeValue } from './values.ts';
+import { computedShorthand } from './shorthands.ts';
 
 /** What getComputedStyle needs from the document that owns the element. */
 export interface ComputeHost {
@@ -312,6 +313,27 @@ class Computed {
 		return out;
 	}
 
+	/** Shorthand name's resolved value, from node's longhands: '' when they can't be expressed as it. */
+	shorthand(node: number, name: string): string {
+		const byName = new Map(this.decls(node).map((d) => [d.name, d.value]));
+		const values = this.#valuesOf(node);
+		const { initial } = this.#props;
+		return computedShorthand(name, {
+			v: (l) => byName.get(l) ?? '',
+			initial: (l) => {
+				const p = this.#engine.propId(l);
+				const v = values[p];
+				const i = initial[p];
+				return !!v && !!i && serializeValue(v) === serializeValue(i);
+			},
+			initialText: (l) => {
+				const i = initial[this.#engine.propId(l)];
+				return i ? serializeValue(i) : '';
+			},
+			computed: true,
+		});
+	}
+
 	#decls(node: number): Decl[] {
 		const x = this.#engine.x;
 		const { names } = this.#props;
@@ -344,5 +366,6 @@ class Computed {
 export function computedStyle(host: ComputeHost, node: number): CSSStyleDeclaration {
 	return new CSSStyleDeclaration([], {
 		computed: () => new Computed(host).decls(node),
+		computedShorthand: (name) => new Computed(host).shorthand(node, name),
 	});
 }

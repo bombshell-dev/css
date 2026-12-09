@@ -487,7 +487,7 @@ function overrides(text) {
 			why = false;
 			continue;
 		}
-		const m = /^([^;]+);(syntax|initial|inherited|longhand|expand);(.*)$/.exec(line);
+		const m = /^([^;]+);(syntax|initial|inherited|longhand|longhands|expand);(.*)$/.exec(line);
 		if (!m) throw new GeneratorError(GENERATOR, `values-overrides.txt:${n + 1}: bad line`);
 		if (!why) {
 			throw new GeneratorError(
@@ -568,8 +568,12 @@ export function table(css, over) {
 			unsettled.push(`${p.name} has no syntax`);
 			continue;
 		}
-		// An override's empty initial value makes a shorthand without longhands.
-		const shorthand = (w.longhands !== undefined && o.longhand === undefined) || o.initial === '';
+		// An override's empty initial value makes a shorthand without longhands, and its `longhands` one with them.
+		const shorthand =
+			(w.longhands !== undefined && o.longhand === undefined) ||
+			o.initial === '' ||
+			o.longhands !== undefined;
+		const longhands = o.longhands === undefined ? w.longhands : o.longhands.split(' ');
 		let initial = '';
 		if (!shorthand && p.name !== 'all') {
 			initial = o.initial ?? w.initial;
@@ -589,7 +593,7 @@ export function table(css, over) {
 			initial: (initial ?? '').trim().replace(/\s+/g, ' '),
 			tree: aliasTypes(parseSyntax(syntax, p.name)),
 			shorthand,
-			longhands: shorthand ? (w.longhands ?? []) : [],
+			longhands: shorthand ? (longhands ?? []) : [],
 			resets: shorthand ? (w.resetLonghands ?? []) : [],
 			expand: o.expand,
 		});
@@ -697,18 +701,19 @@ export function table(css, over) {
 	};
 
 	// Shorthand expansion from the grammar, for the engine's generic expansion (cascade-expand.zena).
+	for (const r of rows) if (r.shorthand) r.leaves = leaves(r.name);
 	for (const r of rows) {
-		if (!r.shorthand) continue;
-		r.leaves = leaves(r.name);
-		r.kind = r.expand === 'none' ? '-' : expansionKind(r, { rowOf, single });
+		if (r.shorthand) r.kind = r.expand === 'none' ? '-' : expansionKind(r, { rowOf, single });
 	}
 	return { rows, aliases, reached, missing, unmatched };
 }
 
 /**
  * How the engine can expand shorthand r from its grammar alone (cascade-expand.zena's generic expansion):
- *   `c`  the grammar is made of its longhands' grammars (`<'a'> || <'b'>`, optionally with `/` between) and names
- *        each longhand that isn't reset-only; each longhand takes the components its grammar matched.
+ *   `c`  the grammar is made of its longhands' grammars (`<'a'> || <'b'>`, optionally with `/` between), or of
+ *        shorthands of some of them (`corner: <'corner-shape'> || <'border-radius'>`), and names each longhand that
+ *        isn't reset-only; each longhand takes the components its grammar matched, through the shorthand's own
+ *        expansion for one of a shorthand's.
  *   `4`  one single-component value repeated 1-4 times for four longhands, or `2`: 1-2 times for two, or the second
  *        longhand's grammar optional after the first's (`<'a'> <'b'>?`); CSS Box 4's rule, an omitted value copying
  *        another.
@@ -743,17 +748,23 @@ function expansionKind(r, { rowOf, single }) {
 	let ok = true;
 	const refs = new Set();
 	const own = new Set(r.leaves);
+	const leavesOf = (name) => {
+		const p = rowOf.get(name);
+		return p && p.shorthand ? (p.leaves ?? []) : [name];
+	};
 	const check = (n) => {
-		if (n.t === 'prop' && own.has(n.name) && isLeaf(n.name)) refs.add(n.name);
+		if (n.t === 'prop' && rowOf.get(n.name) && leavesOf(n.name).every((l) => own.has(l))) {
+			for (const l of leavesOf(n.name)) refs.add(l);
+		}
 		else if (n.t === 'lit' && n.c === '/') {
 			// a separator
-		} else if (n.t === 'any' || n.t === 'all' || n.t === 'seq') n.kids.forEach(check);
+		} else if (n.t === 'any' || n.t === 'all' || n.t === 'seq' || n.t === 'alt') n.kids.forEach(check);
 		else if (n.t === 'mult' && n.min === 0 && n.max === 1) check(n.child);
 		else if (n.t === 'req') check(n.child);
 		else ok = false;
 	};
 	check(t);
-	return ok && r.longhands.every((l) => isLeaf(l) && refs.has(l)) ? 'c' : '-';
+	return ok && r.longhands.flatMap(leavesOf).every((l) => refs.has(l)) ? 'c' : '-';
 }
 
 /** values-props.txt's text: the header, then one line per property and per type. */
