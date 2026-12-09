@@ -38,11 +38,15 @@ const LISTS = {
 	TYPES:
 		'length length-percentage percentage number integer angle time resolution flex color string url ' +
 		'custom-ident ident dashed-ident any function frequency angle-percentage time-percentage ' +
-		'frequency-percentage zero dimension declaration-value any-value hash-token opentype-tag opentype-language-tag ' +
+		'frequency-percentage zero dimension declaration-value any-value hash-token opentype-tag opentype-language-tag grid-area-string ' +
 		// values-image.zena's types.
 		'image url-set position bg-position object-fit-value',
-	// Keywords <custom-ident> never is.
-	RESERVED: 'initial inherit unset revert revert-layer default',
+	// Properties and types (without the angle brackets) whose `||` and `&&` components keep their written order.
+	// Anchor Positioning 1 applies a <try-tactic>'s flips in order, so reordering them would change the value.
+	// WPT expects the other three, whose specs say nothing about the order, as written.
+	SOURCE_ORDER: 'hanging-punctuation image-resolution word-space-transform try-tactic',
+	// Keywords <custom-ident> never is (Cascade 6 adds revert-rule to the CSS-wide keywords).
+	RESERVED: 'initial inherit unset revert revert-layer revert-rule default',
 	// values-math.zena's M_* from M_CALC.
 	FNS: 'calc min max clamp round mod rem abs sign sin cos tan asin acos atan atan2 pow sqrt hypot log exp',
 	// Math constants, in NUMF_CONST's aux order from 1.
