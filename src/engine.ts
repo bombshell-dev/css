@@ -151,7 +151,10 @@ export function tokenize(css: string): Token[] {
 			? css.slice(offset, offset + length)
 			: decoder.decode(input.subarray(offset, offset + length));
 
+	// Every record but EOF is a token, so the array starts at its final length.
 	const tokens: Token[] = [];
+	tokens.length = count - 1;
+	let n = 0;
 	for (let r = 0; r < (count - 1) * 6; r += 6) {
 		const kind = rec[r]! & 0xff;
 		const flag = rec[r]! >> 8 === 1;
@@ -163,21 +166,21 @@ export function tokenize(css: string): Token[] {
 			case K_AT_KEYWORD:
 			case K_STRING:
 			case K_URL:
-				tokens.push({
+				tokens[n++] = {
 					type: KINDS[kind] as StringValued['type'],
 					start,
 					end,
 					value: text(rec[r + 3]!, rec[r + 4]!),
-				});
+				};
 				break;
 			case K_HASH:
-				tokens.push({ type: 'hash', start, end, value: text(rec[r + 3]!, rec[r + 4]!), id: flag });
+				tokens[n++] = { type: 'hash', start, end, value: text(rec[r + 3]!, rec[r + 4]!), id: flag };
 				break;
 			case K_DELIM:
-				tokens.push({ type: 'delim', start, end, value: css[start]! });
+				tokens[n++] = { type: 'delim', start, end, value: css[start]! };
 				break;
 			case K_NUMBER:
-				tokens.push({
+				tokens[n++] = {
 					type: 'number',
 					start,
 					end,
@@ -188,10 +191,10 @@ export function tokenize(css: string): Token[] {
 						length: rec[r + 2]! - rec[r + 1]!,
 					}),
 					integer: !flag,
-				});
+				};
 				break;
 			case K_PERCENTAGE:
-				tokens.push({
+				tokens[n++] = {
 					type: 'percentage',
 					start,
 					end,
@@ -201,20 +204,20 @@ export function tokenize(css: string): Token[] {
 						offset: rec[r + 1]!,
 						length: rec[r + 2]! - rec[r + 1]! - 1,
 					}),
-				});
+				};
 				break;
 			case K_DIMENSION:
-				tokens.push({
+				tokens[n++] = {
 					type: 'dimension',
 					start,
 					end,
 					value: numberAt(input, { css, start, offset: rec[r + 1]!, length: rec[r + 5]! }),
 					integer: !flag,
 					unit: text(rec[r + 3]!, rec[r + 4]!),
-				});
+				};
 				break;
 			default:
-				tokens.push({ type: KINDS[kind] as Simple['type'], start, end });
+				tokens[n++] = { type: KINDS[kind] as Simple['type'], start, end };
 		}
 	}
 	return tokens;
