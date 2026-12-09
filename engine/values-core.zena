@@ -3,6 +3,7 @@ import { getU8, setU8, getI32, setI32, setF64, getF64 } from './mem.zena';
 import { regBase, regLen, regClear, regPush } from './region.zena';
 import { R_VAL, IN_BASE } from './layout.zena';
 import { tokKind, tokStart, tokEnd, tokValAddr, tokValLen } from './tokens.zena';
+import { UNITS } from './values-data.zena';
 import {
   K_FUNCTION, K_LPAREN, K_RPAREN, K_LBRACKET, K_RBRACKET, K_LBRACE, K_RBRACE, K_WHITESPACE,
 } from './tokenizer.zena';
@@ -23,11 +24,11 @@ export let V_LIGHT_DARK: i32 = 12;
 export let V_DELIM: i32 = 13;
 
 // Units, V_NUM's sub byte. 0 is a bare number, 1 a percentage, 255 a unit the engine doesn't know (its atom follows).
-// The rest index UNITS from 2, grouped by type: lengths, angles, times, frequencies, resolutions, flex.
+// The rest index UNITS (scripts/gen/values.mjs) from 2, grouped by type: lengths, angles, times, frequencies,
+// resolutions, flex.
 export let U_NONE: i32 = 0;
 export let U_PERCENT: i32 = 1;
 export let U_OTHER: i32 = 255;
-let UNITS = 'px cm mm q in pt pc em rem ex rex cap rcap ch rch ic ric lh rlh vw vh vi vb vmin vmax svw svh svi svb svmin svmax lvw lvh lvi lvb lvmin lvmax dvw dvh dvi dvb dvmin dvmax cqw cqh cqi cqb cqmin cqmax deg grad rad turn s ms hz khz dpi dpcm dppx x fr ';
 export let U_PX: i32 = 2;
 export let U_DEG: i32 = 51;
 export let U_GRAD: i32 = 52;
@@ -256,18 +257,17 @@ export function lower(c: i32): i32 {
   return c;
 }
 
-// The index of the space-separated word in table (each word followed by one space) equal to the n bytes at p, ASCII
-// case-insensitively, or -1.
-export function wordIndex(table: String, p: i32, n: i32): i32 {
+// The index of the word in the word list at t (scripts/gen/values.mjs: each word followed by one space, then a 0 byte)
+// equal to the n bytes at p, ASCII case-insensitively, or -1.
+export function wordIndex(t: i32, p: i32, n: i32): i32 {
   var idx = 0;
-  var s = 0;
-  let len = table.length;
-  while (s < len) {
+  var s = t;
+  while (getU8(s) != 0) {
     var e = s;
-    while (table.getByteAt(e) != 32) e = e + 1;
+    while (getU8(e) != 32) e = e + 1;
     if (e - s == n) {
       var j = 0;
-      while (j < n && lower(getU8(p + j)) == table.getByteAt(s + j)) j = j + 1;
+      while (j < n && lower(getU8(p + j)) == getU8(s + j)) j = j + 1;
       if (j == n) return idx;
     }
     idx = idx + 1;

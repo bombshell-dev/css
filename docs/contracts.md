@@ -28,7 +28,6 @@ slice's report so the integrator can accept it and update this page.
 
 ```
 [1024, 1280)  REG      region table
-[1280, 1536)  VAL_SCRATCH  scratch for slice D (table text interned as atoms)
 [1536, 1600)  ENV      environment record (host writes)
 [2048, 4096)  T_TOKENIZER  slice E's static tables (engine/chartable.zena)
 [4096, 65536) T_VALUES     slice D's static tables (engine/values-data.zena)
@@ -170,8 +169,8 @@ other slice still a stub, those tests read false.
 ## Slice D: values
 
 **Owns** `engine/values.zena` (and any `engine/values-*.zena` it splits into, including `engine/values-data.zena`
-for its tables at `T_VALUES`), `test/values.ts`,
-`test/values.test.ts` and its probe section.
+for its tables at `T_VALUES`), the generator that writes it (`scripts/gen/values.mjs`, with
+`scripts/gen/values-props.txt`), `test/values.ts`, `test/values.test.ts` and its probe section.
 
 The functions in `engine/values.zena` are the contract: `propertyId`, `compileValue`, `declSupported` and
 `parseNumber`. D owns the property table: ids, names, whether each property is inherited, and initial values. Start
@@ -188,8 +187,8 @@ with the properties the corpus and `@clack/ui` use. Canonical values in scope:
 
 A value with `var()`, `env()` or `attr()` is stored unparsed, as its own copy of the text.
 
-D also exports `propCount`, `propName`, `propInherited` and `initialValue` for the cascade (slice H), and uses
-`VAL_SCRATCH` (`engine/layout.zena`) to intern table text as atoms. `engine/values.zena` documents the records.
+D also exports `propCount`, `propName`, `propInherited` and `initialValue` for the cascade (slice H).
+`engine/values.zena` documents the records.
 
 ## Slice E: tokenizer speed
 

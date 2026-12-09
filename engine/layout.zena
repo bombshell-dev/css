@@ -4,7 +4,6 @@
 //
 // Memory, low to high:
 //   [1024, 1280)   REG, the region table (engine/region.zena)
-//   [1280, 1536)   VAL_SCRATCH, scratch for engine/values.zena
 //   [1536, 1600)   ENV, the environment record the host writes before evaluating conditions
 //   [2048, 65536)  static tables, copied in at instantiation (mem.zena's loadBytes), one area per owner below
 //   IN_BASE        the input (inbuf's capacity), then the arena of decoded token values (3 bytes per input byte)
@@ -13,8 +12,6 @@
 
 export let REG: i32 = 1024;
 export let ENV: i32 = 1536;
-// 256 bytes of scratch for engine/values.zena: table text copied where atom() can read it.
-export let VAL_SCRATCH: i32 = 1280;
 export let IN_BASE: i32 = 65536;
 
 // Static table areas. The module's first memory page holds them, so they need no memory.grow. A generated table

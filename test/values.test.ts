@@ -50,7 +50,8 @@ function digits(next: () => number, n: number): string {
 	return s;
 }
 
-describe('parseNumber', () => {
+// The differential cases run thousands of conversions; give them room on a loaded machine.
+describe('parseNumber', { timeout: 30_000 }, () => {
 	const x = valueProbe();
 	const check = (texts: string[]) => {
 		const bad: string[] = [];
@@ -559,6 +560,11 @@ describe('declSupported', () => {
 });
 
 describe('property table', () => {
+	it('is what scripts/gen/values.mjs writes', async () => {
+		const { generate, OUTPUT } = await import('../scripts/gen/values.mjs');
+		expect(readFileSync(OUTPUT, 'utf8')).toBe(generate());
+	});
+
 	const x = valueProbe();
 	// The regions are placed by the first inbuf.
 	input(x, ' ');

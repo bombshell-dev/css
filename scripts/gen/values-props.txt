@@ -1,19 +1,19 @@
-// The property table. One line per property: `name;inherited;initial;grammar`. A property's id is its line's index,
-// so `--` (custom properties) is P_CUSTOM, 0. Lines starting with `<` define the named types grammars refer to. The
-// grammar is CSS's value definition syntax (CSS Values 4 §2) as values-grammar.zena reads it:
-//
-//   a b       both, in order         a | b    one of them (the longer match wins)
-//   a || b    one or more, any order a && b   all, any order
-//   [ a ]     group                  a? a* a+ a{m,n} a#   multipliers (`#`: comma-separated)
-//   <type>    a built-in type or a `<name>` line; `<type [min,max]>` bounds a number (`inf` for none), and
-//             `<custom-ident !a !b>` excludes keywords
-//   <'prop'>  another property's grammar
-//   name( a ) a function with arguments a
-//
-// Built-in types are values-grammar.zena's TYPES. The initial value is one token (a keyword, a number or a length),
-// empty for shorthands. A shorthand's grammar accepts what it accepts; expanding it into longhands is the cascade's.
-// Grammars marked "approximate" accept a superset of the spec's.
-export let PROPS = `--;-;;
+# The property table, which scripts/gen/values.mjs copies into engine/values-data.zena (lines starting with `#` are
+# dropped). One line per property: `name;inherited;initial;grammar`. A property's id is its index among the
+# property lines, so `--` (custom properties) is P_CUSTOM, 0. Lines starting with `<` define the named types grammars refer to. The
+# grammar is CSS's value definition syntax (CSS Values 4 §2) as values-grammar.zena reads it:
+#
+#   a b       both, in order         a | b    one of them (the longer match wins)
+#   a || b    one or more, any order a && b   all, any order
+#   [ a ]     group                  a? a* a+ a{m,n} a#   multipliers (`#`: comma-separated)
+#   <type>    a built-in type or a `<name>` line; `<type [min,max]>` bounds a number (`inf` for none), and
+#             `<custom-ident !a !b>` excludes keywords
+#   <'prop'>  another property's grammar
+#   name( a ) a function with arguments a
+#
+# Built-in types are TYPES in scripts/gen/values.mjs. The initial value is one token (a keyword, a number or a length),
+# empty for shorthands. A shorthand's grammar accepts what it accepts; expanding it into longhands is the cascade's.
+--;-;;
 <line-style>;;;none | hidden | dotted | dashed | solid | double | groove | ridge | inset | outset
 <line-width>;;;<length [0,inf]> | thin | medium | thick
 <size>;;;auto | <length-percentage [0,inf]> | min-content | max-content | fit-content | fit-content( <length-percentage [0,inf]> ) | stretch
@@ -278,4 +278,3 @@ word-break;i;normal;normal | keep-all | break-all | break-word
 word-spacing;i;normal;normal | <length-percentage>
 writing-mode;i;horizontal-tb;horizontal-tb | vertical-rl | vertical-lr | sideways-rl | sideways-lr
 z-index;-;auto;auto | <integer>
-`;

@@ -1,5 +1,5 @@
-// Property grammars: values-props.zena's table, its grammars compiled on first use into a node pool, and a matcher
-// that walks a token range against one and writes the value's records as it goes.
+// Property grammars: the PROPS table (scripts/gen/values-props.txt), its grammars compiled on first use into a node
+// pool, and a matcher that walks a token range against one and writes the value's records as it goes.
 //
 // Matching is ordered and greedy with local backtracking: `|` tries every alternative and keeps the longest match,
 // multipliers take as many repetitions as match, `||` and `&&` take the first unused child that matches at each step.
@@ -9,7 +9,7 @@
 // What a match writes: each component's record (a keyword, number, color, ...) in source order, `/` as a V_DELIM, and
 // top-level commas splitting the components into groups. A value is its one record, a space V_LIST of several, or a
 // comma V_LIST of groups (each a record or a space V_LIST). Typed functions and unknown functions become V_FUNC.
-import { getU8, setU8 } from './mem.zena';
+import { getU8 } from './mem.zena';
 import { tokKind, tokFlags, tokValAddr, tokValLen, tokNumAddr, tokNumLen, tokStart } from './tokens.zena';
 import {
   K_IDENT, K_FUNCTION, K_NUMBER, K_PERCENTAGE, K_DIMENSION, K_STRING, K_URL, K_HASH, K_DELIM, K_COMMA,
@@ -26,13 +26,13 @@ import {
 } from './values-core.zena';
 import { mathOp, parseMath, typeOf, numToken } from './values-math.zena';
 import { parseColor } from './values-color.zena';
-import { PROPS } from './values-props.zena';
+import { PROPS, TYPES, IMAGES, RESERVED } from './values-data.zena';
 import { setI32 } from './mem.zena';
 
 // ---- The table ----
 
-// Per line, 8 words: name offset, name length, 1 when inherited (2 for a `<name>` line), initial offset, initial length, grammar offset,
-// grammar length, compiled root node (-1 until compiled).
+// Per line, 8 words: name address, name length, 1 when inherited (2 for a `<name>` line), initial address, initial
+// length, grammar address, grammar length, compiled root node (-1 until compiled).
 let ENT_SIZE: i32 = 8;
 var ent: FixedArray<i32> = new FixedArray<i32>(0, 0);
 var lines: i32 = 0;
@@ -42,16 +42,16 @@ var nprops: i32 = 0;
 
 function init(): void {
   if (lines > 0) return;
-  let n = PROPS.length;
   var count = 0;
-  var i = 0;
-  while (i < n) {
-    if (PROPS.getByteAt(i) == 10) count = count + 1;
+  var i = PROPS;
+  while (getU8(i) != 0) {
+    if (getU8(i) == 10) count = count + 1;
     i = i + 1;
   }
+  let n = i;
   ent = new FixedArray<i32>(count * ENT_SIZE, 0);
   props = new FixedArray<i32>(count, 0);
-  var s = 0;
+  var s = PROPS;
   while (s < n) {
     let e = lineEnd(s);
     let f1 = field(s, e);
@@ -60,7 +60,7 @@ function init(): void {
     let b = lines * ENT_SIZE;
     var ns = s;
     var ne = f1;
-    let rule = PROPS.getByteAt(s) == 60;
+    let rule = getU8(s) == 60;
     if (rule) {
       ns = s + 1;
       ne = f1 - 1;
@@ -68,7 +68,7 @@ function init(): void {
     ent[b] = ns;
     ent[b + 1] = ne - ns;
     ent[b + 2] = 0;
-    if (f2 > f1 + 1 && PROPS.getByteAt(f1 + 1) == 105) ent[b + 2] = 1;
+    if (f2 > f1 + 1 && getU8(f1 + 1) == 105) ent[b + 2] = 1;
     if (rule) ent[b + 2] = 2;
     ent[b + 3] = f2 + 1;
     ent[b + 4] = f3 - f2 - 1;
@@ -86,13 +86,13 @@ function init(): void {
 
 function lineEnd(s: i32): i32 {
   var e = s;
-  while (PROPS.getByteAt(e) != 10) e = e + 1;
+  while (getU8(e) != 10) e = e + 1;
   return e;
 }
 
 function field(s: i32, e: i32): i32 {
   var i = s;
-  while (i < e && PROPS.getByteAt(i) != 59) i = i + 1;
+  while (i < e && getU8(i) != 59) i = i + 1;
   return i;
 }
 
@@ -110,7 +110,7 @@ export function propByName(p: i32, n: i32): i32 {
     if (ent[b + 1] == n) {
       let s = ent[b];
       var j = 0;
-      while (j < n && getU8(p + j) == PROPS.getByteAt(s + j)) j = j + 1;
+      while (j < n && getU8(p + j) == getU8(s + j)) j = j + 1;
       if (j == n) return id;
     }
     id = id + 1;
@@ -123,20 +123,15 @@ export function propInherited(id: i32): boolean {
   return ent[props[id] * ENT_SIZE + 2] == 1;
 }
 
-// The property's name or initial-value text (part 0 or 3), copied to the n bytes at dst; returns the length (it
-// copies at most n bytes).
-export function propText(id: i32, part: i32, dst: i32, n: i32): i32 {
+// The address of the property's name or initial-value text (part 0 or 3) in PROPS, and its length.
+export function propAddr(id: i32, part: i32): i32 {
   init();
-  let b = props[id] * ENT_SIZE;
-  let s = ent[b + part];
-  var len = ent[b + part + 1];
-  if (len > n) len = n;
-  var i = 0;
-  while (i < len) {
-    setU8(dst + i, PROPS.getByteAt(s + i));
-    i = i + 1;
-  }
-  return ent[b + part + 1];
+  return ent[props[id] * ENT_SIZE + part];
+}
+
+export function propLen(id: i32, part: i32): i32 {
+  init();
+  return ent[props[id] * ENT_SIZE + part + 1];
 }
 
 // ---- Compiling grammars ----
@@ -154,7 +149,7 @@ let G_ALL: i32 = 10;
 let G_MULT: i32 = 11;
 let G_HASH: i32 = 12;
 
-let TYPES = 'length length-percentage percentage number integer angle time resolution flex color string url image custom-ident ident dashed-ident any function ';
+// TY_* index TYPES (scripts/gen/values.mjs).
 let TY_LENGTH: i32 = 0;
 let TY_LP: i32 = 1;
 let TY_PCT: i32 = 2;
@@ -177,8 +172,8 @@ let TY_FUNCTION: i32 = 17;
 let NO_MIN: i32 = -2147483647;
 let NO_MAX: i32 = 2147483647;
 
-// Nodes, 4 words: kind, then by kind: G_KW text offset and length; G_TYPE type, min, max; G_REF line; G_PROP
-// property; G_LIT byte; G_FUNC name offset, length, child; G_SEQ/G_ALT/G_ANY/G_ALL first child in kids, count;
+// Nodes, 4 words: kind, then by kind: G_KW text address and length; G_TYPE type, min, max; G_REF line; G_PROP
+// property; G_LIT byte; G_FUNC name address, length, child; G_SEQ/G_ALT/G_ANY/G_ALL first child in kids, count;
 // G_MULT/G_HASH child, min, max.
 var pool: FixedArray<i32> = new FixedArray<i32>(1024, 0);
 var nodes: i32 = 0;
@@ -233,7 +228,7 @@ var dp: i32 = 0;
 var de: i32 = 0;
 
 function peek(): i32 {
-  if (dp < de) return PROPS.getByteAt(dp);
+  if (dp < de) return getU8(dp);
   return -1;
 }
 
@@ -246,7 +241,7 @@ function eat(s: String): boolean {
   blank();
   var i = 0;
   while (i < s.length) {
-    if (dp + i >= de || PROPS.getByteAt(dp + i) != s.getByteAt(i)) return false;
+    if (dp + i >= de || getU8(dp + i) != s.getByteAt(i)) return false;
     i = i + 1;
   }
   dp = dp + s.length;
@@ -272,7 +267,7 @@ function alt(): i32 {
   push(any());
   while (true) {
     blank();
-    if (peek() != 124 || (dp + 1 < de && PROPS.getByteAt(dp + 1) == 124)) break;
+    if (peek() != 124 || (dp + 1 < de && getU8(dp + 1) == 124)) break;
     dp = dp + 1;
     push(any());
   }
@@ -381,7 +376,7 @@ function atomNode(): i32 {
     }
     let s = dp;
     while (isWordByte(peek())) dp = dp + 1;
-    let ty = textIndex(TYPES, s, dp - s);
+    let ty = wordIndex(TYPES, s, dp - s);
     let name = dp;
     var lo = NO_MIN;
     var hi = NO_MAX;
@@ -391,7 +386,7 @@ function atomNode(): i32 {
       hi = int();
       eat(']');
     } else if (eat('!')) {
-      // Excluded keywords, `!a !b`: their text's offset and length take the bounds' place.
+      // Excluded keywords, `!a !b`: their text's address and length take the bounds' place.
       lo = dp - 1;
       while (peek() != 62) dp = dp + 1;
       hi = dp - lo;
@@ -417,29 +412,11 @@ function atomNode(): i32 {
   return node(G_KW, s, n, 0);
 }
 
-// The index of the word in table equal to PROPS[s, s + n), or -1.
-function textIndex(table: String, s: i32, n: i32): i32 {
-  var idx = 0;
-  var t = 0;
-  while (t < table.length) {
-    var e = t;
-    while (table.getByteAt(e) != 32) e = e + 1;
-    if (e - t == n) {
-      var j = 0;
-      while (j < n && table.getByteAt(t + j) == PROPS.getByteAt(s + j)) j = j + 1;
-      if (j == n) return idx;
-    }
-    idx = idx + 1;
-    t = e + 1;
-  }
-  return -1;
-}
-
 function sameText(line: i32, s: i32, n: i32): boolean {
   let b = line * ENT_SIZE;
   if (ent[b + 1] != n) return false;
   var j = 0;
-  while (j < n && PROPS.getByteAt(ent[b] + j) == PROPS.getByteAt(s + j)) j = j + 1;
+  while (j < n && getU8(ent[b] + j) == getU8(s + j)) j = j + 1;
   return j == n;
 }
 
@@ -641,7 +618,7 @@ function keyword(i: i32, s: i32, n: i32): boolean {
   let p = tokValAddr(i);
   var j = 0;
   while (j < n) {
-    if (lower(getU8(p + j)) != PROPS.getByteAt(s + j)) return false;
+    if (lower(getU8(p + j)) != getU8(s + j)) return false;
     j = j + 1;
   }
   return true;
@@ -696,17 +673,13 @@ function excluded(q: i32, s: i32, n: i32): boolean {
   while (i < s + n) {
     // At a `!`: the word runs to the next space or the end.
     var e = i + 1;
-    while (e < s + n && PROPS.getByteAt(e) != 32) e = e + 1;
+    while (e < s + n && getU8(e) != 32) e = e + 1;
     if (keyword(q, i + 1, e - i - 1)) return true;
     i = e;
-    while (i < s + n && PROPS.getByteAt(i) != 33) i = i + 1;
+    while (i < s + n && getU8(i) != 33) i = i + 1;
   }
   return false;
 }
-
-let IMAGES = 'linear-gradient radial-gradient conic-gradient repeating-linear-gradient repeating-radial-gradient repeating-conic-gradient image image-set cross-fade element paint ';
-// Idents a <custom-ident> can't be: the CSS-wide keywords and `default`.
-let RESERVED = 'initial inherit unset revert revert-layer default ';
 
 function accepts(ty: i32, t: i32): boolean {
   if (ty == TY_LENGTH) return t == T_LENGTH;

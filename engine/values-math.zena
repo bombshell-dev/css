@@ -9,6 +9,7 @@ import {
 import { getU8 } from './mem.zena';
 import { IN_BASE } from './layout.zena';
 import { atomTokLower } from './atoms.zena';
+import { FNS, CONSTS, ROUNDING } from './values-data.zena';
 import { parseNumber } from './values-number.zena';
 import {
   V_NUM, V_MATH, U_NONE, U_PERCENT, U_OTHER, U_DEG, U_GRAD, U_RAD, U_TURN, T_NUMBER, T_ANGLE, T_PERCENT, T_PCT,
@@ -44,10 +45,8 @@ export let M_SQRT: i32 = 21;
 export let M_HYPOT: i32 = 22;
 export let M_LOG: i32 = 23;
 export let M_EXP: i32 = 24;
-let FNS = 'calc min max clamp round mod rem abs sign sin cos tan asin acos atan atan2 pow sqrt hypot log exp ';
-let CONSTS = 'e pi infinity -infinity nan ';
-// round()'s strategies, stored in the flags above the type: 0 nearest, 1 up, 2 down, 3 to-zero.
-let ROUNDING = 'nearest up down to-zero ';
+// The ops index FNS (scripts/gen/values.mjs). round()'s strategies, ROUNDING's index, are stored in the flags above the
+// type: 0 nearest, 1 up, 2 down, 3 to-zero.
 
 // A V_MATH record: header (V_MATH, op, type | strategy << 8), child count, child offsets (-1 for clamp's `none`).
 

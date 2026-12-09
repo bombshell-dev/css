@@ -1,5 +1,5 @@
 // Slice D: values and properties (CSS Values 4, CSS Color 4/5). Compiles a declaration's value tokens into canonical
-// records in R_VAL, checked against the property's grammar (engine/values-props.zena).
+// records in R_VAL, checked against the property's grammar (scripts/gen/values-props.txt).
 //
 // Records are self-contained: they hold numbers, atoms and their own copies of text, never token indices, so they
 // outlive the token buffer. A record is addressed by its byte offset in R_VAL, 8-byte aligned. Its first word is
@@ -28,28 +28,26 @@ import {
   K_RBRACE,
 } from './tokenizer.zena';
 import { atomTok, atomTokLower, atomAddr, atomLen, atomLower } from './atoms.zena';
-import { VAL_SCRATCH } from './layout.zena';
+import { WIDE, SUBSTITUTIONS, NAMED_SUBSTITUTIONS } from './values-data.zena';
 import { parseNumber as numberImpl } from './values-number.zena';
 import {
   V_WIDE, V_UNPARSED, V_KEYWORD, U_NONE, NUMF_INT, putWord, putText, putNum, valMark, valReset, wordIndex,
   srcAddr, srcLen, unitAt, closeOf, skipWS,
 } from './values-core.zena';
 import { putColor, CS_SRGB, COLORF_LEGACY, COLORF_NAMED } from './values-color.zena';
-import { matchProperty, propByName, propCount as countImpl, propInherited as inheritedImpl, propText } from './values-grammar.zena';
+import {
+  matchProperty, propByName, propCount as countImpl, propInherited as inheritedImpl, propAddr, propLen,
+} from './values-grammar.zena';
 
 // A custom property (`--*`): any value is valid, and it is case-sensitive.
 export let P_CUSTOM: i32 = 0;
 
-// V_WIDE's sub: the CSS-wide keywords, in WIDE's order.
+// V_WIDE's sub: the CSS-wide keywords, in WIDE's order (scripts/gen/values.mjs).
 export let W_INITIAL: i32 = 0;
 export let W_INHERIT: i32 = 1;
 export let W_UNSET: i32 = 2;
 export let W_REVERT: i32 = 3;
 export let W_REVERT_LAYER: i32 = 4;
-let WIDE = 'initial inherit unset revert revert-layer ';
-// Functions substituted at computed-value time, which make a value unparseable until then.
-let SUBSTITUTIONS = 'var env attr inherit if ';
-let NAMED_SUBSTITUTIONS = 'var inherit ';
 
 // Atom id + 1 to property id + 1 (0 not looked up yet, -1 not a property), filled as names are looked up.
 var cache: FixedArray<i32> = new FixedArray<i32>(256, 0);
@@ -89,26 +87,26 @@ export function propInherited(prop: i32): boolean {
 
 // The property's name as an atom.
 export function propName(prop: i32): i32 {
-  let n = propText(prop, 0, VAL_SCRATCH, 64);
-  return atomLower(VAL_SCRATCH, n);
+  return atomLower(propAddr(prop, 0), propLen(prop, 0));
 }
 
 // The property's initial value as a new record, or -1 for a shorthand (and custom properties, whose initial value
 // is the guaranteed-invalid value).
 export function initialValue(prop: i32): i32 {
-  let n = propText(prop, 3, VAL_SCRATCH, 64);
+  let p = propAddr(prop, 3);
+  let n = propLen(prop, 3);
   if (n == 0) return -1;
-  let c = getU8(VAL_SCRATCH);
+  let c = getU8(p);
   if (c >= 48 && c <= 57) {
     var d = 1;
-    while (d < n && getU8(VAL_SCRATCH + d) >= 48 && getU8(VAL_SCRATCH + d) <= 57) d = d + 1;
-    let v = numberImpl(VAL_SCRATCH, d);
+    while (d < n && getU8(p + d) >= 48 && getU8(p + d) <= 57) d = d + 1;
+    let v = numberImpl(p, d);
     var unit = U_NONE;
-    if (d < n) unit = unitAt(VAL_SCRATCH + d, n - d);
+    if (d < n) unit = unitAt(p + d, n - d);
     return putNum(unit, 0, v, NUMF_INT);
   }
-  let a = atomLower(VAL_SCRATCH, n);
-  if (n == 11 && getU8(VAL_SCRATCH) == 116 && getU8(VAL_SCRATCH + 1) == 114) {
+  let a = atomLower(p, n);
+  if (n == 11 && getU8(p) == 116 && getU8(p + 1) == 114) {
     // transparent
     return putColor(CS_SRGB, COLORF_LEGACY | COLORF_NAMED, a, 0.0, 0.0, 0.0, 0.0);
   }
