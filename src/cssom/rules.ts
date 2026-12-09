@@ -484,25 +484,37 @@ function decls(items: RawItem[]): Decl[] {
 	return out;
 }
 
-/** A block's child rules. nested: inside a style rule (directly or through group rules). */
+/**
+ * A block's child rules. nested: inside a style rule (directly or through group rules).
+ *
+ * Declarations are one run until a rule that is valid in the context follows them (CSS Syntax 3's "consume a block's
+ * contents" wraps the run in a nested declarations rule only then), so declarations on either side of a dropped rule
+ * share one CSSNestedDeclarations.
+ */
 function childRules(block: RawItem[], nested: boolean, group: boolean): CSSRule[] {
 	const out: CSSRule[] = [];
+	let tail: CSSNestedDeclarations | null = null;
 	if (nested && group) {
 		const own = decls(block);
-		if (own.length > 0) out.push(new CSSNestedDeclarations(own));
+		if (own.length > 0) out.push((tail = new CSSNestedDeclarations(own)));
 	}
 	for (const item of block) {
 		if (item.type === 'decl') continue;
 		if (item.type === 'nested') {
 			if (!nested) continue;
 			const d = decls(item.decls);
-			if (d.length > 0) out.push(new CSSNestedDeclarations(d));
+			if (d.length === 0) continue;
+			if (tail) for (const x of d) addDecl(tail.style, x);
+			else out.push((tail = new CSSNestedDeclarations(d)));
 			continue;
 		}
 		// @import and @namespace are only allowed at the top level of a sheet.
 		if (item.type === 'at' && (item.name === 'import' || item.name === 'namespace')) continue;
 		const r = buildRule(item, nested);
-		if (r) out.push(r);
+		if (r) {
+			out.push(r);
+			tail = null;
+		}
 	}
 	return out;
 }
@@ -518,26 +530,23 @@ function buildStyle(raw: RawRule, nested: boolean): CSSStyleRule | null {
 	scoped = false;
 	inStyle = true;
 	const rule = new CSSStyleRule(selector, own);
-	// When the rule has no valid declarations of its own and every rule before a nested declarations rule was
-	// dropped, that rule's declarations are the rule's own (slice F's adopt).
-	let adopted = false;
+	// The declarations after a dropped rule continue the run before it: they are the rule's own until a valid rule
+	// follows, and then one nested declarations rule holds them.
+	let tail: CSSNestedDeclarations | null = null;
 	for (const item of raw.block) {
 		if (item.type === 'decl') continue;
 		if (item.type === 'nested') {
 			const d = decls(item.decls);
-			if (!adopted && own.length === 0 && rule._rules.length === 0 && d.length > 0) {
-				for (const x of d) addDecl(rule.style, x);
-				adopted = true;
-				continue;
-			}
-			adopted = true;
-			if (d.length > 0) rule._rules.push(new CSSNestedDeclarations(d));
+			if (d.length === 0) continue;
+			if (rule._rules.length === 0) for (const x of d) addDecl(rule.style, x);
+			else if (tail) for (const x of d) addDecl(tail.style, x);
+			else rule._rules.push((tail = new CSSNestedDeclarations(d)));
 			continue;
 		}
 		const r = buildRule(item, true);
 		if (r) {
 			rule._rules.push(r);
-			adopted = true;
+			tail = null;
 		}
 	}
 	scoped = outer;

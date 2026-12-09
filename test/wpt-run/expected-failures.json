@@ -2823,12 +2823,6 @@
 	"css/css-syntax/non-ascii-codepoints.html": [
 		"WPT harness completion"
 	],
-	"css/css-syntax/var-with-blocks.html": [
-		"In-block var() with leading token",
-		"In-block var() with trailing token",
-		"Leading block, trailing var()",
-		"Trailing block, leading var()"
-	],
 	"css/css-text-decor/parsing/text-decoration-inset-computed.html": [
 		"WPT harness completion"
 	],
