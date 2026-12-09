@@ -43,7 +43,7 @@ import { flatten } from './flatten.zena';
 import {
   setCurrent, clearCurrent, setContext, resolveColor, outPart, convertOut,
 } from './values-color-compute.zena';
-import { sheetAdd, sheetReplace, sheetRemove, sheetsClear, sheetScope } from './cascade-sheets.zena';
+import { sheetAdd, sheetReplace, sheetRemove, sheetsClear, sheetScope, sheetOwner } from './cascade-sheets.zena';
 import { containerList, containerMatches } from './cascade-container.zena';
 import { valMark, valReset } from './values-core.zena';
 import { propertyCheck, propertyRegisterInput } from './cascade-property.zena';
@@ -890,6 +890,12 @@ export function cascadeSheetRemove(s: i32): i32 {
 // Makes sheet s belong to the tree whose root is node root (a shadow root, or 0 for the document).
 export function cascadeSheetScope(s: i32, root: i32): i32 {
   sheetScope(s, root);
+  return 0;
+}
+
+// Gives sheet s its owner node (-1: a constructed stylesheet).
+export function cascadeSheetOwner(s: i32, node: i32): i32 {
+  sheetOwner(s, node);
   return 0;
 }
 

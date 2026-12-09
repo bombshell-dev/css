@@ -2514,6 +2514,9 @@ export class Document extends Node {
 				x.cascadeSheetAdd(this._engine.input(sheetText(sheet)), Origin.Author),
 			);
 			if (scope !== 0) x.cascadeSheetScope(id, scope);
+			// A constructed stylesheet has no owner node, which roots its implicit @scope at its tree.
+			const owner = sheet.ownerNode as { _id: number } | null;
+			if (owner) x.cascadeSheetOwner(id, owner._id);
 		}
 		this.#loaded = texts;
 		this.#cascadeDirty = false;
