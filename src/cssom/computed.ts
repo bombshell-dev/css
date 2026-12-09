@@ -730,7 +730,8 @@ export function computedStyle(host: ComputeHost, node: number): CSSStyleDeclarat
 
 /** An animation-duration's `auto` items as 0s. */
 function autoToZero(v: Value): Value {
-	if (v.kind === 'keyword' && v.name === 'auto') return { kind: 'num', value: 0, unit: 's', int: false };
+	if (v.kind === 'keyword' && v.name === 'auto')
+		return { kind: 'num', value: 0, unit: 's', int: false };
 	if (v.kind === 'list') return { ...v, items: v.items.map(autoToZero) };
 	return v;
 }

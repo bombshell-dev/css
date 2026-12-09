@@ -46,60 +46,13 @@
 		"e.style['position-visibility'] = \"no-overflow anchor-visible anchor-valid\" should set the property value",
 		"e.style['position-visibility'] = \"no-overflow anchor-visible\" should set the property value"
 	],
-	"css/css-animations/parsing/animation-computed.html": [
-		"Animation with a delay but no duration"
-	],
-	"css/css-animations/parsing/animation-duration-computed.html": [
-		"Property animation-duration value 'auto'",
-		"Property animation-duration value 'auto, auto'",
-		"Resolved value of animation-duration:auto with animation-timeline:auto"
-	],
 	"css/css-animations/parsing/animation-name-invalid.html": [
 		"e.style['animation-name'] = \"\\\"\\\"\" should not set the property value"
 	],
-	"css/css-animations/parsing/animation-range-end-computed.html": [
-		"Property animation-range-end value 'COVER 100%'",
-		"Property animation-range-end value 'cover 100%'",
-		"Property animation-range-end value 'exit 1%, cover 2%, contain 100%'"
-	],
-	"css/css-animations/parsing/animation-range-end-valid.html": [
-		"e.style['animation-range-end'] = \"cover 100%\" should set the property value",
-		"e.style['animation-range-end'] = \"exit 1%, cover 2%, contain 100%\" should set the property value"
-	],
-	"css/css-animations/parsing/animation-range-shorthand-end-zero-offset.html": [
-		"e.style['animation-range'] = \"entry 0% exit 0%\" should set the property value",
-		"e.style['animation-range'] = \"entry 0% exit 100%\" should set the property value",
-		"e.style['animation-range'] = \"normal cover 100%\" should set the property value"
-	],
 	"css/css-animations/parsing/animation-range-shorthand.html": [
-		"Property animation-range value '0% 100%'",
-		"Property animation-range value 'contain 0% contain 100%'",
-		"Property animation-range value 'cover 0% cover 100%'",
 		"Property animation-range value 'cover 50% entry 50%, contain 50% exit 50%'",
-		"Property animation-range value 'entry 0% entry 100%'",
-		"Property animation-range value 'entry calc(10% - 10%) entry calc(50% + 50%)'",
-		"Property animation-range value 'entry-crossing 0% entry-crossing 100%'",
-		"Property animation-range value 'exit 0% exit 100%'",
-		"Property animation-range value 'exit-crossing 0% exit-crossing 100%'",
 		"e.style['animation-range'] = \"0% 100%\" should set the property value",
-		"e.style['animation-range'] = \"contain 0% contain 100%\" should set the property value",
-		"e.style['animation-range'] = \"cover 0% cover 100%\" should set the property value",
-		"e.style['animation-range'] = \"cover 50% entry 50%, contain 50% exit 50%\" should set the property value",
-		"e.style['animation-range'] = \"entry 0% entry 100%\" should set the property value",
-		"e.style['animation-range'] = \"entry 0%, exit\" should set animation-range-start",
-		"e.style['animation-range'] = \"entry-crossing 0% entry-crossing 100%\" should set the property value",
-		"e.style['animation-range'] = \"exit 0% exit 100%\" should set the property value",
-		"e.style['animation-range'] = \"exit-crossing 0% exit-crossing 100%\" should set the property value",
-		"e.style['animation-range'] = \"normal entry 100%\" should set animation-range-end"
-	],
-	"css/css-animations/parsing/animation-range-start-computed.html": [
-		"Property animation-range-start value 'COVER 0%'",
-		"Property animation-range-start value 'cover 0%'",
-		"Property animation-range-start value 'exit 1%, cover 2%, contain 0%'"
-	],
-	"css/css-animations/parsing/animation-range-start-valid.html": [
-		"e.style['animation-range-start'] = \"cover 0%\" should set the property value",
-		"e.style['animation-range-start'] = \"exit 1%, cover 2%, contain 0%\" should set the property value"
+		"e.style['animation-range'] = \"cover 50% entry 50%, contain 50% exit 50%\" should set the property value"
 	],
 	"css/css-animations/parsing/animation-shorthand.html": [
 		"e.style['animation'] = \"4 1s -3s cubic-bezier(0, -2, 1, 3), anim paused both reverse\" should not set unrelated longhands",
@@ -107,15 +60,6 @@
 		"e.style['animation'] = \"anim paused both reverse 4 1s -3s cubic-bezier(0, -2, 1, 3)\" should not set unrelated longhands",
 		"e.style['animation'] = \"anim paused both reverse, 4 1s -3s cubic-bezier(0, -2, 1, 3)\" should not set unrelated longhands",
 		"e.style['animation'] = \"anim paused both reverse, 4 1s -3s cubic-bezier(0, -2, 1, 3)\" should set animation-timeline"
-	],
-	"css/css-animations/parsing/keyframe-selectors.html": [
-		"'calc(10% * sibling-index())' should be a valid keyframe selector",
-		"'calc(10% * sign(1em - 1px))' should be a valid keyframe selector",
-		"'calc(10%)' should be a valid keyframe selector",
-		"'entry 10%' should be a valid keyframe selector",
-		"'entry calc(10%)' should be a valid keyframe selector",
-		"'exit 60%' should be a valid keyframe selector",
-		"'exit calc(60%)' should be a valid keyframe selector"
 	],
 	"css/css-backgrounds/parsing/background-shorthand-serialization.html": [
 		"horizontal offset from an edge with the initial vertical offset",
@@ -413,17 +357,6 @@
 	"css/css-cascade/scope-visited-cssom.html": [
 		"WPT harness completion"
 	],
-	"css/css-color-adjust/parsing/color-scheme-computed.html": [
-		"Property color-scheme value 'only light dark'",
-		"Property color-scheme value 'only light'"
-	],
-	"css/css-color-adjust/parsing/color-scheme-valid.html": [
-		"e.style['color-scheme'] = \"only light dark\" should set the property value",
-		"e.style['color-scheme'] = \"only light light\" should set the property value",
-		"e.style['color-scheme'] = \"only light purple\" should set the property value",
-		"e.style['color-scheme'] = \"only light\" should set the property value",
-		"e.style['color-scheme'] = \"only none\" should set the property value"
-	],
 	"css/css-color/animation/color-composition.html": [
 		"Compositing CSS Animations: property <color> underlying [rgb(50, 50, 50)] from add [rgb(10, 10, 10)] to replace [rgb(30, 30, 30)] at (0) should be [rgb(60, 60, 60)]",
 		"Compositing CSS Animations: property <color> underlying [rgb(50, 50, 50)] from add [rgb(10, 10, 10)] to replace [rgb(30, 30, 30)] at (0.2) should be [rgb(54, 54, 54)]",
@@ -600,12 +533,6 @@
 	"css/css-color/parsing/color-computed-color-function.html": [
 		"Property color value 'color(srgb calc(0.5 + (sign(2cqw - 10px) * 0.1)) 0 0 / 0.51)'",
 		"Property color value 'color(srgb calc(0.5 + (sign(2cqw - 10px) * 0.1)) 0 0 / 0.52)'"
-	],
-	"css/css-color/parsing/color-computed-color-mix-function.html": [
-		"Property color value 'color-mix(in hsl, hsl(0 100% 100%), blue)'",
-		"Property color value 'color-mix(in hwb, hwb(0 50.0 50.0), blue)'",
-		"Property color value 'color-mix(in lch, color-mix(in lch longer hue, hsl(50deg 0% 50%), hsl(50deg 0% 50%)), lch(50% 100% 180deg))'",
-		"Property color value 'color-mix(in lch, hwb(0 50.0 50.0), blue)'"
 	],
 	"css/css-color/parsing/color-computed-hsl.html": [
 		"Property color value 'hsla(calc(50deg + (sign(2cqw - 10px) * 10deg)), 100%, 37.5%, 51%)'",
@@ -3179,9 +3106,6 @@
 	],
 	"css/css-text/parsing/text-align-computed.html": [
 		"Property text-align value 'match-parent'"
-	],
-	"css/css-transitions/parsing/transition-invalid.html": [
-		"e.style['transition'] = \"-1s -2s\" should not set the property value"
 	],
 	"css/css-transitions/parsing/transition-timing-function-computed.html": [
 		"Property transition-timing-function value 'steps(calc(2 * sign(1em - 1000px)), jump-none)'",
@@ -6823,92 +6747,8 @@
 		"Sharing property-index-scoped random() with multiple random() inside calc()",
 		"Sharing random() in if() style() condition within same property"
 	],
-	"css/css-values/random-item-computed.html": [
-		"Independent auto random-item() instances each resolve to a valid item",
-		"Property color value 'random-item(--, rgb(1, 0, 0), rgb(0, 1, 0))'",
-		"Property color value 'random-item(--key element-scoped, rgb(1, 0, 0), rgb(0, 1, 0))'",
-		"Property color value 'random-item(--key, rgb(1, 0, 0), rgb(0, 1, 0), rgb(0, 0, 1))'",
-		"Property color value 'random-item(auto, rgb(1, 0, 0))'",
-		"Property color value 'random-item(auto, rgb(1, 0, 0), rgb(0, 1, 0), rgb(0, 0, 1))'",
-		"Property color value 'random-item(element-scoped --key, rgb(1, 0, 0), rgb(0, 1, 0))'",
-		"Property color value 'random-item(element-scoped, rgb(1, 0, 0), rgb(0, 1, 0))'",
-		"Property color value 'random-item(fixed 0, rgb(1, 0, 0))'",
-		"Property color value 'random-item(fixed 0, rgb(1, 0, 0), rgb(0, 1, 0), rgb(0, 0, 1))'",
-		"Property color value 'random-item(fixed 0.5, rgb(1, 0, 0), rgb(0, 1, 0), rgb(0, 0, 1))'",
-		"Property color value 'random-item(fixed 0.999, rgb(1, 0, 0), rgb(0, 1, 0), rgb(0, 0, 1))'",
-		"Property color value 'random-item(fixed 1, rgb(1, 0, 0))'",
-		"Property color value 'random-item(fixed 1, rgb(1, 0, 0), rgb(0, 1, 0), rgb(0, 0, 1))'",
-		"Property color value 'random-item(fixed calc(0.5), rgb(1, 0, 0), rgb(0, 1, 0), rgb(0, 0, 1))'",
-		"Property color value 'random-item(fixed calc(1 / 4), rgb(1, 0, 0), rgb(0, 1, 0), rgb(0, 0, 1))'",
-		"Property font-family value 'random-item(fixed 0, { Times, serif }, { Arial, sans-serif })'",
-		"Property font-family value 'random-item(fixed 0, {Times, serif}, {Arial, sans-serif})'",
-		"Property font-family value 'random-item(fixed 0.999, { Times, serif }, { Arial, sans-serif })'",
-		"Property font-family value 'random-item(fixed 0.999, {Times, serif}, {Arial, sans-serif})'",
-		"Selecting an empty item is invalid at computed-value time",
-		"auto random() and auto random-item() in one value do not share a base value",
-		"auto random() substituted through var() does not share a base value with random-item()",
-		"random() and random-item() share the base value for a bare element-scoped key",
-		"random() and random-item() using auto in one declaration both resolve",
-		"random-item() into a registered <length>",
-		"random-item() into a registered <number>",
-		"random-item() selecting var(--a) into a registered <length>",
-		"random-item() selecting var(--b) into a registered <length>",
-		"random-item() with a <dashed-ident> <random-key> is shared between elements",
-		"random-item() with a <dashed-ident> element-scoped <random-key> is not shared between elements",
-		"random-item() with a bare element-scoped <random-key> is not shared between elements",
-		"random-item() with a var()-derived <random-key> resolves",
-		"random-item() with an auto <random-key> is element-scoped"
-	],
 	"css/css-values/random-item-in-keyframe.html": [
 		"random-item() is not ignored in a keyframe"
-	],
-	"css/css-values/random-item-nested.html": [
-		"random-item() expands in a shorthand property",
-		"random-item() nested inside random-item()",
-		"random-item() resolved through var()",
-		"random-item() used as a var() fallback"
-	],
-	"css/css-values/random-item-serialize.html": [
-		"e.style['color'] = \"random-item(auto, red, green, blue)\" should set the property value",
-		"e.style['font-family'] = \"random-item(--x element-scoped, serif, sans-serif)\" should set the property value",
-		"e.style['font-family'] = \"random-item(--x, serif, sans-serif)\" should set the property value",
-		"e.style['font-family'] = \"random-item(auto, serif)\" should set the property value",
-		"e.style['font-family'] = \"random-item(auto, serif, sans-serif)\" should set the property value",
-		"e.style['font-family'] = \"random-item(auto, { Times, serif }, { Arial, sans-serif })\" should set the property value",
-		"e.style['font-family'] = \"random-item(auto, {Times, serif}, sans-serif, {monospace})\" should set the property value",
-		"e.style['font-family'] = \"random-item(auto, {Times, serif}, {Arial, sans-serif})\" should set the property value",
-		"e.style['font-family'] = \"random-item(element-scoped --x, serif, sans-serif)\" should set the property value",
-		"e.style['font-family'] = \"random-item(element-scoped, serif, sans-serif)\" should set the property value",
-		"e.style['font-family'] = \"random-item(fixed 0, serif, sans-serif)\" should set the property value",
-		"e.style['font-family'] = \"random-item(fixed 0.5, serif, sans-serif)\" should set the property value",
-		"e.style['font-family'] = \"random-item(fixed 1, serif, sans-serif)\" should set the property value",
-		"e.style['width'] = \"random-item(auto, 1px, 2px, 3px)\" should set the property value"
-	],
-	"css/css-values/random-item-unresolvable-argument.html": [
-		"A var() fallback inside the selected item is used",
-		"Selecting a resolvable item produces a value even when other items are unresolvable"
-	],
-	"css/css-values/random-item-valid.html": [
-		"e.style['font-family'] = \"random-item(--x, serif, sans-serif)\" should set the property value",
-		"e.style['font-family'] = \"random-item(auto , serif , sans-serif)\" should set the property value",
-		"e.style['font-family'] = \"random-item(auto ,serif ,sans-serif)\" should set the property value",
-		"e.style['font-family'] = \"random-item(auto, )\" should set the property value",
-		"e.style['font-family'] = \"random-item(auto, , serif)\" should set the property value",
-		"e.style['font-family'] = \"random-item(auto, ,)\" should set the property value",
-		"e.style['font-family'] = \"random-item(auto, serif)\" should set the property value",
-		"e.style['font-family'] = \"random-item(auto, serif, sans-serif, monospace)\" should set the property value",
-		"e.style['font-family'] = \"random-item(auto, serif,)\" should set the property value",
-		"e.style['font-family'] = \"random-item(auto, { Times, serif }, { Arial, sans-serif })\" should set the property value",
-		"e.style['font-family'] = \"random-item(auto, { monospace })\" should set the property value",
-		"e.style['font-family'] = \"random-item(auto, {Times, serif})\" should set the property value",
-		"e.style['font-family'] = \"random-item(auto, {Times, serif}, sans-serif, {monospace})\" should set the property value",
-		"e.style['font-family'] = \"random-item(auto, {Times, serif}, { Arial, sans-serif })\" should set the property value",
-		"e.style['font-family'] = \"random-item(auto, {Times, serif}, {Arial, sans-serif})\" should set the property value",
-		"e.style['font-family'] = \"random-item(fixed -0.5, serif, sans-serif)\" should set the property value",
-		"e.style['font-family'] = \"random-item(fixed 0.5, serif, sans-serif)\" should set the property value",
-		"e.style['font-family'] = \"random-item(foo, serif, sans-serif)\" should set the property value",
-		"e.style['font-family'] = \"random-item(property-scoped, serif, sans-serif)\" should set the property value",
-		"e.style['font-family'] = \"random-item(serif, sans-serif)\" should set the property value"
 	],
 	"css/css-values/random-serialize.tentative.html": [
 		"e.style['math-depth'] = \"add(random(--foo, 0, 3))\" should set the property value",

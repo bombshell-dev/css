@@ -772,7 +772,14 @@ atRules.set('page', (raw, nested) => {
 
 // ---- @keyframes ----
 
-const RANGE_NAMES = new Set(['cover', 'contain', 'entry', 'exit', 'entry-crossing', 'exit-crossing']);
+const RANGE_NAMES = new Set([
+	'cover',
+	'contain',
+	'entry',
+	'exit',
+	'entry-crossing',
+	'exit-crossing',
+]);
 const MATH_FUNCTIONS = new Set(['calc', 'min', 'max', 'clamp', 'round', 'mod', 'rem']);
 
 /**

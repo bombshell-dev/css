@@ -4,7 +4,6 @@
 // element's own width and height: origins in px and a transform list as one matrix (CSS Transforms 1 §3.2).
 import { filterValue } from './effects.ts';
 import { bgSize, clipValue, offsetRotate, repeatStyle, shapeValue, threshold } from './shapes.ts';
-import { serializeIdent } from './serialize.ts';
 import type { Value } from './values.ts';
 
 type Num = Extract<Value, { kind: 'num' }>;
@@ -202,9 +201,8 @@ const RESERVED_NAMES = new Set([
 /** animation-name: a string that is a valid identifier serializes as one (CSS Animations 1 §3, <keyframes-name>). */
 function animationName(v: Value): Value {
 	if (v.kind === 'list') return { ...v, items: v.items.map(animationName) };
-	if (v.kind === 'keyword') return { ...v, name: serializeIdent(v.name) };
 	if (v.kind !== 'string' || RESERVED_NAMES.has(v.text.toLowerCase()) || v.text === '') return v;
-	return { kind: 'keyword', name: serializeIdent(v.text) };
+	return { kind: 'keyword', name: v.text };
 }
 
 /** step-start, step-end and steps(): the shortest form of steps() (CSS Easing 1 §2.3). */
