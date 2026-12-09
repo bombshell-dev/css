@@ -45,7 +45,7 @@ const LISTS = {
 	// Anchor Positioning 1 applies a <try-tactic>'s flips in order, so reordering them would change the value.
 	// WPT expects the other three, whose specs say nothing about the order, as written.
 	SOURCE_ORDER: 'hanging-punctuation image-resolution word-space-transform try-tactic',
-	// Keywords <custom-ident> never is (Cascade 6 §7.1 adds revert-rule to the CSS-wide keywords).
+	// Keywords <custom-ident> never is (Cascade 6 adds revert-rule to the CSS-wide keywords).
 	RESERVED: 'initial inherit unset revert revert-layer revert-rule default',
 	// values-math.zena's M_* from M_CALC.
 	FNS: 'calc min max clamp round mod rem abs sign sin cos tan asin acos atan atan2 pow sqrt hypot log exp',

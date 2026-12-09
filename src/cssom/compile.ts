@@ -10,7 +10,9 @@ import { serializeIdent } from './serialize.ts';
 import { K, normalizeTokens, parseSheet, splitCommas, tokenize } from './syntax.ts';
 import type { RawItem, Token } from './syntax.ts';
 import { expandShorthand, longhandsOf } from './shorthands.ts';
+import { canonical } from './text-values.ts';
 import { decodeValue, serializeValue } from './values.ts';
+import type { Value } from './values.ts';
 
 let shared: Engine | undefined;
 
@@ -48,6 +50,11 @@ export function compileSelector(text: string, nested: boolean, scoped = false): 
 	return scoped ? serializeScopedSelectorList(e, list) : serializeSelectorList(e, list);
 }
 
+/** A specified value as a declaration of longhand `name` keeps it. */
+export function specifiedText(name: string, v: Value): string {
+	return serializeValue(canonical(name, v, serializeValue));
+}
+
 /**
  * A property name as declarations keep it: custom properties exactly, the rest ASCII-lowercased, and a legacy alias
  * (`-webkit-transform`) as the property it aliases.
@@ -81,7 +88,7 @@ export function compileDecl(rawName: string, value: string, important: boolean):
 	const len = e.input(`${serializeIdent(name)}:${value}`);
 	const rec = e.check('compileValue', e.x.probeValue(len));
 	if (rec < 0) return null;
-	return [{ name, value: serializeValue(decodeValue(e, rec)), important }];
+	return [{ name, value: specifiedText(name, decodeValue(e, rec)), important }];
 }
 
 /**

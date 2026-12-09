@@ -262,7 +262,9 @@ const SIDED = new Set(
 
 /** Whether a and b are the same value of longhand: as written, or with the sides that repeat others left out. */
 export function sameLonghand(longhand: string, a: string, b: string): boolean {
-	return a === b || (SIDED.has(longhand) && shortSides(a) === shortSides(b));
+	if (a === b) return true;
+	if (longhand === 'font-width') return (FONT_WIDTHS.get(a) ?? a) === (FONT_WIDTHS.get(b) ?? b);
+	return SIDED.has(longhand) && shortSides(a) === shortSides(b);
 }
 
 /** border-image and mask-border: a source, slice / width / outset, a repeat (and a mode). */
@@ -601,25 +603,29 @@ const FONT_SET = [
 	'line-height',
 	'font-family',
 ];
-const FONT_WIDTHS = new Set([
-	'normal',
-	'ultra-condensed',
-	'extra-condensed',
-	'condensed',
-	'semi-condensed',
-	'semi-expanded',
-	'expanded',
-	'extra-expanded',
-	'ultra-expanded',
+// font-width's keywords, and the percentages a resolved value has them as (CSS Fonts 4).
+const FONT_WIDTHS = new Map([
+	['normal', '100%'],
+	['ultra-condensed', '50%'],
+	['extra-condensed', '62.5%'],
+	['condensed', '75%'],
+	['semi-condensed', '87.5%'],
+	['semi-expanded', '112.5%'],
+	['expanded', '125%'],
+	['extra-expanded', '150%'],
+	['ultra-expanded', '200%'],
 ]);
 
 def('font', (p, lhs) => {
 	if (lhs.some((l) => !FONT_SET.includes(l) && !p.initial(l))) return '';
 	const caps = p.v('font-variant-caps');
 	if (caps !== 'normal' && caps !== 'small-caps') return '';
-	if (!FONT_WIDTHS.has(p.v('font-width'))) return '';
+	const width = p.v('font-width');
+	const keyword = [...FONT_WIDTHS].find(([k, pct]) => k === width || pct === width)?.[0];
+	if (keyword === undefined) return '';
 	const out: string[] = [];
-	for (const l of FONT_SET.slice(0, 4)) if (!p.initial(l)) out.push(p.v(l));
+	for (const l of FONT_SET.slice(0, 4))
+		if (!p.initial(l)) out.push(l === 'font-width' ? keyword : p.v(l));
 	const size = p.v('font-size');
 	out.push(p.initial('line-height') ? size : `${size} / ${p.v('line-height')}`);
 	out.push(p.v('font-family'));
@@ -689,6 +695,12 @@ def('text-decoration-skip', (p, lhs) => {
 	if (v === 'no-skip|none|none|none') return 'none';
 	if (v === 'auto|none|start end|auto') return 'auto';
 	return '';
+});
+
+// Text Decoration 4: a resolved text-emphasis always has its style and its color.
+def('text-emphasis', (p) => {
+	if (p.computed) return `${p.v('text-emphasis-style')} ${p.v('text-emphasis-color')}`;
+	return slots(['text-emphasis-style', 'text-emphasis-color'])(p, []);
 });
 
 def('text-spacing', (p) => {
