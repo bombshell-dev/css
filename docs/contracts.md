@@ -169,8 +169,8 @@ other slice still a stub, those tests read false.
 ## Slice D: values
 
 **Owns** `engine/values.zena` (and any `engine/values-*.zena` it splits into, including `engine/values-data.zena`
-for its tables at `T_VALUES`), `test/values.ts`,
-`test/values.test.ts` and its probe section.
+for its tables at `T_VALUES`), the generator that writes it (`scripts/gen/values.mjs`, with
+`scripts/gen/values-props.txt`), `test/values.ts`, `test/values.test.ts` and its probe section.
 
 The functions in `engine/values.zena` are the contract: `propertyId`, `compileValue`, `declSupported` and
 `parseNumber`. D owns the property table: ids, names, whether each property is inherited, and initial values. Start
@@ -186,6 +186,9 @@ with the properties the corpus and `@clack/ui` use. Canonical values in scope:
 - `calc()` as a tree
 
 A value with `var()`, `env()` or `attr()` is stored unparsed, as its own copy of the text.
+
+D also exports `propCount`, `propName`, `propInherited` and `initialValue` for the cascade (slice H).
+`engine/values.zena` documents the records.
 
 ## Slice E: tokenizer speed
 

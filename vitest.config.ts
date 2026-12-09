@@ -5,5 +5,7 @@ export default defineConfig({
 		experimental: { viteModuleRunner: false },
 		maxWorkers: 1,
 		isolate: false,
+		// The differential fuzzes run thousands of cases each and pass 5 s on a loaded machine.
+		testTimeout: 30_000,
 	},
 });

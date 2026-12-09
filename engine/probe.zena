@@ -15,7 +15,9 @@ import {
   compileSelectorList, compileNestedSelectorList, resolveNesting, selFirst, selNext, specificity,
 } from './selectors.zena';
 import { compileMediaQueryList, evalMedia } from './conditions.zena';
-import { propertyId, compileValue } from './values.zena';
+import {
+  propertyId, compileValue, parseNumber, declSupported, initialValue, propCount, propInherited, propName,
+} from './values.zena';
 
 // ---- Shared ----
 
@@ -157,6 +159,50 @@ export function probeValue(len: i32): i32 {
     fillTokens(len);
     let prop = propertyId(atomTokLower(0));
     compileValue(prop, 2, tokCount() - 1)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// Converts all of the input as CSS number text (no tokenizing), correctly rounded.
+export function probeNumber(len: i32): f64 {
+  if (!inputFits(len)) return 0.0;
+  return parseNumber(IN_BASE, len);
+}
+
+// Tokenizes the input as `name: value` and returns whether @supports would accept it.
+export function probeSupports(len: i32): i32 {
+  if (!inputFits(len)) return -ST_INPUT;
+  return try {
+    fillTokens(len);
+    if (declSupported(0, 2, tokCount() - 1)) 1 else 0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function probePropCount(): i32 {
+  return propCount();
+}
+
+// The property table: property p's name atom, whether it is inherited, and its initial value as a new record (-1
+// for shorthands).
+export function probePropName(p: i32): i32 {
+  return try {
+    propName(p)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function probePropInherited(p: i32): i32 {
+  if (propInherited(p)) return 1;
+  return 0;
+}
+
+export function probeInitial(p: i32): i32 {
+  return try {
+    initialValue(p)
   } catch (e) {
     -statusOf(e)
   };
