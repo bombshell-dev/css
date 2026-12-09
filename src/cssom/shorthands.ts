@@ -10,8 +10,7 @@ import { serializeIdent } from './serialize.ts';
 import { differentMapping } from './logical.ts';
 import { sameLonghand, serializeShorthand } from './shorthand-serialize.ts';
 import type { Parts } from './shorthand-serialize.ts';
-import { canonicalValue } from './transforms.ts';
-import { decodeValue, serializeValue } from './values.ts';
+import { decodeValue } from './values.ts';
 
 const WIDE = new Set(['initial', 'inherit', 'unset', 'revert', 'revert-layer']);
 const SYSTEM_SET = new Set([
@@ -97,7 +96,7 @@ export function initialText(name: string): string {
 	if (s === undefined) {
 		const e = parser();
 		const r = e.check('initialValue', e.x.probeInitial(e.propId(name)));
-		s = r < 0 ? '' : serializeValue(canonicalValue(name, decodeValue(e, r)));
+		s = r < 0 ? '' : specifiedText(name, decodeValue(e, r));
 		t.initial.set(name, s);
 	}
 	return s;

@@ -16,7 +16,7 @@
 // A shorthand whose expansion kind is `c` (values.mjs's expansionKind) also records which components each longhand's
 // grammar matched: its value is then always a fresh V_LIST with LISTF_SLOTS, followed by a V_SLOTS record of
 // (longhand, record) pairs that cascade-expand.zena reads through slotsOf.
-import { getU8, setI32 } from './mem.zena';
+import { getU8, setU8, setI32 } from './mem.zena';
 import { tokKind, tokFlags, tokValAddr, tokValLen, tokNumAddr, tokNumLen, tokStart } from './tokens.zena';
 import {
   K_IDENT, K_FUNCTION, K_NUMBER, K_PERCENTAGE, K_DIMENSION, K_STRING, K_URL, K_HASH, K_DELIM, K_COMMA, K_COLON,
@@ -256,11 +256,13 @@ let TY_ANY_VALUE: i32 = 24;
 let TY_HASH: i32 = 25;
 let TY_TAG: i32 = 26;
 let TY_LANG_TAG: i32 = 27;
+// Grid 1's row of grid-template-areas: a string of cell tokens, written back with single spaces.
+let TY_AREA: i32 = 28;
 // Types values-image.zena reads: <image> and <url-set> are one component; from TY_POSITION on, a type spans
 // several (matchSpan's SPAN_* in this order).
-let TY_IMAGE: i32 = 28;
-let TY_URL_SET: i32 = 29;
-let TY_POSITION: i32 = 30;
+let TY_IMAGE: i32 = 29;
+let TY_URL_SET: i32 = 30;
+let TY_POSITION: i32 = 31;
 
 let NO_MIN: i32 = -2147483647;
 let NO_MAX: i32 = 2147483647;
@@ -1244,6 +1246,74 @@ function excluded(q: i32, s: i32, n: i32): boolean {
   return false;
 }
 
+function areaBlank(c: i32): boolean {
+  return c == 32 || c == 9 || c == 10 || c == 12 || c == 13;
+}
+
+// Grid 1 §7.3: a row of grid-template-areas is white space, named cell tokens (ident code points) and null cell
+// tokens (one or more full stops), with at least one token. A null cell token is written as one full stop.
+function areaRow(p: i32, n: i32): i32 {
+  var out = 0;
+  var tokens = 0;
+  var i = 0;
+  while (i < n) {
+    while (i < n && areaBlank(getU8(p + i))) i = i + 1;
+    if (i >= n) break;
+    var j = i;
+    var dots = true;
+    while (j < n && !areaBlank(getU8(p + j))) {
+      let c = getU8(p + j);
+      if (c != 46) {
+        dots = false;
+        let ident = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c == 45 || c >= 128;
+        if (!ident) return -1;
+      }
+      j = j + 1;
+    }
+    if (tokens > 0) out = out + 1;
+    if (dots) out = out + 1;
+    else out = out + (j - i);
+    tokens = tokens + 1;
+    i = j;
+  }
+  if (tokens == 0) return -1;
+  let off = valNew(8 + out);
+  let a = valAddr(off);
+  setI32(a, header(V_STRING, 0, 0));
+  setI32(a + 4, out);
+  var w = 0;
+  var t = 0;
+  i = 0;
+  while (i < n) {
+    while (i < n && areaBlank(getU8(p + i))) i = i + 1;
+    if (i >= n) break;
+    var j2 = i;
+    var dots2 = true;
+    while (j2 < n && !areaBlank(getU8(p + j2))) {
+      if (getU8(p + j2) != 46) dots2 = false;
+      j2 = j2 + 1;
+    }
+    if (t > 0) {
+      setU8(a + 8 + w, 32);
+      w = w + 1;
+    }
+    if (dots2) {
+      setU8(a + 8 + w, 46);
+      w = w + 1;
+    } else {
+      var x = i;
+      while (x < j2) {
+        setU8(a + 8 + w, getU8(p + x));
+        w = w + 1;
+        x = x + 1;
+      }
+    }
+    t = t + 1;
+    i = j2;
+  }
+  return off;
+}
+
 function numeric(ty: i32): boolean {
   return ty <= TY_FLEX || (ty >= TY_FREQ && ty <= TY_DIM);
 }
@@ -1312,6 +1382,10 @@ function typed(ty: i32, lo: i32, hi: i32, q: i32): i32 {
   if (ty == TY_STRING) {
     if (k != K_STRING) return -1;
     return putText(V_STRING, tokValAddr(q), tokValLen(q));
+  }
+  if (ty == TY_AREA) {
+    if (k != K_STRING) return -1;
+    return areaRow(tokValAddr(q), tokValLen(q));
   }
   if (ty == TY_TAG || ty == TY_LANG_TAG) {
     // Fonts 4's <opentype-tag>: a string of exactly four ASCII characters from U+20 to U+7E. An OpenType language

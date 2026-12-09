@@ -743,7 +743,9 @@ def('-webkit-line-clamp', (p) => {
 
 // ---- Grid ----
 
-function isIdent(s: string): boolean {
+function isIdent(text: string): boolean {
+	// An escape (`\31 `, with the space that ends it) is part of the identifier.
+	const s = text.replace(/\\[0-9a-fA-F]{1,6} ?|\\./gu, 'x');
 	return (
 		/^(-?[a-zA-Z_\u0080-\u{10ffff}\\]|--)[\w\u0080-\u{10ffff}\\-]*$/u.test(s) &&
 		s !== 'auto' &&

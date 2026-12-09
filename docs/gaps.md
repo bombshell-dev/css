@@ -64,8 +64,11 @@ viewport, math simplified, font-size, line-height, font-weight and border widths
 - Colors resolved as CSS Color 4 and 5 define, including `light-dark()` and `currentcolor`.
 - Font metrics: `ex`, `ch`, `ic` and `cap` use CSS Values 4's fallbacks (0.5em, 0.5em, 1em, 1em); writing modes are
   horizontal; container query units are small viewport units.
-- Computed rules that aren't written yet: display blockification (root, floats, absolute positioning), `overflow`
-  pairs, `background-position` keywords as percentages (`object-position` and the other `<position>` properties are
+- Display blockification (root, floats, absolute positioning, flex and grid items), the `overflow` pairs, `flex-start`
+  as `flow-start`, a bare `justify-items: legacy`, `box-shadow`'s omitted lengths and `scroll-marker-group`'s omitted
+  `links` are computed in `src/cssom/computed.ts` through `src/cssom/canonical.ts`; the engine's records, and so tty's
+  bytes, still hold the specified `display`.
+- Computed rules that aren't written yet: `background-position` keywords as percentages (`object-position` and the other `<position>` properties are
   done), `vertical-align`, and the property ranges that the grammar
   probe can't see (`span calc(-1)`).
 - Math that needs layout or animation: `calc-size()` and `interpolate-size` resolve only at used-value time; the `ch`
@@ -73,6 +76,15 @@ viewport, math simplified, font-size, line-height, font-weight and border widths
   its arguments are numbers (percentages there stay unresolved).
 - Resolved values that need layout: percentages, `auto` and intrinsic sizes of width, height, margins, paddings and
   insets; `transform` as a matrix; grid track lists.
+- Layout-family serialization (`src/cssom/canonical.ts`): `||` and `&&` components come out in the grammar's order
+  (`engine/values-grammar.zena`), then the shortest form: `display`, `grid-auto-flow`, `margin-trim`,
+  `overflow-clip-margin`, `background-size`, `background-repeat`, grid lines and track lists without empty `[]`.
+  `grid-template-areas` rows are validated token by token (`<grid-area-string>`), but a rectangular grid of rows (every
+  row the same length, named areas as rectangles) isn't checked. `line-clamp`, `max-lines` and `block-ellipsis` follow
+  the extract's grammars, which differ from WPT's (`ellipsis` and `auto` keywords), `caret-color: auto` and
+  `outline-color: auto` stay as specified, `::scroll-button()`, `@page` margin rules and `size`, `light-dark()` images
+  in `cursor`, and `display: grid-lanes` pairs (tentative) are not done. `background` resets `background-blend-mode`, as
+  the extract says; WPT's `background-valid.html` doesn't expect it.
 - `transform` resolves to a matrix only when the transform list has no percentages, or the border box is known in px
   (width, height, padding and border all px); otherwise the list is kept.
 - `color-layers()` parses and serializes, but its computed value (compositing the layers with the blend modes) isn't

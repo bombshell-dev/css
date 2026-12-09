@@ -38,7 +38,7 @@ const LISTS = {
 	TYPES:
 		'length length-percentage percentage number integer angle time resolution flex color string url ' +
 		'custom-ident ident dashed-ident any function frequency angle-percentage time-percentage ' +
-		'frequency-percentage zero dimension declaration-value any-value hash-token opentype-tag opentype-language-tag ' +
+		'frequency-percentage zero dimension declaration-value any-value hash-token opentype-tag opentype-language-tag grid-area-string ' +
 		// values-image.zena's types.
 		'image url-set position bg-position object-fit-value',
 	// Properties and types (without the angle brackets) whose `||` and `&&` components keep their written order.

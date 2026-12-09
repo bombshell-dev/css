@@ -12,6 +12,7 @@ import { K, normalizeTokens, parseDeclList, parseSheet, splitCommas, tokenize } 
 import type { RawItem, Token } from './syntax.ts';
 import { expandShorthand, longhandsOf } from './shorthands.ts';
 import { canonical } from './text-values.ts';
+import { canonical as layoutCanonical } from './canonical.ts';
 import { hasInvalidPath } from './shapes.ts';
 import { canonicalValue, legacyPerspective } from './transforms.ts';
 import { decodeValue, serializeValue } from './values.ts';
@@ -83,7 +84,9 @@ export function compileSelector(
 
 /** A specified value as a declaration of longhand `name` keeps it. */
 export function specifiedText(name: string, v: Value): string {
-	return serializeValue(canonicalValue(name, canonical(name, v, serializeValue)));
+	return serializeValue(
+		canonicalValue(name, layoutCanonical(name, canonical(name, v, serializeValue))),
+	);
 }
 
 /**

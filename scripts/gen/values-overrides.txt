@@ -152,8 +152,9 @@ column-width;syntax;auto | <length [0,inf]>
 # margin properties, and flex-basis isn't one.
 flex-basis;syntax;content | auto | <box-size>
 
-# The Compat Standard's legacy display values.
-display;syntax;<display-outside> || <display-inside> | <display-listitem> | <display-internal> | <display-box> | <display-legacy> | grid-lanes | inline-grid-lanes | <display-outside> || [ <display-inside> | math ] | -webkit-box | -webkit-inline-box
+# The Compat Standard's legacy display values, and §3's -webkit-flex and -webkit-inline-flex, which it maps to flex
+# and inline-flex.
+display;syntax;<display-outside> || <display-inside> | <display-listitem> | <display-internal> | <display-box> | <display-legacy> | grid-lanes | inline-grid-lanes | <display-outside> || [ <display-inside> | math ] | -webkit-box | -webkit-inline-box | -webkit-flex | -webkit-inline-flex
 
 # Fonts 4 limits the string to an OpenType language system tag in prose: one to four ASCII characters.
 # <opentype-language-tag> is the engine's name for that string.
@@ -179,6 +180,23 @@ writing-mode;syntax;horizontal-tb | vertical-rl | vertical-lr | sideways-rl | si
 # Writing Modes 4 §5.1: UAs may accept sideways-right as a value that computes to sideways, as browsers do.
 text-orientation;syntax;mixed | upright | sideways | sideways-right
 
+# Box Alignment 3 §6.1 and §6.2: align-items and justify-items take `normal` after an overflow position (`safe normal`),
+# as align-self and justify-self do in the same extract.
+align-items;syntax;normal | stretch | <baseline-position> | <overflow-position>? [ normal | <self-position> ] | anchor-origin
+justify-items;syntax;normal | stretch | <baseline-position> | <overflow-position>? [ normal | <self-position> | left | right ] | legacy | legacy && [ left | right | center ] | anchor-origin
+
+# Grid 1 §7.2: a line name can't be span or auto.
+<line-names>;syntax;'[' <custom-ident !span !auto>* ']'
+# Grid 1 §7.3: each string of grid-template-areas, and each row of grid-template, is one or more cell tokens, not any
+# <string> (the engine's <grid-area-string> checks the tokens and writes them with single spaces).
+grid-template-areas;syntax;none | <grid-area-string>+
+grid-template;syntax;none | <'grid-template-rows'> / <'grid-template-columns'> | [ <line-names>? <grid-area-string> <track-size>? <line-names>? ]+ [ / <explicit-track-list> ]?
+
+
+# Backgrounds 3 §6.4 and §6.5: a unitless 0 is the <number> 0, which is these properties' initial value and serializes
+# as `0`. With <length> first it matched as a length and serialized as `0px`.
+border-image-outset;syntax;[ <number [0,inf]> | <length [0,inf]> ]{1,4}
+border-image-width;syntax;[ <number [0,inf]> | <length-percentage [0,inf]> | auto ]{1,4}
 # Fonts 4: a family name that is a sequence of identifiers can't start with a generic family (it would be
 # the generic family), and webref's grammar admits `cursive serif`. The generic keywords are the ones of
 # <generic-font-family>. WPT's font-family-invalid.html rejects `cursive serif`.
