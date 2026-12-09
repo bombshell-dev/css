@@ -5,10 +5,30 @@
 // The document is an HTML document. Names follow Selectors 4 and HTML's case-sensitivity rules: type selectors and
 // attribute names match HTML elements ASCII case-insensitively and other elements exactly; class and ID selectors
 // match ASCII case-insensitively in quirks mode; attribute values follow the `i`/`s` modifiers, then HTML's list of
-// case-insensitive attributes. Pseudo-classes matched: the tree-structural ones, :nth-* (with `of S`), :scope,
-// :hover :active :focus :focus-visible :focus-within (the store's state bits), :any-link and :link (`a` and `area`
-// with `href`), :visited (never) and :checked (from the `checked` and `selected` attributes). Every other
-// pseudo-class, and every pseudo-element, matches nothing. :has() is correct and unoptimized.
+// case-insensitive attributes. Class prefix selectors (Selectors 5) match a class that starts with the prefix and
+// goes on with something other than `-`; in quirks mode the class is lowercased first.
+//
+// Pseudo-classes matched (HTML §4.16.3 says what each means for HTML elements; engine/match-dom.zena reads it):
+// - the tree-structural ones, :nth-* (with `of S`), :scope, :heading and :heading();
+// - the user-action ones and :target, :modal, :popover-open, :fullscreen, from the host's state bits; :target-within
+//   is an element or a descendant with :target;
+// - :any-link and :link (`a` and `area` with `href`), :visited and :local-link never;
+// - :lang() (RFC 4647 extended filtering) and :dir() (HTML's directionality, auto included);
+// - :enabled, :disabled, :read-only, :read-write, :placeholder-shown, :default, :checked, :indeterminate, :required,
+//   :optional, :valid, :invalid, :in-range, :out-of-range, :user-valid and :user-invalid (with the host's
+//   interaction bit), :open, :defined;
+// - :host, :host(), :host-context(), and :has-slotted().
+// The time-dimensional, media, :autofill, :state() and view transition pseudo-classes match nothing.
+//
+// Shadow trees (CSS Scoping §3): a selector matches in the context of a tree, the tree of the element it is matched
+// against unless the caller names one (matchesIn). In a shadow tree's context its host is featureless (Selectors 4
+// §3.7): it is the parent of the tree's top-level elements and has no parent or siblings of its own, and only :host,
+// :host(), :host-context() and logical combinations of them, with :has() beside them, match it. A compound with
+// anything else, or with nothing that names the host, doesn't match it, even inside :not(). ::slotted() matches an
+// element assigned to a slot of the context tree, and ::part() an element in a shadow tree whose host is in it.
+//
+// Pseudo-elements: a selector whose subject has one matches no element, except through matchesIn (::slotted(),
+// ::part()) and matchesPseudo, which asks whether a selector applies to an element's pseudo-element.
 //
 // R_AMAP caches, per css atom, the store's id for the same name and whether it names an attribute whose value HTML
 // compares case-insensitively, so matching interns nothing and looks each name up once. Every name in the store has an
@@ -20,26 +40,39 @@ import { atomCount, atomAddr, atomLen } from './atoms.zena';
 import {
   SL_FIRST, SC_NEXT, SC_SUBJECT, SP_SIZE, SP_LEFT, SP_COMB, SP_COUNT, SP_FLAGS, PF_PSEUDO_ELEMENT, SS_SIZE, SS_A,
   SS_B, SS_C, COMB_NONE, COMB_DESC, COMB_CHILD, COMB_NEXT, COMB_LATER, SK_TYPE, SK_UNIVERSAL, SK_CLASS, SK_ID,
-  SK_ATTR, SK_PSEUDO, SK_IS, SK_WHERE, SK_NOT, SK_HAS, SK_NTH, SK_NEST, NS_ANY, NS_NONE, AF_I, AF_S, AO_EXISTS,
-  AO_EQ, AO_INCLUDES, AO_DASH, AO_PREFIX, AO_SUFFIX, AO_SUBSTR, NTH_LAST_CHILD, NTH_OF_TYPE, NTH_LAST_OF_TYPE,
-  PS_HOVER, PS_ACTIVE, PS_FOCUS, PS_FOCUS_VISIBLE, PS_FOCUS_WITHIN, PS_ANY_LINK, PS_LINK, PS_SCOPE, PS_CHECKED,
+  SK_ATTR, SK_PSEUDO, SK_PSEUDO_ELEMENT, SK_IS, SK_WHERE, SK_NOT, SK_HAS, SK_NTH, SK_NEST, NS_ANY, NS_NONE, NS_NAMED, AF_I,
+  AF_S, SF_FUNC, SF_PREFIX, SF_IMPLIED, AO_EXISTS, AO_EQ, AO_INCLUDES, AO_DASH, AO_PREFIX, AO_SUFFIX, AO_SUBSTR, NTH_LAST_CHILD,
+  NTH_OF_TYPE, NTH_LAST_OF_TYPE, PS_HOVER, PS_ACTIVE, PS_FOCUS, PS_FOCUS_VISIBLE, PS_FOCUS_WITHIN, PS_ANY_LINK,
+  PS_LINK, PS_TARGET, PS_TARGET_WITHIN, PS_SCOPE, PS_OPEN, PS_MODAL, PS_FULLSCREEN, PS_POPOVER_OPEN, PS_ENABLED,
+  PS_DISABLED, PS_READ_ONLY, PS_READ_WRITE, PS_PLACEHOLDER_SHOWN, PS_DEFAULT, PS_CHECKED, PS_INDETERMINATE,
+  PS_VALID, PS_INVALID, PS_IN_RANGE, PS_OUT_OF_RANGE, PS_REQUIRED, PS_OPTIONAL, PS_USER_VALID, PS_USER_INVALID,
   PS_ROOT, PS_EMPTY, PS_FIRST_CHILD, PS_LAST_CHILD, PS_ONLY_CHILD, PS_FIRST_OF_TYPE, PS_LAST_OF_TYPE,
-  PS_ONLY_OF_TYPE,
+  PS_ONLY_OF_TYPE, PS_DEFINED, PS_HOST, PS_HOST_CONTEXT, PS_HEADING, PS_LANG, PS_DIR, PS_SLOTTED, PS_PART,
+  PS_HAS_SLOTTED,
 } from './selectors.zena';
 import {
-  NK_DOCUMENT, NK_ELEMENT, NK_TEXT, NS_HTML, NS_NULL, ST_HOVER, ST_ACTIVE, ST_FOCUS, ST_FOCUS_VISIBLE, ST_FOCUS_WITHIN,
-  QM_QUIRKS, parentOf, firstChild, prevSibling, nextSibling, kindOf, qOf, stateOf, nameAddr, nameLen, dataLen,
-  nsUriOf, attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen, quirksMode,
+  NK_DOCUMENT, NK_ELEMENT, NK_TEXT, NS_HTML, NS_SVG, NS_MATHML, NS_NULL, ST_HOVER, ST_ACTIVE, ST_FOCUS, ST_FOCUS_VISIBLE, ST_FOCUS_WITHIN,
+  ST_TARGET, ST_MODAL, ST_POPOVER_OPEN, ST_FULLSCREEN, ST_PICKER_OPEN, ST_DEFINED, ST_USER_INTERACTED, QM_QUIRKS,
+  parentOf, firstChild, prevSibling, nextSibling, kindOf, qOf, stateOf, nameAddr, nameLen, dataLen, nsUriOf,
+  attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen, quirksMode, hostOf, shadowRootOf,
 } from './source.zena';
 import { nameFind, nameHasUpper, nameEnd, namesEpoch } from './source-names.zena';
-import { HA_A, HA_AREA, HA_CLASS, HA_ID, HA_HREF, HA_TYPE, HA_CHECKED, HA_SELECTED, HA_INPUT, HA_OPTION, HA_CI }
-  from './source-atoms.zena';
+import { HA_CLASS, HA_ID, HA_CI, HA_SLOT } from './source-atoms.zena';
+import {
+  lower, same, eq, isSpace, isElement, isHtml, hostParent, treeRoot, following, findAttr, findAttrNamed,
+  assignedSlot, firstAssigned, langOf, directionality, DIR_LTR, DIR_RTL, headingLevel, isLink, isDisabled, isEnabled,
+  isReadWrite, placeholderShown, isRequired, isOptional, isChecked, isIndeterminate, isDefault, isOpen, rangeState,
+  validity, isCustomName,
+} from './match-dom.zena';
 
 // The node :scope stands for while a match runs, -1 for none (then :scope is :root).
 var scopeNode: i32 = -1;
 // The :has() anchor while its relative selectors match.
 var anchor: i32 = -1;
 var quirky: boolean = false;
+// The tree the selector matches in (its root node) and, for a shadow tree, its host (featureless), else -1.
+var ctxTree: i32 = -1;
+var ctxHost: i32 = -1;
 // The names R_AMAP's ids were looked up in: a reset or a new name makes a cached miss stale.
 var cachedEpoch: i32 = -1;
 var cachedEnd: i32 = -1;
@@ -77,6 +110,12 @@ function prepare(scope: i32): void {
   quirky = quirksMode() == QM_QUIRKS;
 }
 
+// Matches in the tree whose root is root.
+function inTree(root: i32): void {
+  ctxTree = root;
+  ctxHost = hostOf(root);
+}
+
 // Whether the n bytes at p are a word of HTML's case-insensitive attribute list.
 function ciName(p: i32, n: i32): boolean {
   var q = HA_CI;
@@ -107,46 +146,15 @@ function hid(a: i32): i32 {
   return info(a) & 0xffff;
 }
 
-// ---- Bytes ----
-
-function lower(c: i32): i32 {
-  if (c >= 65 && c <= 90) return c + 32;
-  return c;
-}
-
-function same(p: i32, q: i32, n: i32, ci: boolean): boolean {
-  var i = 0;
-  if (ci) {
-    while (i < n) {
-      if (lower(getU8(p + i)) != lower(getU8(q + i))) return false;
-      i = i + 1;
-    }
-  } else {
-    while (i < n) {
-      if (getU8(p + i) != getU8(q + i)) return false;
-      i = i + 1;
-    }
-  }
-  return true;
-}
-
-function eq(p: i32, n: i32, q: i32, m: i32, ci: boolean): boolean {
-  return n == m && same(p, q, n, ci);
-}
-
-// Whether the n bytes at p are s (lowercase ASCII), ASCII case-insensitively.
-function isLiteral(p: i32, n: i32, s: String): boolean {
+// Whether the n bytes at p are s, exactly.
+function isExact(p: i32, n: i32, s: String): boolean {
   if (n != s.length) return false;
   var i = 0;
   while (i < n) {
-    if (lower(getU8(p + i)) != s.getByteAt(i)) return false;
+    if (getU8(p + i) != s.getByteAt(i)) return false;
     i = i + 1;
   }
   return true;
-}
-
-function isSpace(c: i32): boolean {
-  return c == 32 || c == 9 || c == 10 || c == 12 || c == 13;
 }
 
 // Whether the whitespace-separated list of n bytes at p holds the m bytes at q.
@@ -161,21 +169,31 @@ function listHas(p: i32, n: i32, q: i32, m: i32, ci: boolean): boolean {
   return false;
 }
 
+// Whether the whitespace-separated list of n bytes at p holds a word that starts with the m bytes at q and goes on
+// with a character other than `-` (Selectors 5's class prefix selector). lowered: compare the word ASCII-lowercased
+// against q as written.
+function listHasPrefix(p: i32, n: i32, q: i32, m: i32, lowered: boolean): boolean {
+  var i = 0;
+  while (i < n) {
+    while (i < n && isSpace(getU8(p + i))) i = i + 1;
+    let start = i;
+    while (i < n && !isSpace(getU8(p + i))) i = i + 1;
+    if (i - start > m && getU8(p + start + m) != 45) {
+      var k = 0;
+      var ok = true;
+      while (k < m && ok) {
+        var c = getU8(p + start + k);
+        if (lowered) c = lower(c);
+        if (c != getU8(q + k)) ok = false;
+        k = k + 1;
+      }
+      if (ok) return true;
+    }
+  }
+  return false;
+}
+
 // ---- Tree ----
-
-function isElement(n: i32): boolean {
-  return n >= 0 && kindOf(n) == NK_ELEMENT;
-}
-
-function isHtml(el: i32): boolean {
-  return (qOf(el) >> 16) == NS_HTML;
-}
-
-function parentElement(n: i32): i32 {
-  let p = parentOf(n);
-  if (isElement(p)) return p;
-  return -1;
-}
 
 function prevElement(n: i32): i32 {
   var s = prevSibling(n);
@@ -189,40 +207,18 @@ function nextElement(n: i32): i32 {
   return s;
 }
 
-// The next node after n in document order within root's subtree, -1 past its end.
-function following(n: i32, root: i32): i32 {
-  let f = firstChild(n);
-  if (f >= 0) return f;
-  var m = n;
-  while (m != root && m >= 0) {
-    let s = nextSibling(m);
-    if (s >= 0) return s;
-    m = parentOf(m);
-  }
+// el's parent element in the context tree: a top-level element of a shadow tree has its host.
+function ctxParent(el: i32): i32 {
+  if (el == ctxHost) return -1;
+  let p = parentOf(el);
+  if (isElement(p)) return p;
+  if (p >= 0 && p == ctxTree && ctxHost >= 0) return ctxHost;
   return -1;
 }
 
 // Whether two elements have the same namespace and local name.
 function sameType(x: i32, y: i32): boolean {
   return qOf(x) == qOf(y) && nsUriOf(x) == nsUriOf(y);
-}
-
-// The first attribute of el without a namespace named n (an html atom id), whose lowercase spelling is s: HTML
-// elements compare it ASCII case-insensitively. -1 when there is none.
-function findAttr(el: i32, n: i32, s: String): i32 {
-  let html = isHtml(el);
-  let count = attrCount(el);
-  var i = 0;
-  while (i < count) {
-    let q = attrQ(el, i);
-    if ((q >> 16) == 0) {
-      let a = q & 0xffff;
-      if (a == n) return i;
-      if (html && nameHasUpper(a) && isLiteral(attrNameAddr(el, i), attrNameLen(el, i), s)) return i;
-    }
-    i = i + 1;
-  }
-  return -1;
 }
 
 // The index of el's class and id attributes, as matching reads them, or -1.
@@ -324,9 +320,13 @@ function attrMatches(s: i32, el: i32): boolean {
   return false;
 }
 
-function classMatches(a: i32, el: i32): boolean {
+function classMatches(s: i32, el: i32): boolean {
+  let a = w(s + SS_A);
   let i = findAttr(el, HA_CLASS, 'class');
   if (i < 0) return false;
+  if (((w(s) >> 8) & SF_PREFIX) != 0) {
+    return listHasPrefix(attrValueAddr(el, i), attrValueLen(el, i), atomAddr(a), atomLen(a), quirky);
+  }
   return listHas(attrValueAddr(el, i), attrValueLen(el, i), atomAddr(a), atomLen(a), quirky);
 }
 
@@ -403,12 +403,12 @@ function isScope(el: i32): boolean {
 
 // Whether el relates to the :has() anchor through comb, read right to left (COMB_CHILD: el is the anchor's child).
 function relatedToAnchor(el: i32, comb: i32): boolean {
-  if (comb == COMB_CHILD) return parentOf(el) == anchor;
+  if (comb == COMB_CHILD) return ctxParent(el) == anchor;
   if (comb == COMB_DESC) {
-    var p = parentOf(el);
+    var p = ctxParent(el);
     while (p >= 0) {
       if (p == anchor) return true;
-      p = parentOf(p);
+      p = ctxParent(p);
     }
     return false;
   }
@@ -421,13 +421,92 @@ function relatedToAnchor(el: i32, comb: i32): boolean {
   return false;
 }
 
+// The atoms of an args record (engine/selectors.zena): count, then the values.
+function argCount(args: i32): i32 {
+  if (args < 0) return 0;
+  return w(args);
+}
+
+function argAt(args: i32, i: i32): i32 {
+  return w(args + 1 + i);
+}
+
+// Whether el or a descendant has :target.
+function targetWithin(el: i32): boolean {
+  if ((stateOf(el) & ST_TARGET) != 0) return true;
+  var c = following(el, el);
+  while (c >= 0) {
+    if (kindOf(c) == NK_ELEMENT && (stateOf(c) & ST_TARGET) != 0) return true;
+    c = following(c, el);
+  }
+  return false;
+}
+
+function langPseudo(s: i32, el: i32): boolean {
+  let args = w(s + SS_B);
+  var i = 0;
+  while (i < argCount(args)) {
+    let a = argAt(args, i);
+    if (langOf(el, atomAddr(a), atomLen(a))) return true;
+    i = i + 1;
+  }
+  return false;
+}
+
+function dirPseudo(s: i32, el: i32): boolean {
+  let args = w(s + SS_B);
+  if (argCount(args) != 1) return false;
+  let a = argAt(args, 0);
+  let p = atomAddr(a);
+  let n = atomLen(a);
+  var want = 0;
+  if (n == 3 && getU8(p) == 108 && getU8(p + 1) == 116 && getU8(p + 2) == 114) want = DIR_LTR;
+  if (n == 3 && getU8(p) == 114 && getU8(p + 1) == 116 && getU8(p + 2) == 108) want = DIR_RTL;
+  return want != 0 && directionality(el) == want;
+}
+
+function headingPseudo(s: i32, el: i32): boolean {
+  let level = headingLevel(el);
+  if (level == 0) return false;
+  let args = w(s + SS_B);
+  if (args < 0) return true;
+  var i = 0;
+  while (i < argCount(args)) {
+    if (argAt(args, i) == level) return true;
+    i = i + 1;
+  }
+  return false;
+}
+
+// :has-slotted(): a slot with an assigned node (matching the argument, which must be an element then).
+function hasSlotted(s: i32, el: i32): boolean {
+  if (!isHtml(el) || hostOf(treeRoot(el)) < 0) return false;
+  let arg = w(s + SS_B);
+  let host = hostOf(treeRoot(el));
+  var c = firstChild(host);
+  while (c >= 0) {
+    if (assignedSlot(c) == el) {
+      if (arg < 0) return true;
+      if (kindOf(c) == NK_ELEMENT && matchOrdinary(arg, c)) return true;
+    }
+    c = nextSibling(c);
+  }
+  return false;
+}
+
 function pseudoMatches(s: i32, el: i32): boolean {
   let id = (w(s) >> 16) & 0xffff;
-  if (id == PS_HOVER) return (stateOf(el) & ST_HOVER) != 0;
-  if (id == PS_ACTIVE) return (stateOf(el) & ST_ACTIVE) != 0;
-  if (id == PS_FOCUS) return (stateOf(el) & ST_FOCUS) != 0;
-  if (id == PS_FOCUS_VISIBLE) return (stateOf(el) & ST_FOCUS_VISIBLE) != 0;
-  if (id == PS_FOCUS_WITHIN) return (stateOf(el) & ST_FOCUS_WITHIN) != 0;
+  let st = stateOf(el);
+  if (id == PS_HOVER) return (st & ST_HOVER) != 0;
+  if (id == PS_ACTIVE) return (st & ST_ACTIVE) != 0;
+  if (id == PS_FOCUS) return (st & ST_FOCUS) != 0;
+  if (id == PS_FOCUS_VISIBLE) return (st & ST_FOCUS_VISIBLE) != 0;
+  if (id == PS_FOCUS_WITHIN) return (st & ST_FOCUS_WITHIN) != 0;
+  if (id == PS_TARGET) return (st & ST_TARGET) != 0;
+  if (id == PS_TARGET_WITHIN) return targetWithin(el);
+  if (id == PS_MODAL) return (st & ST_MODAL) != 0;
+  if (id == PS_POPOVER_OPEN) return (st & ST_POPOVER_OPEN) != 0;
+  if (id == PS_FULLSCREEN) return (st & ST_FULLSCREEN) != 0;
   if (id == PS_ROOT) return isRoot(el);
   if (id == PS_EMPTY) return isEmpty(el);
   if (id == PS_FIRST_CHILD) return parentOf(el) < 0 || prevElement(el) < 0;
@@ -437,49 +516,65 @@ function pseudoMatches(s: i32, el: i32): boolean {
   if (id == PS_LAST_OF_TYPE) return position(el, true, -1, true) == 1;
   if (id == PS_ONLY_OF_TYPE) return position(el, true, -1, false) == 1 && position(el, true, -1, true) == 1;
   if (id == PS_SCOPE) return isScope(el);
-  if (id == PS_ANY_LINK || id == PS_LINK) {
-    let a = qOf(el);
-    return (a == HA_A || a == HA_AREA) && findAttr(el, HA_HREF, 'href') >= 0;
-  }
-  if (id == PS_CHECKED) {
-    let a = qOf(el);
-    if (a == HA_OPTION) return findAttr(el, HA_SELECTED, 'selected') >= 0;
-    if (a != HA_INPUT || findAttr(el, HA_CHECKED, 'checked') < 0) return false;
-    let t = findAttr(el, HA_TYPE, 'type');
-    if (t < 0) return false;
-    let p = attrValueAddr(el, t);
-    let n = attrValueLen(el, t);
-    return isLiteral(p, n, 'checkbox') || isLiteral(p, n, 'radio');
-  }
+  if (id == PS_ANY_LINK || id == PS_LINK) return isLink(el);
+  if (id == PS_CHECKED) return isChecked(el);
+  if (id == PS_HEADING) return headingPseudo(s, el);
+  if (id == PS_LANG) return langPseudo(s, el);
+  if (id == PS_DIR) return dirPseudo(s, el);
+  if (id == PS_ENABLED) return isEnabled(el);
+  if (id == PS_DISABLED) return isDisabled(el);
+  if (id == PS_READ_WRITE) return isReadWrite(el);
+  if (id == PS_READ_ONLY) return !isReadWrite(el);
+  if (id == PS_PLACEHOLDER_SHOWN) return placeholderShown(el);
+  if (id == PS_REQUIRED) return isRequired(el);
+  if (id == PS_OPTIONAL) return isOptional(el);
+  if (id == PS_DEFAULT) return isDefault(el);
+  if (id == PS_INDETERMINATE) return isIndeterminate(el);
+  if (id == PS_OPEN) return isOpen(el) || (st & ST_PICKER_OPEN) != 0;
+  if (id == PS_VALID) return validity(el) == 1;
+  if (id == PS_INVALID) return validity(el) == 0;
+  if (id == PS_USER_VALID) return (st & ST_USER_INTERACTED) != 0 && validity(el) == 1;
+  if (id == PS_USER_INVALID) return (st & ST_USER_INTERACTED) != 0 && validity(el) == 0;
+  if (id == PS_IN_RANGE) return rangeState(el) == 1;
+  if (id == PS_OUT_OF_RANGE) return rangeState(el) == 0;
+  if (id == PS_DEFINED) return !isCustomName(el) || (st & ST_DEFINED) != 0;
+  if (id == PS_HAS_SLOTTED) return hasSlotted(s, el);
+  // :host, :host() and :host-context() match only the featureless host (flSimple).
   return false;
 }
 
-// Whether element el is in the :has() relation to some element matching rel's relative selectors.
+// Whether element el is in the :has() relation to some element matching rel's relative selectors. The featureless
+// host's descendants are its shadow tree's.
 function hasMatches(rel: i32, el: i32): boolean {
   let saved = anchor;
   anchor = el;
   var found = false;
   var c = w(rel + SL_FIRST);
+  let host = el == ctxHost;
   while (c >= 0 && !found) {
     var p = w(c + SC_SUBJECT);
     while (w(p + SP_LEFT) >= 0) p = w(p + SP_LEFT);
     let comb = w(p + SP_COMB);
     if (comb == COMB_NEXT || comb == COMB_LATER) {
-      // Later siblings and their subtrees.
-      var s = nextSibling(el);
-      while (s >= 0 && !found) {
-        var n = s;
-        while (n >= 0 && !found) {
-          if (kindOf(n) == NK_ELEMENT && complexMatches(c, n)) found = true;
-          n = following(n, s);
+      // Later siblings and their subtrees; the host has none in its shadow tree.
+      if (!host) {
+        var s = nextSibling(el);
+        while (s >= 0 && !found) {
+          var n = s;
+          while (n >= 0 && !found) {
+            if (kindOf(n) == NK_ELEMENT && complexMatches(c, n)) found = true;
+            n = following(n, s);
+          }
+          s = nextSibling(s);
         }
-        s = nextSibling(s);
       }
     } else {
-      var n = following(el, el);
+      var root = el;
+      if (host) root = ctxTree;
+      var n = following(root, root);
       while (n >= 0 && !found) {
         if (kindOf(n) == NK_ELEMENT && complexMatches(c, n)) found = true;
-        n = following(n, el);
+        n = following(n, root);
       }
     }
     c = w(c + SC_NEXT);
@@ -488,18 +583,28 @@ function hasMatches(rel: i32, el: i32): boolean {
   return found;
 }
 
-// A type or universal selector's namespace: `|x` matches only elements without one; `x` and `*|x` match any (no
-// stylesheet here declares a default namespace).
-function nsMatches(head: i32, el: i32): boolean {
-  return ((head >> 8) & NS_NONE) == 0 || (qOf(el) >> 16) == NS_NULL;
+// A type or universal selector's namespace: `|x` matches only elements without one, `ns|x` (or `x` under a default
+// namespace) only elements in the namespace whose URI atom is uri, and `x` and `*|x` any.
+function nsMatches(head: i32, uri: i32, el: i32): boolean {
+  let flags = head >> 8;
+  let ns = qOf(el) >> 16;
+  if ((flags & NS_NONE) != 0) return ns == NS_NULL;
+  if ((flags & NS_NAMED) == 0) return true;
+  let p = atomAddr(uri);
+  let n = atomLen(uri);
+  if (ns == NS_HTML) return isExact(p, n, 'http://www.w3.org/1999/xhtml');
+  if (ns == NS_SVG) return isExact(p, n, 'http://www.w3.org/2000/svg');
+  if (ns == NS_MATHML) return isExact(p, n, 'http://www.w3.org/1998/Math/MathML');
+  if (ns == NS_NULL) return n == 0;
+  return hid(uri) == nsUriOf(el);
 }
 
 function simpleMatches(s: i32, el: i32): boolean {
   let head = w(s);
   let kind = head & 255;
-  if (kind == SK_TYPE) return nsMatches(head, el) && typeMatches(s, el);
-  if (kind == SK_UNIVERSAL) return nsMatches(head, el);
-  if (kind == SK_CLASS) return classMatches(w(s + SS_A), el);
+  if (kind == SK_TYPE) return nsMatches(head, w(s + SS_C), el) && typeMatches(s, el);
+  if (kind == SK_UNIVERSAL) return nsMatches(head, w(s + SS_A), el);
+  if (kind == SK_CLASS) return classMatches(s, el);
   if (kind == SK_ID) return idMatches(w(s + SS_A), el);
   if (kind == SK_ATTR) return attrMatches(s, el);
   if (kind == SK_PSEUDO) return pseudoMatches(s, el);
@@ -512,25 +617,161 @@ function simpleMatches(s: i32, el: i32): boolean {
     if (parent < 0) return isScope(el);
     return matchList(parent, el);
   }
-  // SK_PSEUDO_ELEMENT, and anything unknown.
+  // SK_PSEUDO_ELEMENT, SK_RAW, and anything unknown.
   return false;
+}
+
+// ---- The featureless host ----
+
+let FL_NO: i32 = 0;
+let FL_YES: i32 = 1;
+let FL_NA: i32 = 2;
+
+// Matches list against el as an ordinary element of its own tree (the argument of :host() and the like).
+function matchOrdinary(list: i32, el: i32): boolean {
+  let t = ctxTree;
+  let h = ctxHost;
+  let a = anchor;
+  inTree(treeRoot(el));
+  anchor = -1;
+  let r = matchList(list, el);
+  ctxTree = t;
+  ctxHost = h;
+  anchor = a;
+  return r;
+}
+
+// Simple selector s against the featureless host h: FL_YES, FL_NO, or FL_NA when it can't match a featureless
+// element at all.
+function flSimple(s: i32, h: i32): i32 {
+  let head = w(s);
+  let kind = head & 255;
+  if (kind == SK_PSEUDO) {
+    let id = (head >> 16) & 0xffff;
+    let arg = w(s + SS_B);
+    if (id == PS_HOST) {
+      if (arg < 0 || matchOrdinary(arg, h)) return FL_YES;
+      return FL_NO;
+    }
+    if (id == PS_HOST_CONTEXT) {
+      var a = h;
+      while (a >= 0) {
+        if (isElement(a) && matchOrdinary(arg, a)) return FL_YES;
+        a = hostParent(a);
+      }
+      return FL_NO;
+    }
+    return FL_NA;
+  }
+  if (kind == SK_IS || kind == SK_WHERE) return flList(w(s + SS_A), h);
+  if (kind == SK_NOT) {
+    let r = flList(w(s + SS_A), h);
+    if (r == FL_NA) return FL_NA;
+    if (r == FL_YES) return FL_NO;
+    return FL_YES;
+  }
+  if (kind == SK_HAS) {
+    if (hasMatches(w(s + SS_A), h)) return FL_YES;
+    return FL_NO;
+  }
+  if (kind == SK_NEST && w(s + SS_A) >= 0) return flList(w(s + SS_A), h);
+  return FL_NA;
+}
+
+// Whether simple selector s is the universal selector a default namespace implies.
+function isImplied(s: i32): boolean {
+  let head = w(s);
+  return (head & 255) == SK_UNIVERSAL && ((head >> 8) & SF_IMPLIED) != 0;
+}
+
+// Whether the compound [s, e) holds only :host, :host() and :host-context() besides an implied universal selector:
+// such a compound is exempt from the default namespace (WPT featureless-007).
+function onlyHost(s0: i32, e: i32): boolean {
+  var s = s0;
+  var any = false;
+  while (s < e) {
+    let head = w(s);
+    let kind = head & 255;
+    if (kind == SK_PSEUDO_ELEMENT) break;
+    if (!isImplied(s)) {
+      let id = (head >> 16) & 0xffff;
+      if (kind != SK_PSEUDO || (id != PS_HOST && id != PS_HOST_CONTEXT)) return false;
+      any = true;
+    }
+    s = s + SS_SIZE;
+  }
+  return any;
+}
+
+// Simple selectors [s, e) against the featureless host: FL_NA when one of them can't match it or none names it
+// (:has() alone doesn't), else whether all match.
+function flCompound(s0: i32, e: i32, h: i32): i32 {
+  let exempt = onlyHost(s0, e);
+  var s = s0;
+  var named = false;
+  var all = true;
+  while (s < e) {
+    let kind = w(s) & 255;
+    if (kind == SK_PSEUDO_ELEMENT) break;
+    if (exempt && isImplied(s)) {
+      s = s + SS_SIZE;
+      continue;
+    }
+    let r = flSimple(s, h);
+    if (r == FL_NA) return FL_NA;
+    if (kind != SK_HAS) named = true;
+    if (r == FL_NO) all = false;
+    s = s + SS_SIZE;
+  }
+  if (!named) return FL_NA;
+  if (all) return FL_YES;
+  return FL_NO;
+}
+
+// A complex selector inside a logical combination against the featureless host, which has nothing to its left.
+function flComplex(c: i32, h: i32): i32 {
+  let p = w(c + SC_SUBJECT);
+  let s = p + SP_SIZE;
+  let r = flCompound(s, s + w(p + SP_COUNT) * SS_SIZE, h);
+  if (r == FL_NA) return FL_NA;
+  if (w(p + SP_LEFT) >= 0) return FL_NO;
+  return r;
+}
+
+function flList(list: i32, h: i32): i32 {
+  if (list < 0) return FL_NA;
+  var best = FL_NA;
+  var c = w(list + SL_FIRST);
+  while (c >= 0) {
+    let r = flComplex(c, h);
+    if (r == FL_YES) return FL_YES;
+    if (r == FL_NO) best = FL_NO;
+    c = w(c + SC_NEXT);
+  }
+  return best;
 }
 
 // ---- Compounds and complex selectors ----
 
-function compoundMatches(p: i32, el: i32): boolean {
-  var s = p + SP_SIZE;
-  let e = s + w(p + SP_COUNT) * SS_SIZE;
+// Simple selectors [s, e) of a compound against el, up to a pseudo-element.
+function simplesMatch(s0: i32, e: i32, el: i32): boolean {
+  if (el == ctxHost) return flCompound(s0, e, el) == FL_YES;
+  var s = s0;
   while (s < e) {
+    if ((w(s) & 255) == SK_PSEUDO_ELEMENT) return true;
     if (!simpleMatches(s, el)) return false;
     s = s + SS_SIZE;
   }
   return true;
 }
 
-// Whether compound p matches el, and the compounds to its left match through their combinators.
-function chainMatches(p: i32, el: i32): boolean {
-  if (!compoundMatches(p, el)) return false;
+function compoundMatches(p: i32, el: i32): boolean {
+  let s = p + SP_SIZE;
+  return simplesMatch(s, s + w(p + SP_COUNT) * SS_SIZE, el);
+}
+
+// Whether the compounds to the left of compound p match through their combinators, p matching el.
+function leftMatches(p: i32, el: i32): boolean {
   let left = w(p + SP_LEFT);
   let comb = w(p + SP_COMB);
   if (left < 0) {
@@ -539,17 +780,18 @@ function chainMatches(p: i32, el: i32): boolean {
     return relatedToAnchor(el, comb);
   }
   if (comb == COMB_CHILD) {
-    let e = parentElement(el);
+    let e = ctxParent(el);
     return e >= 0 && chainMatches(left, e);
   }
   if (comb == COMB_DESC) {
-    var e = parentElement(el);
+    var e = ctxParent(el);
     while (e >= 0) {
       if (chainMatches(left, e)) return true;
-      e = parentElement(e);
+      e = ctxParent(e);
     }
     return false;
   }
+  if (el == ctxHost) return false;
   if (comb == COMB_NEXT) {
     let e = prevElement(el);
     return e >= 0 && chainMatches(left, e);
@@ -562,6 +804,11 @@ function chainMatches(p: i32, el: i32): boolean {
     }
   }
   return false;
+}
+
+// Whether compound p matches el, and the compounds to its left match through their combinators.
+function chainMatches(p: i32, el: i32): boolean {
+  return compoundMatches(p, el) && leftMatches(p, el);
 }
 
 // Whether complex selector c matches element el. A selector with a pseudo-element matches no element.
@@ -581,30 +828,173 @@ function matchList(list: i32, el: i32): boolean {
   return false;
 }
 
+// ---- Pseudo-elements ----
+
+// The first pseudo-element in compound p at or after simple s0, or -1.
+function peFrom(p: i32, s0: i32): i32 {
+  var s = s0;
+  let e = compoundEnd(p);
+  while (s < e) {
+    if ((w(s) & 255) == SK_PSEUDO_ELEMENT) return s;
+    s = s + SS_SIZE;
+  }
+  return -1;
+}
+
+function peAt(p: i32): i32 {
+  return peFrom(p, p + SP_SIZE);
+}
+
+function compoundEnd(p: i32): i32 {
+  return p + SP_SIZE + w(p + SP_COUNT) * SS_SIZE;
+}
+
+function peId(s: i32): i32 {
+  return (w(s) >> 16) & 0xffff;
+}
+
+// Whether the simple selectors [s, e) after a pseudo-element all match el (the element the pseudo-element is).
+function afterMatches(s0: i32, e: i32, el: i32): boolean {
+  var s = s0;
+  while (s < e) {
+    if ((w(s) & 255) == SK_PSEUDO_ELEMENT) return false;
+    if (!simpleMatches(s, el)) return false;
+    s = s + SS_SIZE;
+  }
+  return true;
+}
+
+// ::slotted() at simple pe of compound p, with the pseudo-classes after it up to simple e: el is assigned to a slot
+// of the context tree that the originating compound matches.
+function slottedMatches(p: i32, pe: i32, e: i32, el: i32): boolean {
+  // A slot isn't slotted itself (its assigned nodes are, DOM's find flattened slottables); el may reach the
+  // context tree's slot through slots it is reassigned to.
+  if (isHtml(el) && qOf(el) == HA_SLOT) return false;
+  var slot = assignedSlot(el);
+  while (slot >= 0 && treeRoot(slot) != ctxTree) slot = assignedSlot(slot);
+  if (slot < 0) return false;
+  let arg = w(pe + SS_B);
+  if (!matchOrdinary(arg, el)) return false;
+  let s = p + SP_SIZE;
+  let t = ctxTree;
+  let h = ctxHost;
+  inTree(treeRoot(el));
+  let after = afterMatches(pe + SS_SIZE, e, el);
+  ctxTree = t;
+  ctxHost = h;
+  if (!after) return false;
+  return simplesMatch(s, pe, slot) && leftMatches(p, slot);
+}
+
+// ::part() at simple pe of compound p, with the pseudo-classes after it up to simple e: el is in a shadow tree whose
+// host is in the context tree and matches the originating compound, and el's part attribute names every part in the
+// argument.
+function partMatches(p: i32, pe: i32, e: i32, el: i32): boolean {
+  let host = hostOf(treeRoot(el));
+  if (host < 0 || treeRoot(host) != ctxTree) return false;
+  let a = findAttrNamed(el, 'part');
+  if (a < 0) return false;
+  let args = w(pe + SS_B);
+  var i = 0;
+  while (i < argCount(args)) {
+    let n = argAt(args, i);
+    if (!listHas(attrValueAddr(el, a), attrValueLen(el, a), atomAddr(n), atomLen(n), false)) return false;
+    i = i + 1;
+  }
+  let s = p + SP_SIZE;
+  let t = ctxTree;
+  let h = ctxHost;
+  inTree(treeRoot(el));
+  let after = afterMatches(pe + SS_SIZE, e, el);
+  ctxTree = t;
+  ctxHost = h;
+  if (!after) return false;
+  return simplesMatch(s, pe, host) && leftMatches(p, host);
+}
+
 // ---- Entry points ----
 
 // Whether node matches selector list `list` (an R_SEL record), with :scope standing for node scope (-1: :root).
 export function matches(list: i32, node: i32, scope: i32): boolean {
   if (!isElement(node)) return false;
   prepare(scope);
+  inTree(treeRoot(node));
   return matchList(list, node);
 }
 
-// Whether complex selector c matches node: what the rule index's candidates are confirmed with.
+// Whether complex selector c matches node in node's own tree: what the rule index's candidates are confirmed with.
 export function matchesComplex(c: i32, node: i32, scope: i32): boolean {
   if (!isElement(node)) return false;
   prepare(scope);
+  inTree(treeRoot(node));
   return complexMatches(c, node);
+}
+
+// Whether complex selector c, from a stylesheet of the tree whose root is tree, applies to element node: node is in
+// that tree, or is its host (featureless), or the subject is ::slotted() and node is assigned to one of its slots, or
+// ::part() and node is a part of a host in it.
+export function matchesIn(c: i32, node: i32, scope: i32, tree: i32): boolean {
+  if (!isElement(node)) return false;
+  prepare(scope);
+  inTree(tree);
+  let p = w(c + SC_SUBJECT);
+  if ((w(p + SP_FLAGS) & PF_PSEUDO_ELEMENT) != 0) {
+    let pe = peAt(p);
+    // A pseudo-element after ::slotted() or ::part() is the element's, not the element.
+    if (peFrom(p, pe + SS_SIZE) >= 0) return false;
+    let id = peId(pe);
+    if (id == PS_SLOTTED) return slottedMatches(p, pe, compoundEnd(p), node);
+    if (id == PS_PART) return partMatches(p, pe, compoundEnd(p), node);
+    return false;
+  }
+  if (node != ctxHost && treeRoot(node) != tree) return false;
+  return chainMatches(p, node);
+}
+
+// Whether complex selector c, from a stylesheet of tree, applies to pseudo-element pe (a PS_* id, not functional) of
+// element node: its subject ends with pe, and what originates it matches node (the compound before it, or a
+// ::slotted() or ::part() that node is). Pseudo-classes after pe apply to the pseudo-element, which has no state:
+// such a selector doesn't apply.
+export function matchesPseudo(c: i32, node: i32, scope: i32, tree: i32, pe: i32): boolean {
+  if (!isElement(node)) return false;
+  prepare(scope);
+  inTree(tree);
+  let p = w(c + SC_SUBJECT);
+  if ((w(p + SP_FLAGS) & PF_PSEUDO_ELEMENT) == 0) return false;
+  let first = peAt(p);
+  let e = compoundEnd(p);
+  var s = first;
+  let id = peId(first);
+  if (id == PS_SLOTTED || id == PS_PART) s = peFrom(p, first + SS_SIZE);
+  if (s < 0 || peId(s) != pe || ((w(s) >> 8) & SF_FUNC) != 0 || s + SS_SIZE != e) return false;
+  if (id == PS_SLOTTED) return slottedMatches(p, first, s, node);
+  if (id == PS_PART) return partMatches(p, first, s, node);
+  if (node != ctxHost && treeRoot(node) != tree) return false;
+  return simplesMatch(p + SP_SIZE, s, node) && leftMatches(p, node);
+}
+
+// The pseudo-element id the subject of complex c ends with, or -1.
+export function subjectPseudo(c: i32): i32 {
+  let p = w(c + SC_SUBJECT);
+  if ((w(p + SP_FLAGS) & PF_PSEUDO_ELEMENT) == 0) return -1;
+  return peId(peAt(p));
 }
 
 // node or its nearest ancestor element that matches list, or -1.
 export function closest(list: i32, node: i32, scope: i32): i32 {
   prepare(scope);
+  inTree(treeRoot(node));
   var n = node;
-  if (!isElement(n)) n = parentElement(n);
+  if (!isElement(n)) n = parentOf(n);
+  while (n >= 0 && !isElement(n)) n = -1;
   while (n >= 0) {
     if (matchList(list, n)) return n;
-    n = parentElement(n);
+    let p = parentOf(n);
+    if (isElement(p)) {
+      n = p;
+    } else {
+      n = -1;
+    }
   }
   return -1;
 }
@@ -613,6 +1003,7 @@ export function closest(list: i32, node: i32, scope: i32): i32 {
 // with :scope standing for root. Returns how many.
 export function querySelectorAll(list: i32, root: i32): i32 {
   prepare(root);
+  inTree(treeRoot(root));
   regClear(R_MOUT);
   var count = 0;
   var n = following(root, root);

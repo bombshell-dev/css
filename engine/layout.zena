@@ -138,8 +138,9 @@ export let ENV_SIZE: i32 = 168;
 // R_CNODE's entries (engine/cascade.zena's node table), CN_SIZE bytes per node id: its record (-1 before its first
 // computation), cascade flags, and the font metrics its children's values resolve against: computed font size,
 // line-height (kind and value, cascade-compute.zena's lineHeightOf), the root's font size and line height in px, and
-// the computed font weight, and the computed writing mode (cascade-logical.zena's key).
-export let CN_SIZE: i32 = 56;
+// the computed font weight, the computed writing mode (cascade-logical.zena's key), and the cascade pass that last
+// recomputed it (engine/cascade.zena's slotChanged).
+export let CN_SIZE: i32 = 64;
 export let CN_REC: i32 = 0; // i32
 export let CN_FLAGS: i32 = 4; // i32
 export let CN_FS: i32 = 8; // f64
@@ -149,9 +150,9 @@ export let CN_RLH: i32 = 32; // f64
 export let CN_FW: i32 = 40; // f64
 export let CN_LHK: i32 = 48; // i32
 export let CN_WM: i32 = 52; // i32
+export let CN_PASS: i32 = 56; // i32
 
 // Kleene results of condition evaluation.
-
 export let K3_FALSE: i32 = 0;
 export let K3_TRUE: i32 = 1;
 export let K3_UNKNOWN: i32 = 2;

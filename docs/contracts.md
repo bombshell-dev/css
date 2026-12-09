@@ -155,7 +155,11 @@ The functions in `engine/selectors.zena` are the contract: `compileSelectorList`
   `:nth-of-type`, `:nth-last-of-type` (An+B, plus `of S`)
 - `&`
 - the user-action and tree-structural pseudo-classes as one kind with an atom
-- pseudo-elements, parsed and kept, even though nothing matches them yet
+- pseudo-elements, parsed and kept: the cascade computes one on demand (`cascadeComputePseudo(el, pe)`) with only the
+  properties CSS Pseudo 4 lets it take (`engine/match-pseudo.zena`)
+- Selectors 4 and 5 and the HTML pseudo-classes: `:lang()` with wildcards, `:dir()`, `:heading()`, the form, link and
+  state pseudo-classes, `:has-slotted`, `:host()` and `:host-context()`, view transition and highlight
+  pseudo-elements with their arguments, and which pseudo-classes may follow which pseudo-element
 
 `:is` and `:where` take forgiving lists.
 
@@ -304,10 +308,42 @@ id.
 | `setData`, `appendData`, `setState`, `markDirty`, `clearDirty`, `storeCompact` | `nameFind`, `nameIntern`, `nameAddrOf`/`LenOf`, `nameHasUpper` |
 
 Writers take input offsets (from `inbuf`'s address) and copy the bytes. A writer given a dead node or a tree the store
-doesn't allow fails with `ST_NODE` 3. State bits `ST_HOVER` 1 to `ST_FOCUS_WITHIN` 16 are the host's. Dirty bits are
+doesn't allow fails with `ST_NODE` 3. Dirty bits are
 `D_STYLE` 1, `D_CHILD` 2 and `D_BUILD` 4; only connected nodes carry them. `src/tree-source.ts`'s `Tree` drives the
 writers with `TreeSink`'s calls and the DOM's mutations, `tree.source` reads the store as a `TreeSource<number>`, and
 `loadTree` copies any `TreeSource` in.
+
+**Element state is the host's.** The store doesn't know what has focus, what the pointer is over, or what the user
+has checked; the host does, and tells it with `setState(el, bits)` (`Tree.setState`, `State` in `src/tree-source.ts`):
+
+| Bit | Name | Pseudo-classes |
+| --- | --- | --- |
+| 1, 2 | `ST_HOVER`, `ST_ACTIVE` | `:hover`, `:active` |
+| 4, 8, 16 | `ST_FOCUS`, `ST_FOCUS_VISIBLE`, `ST_FOCUS_WITHIN` | `:focus`, `:focus-visible`, `:focus-within` |
+| 32 | `ST_TARGET` | `:target` (and `:target-within` through descendants) |
+| 64, 128, 256 | `ST_MODAL`, `ST_POPOVER_OPEN`, `ST_FULLSCREEN` | `:modal`, `:popover-open`, `:fullscreen` |
+| 512 | `ST_PICKER_OPEN` | `:open` on `select` and `input` |
+| 1024, 2048 | `ST_CHECKED_SET`, `ST_CHECKED` | `:checked`: once set, `ST_CHECKED` replaces the `checked`/`selected` attribute |
+| 4096 | `ST_INDETERMINATE` | `:indeterminate` on a checkbox |
+| 8192 | `ST_DEFINED` | `:defined` on a custom element |
+| 16384 | `ST_USER_INTERACTED` | `:user-valid`, `:user-invalid` |
+
+The host sets each bit where the pseudo-class holds, ancestors included: `:focus-within` on every shadow-including
+ancestor of the focused element, `:focus` on a shadow host whose tree holds the focus. A change is logged like an
+attribute change (`changesOf` carries `(old ^ new) << CHG_STATE_SHIFT`), and the rule index's `DEP_STATE` and the
+cascade restyle what reads it. `setValue(el, off, len)` sets a form control's current value (`len < 0` drops it, so
+the `value` attribute or a `textarea`'s text applies); `:placeholder-shown`, `:dir(auto)` on controls and the validity
+pseudo-classes read it, and it logs `CHG_TEXT`. Everything else (`:disabled`, `:read-write`, `:required`, `:lang()`,
+`:dir()`, `:heading()`, `:open` on `details`/`dialog`, `:default`, `:in-range`, `:valid`) the matcher derives from the
+tree and its attributes.
+
+**Shadow trees.** `attachShadow(host)` returns a new shadow root (an `NK_FRAGMENT` linked to its host:
+`shadowRootOf(host)`, `hostOf(root)`; the host's DOM children stay light children). Matching knows the tree it runs
+for: `matchesIn(c, node, scope, tree)` evaluates `:host`, `:host()`, `:host-context()` (featureless: only these match
+the host from inside its tree), `::slotted()` against the slot an element is assigned to by name, and `::part()`
+against the `part` attribute. The cascade scopes a sheet with `sheetScope(s, root)` and orders contexts by CSS Cascade
+5 §6.1 (an outer tree's normal declarations win over an inner's, its important ones lose); elements inherit through the
+flat tree.
 
 **The matcher** (`engine/match.zena`): `matches(list, node, scope)`, `matchesComplex(c, node, scope)`,
 `closest(list, node, scope)` and `querySelectorAll(list, root)`, which writes ids to `R_MOUT` in document order.

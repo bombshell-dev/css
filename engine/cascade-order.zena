@@ -1,9 +1,15 @@
 // Slice H: an element's declarations in cascade order (CSS Cascade 5 6.1). The rule index gives the rules whose
 // selectors match (each rule once, with the highest specificity among its matching selectors); rules whose conditions
-// don't apply are skipped. The style attribute's declarations are parsed here, compiled and expanded onto the end of
-// R_CDECL (the caller truncates it). Each rule contributes a normal and an !important candidate; candidates sort by
-// key (origin and importance, then the style attribute over rules, then layer), then specificity, then order, and the
-// list holds every candidate's entries, the highest precedence first (later entries of one candidate first).
+// don't apply are skipped. A rule's selectors match in its sheet's tree (CSS Scoping §3: the element's own tree, its
+// shadow tree's :host rules, its slot's tree's ::slotted() rules, a ::part() rule of its host's tree). The style
+// attribute's declarations are parsed here, compiled and expanded onto the end of R_CDECL (the caller truncates it).
+// Each rule contributes a normal and an !important candidate; candidates sort by origin and importance, then context
+// (the outer tree's normal declarations win, the inner tree's important ones), then the style attribute over rules,
+// then layer, then specificity, then scope proximity (@scope), then order, and the list holds every candidate's
+// entries, the highest precedence first (later entries of one candidate first).
+//
+// For one of the element's pseudo-elements the list holds the rules whose subject ends with it, and no style
+// attribute.
 //
 // The list is what both cascades walk: a property's value is its first entry that isn't excluded by revert or
 // revert-layer. Each list item carries its candidate's key, which is also its revert-layer group (one origin,
@@ -18,14 +24,15 @@ import { parseDeclarationList } from './parser.zena';
 import { atomTok, atomTokLower } from './atoms.zena';
 import { propertyId, compileValue, P_CUSTOM } from './values.zena';
 import { riCandidates, riComplex } from './ruleindex.zena';
-import { matchesComplex } from './match.zena';
+import { matchesIn, matchesPseudo } from './match.zena';
+import { treeRoot, treeRank } from './match-dom.zena';
 import { ruleScope } from './flatten.zena';
 import { scopeBegin, scopeProximity, PROX_NONE } from './cascade-scope.zena';
 import { specificity } from './selectors.zena';
 import { attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen } from './source.zena';
 import {
   entryRule, ruleFlat, ruleOn, ruleOrigin, ruleNormalFirst, ruleNormalCount, ruleImportantFirst, ruleImportantCount,
-  ruleNormalKey, ruleImportantKey, ruleOrder, O_AUTHOR,
+  ruleNormalKey, ruleImportantKey, ruleOrder, ruleTreeScope, O_AUTHOR,
 } from './cascade-sheets.zena';
 import { expandDecl, ensureInput, cdCount } from './cascade-expand.zena';
 
@@ -34,6 +41,7 @@ export let KEY_INLINE: i32 = 1 << 17;
 
 // Candidates.
 var kHi: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var kCtx: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var kSpec: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var kProx: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var kOrder: FixedArray<i32> = new FixedArray<i32>(64, 0);
@@ -61,9 +69,11 @@ function grown(a: FixedArray<i32>, n: i32): FixedArray<i32> {
   return b;
 }
 
-function candidate(hi: i32, spec: i32, prox: i32, order: i32, first: i32, count: i32, origin: i32): void {
+// ctx ranks the candidate's tree context (higher wins); prox is its scope proximity (lower wins).
+function candidate(hi: i32, ctx: i32, spec: i32, prox: i32, order: i32, first: i32, count: i32, origin: i32): void {
   if (count == 0) return;
   kHi = grown(kHi, nk);
+  kCtx = grown(kCtx, nk);
   kSpec = grown(kSpec, nk);
   kProx = grown(kProx, nk);
   kOrder = grown(kOrder, nk);
@@ -71,6 +81,7 @@ function candidate(hi: i32, spec: i32, prox: i32, order: i32, first: i32, count:
   kCount = grown(kCount, nk);
   kOrigin = grown(kOrigin, nk);
   kHi[nk] = hi;
+  kCtx[nk] = ctx;
   kSpec[nk] = spec;
   kProx[nk] = prox;
   kOrder[nk] = order;
@@ -80,64 +91,79 @@ function candidate(hi: i32, spec: i32, prox: i32, order: i32, first: i32, count:
   nk = nk + 1;
 }
 
-function addRule(rule: i32, spec: i32, prox: i32): void {
+// rank: the rule's tree's place among the element's trees (match-dom.zena's treeRank).
+function addRule(rule: i32, spec: i32, prox: i32, rank: i32): void {
   let o = ruleOrigin(rule);
   let ord = ruleOrder(rule);
-  candidate(ruleNormalKey(rule), spec, prox, ord, ruleNormalFirst(rule), ruleNormalCount(rule), o);
-  candidate(ruleImportantKey(rule), spec, prox, ord, ruleImportantFirst(rule), ruleImportantCount(rule), o);
+  candidate(ruleNormalKey(rule), 0 - rank, spec, prox, ord, ruleNormalFirst(rule), ruleNormalCount(rule), o);
+  candidate(ruleImportantKey(rule), rank, spec, prox, ord, ruleImportantFirst(rule), ruleImportantCount(rule), o);
 }
 
-// Whether candidate a goes before (wins over) candidate b. Scope proximity comes after specificity, the nearer root
-// winning (CSS Cascade 6 §6.1).
+// Whether candidate a goes before (wins over) candidate b. A key's bits from 18 are its origin and importance. Scope
+// proximity comes after specificity, the nearer root winning (CSS Cascade 6 §6.1).
 function before(a: i32, b: i32): boolean {
+  if ((kHi[a] >> 18) != (kHi[b] >> 18)) return kHi[a] > kHi[b];
+  if (kCtx[a] != kCtx[b]) return kCtx[a] > kCtx[b];
   if (kHi[a] != kHi[b]) return kHi[a] > kHi[b];
   if (kSpec[a] != kSpec[b]) return kSpec[a] > kSpec[b];
   if (kProx[a] != kProx[b]) return kProx[a] < kProx[b];
   return kOrder[a] > kOrder[b];
 }
 
-// The rules matched by orderMatch, before orderFinish adds them: rule record (-1 once dropped), specificity and
-// scope proximity.
+// The rules matched by orderMatch, before orderFinish adds them: rule record (-1 once dropped), specificity, scope
+// proximity and tree rank.
 var pRule: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var pSpec: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var pProx: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var pRank: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var np: i32 = 0;
 
-function pend(rule: i32, spec: i32, prox: i32): void {
+function pend(rule: i32, spec: i32, prox: i32, rank: i32): void {
   if (!ruleOn(rule)) return;
   pRule = grown(pRule, np);
   pSpec = grown(pSpec, np);
   pProx = grown(pProx, np);
+  pRank = grown(pRank, np);
   pRule[np] = rule;
   pSpec[np] = spec;
   pProx[np] = prox;
+  pRank[np] = rank;
   np = np + 1;
 }
 
-// Builds element el's list in two steps: orderMatch finds the rules whose selectors match and whose @media
-// conditions apply; the caller then drops the ones whose per-element conditions (@container) don't
-// (orderPendingDrop); orderFinish adds the rest and the style attribute, and sorts. The style attribute's entries go
-// onto R_CDECL's end.
-export function orderMatch(el: i32): void {
+// Builds the list of element el, or of its pseudo-element pe (a PS_* id; -1 for el itself), in two steps: orderMatch
+// finds the rules whose selectors match in their sheet's tree and whose @media conditions apply; the caller then drops
+// the ones whose per-element conditions (@container) don't (orderPendingDrop); orderFinish adds the rest and, for el
+// itself, the style attribute, and sorts. The style attribute's entries go onto R_CDECL's end. A scoped rule (@scope)
+// matches in the document's context and never matches a pseudo-element.
+export function orderMatch(el: i32, pe: i32): void {
   np = 0;
   scopeBegin();
+  let own = treeRoot(el);
   let count = riCandidates(el);
   var lastRule = -1;
   var lastSpec = 0;
   var lastProx = PROX_NONE;
+  var lastRank = 0;
   var i = 0;
   while (i < count) {
     let e = getI32(regBase(R_MOUT) + i * 4);
     let rule = entryRule(e);
     let c = riComplex(e);
     let scope = ruleScope(ruleFlat(rule));
+    var tree = ruleTreeScope(rule);
+    if (tree < 0) tree = own;
     var prox = PROX_NONE;
     var hit = false;
-    if (scope < 0) {
-      hit = matchesComplex(c, el, -1);
+    if (scope >= 0) {
+      if (pe < 0) {
+        prox = scopeProximity(scope, c, el);
+        hit = prox >= 0;
+      }
+    } else if (pe < 0) {
+      hit = matchesIn(c, el, -1, tree);
     } else {
-      prox = scopeProximity(scope, c, el);
-      hit = prox >= 0;
+      hit = matchesPseudo(c, el, -1, tree, pe);
     }
     if (hit) {
       let spec = specificity(c);
@@ -147,15 +173,16 @@ export function orderMatch(el: i32): void {
           lastProx = prox;
         }
       } else {
-        if (lastRule >= 0) pend(lastRule, lastSpec, lastProx);
+        if (lastRule >= 0) pend(lastRule, lastSpec, lastProx, lastRank);
         lastRule = rule;
         lastSpec = spec;
         lastProx = prox;
+        lastRank = treeRank(el, tree);
       }
     }
     i = i + 1;
   }
-  if (lastRule >= 0) pend(lastRule, lastSpec, lastProx);
+  if (lastRule >= 0) pend(lastRule, lastSpec, lastProx, lastRank);
 }
 
 export function orderPendingCount(): i32 {
@@ -171,14 +198,14 @@ export function orderPendingDrop(i: i32): void {
   pRule[i] = -1;
 }
 
-export function orderFinish(el: i32): void {
+export function orderFinish(el: i32, pe: i32): void {
   nk = 0;
   var i = 0;
   while (i < np) {
-    if (pRule[i] >= 0) addRule(pRule[i], pSpec[i], pProx[i]);
+    if (pRule[i] >= 0) addRule(pRule[i], pSpec[i], pProx[i], pRank[i]);
     i = i + 1;
   }
-  styleDecls(el);
+  if (pe < 0) styleDecls(el);
   // Insertion sort: lists are short.
   var perm = new FixedArray<i32>(nk, 0);
   var a = 0;
@@ -301,7 +328,8 @@ function styleDecls(el: i32): void {
     }
     var hi = (O_AUTHOR << 18) | KEY_INLINE;
     if (pass == 1) hi = ((5 - O_AUTHOR) << 18) | KEY_INLINE;
-    candidate(hi, 0, PROX_NONE, 0x7fffffff, first, cdCount() - first, O_AUTHOR);
+    // The style attribute is in the element's own tree: context 0.
+    candidate(hi, 0, 0, PROX_NONE, 0x7fffffff, first, cdCount() - first, O_AUTHOR);
     pass = pass + 1;
   }
 }

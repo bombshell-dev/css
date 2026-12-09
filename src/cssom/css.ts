@@ -68,3 +68,6 @@ export const CSS = {
 		return serializeIdent(String(ident));
 	},
 };
+
+// The namespace object's class string is "CSS" (WebIDL §3.13).
+Object.defineProperty(CSS, Symbol.toStringTag, { value: 'CSS', configurable: true });

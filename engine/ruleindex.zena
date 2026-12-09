@@ -17,16 +17,25 @@ import { R_SEL, R_RENT, R_RHASH, R_MOUT, R_RDEP } from './layout.zena';
 import { atomAddr, atomLen, atomLower, atomFind } from './atoms.zena';
 import {
   SL_FIRST, SC_NEXT, SC_SUBJECT, SP_SIZE, SP_COUNT, SP_LEFT, SP_COMB, SS_SIZE, SS_A, SS_C, SK_TYPE, SK_CLASS, SK_ID,
-  SK_ATTR, SK_PSEUDO, SK_PSEUDO_ELEMENT, SK_IS, SK_WHERE, SK_NOT, SK_HAS, SK_NTH, SK_NEST, NS_NONE, COMB_NEXT,
+  SK_ATTR, SK_PSEUDO, SK_PSEUDO_ELEMENT, SK_IS, SK_WHERE, SK_NOT, SK_HAS, SK_NTH, SK_NEST, NS_NONE, SF_PREFIX, COMB_NEXT,
   COMB_LATER, NTH_OF_TYPE, NTH_LAST_OF_TYPE, PS_HOVER, PS_ACTIVE, PS_FOCUS, PS_FOCUS_VISIBLE, PS_FOCUS_WITHIN,
   PS_ANY_LINK, PS_LINK, PS_CHECKED, PS_EMPTY, PS_FIRST_CHILD, PS_LAST_CHILD, PS_ONLY_CHILD, PS_FIRST_OF_TYPE,
-  PS_LAST_OF_TYPE, PS_ONLY_OF_TYPE,
+  PS_LAST_OF_TYPE, PS_ONLY_OF_TYPE, PS_TARGET, PS_TARGET_WITHIN, PS_OPEN, PS_CLOSED, PS_MODAL, PS_FULLSCREEN,
+  PS_POPOVER_OPEN, PS_ENABLED, PS_DISABLED, PS_READ_ONLY, PS_READ_WRITE, PS_PLACEHOLDER_SHOWN, PS_DEFAULT,
+  PS_INDETERMINATE, PS_BLANK, PS_VALID, PS_INVALID, PS_IN_RANGE, PS_OUT_OF_RANGE, PS_REQUIRED, PS_OPTIONAL,
+  PS_USER_VALID, PS_USER_INVALID, PS_DEFINED, PS_HOST_CONTEXT, PS_HEADING, PS_LANG, PS_DIR, PS_PART, PS_SLOTTED,
+  PS_HAS_SLOTTED, SS_B, argIsList,
 } from './selectors.zena';
 import { nameAddrOf, nameLenOf } from './source-names.zena';
-import { HA_CLASS, HA_ID, HA_HREF, HA_CHECKED, HA_SELECTED, HA_TYPE } from './source-atoms.zena';
 import {
-  NK_ELEMENT, ST_HOVER, ST_ACTIVE, ST_FOCUS, ST_FOCUS_VISIBLE, ST_FOCUS_WITHIN, kindOf, nameAddr, nameLen,
-  attrValueAddr, attrValueLen,
+  HA_CLASS, HA_ID, HA_HREF, HA_CHECKED, HA_SELECTED, HA_TYPE, HA_LANG, HA_DIR, HA_DISABLED, HA_READONLY,
+  HA_REQUIRED, HA_PLACEHOLDER, HA_VALUE, HA_OPEN, HA_CONTENTEDITABLE, HA_MULTIPLE, HA_MIN, HA_MAX, HA_NAME, HA_SLOT,
+  HA_FORM,
+} from './source-atoms.zena';
+import {
+  NK_ELEMENT, ST_HOVER, ST_ACTIVE, ST_FOCUS, ST_FOCUS_VISIBLE, ST_FOCUS_WITHIN, ST_TARGET, ST_MODAL,
+  ST_POPOVER_OPEN, ST_FULLSCREEN, ST_PICKER_OPEN, ST_CHECKED_SET, ST_CHECKED, ST_INDETERMINATE, ST_DEFINED,
+  ST_USER_INTERACTED, kindOf, nameAddr, nameLen, attrValueAddr, attrValueLen,
 } from './source.zena';
 import { matchesComplex, classAttr, idAttr } from './match.zena';
 
@@ -140,7 +149,7 @@ function keyOf(c: i32): i32 {
     let kind = head & 255;
     if (kind == SK_PSEUDO_ELEMENT) break;
     if (kind == SK_ID) return KEY_ID | (lowered(w(s + SS_A)) << 2);
-    if (kind == SK_CLASS && cls < 0) cls = w(s + SS_A);
+    if (kind == SK_CLASS && cls < 0 && ((head >> 8) & SF_PREFIX) == 0) cls = w(s + SS_A);
     if (kind == SK_TYPE && tag < 0 && ((head >> 8) & NS_NONE) == 0) tag = w(s + SS_A);
     s = s + SS_SIZE;
   }
@@ -308,7 +317,9 @@ export function riMatches(node: i32, scope: i32): i32 {
 // and one that changes something a selector reads escalates as its policy says (docs/tree-source.md). DEP_* flags
 // cover the structural features and the state bits (ST_* << DEP_STATE_SHIFT); attribute names are a bitmap over css's
 // lowercase atoms in R_RDEP. Class and ID selectors count as reading the `class` and `id` attributes, :any-link and
-// :link `href`, and :checked `checked`, `selected` and `type`.
+// :link `href`, and :checked `checked`, `selected` and `type`. The pseudo-classes the matcher derives from the tree
+// (:lang(), :dir(), the form ones, :heading()) read their attributes on other elements too, so they add DEP_TREE;
+// those that read a control's value or text add DEP_TEXT, and those that read attributes without an atom DEP_ATTRS.
 
 export let DEP_CLASS: i32 = 1;
 export let DEP_ID: i32 = 2;
@@ -321,6 +332,12 @@ export let DEP_EMPTY: i32 = 16;
 export let DEP_SIBLING: i32 = 32;
 export let DEP_HAS: i32 = 64;
 export let DEP_STATE_SHIFT: i32 = 8;
+// A tree change can change what the selector matches anywhere (it reads ancestors, descendants or other elements).
+export let DEP_TREE: i32 = 128;
+// A text change (or a control's value) can change what it matches.
+export let DEP_TEXT: i32 = 1 << 24;
+// Any attribute change can change what it matches.
+export let DEP_ATTRS: i32 = 1 << 25;
 
 
 function depAttrAtom(a: i32): void {
@@ -360,6 +377,53 @@ function depPseudo(id: i32): void {
     depName(HA_CHECKED);
     depName(HA_SELECTED);
     depName(HA_TYPE);
+    deps = deps | DEP_TREE | ((ST_CHECKED_SET | ST_CHECKED) << DEP_STATE_SHIFT);
+  }
+  if (id == PS_TARGET || id == PS_TARGET_WITHIN) deps = deps | (ST_TARGET << DEP_STATE_SHIFT);
+  if (id == PS_MODAL) deps = deps | (ST_MODAL << DEP_STATE_SHIFT);
+  if (id == PS_FULLSCREEN) deps = deps | (ST_FULLSCREEN << DEP_STATE_SHIFT);
+  if (id == PS_POPOVER_OPEN) deps = deps | (ST_POPOVER_OPEN << DEP_STATE_SHIFT);
+  if (id == PS_DEFINED) deps = deps | (ST_DEFINED << DEP_STATE_SHIFT);
+  if (id == PS_OPEN || id == PS_CLOSED) {
+    depName(HA_OPEN);
+    depName(HA_TYPE);
+    deps = deps | (ST_PICKER_OPEN << DEP_STATE_SHIFT);
+  }
+  if (id == PS_LANG) {
+    depName(HA_LANG);
+    deps = deps | DEP_TREE;
+  }
+  if (id == PS_DIR) {
+    depName(HA_DIR);
+    depName(HA_TYPE);
+    deps = deps | DEP_TREE | DEP_TEXT;
+  }
+  if (id == PS_HEADING || id == PS_HOST_CONTEXT || id == PS_PART || id == PS_HAS_SLOTTED || id == PS_SLOTTED) {
+    deps = deps | DEP_TREE | DEP_ATTRS;
+  }
+  if (
+    id == PS_ENABLED || id == PS_DISABLED || id == PS_READ_ONLY || id == PS_READ_WRITE || id == PS_DEFAULT ||
+    id == PS_INDETERMINATE || id == PS_REQUIRED || id == PS_OPTIONAL || id == PS_PLACEHOLDER_SHOWN ||
+    id == PS_BLANK || id == PS_VALID || id == PS_INVALID || id == PS_IN_RANGE || id == PS_OUT_OF_RANGE ||
+    id == PS_USER_VALID || id == PS_USER_INVALID
+  ) {
+    depName(HA_DISABLED);
+    depName(HA_READONLY);
+    depName(HA_REQUIRED);
+    depName(HA_PLACEHOLDER);
+    depName(HA_VALUE);
+    depName(HA_TYPE);
+    depName(HA_CONTENTEDITABLE);
+    depName(HA_MULTIPLE);
+    depName(HA_MIN);
+    depName(HA_MAX);
+    depName(HA_NAME);
+    depName(HA_CHECKED);
+    depName(HA_SELECTED);
+    depName(HA_FORM);
+    depName(HA_SLOT);
+    deps = deps | DEP_TREE | DEP_TEXT;
+    deps = deps | ((ST_CHECKED_SET | ST_CHECKED | ST_INDETERMINATE | ST_USER_INTERACTED) << DEP_STATE_SHIFT);
   }
 }
 
@@ -377,8 +441,10 @@ function depCompound(p: i32): void {
       depName(HA_ID);
     } else if (kind == SK_ATTR) {
       depAttrAtom(w(s + SS_A));
-    } else if (kind == SK_PSEUDO) {
-      depPseudo((head >> 16) & 0xffff);
+    } else if (kind == SK_PSEUDO || kind == SK_PSEUDO_ELEMENT) {
+      let id = (head >> 16) & 0xffff;
+      depPseudo(id);
+      if (argIsList(id) && w(s + SS_B) >= 0) depList(w(s + SS_B));
     } else if (kind == SK_IS || kind == SK_WHERE || kind == SK_NOT) {
       depList(w(s + SS_A));
     } else if (kind == SK_HAS) {

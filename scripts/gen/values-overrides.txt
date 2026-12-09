@@ -197,3 +197,7 @@ grid-template;syntax;none | <'grid-template-rows'> / <'grid-template-columns'> |
 # as `0`. With <length> first it matched as a length and serialized as `0px`.
 border-image-outset;syntax;[ <number [0,inf]> | <length [0,inf]> ]{1,4}
 border-image-width;syntax;[ <number [0,inf]> | <length-percentage [0,inf]> | auto ]{1,4}
+# Masking 1 §7.1 defines clip's rect() with commas, `rect(<top>, <right>, <bottom>, <left>)`, and keeps the space-separated
+# form for compatibility; webref names both that and Shapes 1's rect() `<rect()>`, so clip got the shape's grammar,
+# which has no commas and takes percentages.
+clip;syntax;rect( [ <length> | auto ]#{4,4} ) | rect( [ <length> | auto ]{4} ) | auto

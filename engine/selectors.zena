@@ -34,20 +34,24 @@
 // nested lists and arguments follow them. Simple selectors by kind:
 //
 //   SK_TYPE        A = name (atomLower), B = name as written (atom), for elements outside the HTML namespace,
-//                  whose names match case-sensitively            flags NS_ANY (`*|x`) or NS_NONE (`|x`)
-//   SK_UNIVERSAL   -                                         flags NS_ANY or NS_NONE
-//   SK_CLASS       A = name (atom)
+//                  whose names match case-sensitively; C = namespace URI (atom) with NS_NAMED
+//                  flags NS_ANY (`*|x`), NS_NONE (`|x`) or NS_NAMED (`ns|x`, or `x` under a default namespace)
+//   SK_UNIVERSAL   A = namespace URI (atom) with NS_NAMED     flags NS_ANY, NS_NONE or NS_NAMED; SF_IMPLIED for the
+//                  universal selector a default namespace implies in a compound without a type selector
+//   SK_CLASS       A = name (atom); flags SF_PREFIX for a class prefix selector (Selectors 5 §5.2, `.foo-*`),
+//                  whose name ends in `-`
 //   SK_ID          A = name (atom)
 //   SK_ATTR        A = name (atomLower), B = value (atom, exactly as written; -1 for AO_EXISTS), C = name as
 //                  written (atom), for elements outside the HTML namespace
 //                  aux AO_*; flags NS_ANY or NS_NONE, AF_I or AF_S for the `i`/`s` modifiers
 //   SK_PSEUDO      a pseudo-class without its own kind: A = name (atomLower), aux = PS_* id,
-//                  B = argument (-1 bare): a list for :host() and :host-context(), args for :lang() (atoms),
-//                  :dir() (atomLower), :state() (atom), :heading() (integers); flags SF_FUNC when written as
-//                  a function
-//   SK_PSEUDO_ELEMENT  A = name (atomLower), aux = PS_* id, B = argument as above: a list for ::slotted() and
-//                  ::cue(), args (atoms; `*` is the atom "*") for ::part(), ::highlight(), ::picker() and the
-//                  ::view-transition-*() names; flags SF_FUNC
+//                  B = argument (-1 bare): a list for :host(), :host-context() and :has-slotted(), args for
+//                  :lang() (atoms), :dir() (atomLower), :state() and :active-view-transition-type() (atoms),
+//                  :heading() (integers); flags SF_FUNC when written as a function
+//   SK_PSEUDO_ELEMENT  A = name (atomLower; a PS_WEBKIT name as written, lowercased), aux = PS_* id, B = argument
+//                  as above: a list for ::slotted() and ::cue(), args (atoms) for ::part(), ::highlight() and
+//                  ::picker(); for the ::view-transition-*() names, the name (-1 for `*`, -2 for none) then the
+//                  classes; for ::scroll-button(), -1 for `*` or the direction (atomLower); flags SF_FUNC
 //   SK_IS, SK_WHERE, SK_NOT   A = argument list (LM_FORGIVING for :is and :where, may be empty)
 //   SK_HAS         A = argument list (LM_RELATIVE: each complex starts with its anchor combinator)
 //   SK_NTH         aux NTH_CHILD, NTH_LAST_CHILD, NTH_OF_TYPE or NTH_LAST_OF_TYPE; A, B of An+B (each
@@ -56,20 +60,27 @@
 //                  matches like :scope. It matches as :is(A) would, so A's selectors with a pseudo-element
 //                  match nothing through it; flags SF_IMPLIED for the `&` CSS Nesting implies before a relative
 //                  nested selector (`.a` nested means `& .a`)
+//   SK_RAW         A = text as written (atom): a piece of a forgiving list (:is(), :where()) that doesn't parse,
+//                  alone in its complex selector. It matches nothing and adds no specificity.
 //
 // A compound with a pseudo-element splits at it: simple selectors before the first SK_PSEUDO_ELEMENT apply to
-// the originating element, those after it to the pseudo-element (user-action pseudo-classes, or anything a
-// ::part() allows).
+// the originating element, those after it to the pseudo-element: the pseudo-classes each pseudo-element allows
+// (pcAfter below), and logical combinations of them. Inside such a logical combination the argument's compounds
+// apply to the pseudo-element too and carry no PF_PSEUDO_ELEMENT.
+//
+// Namespaces (CSS Namespaces 3) come from the @namespace rules declared before the selector is compiled
+// (selNamespaceClear, selNamespaceRule). A prefix must be declared; with a default namespace, a type selector without
+// a prefix and every top-level compound without a type selector are in it.
 //
 // Specificity is computed on demand and cached per list, so call specificity() after resolveNesting(), and
 // resolve a parent's list before its children's.
 import { getU8, getI32, setI32 } from './mem.zena';
 import { regBase, regLen, regPush } from './region.zena';
 import { IN_BASE, R_SEL } from './layout.zena';
-import { tokKind, tokFlags, tokStart, tokValAddr, tokValLen, tokNumAddr, tokNumLen } from './tokens.zena';
+import { tokKind, tokFlags, tokStart, tokEnd, tokValAddr, tokValLen, tokNumAddr, tokNumLen } from './tokens.zena';
 import { atom, atomTok, atomTokLower } from './atoms.zena';
 import {
-  K_WHITESPACE, K_IDENT, K_FUNCTION, K_HASH, K_STRING, K_BAD_STRING, K_BAD_URL, K_DELIM, K_NUMBER, K_DIMENSION,
+  K_WHITESPACE, K_IDENT, K_FUNCTION, K_HASH, K_STRING, K_BAD_STRING, K_URL, K_BAD_URL, K_DELIM, K_NUMBER, K_DIMENSION,
   K_COLON, K_COMMA, K_LBRACKET, K_RBRACKET, K_LPAREN, K_RPAREN, K_LBRACE, K_RBRACE, F_ID, F_NUMBER,
 } from './tokenizer.zena';
 
@@ -129,14 +140,17 @@ export let SK_NOT: i32 = 10;
 export let SK_HAS: i32 = 11;
 export let SK_NTH: i32 = 12;
 export let SK_NEST: i32 = 13;
+export let SK_RAW: i32 = 14;
 
 // Simple selector flags (SS_HEAD bits 8-15).
 export let NS_ANY: i32 = 1;
 export let NS_NONE: i32 = 2;
+export let NS_NAMED: i32 = 64;
 export let AF_I: i32 = 4;
 export let AF_S: i32 = 8;
 export let SF_FUNC: i32 = 16;
 export let SF_IMPLIED: i32 = 32;
+export let SF_PREFIX: i32 = 128;
 
 // Attribute matchers (aux of SK_ATTR).
 export let AO_EXISTS: i32 = 0;
@@ -243,6 +257,14 @@ export let PS_VIEW_TRANSITION_IMAGE_PAIR: i32 = 92;
 export let PS_VIEW_TRANSITION_OLD: i32 = 93;
 export let PS_VIEW_TRANSITION_NEW: i32 = 94;
 export let PS_PICKER: i32 = 95;
+export let PS_SEARCH_TEXT: i32 = 96;
+export let PS_SCROLL_BUTTON: i32 = 97;
+export let PS_HAS_SLOTTED: i32 = 98;
+export let PS_ACTIVE_VIEW_TRANSITION: i32 = 99;
+export let PS_ACTIVE_VIEW_TRANSITION_TYPE: i32 = 100;
+export let PS_TARGET_CURRENT: i32 = 101;
+// Any `::-webkit-` pseudo-element this table doesn't name (Selectors 4 §17, compatibility): valid, matching nothing.
+export let PS_WEBKIT: i32 = 102;
 
 let ID_NOT: i32 = 0;
 let ID_IS: i32 = 1;
@@ -265,12 +287,15 @@ let NI_TREE: i32 = 64; // a pseudo-element valid after ::slotted()
 let A_NONE: i32 = 0;
 let A_IDENT: i32 = 1; // exactly one ident, kept as written
 let A_IDENT_LOWER: i32 = 2; // exactly one ident, lowercased
-let A_IDENT_STAR: i32 = 3; // exactly one ident or `*`
 let A_IDENTS: i32 = 4; // one or more idents, whitespace-separated
 let A_LANG: i32 = 5; // one or more idents or strings, comma-separated
 let A_INTS: i32 = 6; // one or more integers, comma-separated
 let A_COMPOUND: i32 = 7; // one compound selector
 let A_COMPOUNDS: i32 = 8; // compound selectors, comma-separated
+let A_PT_NAME: i32 = 9; // a view transition <pt-name-and-class-selector>
+let A_SCROLL_DIR: i32 = 10; // `*` or a <scroll-button-direction>
+let A_SIBLINGS: i32 = 11; // one complex selector whose combinators are `+` and `~`
+let A_IDENT_LIST: i32 = 12; // one or more idents, comma-separated
 
 let PCB: i32 = 9; // NI_PC | NI_BARE
 let PCF: i32 = 17; // NI_PC | NI_FUNC
@@ -290,6 +315,8 @@ let NAMES = [
   'file-selector-button', 'grammar-error', 'spelling-error', 'target-text', 'view-transition', 'details-content',
   'checkmark', 'picker-icon', 'scroll-marker', 'scroll-marker-group', 'cue', 'part', 'slotted', 'highlight',
   'view-transition-group', 'view-transition-image-pair', 'view-transition-old', 'view-transition-new', 'picker',
+  'search-text', 'scroll-button', 'has-slotted', 'active-view-transition', 'active-view-transition-type',
+  'target-current', '-webkit-',
 ];
 
 let INFO = [
@@ -310,19 +337,25 @@ let INFO = [
   // selection backdrop file-selector-button grammar-error spelling-error target-text view-transition
   PEB, PEB, PEB | NI_TREE, PEB, PEB, PEB, PEB,
   // details-content checkmark picker-icon scroll-marker scroll-marker-group
-  PEB, PEB, PEB, PEB, PEB,
+  PEB | NI_TREE, PEB | NI_TREE, PEB | NI_TREE, PEB | NI_TREE, PEB | NI_TREE,
   // cue part slotted highlight
   PEB | NI_FUNC | (A_COMPOUNDS << 8), PEF | (A_IDENTS << 8), PEF | (A_COMPOUND << 8), PEF | (A_IDENT << 8),
   // view-transition-group view-transition-image-pair view-transition-old view-transition-new picker
-  PEF | (A_IDENT_STAR << 8), PEF | (A_IDENT_STAR << 8), PEF | (A_IDENT_STAR << 8), PEF | (A_IDENT_STAR << 8),
-  PEF | (A_IDENT << 8),
+  PEF | (A_PT_NAME << 8), PEF | (A_PT_NAME << 8), PEF | (A_PT_NAME << 8), PEF | (A_PT_NAME << 8),
+  PEF | NI_TREE | (A_IDENT << 8),
+  // search-text scroll-button has-slotted active-view-transition active-view-transition-type target-current
+  PEB, PEF | NI_TREE | (A_SCROLL_DIR << 8), PCB | NI_FUNC | (A_SIBLINGS << 8), PCB, PCF | (A_IDENT_LIST << 8), PCB,
+  // -webkit-
+  PEB,
 ];
 
 // Contexts a nested list inherits.
 let CX_NO_PE: i32 = 1; // pseudo-elements are invalid
 let CX_IN_HAS: i32 = 2; // :has() is invalid
 let CX_COMPOUND: i32 = 4; // only one compound per complex selector
-let CX_PART: i32 = 8; // after ::part(): compounds hold only pseudo-classes
+// After a pseudo-element (the argument of a logical combination that follows it): its id + 1 from this bit.
+// Compounds hold only the pseudo-classes that pseudo-element allows.
+let CX_AFTER_SHIFT: i32 = 16;
 
 // Deeper block nesting than this makes a selector invalid, which bounds recursion everywhere below.
 let MAX_DEPTH: i32 = 256;
@@ -335,6 +368,87 @@ class Invalid extends Error {
   new() : super('') {}
 }
 let INVALID = new Invalid();
+
+// The declared namespaces: prefix and URI atoms, and the default namespace's URI atom (-1: none). Lists nested in a
+// selector (:is() and the rest) don't get the default namespace's implied universal selector.
+var nsPrefixes: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var nsUris: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var nsCount: i32 = 0;
+var nsDefault: i32 = -1;
+var argDepth: i32 = 0;
+
+// Forgets every declared namespace.
+export function selNamespaceClear(): void {
+  nsCount = 0;
+  nsDefault = -1;
+}
+
+// Declares the namespace of an @namespace prelude, tokens [first, end): an optional prefix, then a string or url.
+// False when the prelude is invalid. A later declaration of a prefix replaces an earlier one.
+export function selNamespaceRule(first: i32, end: i32): boolean {
+  var i = skipWS(first, end);
+  var prefix = -1;
+  if (i < end && tokKind(i) == K_IDENT) {
+    prefix = atomTok(i);
+    i = skipWS(i + 1, end);
+  }
+  if (i >= end) return false;
+  let k = tokKind(i);
+  var uri = -1;
+  if (k == K_STRING || k == K_URL) {
+    uri = atom(tokValAddr(i), tokValLen(i));
+    i = i + 1;
+  } else if (k == K_FUNCTION && valueIs(i, 'url')) {
+    let j = skipWS(i + 1, end);
+    if (j >= end || tokKind(j) != K_STRING) return false;
+    uri = atom(tokValAddr(j), tokValLen(j));
+    i = skipWS(j + 1, end);
+    if (i >= end || tokKind(i) != K_RPAREN) return false;
+    i = i + 1;
+  } else {
+    return false;
+  }
+  if (skipWS(i, end) < end) return false;
+  if (prefix < 0) {
+    nsDefault = uri;
+    return true;
+  }
+  var n = 0;
+  while (n < nsCount) {
+    if (nsPrefixes[n] == prefix) {
+      nsUris[n] = uri;
+      return true;
+    }
+    n = n + 1;
+  }
+  if (nsCount == nsPrefixes.length) {
+    let p2 = new FixedArray<i32>(nsCount * 2, 0);
+    let u2 = new FixedArray<i32>(nsCount * 2, 0);
+    var c = 0;
+    while (c < nsCount) {
+      p2[c] = nsPrefixes[c];
+      u2[c] = nsUris[c];
+      c = c + 1;
+    }
+    nsPrefixes = p2;
+    nsUris = u2;
+  }
+  nsPrefixes[nsCount] = prefix;
+  nsUris[nsCount] = uri;
+  nsCount = nsCount + 1;
+  return true;
+}
+
+// The URI atom of the prefix ident token i, or -1 when it isn't declared.
+function nsLookup(i: i32): i32 {
+  let a = atomTok(i);
+  var n = 0;
+  while (n < nsCount) {
+    if (nsPrefixes[n] == a) return nsUris[n];
+    n = n + 1;
+  }
+  return -1;
+}
 
 function bad(): void {
   throw INVALID;
@@ -505,14 +619,23 @@ function signed(i: i32): boolean {
   return s == 43 || s == 45;
 }
 
-// The name table entry for token i's value (a function's name without `(`), or -1.
+// The name table entry for token i's value (a function's name without `(`), or -1. An ident starting with `-webkit-`
+// that the table doesn't name is PS_WEBKIT.
 function nameId(i: i32): i32 {
   var id = 0;
-  while (id < NAMES.length) {
+  while (id < PS_WEBKIT) {
     if (valueIs(i, NAMES[id])) return id;
     id = id + 1;
   }
-  return -1;
+  if (tokKind(i) != K_IDENT || tokValLen(i) < 8) return -1;
+  let p = tokValAddr(i);
+  let w = NAMES[PS_WEBKIT];
+  var k = 0;
+  while (k < 8) {
+    if (lower(getU8(p + k)) != w.getByteAt(k)) return -1;
+    k = k + 1;
+  }
+  return PS_WEBKIT;
 }
 
 function argKind(id: i32): i32 {
@@ -656,37 +779,49 @@ function combAt(i: i32): i32 {
   return COMB_NONE;
 }
 
-// After `*|` or `|`: the type or universal selector that must follow, with namespace flag ns.
-function nsTail(ns: i32): void {
+// After `*|`, `|` or `ns|`: the type or universal selector that must follow, with namespace flag ns and, for
+// NS_NAMED, the namespace's URI atom.
+function nsTail(ns: i32, uri: i32): void {
+  var u = 0;
+  if (ns == NS_NAMED) u = uri;
   if (kindAt(pos) == K_IDENT) {
-    simple(SK_TYPE, ns, 0, atomTokLower(pos), atomTok(pos), 0);
+    simple(SK_TYPE, ns, 0, atomTokLower(pos), atomTok(pos), u);
   } else if (isDelim(pos, 42)) {
-    simple(SK_UNIVERSAL, ns, 0, 0, 0, 0);
+    simple(SK_UNIVERSAL, ns, 0, u, 0, 0);
   } else {
     bad();
   }
   pos = pos + 1;
 }
 
-// A type or universal selector at pos, if there is one.
+// A type or universal selector at pos, if there is one. Without a prefix, the default namespace applies.
 function typeSelector(): void {
   if (kindAt(pos) == K_IDENT) {
-    // A prefix needs @namespace, which no stylesheet here declares.
-    if (isDelim(pos + 1, 124)) bad();
-    simple(SK_TYPE, 0, 0, atomTokLower(pos), atomTok(pos), 0);
-    pos = pos + 1;
+    if (isDelim(pos + 1, 124)) {
+      let uri = nsLookup(pos);
+      if (uri < 0) bad();
+      pos = pos + 2;
+      nsTail(NS_NAMED, uri);
+    } else {
+      nsTail(defaultNs(), nsDefault);
+    }
   } else if (isDelim(pos, 42)) {
     if (isDelim(pos + 1, 124)) {
       pos = pos + 2;
-      nsTail(NS_ANY);
+      nsTail(NS_ANY, -1);
     } else {
-      simple(SK_UNIVERSAL, 0, 0, 0, 0, 0);
-      pos = pos + 1;
+      nsTail(defaultNs(), nsDefault);
     }
   } else if (isDelim(pos, 124)) {
     pos = pos + 1;
-    nsTail(NS_NONE);
+    nsTail(NS_NONE, -1);
   }
+}
+
+// The namespace flag of a type or universal selector written without a prefix.
+function defaultNs(): i32 {
+  if (nsDefault < 0) return 0;
+  return NS_NAMED;
 }
 
 // The two-token matchers: ~= |= ^= $= *=, as AO_*, for the delim at i followed by `=`; or -1.
@@ -770,6 +905,30 @@ function peFollows(pe: i32, id: i32): boolean {
   return false;
 }
 
+// The tree-structural pseudo-classes, and the others that ::part() doesn't allow (CSS Shadow Parts §4.3).
+function structural(id: i32): boolean {
+  return (id >= ID_NTH_CHILD && id <= ID_NTH_LAST_OF_TYPE) || (id >= PS_ROOT && id <= PS_ONLY_OF_TYPE) ||
+    id == PS_HOST || id == PS_HOST_CONTEXT || id == PS_SCOPE || id == ID_HAS;
+}
+
+function isHighlight(pe: i32): boolean {
+  return pe == PS_SELECTION || pe == PS_TARGET_TEXT || pe == PS_SPELLING_ERROR || pe == PS_GRAMMAR_ERROR ||
+    pe == PS_HIGHLIGHT;
+}
+
+// Whether pseudo-class id (fn: written as a function) may follow pseudo-element pe (Selectors 4 §3.6.3). The logical
+// combinations may when their arguments may, which compiling them checks; :has() never may.
+function pcAfter(pe: i32, id: i32, fn: boolean): boolean {
+  if (id == ID_IS || id == ID_WHERE || id == ID_NOT) return true;
+  if (id == ID_HAS || pe == PS_SLOTTED || isHighlight(pe)) return false;
+  if (pe == PS_PART) return !structural(id);
+  // CSS View Transitions 1 §3: the named pseudo-elements take :only-child.
+  if (pe >= PS_VIEW_TRANSITION_GROUP && pe <= PS_VIEW_TRANSITION_NEW) return id == PS_ONLY_CHILD;
+  if (pe == PS_VIEW_TRANSITION) return false;
+  if (pe == PS_SEARCH_TEXT) return id == PS_CURRENT;
+  return (INFO[id] & NI_UA) != 0 && !fn;
+}
+
 // A pseudo-class or pseudo-element whose first `:` is at pos. pe is the compound's last pseudo-element id, or -1;
 // returns the new one.
 function pseudo(pe: i32, cx: i32): i32 {
@@ -783,7 +942,8 @@ function pseudo(pe: i32, cx: i32): i32 {
   let k = kindAt(t);
   if (k != K_IDENT && k != K_FUNCTION) bad();
   let id = nameId(t);
-  if (id < 0) bad();
+  // CSS Conditional 4 §5.1: selector() doesn't support the `-webkit-` pseudo-elements kept for compatibility.
+  if (id < 0 || (id == PS_WEBKIT && unforgiving)) bad();
   let info = INFO[id];
   if (element) {
     if ((info & NI_PE) == 0) bad();
@@ -810,10 +970,8 @@ function pseudo(pe: i32, cx: i32): i32 {
     simple(SK_PSEUDO_ELEMENT, if (close >= 0) SF_FUNC else 0, id, atomTokLower(t), t + 1, close);
     return id;
   }
-  // A pseudo-class after a pseudo-element.
-  if (pe == PS_SLOTTED) bad();
-  if (pe >= 0 && pe != PS_PART && ((info & NI_UA) == 0 || close >= 0)) bad();
-  if (id == ID_HAS && (pe >= 0 || (cx & (CX_IN_HAS | CX_PART)) != 0)) bad();
+  if (pe >= 0 && !pcAfter(pe, id, close >= 0)) bad();
+  if (id == ID_HAS && (cx & CX_IN_HAS) != 0) bad();
   if (id == ID_NOT) {
     simple(SK_NOT, 0, 0, t + 1, close, 0);
   } else if (id == ID_IS) {
@@ -842,12 +1000,18 @@ function pseudo(pe: i32, cx: i32): i32 {
 function compound(left: i32, comb: i32, cx: i32): i32 {
   let h = emit4(left, comb, 0, 0);
   let start = pos;
-  if ((cx & CX_PART) == 0) typeSelector();
-  var pe = -1;
+  var pe = (cx >> CX_AFTER_SHIFT) - 1;
+  if (pe < 0) {
+    let before = top();
+    typeSelector();
+    if (top() == before && nsDefault >= 0 && argDepth == 0) {
+      simple(SK_UNIVERSAL, NS_NAMED | SF_IMPLIED, 0, nsDefault, 0, 0);
+    }
+  }
   while (pos < lim) {
     let k = tokKind(pos);
     let subclass = k == K_HASH || k == K_LBRACKET || isDelim(pos, 46) || isDelim(pos, 38);
-    if (subclass && (pe >= 0 || (cx & CX_PART) != 0)) bad();
+    if (subclass && pe >= 0) bad();
     if (k == K_HASH) {
       if ((tokFlags(pos) & F_ID) == 0) bad();
       simple(SK_ID, 0, 0, atomTok(pos), 0, 0);
@@ -856,8 +1020,14 @@ function compound(left: i32, comb: i32, cx: i32): i32 {
       attribute();
     } else if (isDelim(pos, 46)) {
       if (kindAt(pos + 1) != K_IDENT) bad();
-      simple(SK_CLASS, 0, 0, atomTok(pos + 1), 0, 0);
-      pos = pos + 2;
+      let n = tokValLen(pos + 1);
+      if (isDelim(pos + 2, 42) && getU8(tokValAddr(pos + 1) + n - 1) == 45) {
+        simple(SK_CLASS, SF_PREFIX, 0, atomTok(pos + 1), 0, 0);
+        pos = pos + 3;
+      } else {
+        simple(SK_CLASS, 0, 0, atomTok(pos + 1), 0, 0);
+        pos = pos + 2;
+      }
     } else if (isDelim(pos, 38)) {
       simple(SK_NEST, 0, 0, -1, 0, 0);
       pos = pos + 1;
@@ -872,7 +1042,7 @@ function compound(left: i32, comb: i32, cx: i32): i32 {
   }
   if (pos == start) bad();
   wr(h + SP_COUNT, (top() - h - SP_SIZE) >> 2);
-  if (pe >= 0) wr(h + SP_FLAGS, PF_PSEUDO_ELEMENT);
+  if (pe >= 0 && (cx >> CX_AFTER_SHIFT) == 0) wr(h + SP_FLAGS, PF_PSEUDO_ELEMENT);
   return h;
 }
 
@@ -910,9 +1080,21 @@ function isScopeIdent(i: i32): boolean {
   return true;
 }
 
+// compileArg, with the default namespace applying inside :host() and :host-context(): they match their argument
+// against an ordinary element, as at the top level.
+function compileArgIn(id: i32, a0: i32, a1: i32, cx: i32): i32 {
+  if (id != PS_HOST && id != PS_HOST_CONTEXT) return compileArg(id, a0, a1, cx);
+  let saved = argDepth;
+  argDepth = 0;
+  let arg = compileArg(id, a0, a1, cx);
+  argDepth = saved;
+  return arg;
+}
+
 // Compiles the arguments a function's simple selector deferred: nested lists and argument records come after the
 // complex selector's compounds, so its compounds stay contiguous. end bounds the complex selector.
 function compileDeferred(first: i32, last: i32, cx: i32, end: i32): void {
+  argDepth = argDepth + 1;
   var p = first;
   while (p < last) {
     let n = rd(p + SP_COUNT);
@@ -940,15 +1122,16 @@ function compileDeferred(first: i32, last: i32, cx: i32, end: i32): void {
         let a0 = rd(s + SS_B);
         let a1 = rd(s + SS_C);
         var arg = -1;
-        if (a1 >= 0) arg = compileArg(id, a0, a1, cx);
+        if (a1 >= 0) arg = compileArgIn(id, a0, a1, cx);
         wr(s + SS_B, arg);
         wr(s + SS_C, 0);
-        if (id == PS_PART) after = CX_PART;
+        if (kind == SK_PSEUDO_ELEMENT) after = CX_COMPOUND | ((id + 1) << CX_AFTER_SHIFT);
       }
       s = s + SS_SIZE;
     }
     p = e;
   }
+  argDepth = argDepth - 1;
 }
 
 // Compiles tokens [a, b) as one complex selector (relative ones too, for modes LM_RELATIVE and LM_NESTED) and
@@ -1002,18 +1185,32 @@ function complex(a: i32, b: i32, cx: i32, mode: i32): i32 {
   return hdr;
 }
 
-// Compiles tokens [a, b) as one piece of a list: a complex selector, or -1 when a forgiving list drops it.
+// A forgiving list's piece that doesn't parse: one compound holding SK_RAW, its text as written, which matches
+// nothing and adds no specificity but serializes as it was (Selectors 4 §4.1 and CSSOM).
+function rawPiece(s: i32, e: i32): i32 {
+  var text = atom(IN_BASE, 0);
+  if (s < e) text = atom(IN_BASE + tokStart(s), tokEnd(e - 1) - tokStart(s));
+  let hdr = emit4(-1, -1, 1, 0);
+  let p = emit4(-1, COMB_NONE, 1, 0);
+  simple(SK_RAW, 0, 0, text, 0, 0);
+  wr(hdr + SC_SUBJECT, p);
+  return hdr;
+}
+
+// Compiles tokens [a, b) as one piece of a list: a complex selector, or an SK_RAW piece when a forgiving list keeps
+// one that doesn't parse.
 function piece(a: i32, b: i32, cx: i32, mode: i32): i32 {
   let s = skipWS(a, b);
   var e = b;
   while (e > s && tokKind(e - 1) == K_WHITESPACE) e = e - 1;
   if (mode == LM_FORGIVING && !unforgiving) {
-    if (s >= e) return -1;
-    return try {
+    let c = try {
       complex(s, e, cx, mode)
     } catch (err) {
       invalidOr(err, -1)
     };
+    if (c >= 0) return c;
+    return rawPiece(s, e);
   }
   if (s >= e) bad();
   return complex(s, e, cx, mode);
@@ -1051,6 +1248,70 @@ function compileList(first: i32, end: i32, cx: i32, mode: i32): i32 {
 
 // ---- Arguments ----
 
+function delimAt(i: i32, b: i32, c: i32): boolean {
+  return i < b && tokKind(i) == K_DELIM && getU8(IN_BASE + tokStart(i)) == c;
+}
+
+// Whether ident token i is excluded from <custom-ident>: a CSS-wide keyword or `default` (CSS Values 4 §4.2).
+function notCustomIdent(i: i32): boolean {
+  return valueIs(i, 'initial') || valueIs(i, 'inherit') || valueIs(i, 'unset') || valueIs(i, 'revert') ||
+    valueIs(i, 'revert-layer') || valueIs(i, 'default');
+}
+
+// A view transition pseudo-element's argument (CSS View Transitions 2 §3.3): `*` or a <custom-ident>, then
+// `.<custom-ident>` classes, or classes alone; no whitespace inside. Args: the name (-1 for `*`, -2 for none, else
+// its atom), then each class's atom.
+function ptName(a: i32, b: i32): i32 {
+  let hdr = alloc(1);
+  var i = skipWS(a, b);
+  var e = b;
+  while (e > i && tokKind(e - 1) == K_WHITESPACE) e = e - 1;
+  if (i >= e) bad();
+  var name = -2;
+  if (delimAt(i, e, 42)) {
+    name = -1;
+    i = i + 1;
+  } else if (tokKind(i) == K_IDENT) {
+    if (notCustomIdent(i)) bad();
+    name = atomTok(i);
+    i = i + 1;
+  }
+  wr(alloc(1), name);
+  var n = 1;
+  while (i < e) {
+    if (!delimAt(i, e, 46) || i + 1 >= e || tokKind(i + 1) != K_IDENT || notCustomIdent(i + 1)) bad();
+    wr(alloc(1), atomTok(i + 1));
+    n = n + 1;
+    i = i + 2;
+  }
+  if (n == 1 && name == -2) bad();
+  wr(hdr, n);
+  return hdr;
+}
+
+// ::scroll-button()'s argument (CSS Overflow 5 §3.1): `*` (-1) or a direction (atomLower).
+function scrollDir(a: i32, b: i32): i32 {
+  let i = skipWS(a, b);
+  if (i >= b || skipWS(i + 1, b) < b) bad();
+  var v = -1;
+  if (tokKind(i) == K_IDENT) {
+    if (
+      !valueIs(i, 'up') && !valueIs(i, 'down') && !valueIs(i, 'left') && !valueIs(i, 'right') &&
+      !valueIs(i, 'block-start') && !valueIs(i, 'block-end') && !valueIs(i, 'inline-start') &&
+      !valueIs(i, 'inline-end')
+    ) {
+      bad();
+    }
+    v = atomTokLower(i);
+  } else if (!delimAt(i, b, 42)) {
+    bad();
+  }
+  let hdr = alloc(2);
+  wr(hdr, 1);
+  wr(hdr + 1, v);
+  return hdr;
+}
+
 function compileArg(id: i32, a: i32, b: i32, cx: i32): i32 {
   let kind = argKind(id);
   if (kind == A_COMPOUND || kind == A_COMPOUNDS) {
@@ -1058,6 +1319,19 @@ function compileArg(id: i32, a: i32, b: i32, cx: i32): i32 {
     if (kind == A_COMPOUND && rd(l + SL_COUNT) != 1) bad();
     return l;
   }
+  if (kind == A_SIBLINGS) {
+    let l = compileList(a, b, (cx & CX_IN_HAS) | CX_NO_PE, LM_PLAIN);
+    if (rd(l + SL_COUNT) != 1) bad();
+    var p = rd(rd(l + SL_FIRST) + SC_SUBJECT);
+    while (p >= 0) {
+      let comb = rd(p + SP_COMB);
+      if (comb != COMB_NONE && comb != COMB_NEXT && comb != COMB_LATER) bad();
+      p = rd(p + SP_LEFT);
+    }
+    return l;
+  }
+  if (kind == A_PT_NAME) return ptName(a, b);
+  if (kind == A_SCROLL_DIR) return scrollDir(a, b);
   let hdr = alloc(1);
   var n = 0;
   var i = skipWS(a, b);
@@ -1076,8 +1350,6 @@ function compileArg(id: i32, a: i32, b: i32, cx: i32): i32 {
       }
     } else if (kind == A_LANG && k == K_STRING) {
       v = atomTok(i);
-    } else if (kind == A_IDENT_STAR && k == K_DELIM && getU8(IN_BASE + tokStart(i)) == 42) {
-      v = atom(IN_BASE + tokStart(i), 1);
     } else {
       bad();
     }
@@ -1088,7 +1360,7 @@ function compileArg(id: i32, a: i32, b: i32, cx: i32): i32 {
     if (kind == A_IDENTS) {
       if (j == i + 1) bad();
       i = j;
-    } else if (kind == A_LANG || kind == A_INTS) {
+    } else if (kind == A_LANG || kind == A_INTS || kind == A_IDENT_LIST) {
       if (tokKind(j) != K_COMMA) bad();
       i = skipWS(j + 1, b);
       if (i >= b) bad();
@@ -1103,6 +1375,7 @@ function compileArg(id: i32, a: i32, b: i32, cx: i32): i32 {
 // ---- Entry points ----
 
 function compileTop(first: i32, end: i32, mode: i32): i32 {
+  argDepth = 0;
   return try {
     compileList(first, end, 0, mode)
   } catch (e) {
@@ -1133,9 +1406,9 @@ export function compileNestedSelectorList(first: i32, end: i32): i32 {
 }
 
 // Whether pseudo id's argument (SS_B) is a selector list.
-function argIsList(id: i32): boolean {
+export function argIsList(id: i32): boolean {
   let k = argKind(id);
-  return k == A_COMPOUND || k == A_COMPOUNDS;
+  return k == A_COMPOUND || k == A_COMPOUNDS || k == A_SIBLINGS;
 }
 
 // Points every `&` in list sel at list parent, the enclosing style rule's selector list; parent -1 means top level,

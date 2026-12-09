@@ -121,6 +121,22 @@ export function parseSheet(engine: Engine, text: string): RawItem[] {
 	const len = engine.input(text);
 	const bytes = new Uint8Array(engine.x.memory.buffer, engine.inputAddr(), len).slice();
 	engine.check('probeParse', engine.x.probeParse(len));
+	return readItems(engine, bytes);
+}
+
+/**
+ * Parses text as a declaration list (CSS Syntax 3's "parse a block's contents", as a style attribute is): the items
+ * are the declarations, and nested declarations after a rule.
+ */
+export function parseDeclList(engine: Engine, text: string): RawItem[] {
+	const len = engine.input(text);
+	const bytes = new Uint8Array(engine.x.memory.buffer, engine.inputAddr(), len).slice();
+	engine.check('probeParseDecls', engine.x.probeParseDecls(len));
+	return readItems(engine, bytes);
+}
+
+/** The items of the parse in R_RULE, over the input's bytes. */
+function readItems(engine: Engine, bytes: Uint8Array): RawItem[] {
 	const tokens = readTokens(engine, bytes);
 	const view = new DataView(engine.x.memory.buffer);
 	const base = engine.x.region(R_RULE);
@@ -201,6 +217,9 @@ export function normalizeTokens(tokens: Token[], lowercase = true): string {
 	let space = false;
 	// The closers of the blocks still open, innermost last: the end of input closes them (CSS Syntax §5.4.8).
 	const open: string[] = [];
+	// Inside selector(), whitespace is kept as written (collapsed): `:` there starts a pseudo-class.
+	let selectorDepth = 0;
+	let depth = 0;
 	for (const t of tokens) {
 		if (t.kind === K.EOF) break;
 		if (t.kind === K.Function || t.kind === K.LParen) open.push(')');
@@ -218,16 +237,24 @@ export function normalizeTokens(tokens: Token[], lowercase = true): string {
 		const closes = t.kind === K.RParen || t.kind === K.RBracket;
 		const sticky = closes || t.kind === K.Colon || t.kind === K.Comma;
 		const last = out[out.length - 1];
+		const inSelector = selectorDepth > 0;
 		if (
 			out !== '' &&
-			!sticky &&
 			last !== '(' &&
 			last !== '[' &&
-			(space || last === ':' || last === ',')
+			(inSelector ? space && !closes : !sticky && (space || last === ':' || last === ','))
 		)
 			out += ' ';
 		space = false;
 		out += tokenText(t, lowercase);
+		if (t.kind === K.Function || t.kind === K.LParen || t.kind === K.LBracket) {
+			depth++;
+			if (selectorDepth === 0 && t.kind === K.Function && t.value.toLowerCase() === 'selector')
+				selectorDepth = depth;
+		} else if (closes && depth > 0) {
+			if (depth === selectorDepth) selectorDepth = 0;
+			depth--;
+		}
 	}
 	return out + open.reverse().join('');
 }

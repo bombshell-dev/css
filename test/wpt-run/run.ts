@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-/** The suites and, for cssom, the files that exercise the CSSOM this repository implements. */
+/** The suites and, for cssom and css-fonts, the files that exercise what this repository implements. */
 const SUITES = [
 	'css/css-syntax',
 	'css/selectors',
@@ -25,12 +25,24 @@ const SUITES = [
 	'css/css-values',
 	'css/css-properties-values-api',
 	'css/css-env',
+	'css/css-shadow',
 	'css/css-logical',
 	'css/css-writing-modes',
+	'css/css-fonts',
+	'css/css-counter-styles',
+	'css/css-page',
 	'css/cssom',
 ];
 const CSSOM_SUBSET =
-	/^css\/cssom\/(CSS-|CSSConditionRule|CSSContainerRule|CSSGroupingRule|CSSImportRule|CSSNamespaceRule|CSSRule-|CSSRuleList\.|CSSStyleDeclaration|CSSStyleRule|CSSStyleSheet|MediaList|StyleSheet-properties|StyleSheetList\.|at-namespace|computed-style-|css-rule-selector-text|css-style-|cssom-(cssText|cssstyledeclaration|getPropertyValue|ruleTypeAndOrder|setProperty)|cssstyledeclaration-|escape|getComputedStyle-(basic|calc|live|mutations|root|style-element-updates|important|detached-subtree)|grouping-rule-|insertRule-|medialist-|mediaquery-|rule-restrictions|selectorSerialize|serializ|setproperty-|style-attr-|style-set-|style-sheet-interfaces-|style-cssText-mutations|style-element-|style-global-variable|adoptedstylesheets-)/;
+	/^css\/cssom\/(CSS-|CSSConditionRule|CSSContainerRule|CSSGroupingRule|CSSImportRule|CSSNamespaceRule|CSSRule-|CSSRuleList\.|CSSStyleDeclaration|CSSStyleRule|CSSStyleSheet|CSSCounterStyleRule|CSSFontFaceRule|CSSFontFeatureValuesRule|CSSKeyframe|cssom-fontfacerule|cssom-pagerule|page-descriptors|delete-namespace-rule|import-namespace-invalid|nested-import-namespace|MediaList|StyleSheet-properties|StyleSheetList\.|at-namespace|computed-style-|css-rule-selector-text|css-style-|cssom-(cssText|cssstyledeclaration|getPropertyValue|ruleTypeAndOrder|setProperty)|cssstyledeclaration-|escape|getComputedStyle-(basic|calc|live|mutations|root|style-element-updates|important|detached-subtree)|grouping-rule-|insertRule-|medialist-|mediaquery-|rule-restrictions|selectorSerialize|serializ|setproperty-|style-attr-|style-set-|style-sheet-interfaces-|style-cssText-mutations|style-element-|style-global-variable|adoptedstylesheets-)/;
+// css-fonts: its parsing tests and the ones for the font at-rules' CSSOM.
+const FONTS_SUBSET =
+	/^css\/css-fonts\/(parsing\/|font-feature-values|font_feature_values|test_font_feature_values|variations\/at-font-face-descriptors|font-face-range-order|font-family-src-quoted)/;
+/** Files outside the suites that test at-rule interfaces this repository implements. */
+const EXTRA_FILES = [
+	'css/css-anchor-position/at-position-try-cssom.html',
+	'css/css-view-transitions/navigation/at-rule-cssom.html',
+];
 const SKIP_DIRS = new Set(['support', 'resources', 'reference', 'tools', 'crashtests']);
 
 const build = new URL('../../build/', import.meta.url);
@@ -93,6 +105,7 @@ function select(wpt: URL): string[] {
 			if (!/(?:\.html|\.any\.js|\.window\.js)$/.test(entry.name)) continue;
 			if (/-(?:ref|notref)\.html$|-manual\.|\.sub\./.test(entry.name)) continue;
 			if (rel.startsWith('css/cssom/') && !CSSOM_SUBSET.test(rel)) continue;
+			if (rel.startsWith('css/css-fonts/') && !FONTS_SUBSET.test(rel)) continue;
 			const text = readFileSync(new URL(rel, wpt), 'utf8');
 			if (entry.name.endsWith('.js') || text.includes('/resources/testharness.js')) out.push(rel);
 		}
@@ -100,6 +113,7 @@ function select(wpt: URL): string[] {
 	for (const s of SUITES) walk(s);
 	// Every other spec's per-property parsing tests (valid, invalid, computed and shorthand values).
 	for (const dir of propertySuites(wpt)) walk(dir);
+	for (const f of EXTRA_FILES) if (existsSync(new URL(f, wpt))) out.push(f);
 	return out.sort();
 }
 

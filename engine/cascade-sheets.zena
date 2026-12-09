@@ -21,6 +21,9 @@
 //   enclosing @container is per element, so such a rule is on subject to its container conditions, which the cascade
 //   evaluates for each element (engine/cascade-container.zena).
 //
+// Each sheet has a scope, the tree its rules match in (CSS Scoping §3): an author sheet the document's (node 0) unless
+// the host says it belongs to a shadow tree (sheetScope); user-agent and user sheets every element's own tree (-1).
+//
 // A rule record is CR_SIZE bytes, indexed by rule number:
 //   CR_FLAT    the flat rule (R_FLAT word index)
 //   CR_SHEET   its sheet
@@ -68,6 +71,7 @@ var shHeader: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var shLive: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var shRuleFirst: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var shRuleCount: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var shScope: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var nSheets: i32 = 0;
 
 // Set when the list changes; the next pass rebuilds and restyles everything.
@@ -109,11 +113,14 @@ export function sheetAdd(len: i32, origin: i32): i32 {
     shLive = grow(shLive);
     shRuleFirst = grow(shRuleFirst);
     shRuleCount = grow(shRuleCount);
+    shScope = grow(shScope);
   }
   let s = nSheets;
   nSheets = nSheets + 1;
   shOrigin[s] = origin;
   shLive[s] = 1;
+  shScope[s] = -1;
+  if (origin == O_AUTHOR) shScope[s] = 0;
   load(s, len);
   return s;
 }
@@ -131,6 +138,13 @@ export function sheetRemove(s: i32): void {
 
 export function sheetCount(): i32 {
   return nSheets;
+}
+
+// Makes sheet s belong to the tree whose root is node root: a shadow root, or 0 for the document.
+export function sheetScope(s: i32, root: i32): void {
+  if (shScope[s] == root) return;
+  shScope[s] = root;
+  changed = true;
 }
 
 // Drops every sheet and empties the compiled regions.
@@ -192,6 +206,11 @@ export function ruleFlat(i: i32): i32 {
 
 export function ruleOrigin(i: i32): i32 {
   return shOrigin[rr(i, CR_SHEET)];
+}
+
+// The tree rule i's selectors match in (its sheet's scope): a root node, or -1 for the element's own tree.
+export function ruleTreeScope(i: i32): i32 {
+  return shScope[rr(i, CR_SHEET)];
 }
 
 export function ruleNormalFirst(i: i32): i32 {
