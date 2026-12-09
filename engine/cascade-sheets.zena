@@ -30,7 +30,7 @@
 //   CR_ON      1 when its conditions apply
 import { getI32, setI32, divU } from './mem.zena';
 import { regBase, regLen, regClear, regPush } from './region.zena';
-import { R_CRULE, R_CENT, R_FLAT, R_SEL, R_COND, R_VAL, R_CDECL, ENV, K3_TRUE } from './layout.zena';
+import { R_CRULE, R_CENT, R_FLAT, R_SEL, R_COND, R_VAL, R_CDECL, ENV, ENV_SIZE, K3_TRUE } from './layout.zena';
 import { fillTokens } from './tokens.zena';
 import { parseStylesheet } from './parser.zena';
 import {
@@ -73,7 +73,7 @@ var changed: boolean = false;
 var viewport: boolean = false;
 
 // The environment record as last evaluated.
-var envSeen: FixedArray<i32> = new FixedArray<i32>(16, -1);
+var envSeen: FixedArray<i32> = new FixedArray<i32>(ENV_SIZE >> 2, -1);
 
 function grow(a: FixedArray<i32>): FixedArray<i32> {
   let b = new FixedArray<i32>(a.length * 2, 0);
@@ -498,7 +498,7 @@ function applies(r: i32): boolean {
 // Evaluates every live rule's conditions. Returns whether any flipped.
 function evaluate(): boolean {
   var k = 0;
-  while (k < 16) {
+  while (k < ENV_SIZE >> 2) {
     envSeen[k] = getI32(ENV + k * 4);
     k = k + 1;
   }
@@ -525,7 +525,7 @@ function evaluate(): boolean {
 export function sheetsEnvRefresh(): boolean {
   var same = true;
   var k = 0;
-  while (k < 16) {
+  while (k < ENV_SIZE >> 2) {
     if (envSeen[k] != getI32(ENV + k * 4)) same = false;
     k = k + 1;
   }

@@ -29,7 +29,8 @@ describe('media query compilation', () => {
 		['not print', 'not print'],
 		['only screen', 'only screen'],
 		['screen and (width)', 'screen and (width)'],
-		['screen and (color)', 'screen and <unknown>'],
+		['screen and (color)', 'screen and (color)'],
+		['screen and (colour)', 'screen and <unknown>'],
 		['screen and not (width)', 'screen and not (width)'],
 		['not screen and (width) and (height)', 'not screen and (width) and (height)'],
 		['(min-width: 600px)', '(width >= 600px)'],
@@ -74,16 +75,39 @@ describe('media query compilation', () => {
 		['6REM', '96px'],
 		['1e2px', '100px'],
 		['+1.5E1px', '15px'],
-		['-0.25px', '-0.25px'],
+		['calc(1in - 10%)', 'unknown'],
+		['calc(2em + 64px)', '96px'],
+		['max(1in, 10px)', '96px'],
+		['calc(100vh - 500px)', '100px'],
 	])('resolves %s to %s', (len, px) => {
-		expect(mediaText(`(width: ${len})`)).toBe(`(width = ${px})`);
+		if (px === 'unknown') {
+			expect(media(`(width >= ${len})`, { width: 96, height: 600 })).toBe('unknown');
+			return;
+		}
+		const width = Number.parseFloat(px);
+		expect(media(`(width >= ${len})`, { width: width + 1e-6, height: 600 })).toBe(true);
+		expect(media(`(width >= ${len})`, { width: width - 1e-6, height: 600 })).toBe(false);
+	});
+
+	it('resolves viewport units against the viewport', () => {
+		expect(media('(height: 12.5vw)', { width: 800, height: 100 })).toBe(true);
+		expect(media('(width > 100vh)', { width: 800, height: 100 })).toBe(true);
 	});
 
 	it.each([
-		['(width: 10vw)'],
+		['1e2px', '100px'],
+		['+1.5E1px', '15px'],
+		['-0.25px', '-0.25px'],
+		['6REM', '6rem'],
+		['10vw', '10vw'],
+	])('keeps %s as %s', (len, text) => {
+		expect(mediaText(`(width: ${len})`)).toBe(`(width = ${text})`);
+	});
+
+	it.each([
 		['(width: 10%)'],
 		['(width: 10)'],
-		['(width: calc(10px))'],
+		['(width: calc(10))'],
 		['(width: auto)'],
 		['(min-width)'],
 		['(min-width > 10px)'],
@@ -657,7 +681,7 @@ describe('media queries from WPT', () => {
 describe('container queries', () => {
 	it.each([
 		['(width > 100px)', [[null, '(width > 100px)']]],
-		['sidebar (inline-size >= 30em)', [['sidebar', 'sidebar (inline-size >= 480px)']]],
+		['sidebar (inline-size >= 30em)', [['sidebar', 'sidebar (inline-size >= 30em)']]],
 		['Card not (block-size)', [['Card', 'Card not (block-size)']]],
 		['card', [['card', 'card']]],
 		[
@@ -685,7 +709,10 @@ describe('container queries', () => {
 			[[null, '(orientation: portrait) or (aspect-ratio < 1/1)']],
 		],
 		['(resolution > 1x)', [[null, '<unknown>']]],
-		['style(--a: b)', [[null, '<unevaluated>']]],
+		['style(--a: b)', [[null, 'style(--a: b)']]],
+		['scroll-state(stuck: top) or scroll-state((scrollable) and (not (snapped: x)))', [
+			[null, '(stuck: top) or ((scrollable) and (not (snapped: x)))'],
+		]],
 	] as const)('%j compiles', (prelude, want) => {
 		const got = container(prelude);
 		expect(got?.map((c) => [c.name, c.text])).toEqual(want);
@@ -824,5 +851,89 @@ describe('@supports from WPT', () => {
 
 	it.each(unimplemented)('$cond parses: $valid', ({ cond, valid }) => {
 		expect(supports(cond) !== 'invalid').toBe(valid);
+	});
+});
+
+describe('media features (Media Queries 5)', () => {
+	it.each([
+		['(color)', {}, true],
+		['(color: 8)', {}, true],
+		['(min-color: 9)', {}, false],
+		['(monochrome)', {}, false],
+		['(monochrome: 0)', {}, true],
+		['(color-index)', {}, false],
+		['(grid)', {}, false],
+		['(grid: 0)', {}, true],
+		['(grid: 2)', {}, 'unknown'],
+		['(update)', {}, true],
+		['(update: fast)', {}, true],
+		['(update: none)', { ints: { 84: 2 } }, true],
+		['(update)', { ints: { 84: 2 } }, false],
+		['(overflow-block: scroll)', {}, true],
+		['(overflow-inline: paged)', {}, 'unknown'],
+		['(pointer: fine)', {}, true],
+		['(any-pointer: coarse)', { ints: { 100: 3 } }, true],
+		['(any-pointer: none)', { ints: { 100: 0 } }, true],
+		['(any-pointer)', { ints: { 100: 0 } }, false],
+		['(hover)', {}, true],
+		['(any-hover: hover)', {}, false],
+		['(any-hover: none)', {}, true],
+		['(color-gamut: srgb)', {}, true],
+		['(color-gamut: p3)', {}, false],
+		['(color-gamut: srgb)', { ints: { 64: 2 } }, true],
+		['(dynamic-range: standard)', {}, true],
+		['(dynamic-range: high)', { ints: { 56: 1 } }, true],
+		['(prefers-contrast)', {}, false],
+		['(prefers-contrast: more)', { ints: { 36: 1 } }, true],
+		['(prefers-contrast)', { ints: { 36: 3 } }, true],
+		['(prefers-reduced-transparency: reduce)', { ints: { 40: 1 } }, true],
+		['(prefers-reduced-data)', {}, false],
+		['(forced-colors: none)', {}, true],
+		['(inverted-colors)', {}, false],
+		['(scripting: enabled)', {}, true],
+		['(display-mode: browser)', {}, true],
+		['(display-mode: standalone)', { ints: { 116: 2 } }, true],
+		['(device-width: 1024px)', {}, true],
+		['(device-aspect-ratio: 4/3)', {}, true],
+		['(horizontal-viewport-segments: 1)', {}, true],
+		['(resizable: true)', {}, true],
+		['(inline-size)', {}, 'unknown'],
+	] as const)('%j in %j is %j', (q, env, want) => {
+		expect(media(q, env as Env)).toBe(want);
+	});
+});
+
+describe('scroll-state() container queries', () => {
+	// Bits: stuck top 1, right 2, bottom 4, left 8; snapped x 16, y 32; scrollable << 8; scrolled << 12.
+	it.each([
+		['scroll-state(stuck)', 0, false],
+		['scroll-state(stuck: none)', 0, true],
+		['scroll-state(stuck: top)', 1, true],
+		['scroll-state(stuck: block-start)', 1, true],
+		['scroll-state(stuck: inline-end)', 2, true],
+		['scroll-state(snapped: x)', 16, true],
+		['scroll-state(snapped: block)', 32, true],
+		['scroll-state(snapped: both)', 16, false],
+		['scroll-state(scrollable: y)', 4 << 8, true],
+		['scroll-state(scrollable: x)', 4 << 8, false],
+		['scroll-state(scrolled: bottom)', 4 << 12, true],
+		['scroll-state((stuck) or (snapped))', 0, false],
+		['scroll-state(not (scrollable))', 0, true],
+		['scroll-state(width)', 0, 'unknown'],
+	] as const)('%j with bits %s is %j', (prelude, bits, want) => {
+		expect(containerResult(prelude, { w: 100, h: 100 }, bits)).toBe(want);
+	});
+
+	it.each([
+		['(width: 10px)', 2],
+		['(inline-size)', 8],
+		['(orientation: portrait)', 6],
+		['scroll-state(stuck)', 32],
+		['style(--a)', 0],
+		['(foo)', -1],
+	] as const)('%j needs %s', (prelude, needs) => {
+		const x = probe() as unknown as { probeContainer(n: number): number; probeContainerNeeds(c: number): number };
+		const c = x.probeContainer(input(x as never, prelude));
+		expect(x.probeContainerNeeds(c)).toBe(needs);
 	});
 });

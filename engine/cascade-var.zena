@@ -47,7 +47,7 @@
 // computed custom property's text is kept in R_CMEMO.
 import { getU8, setU8, getI32 } from './mem.zena';
 import { regBase, regLen, regClear, regPush, regTruncate } from './region.zena';
-import { R_VAL, R_CREC, R_CSCR, R_CMEMO, R_NSTR, R_COND, R_SEL, R_ASTR, IN_BASE, ENV, K3_TRUE } from './layout.zena';
+import { R_VAL, R_CREC, R_CSCR, R_CMEMO, R_NSTR, R_COND, R_SEL, R_ASTR, IN_BASE, ENV, ENV_SIZE, K3_TRUE } from './layout.zena';
 import { memMove } from './mem.zena';
 import { atom, atomFind, atomCount, atomAddr, atomLen } from './atoms.zena';
 import { fillTokens, tokKind, tokStart, tokEnd } from './tokens.zena';
@@ -127,7 +127,7 @@ var rangeKind: i32 = 0;
 
 // Whether an if() read media() since customsEnvChanged last looked, and the environment it last saw.
 var mediaRead: boolean = false;
-var envSeen: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var envSeen: FixedArray<i32> = new FixedArray<i32>(ENV_SIZE >> 2, 0);
 
 function grown(a: FixedArray<i32>, n: i32): FixedArray<i32> {
   if (n < a.length) return a;
@@ -1186,7 +1186,7 @@ export function customsEnvChanged(): boolean {
   var changed = envDirty;
   envDirty = false;
   var k = 0;
-  while (k < 16) {
+  while (k < ENV_SIZE >> 2) {
     let w = getI32(ENV + k * 4);
     if (mediaRead && envSeen[k] != w) changed = true;
     envSeen[k] = w;

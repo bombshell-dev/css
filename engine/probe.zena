@@ -17,6 +17,7 @@ import {
 } from './selectors.zena';
 import {
   compileMediaQueryList, evalMedia, compileContainer, containerName, containerNext, evalContainer, evalSupports,
+  envDefaults, containerContext, containerUnits, containerNeeds,
 } from './conditions.zena';
 import {
   storeReset, setQuirks, createElement, setElementNs, createText, createComment, createPI, createDoctype,
@@ -109,6 +110,7 @@ function init(): boolean {
   loadChartable();
   loadValueTables();
   loadHtmlAtoms();
+  envDefaults();
   return true;
 }
 
@@ -219,9 +221,17 @@ export function probeContainerNext(c: i32): i32 {
   return containerNext(c);
 }
 
-// Evaluates container condition c against a container the size of the viewport in the record at env().
-export function probeEvalContainer(c: i32): i32 {
-  return evalContainer(c, getF64(ENV + ENV_WIDTH), getF64(ENV + ENV_HEIGHT));
+// Evaluates container condition c against a horizontal-tb, ltr container the size of the viewport in the record at
+// env(), with scroll state bits scroll, relative lengths against the initial font and no container query units.
+export function probeEvalContainer(c: i32, scroll: i32): i32 {
+  containerContext(getF64(ENV + ENV_WIDTH), getF64(ENV + ENV_HEIGHT), false, false, scroll);
+  containerUnits(16.0, 16.0, 19.2, 19.2, 0.0 / 0.0, 0.0 / 0.0, 0.0 / 0.0, 0.0 / 0.0);
+  return evalContainer(c);
+}
+
+// Container condition c's NEED_* flags, or -1 when it selects no container.
+export function probeContainerNeeds(c: i32): i32 {
+  return containerNeeds(c);
 }
 
 // Tokenizes the input and evaluates it as a <supports-condition>.

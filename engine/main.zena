@@ -6,6 +6,7 @@ import { inbuf as inbufImpl, inputFits } from './input.zena';
 import { fillTokens, tokCount } from './tokens.zena';
 import { regBase, regLen, regClear, regPush, regTruncate, statusOf, ST_INPUT } from './region.zena';
 import { ENV, IN_BASE, R_TOK, R_SEL, R_VAL, R_MOUT, R_CREC, R_CPACK } from './layout.zena';
+import { envDefaults } from './conditions.zena';
 import { setI32 } from './mem.zena';
 import { loadChartable } from './chartable.zena';
 import { loadValueTables } from './values-data.zena';
@@ -657,6 +658,7 @@ function init(): boolean {
   loadChartable();
   loadValueTables();
   loadHtmlAtoms();
+  envDefaults();
   inbufImpl(0);
   return true;
 }
