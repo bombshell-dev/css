@@ -108,6 +108,30 @@ const KINDS = [
 	'}',
 ] as const;
 
+/**
+ * The number whose ASCII text is the length bytes of input at offset, and css from index start. Integers of up to 15
+ * digits are exact as doubles, so summing their digits gives what Number() would without making a string.
+ */
+function numberAt(
+	input: Uint8Array,
+	{ css, start, offset, length }: { css: string; start: number; offset: number; length: number },
+): number {
+	if (length <= 15) {
+		const end = offset + length;
+		let i = offset;
+		let c = input[i]!;
+		const negative = c === 45;
+		if (negative || c === 43) c = input[++i]!;
+		let value = 0;
+		while (i < end && c >= 48 && c <= 57) {
+			value = value * 10 + c - 48;
+			c = input[++i]!;
+		}
+		if (i === end) return negative ? -value : value;
+	}
+	return Number(css.slice(start, start + length));
+}
+
 /** The tokens of css, per CSS Syntax Level 3. Comments and EOF are not tokens. */
 export function tokenize(css: string): Token[] {
 	const x = instance();
@@ -157,20 +181,34 @@ export function tokenize(css: string): Token[] {
 					type: 'number',
 					start,
 					end,
-					value: Number(css.slice(start, end)),
+					value: numberAt(input, {
+						css,
+						start,
+						offset: rec[r + 1]!,
+						length: rec[r + 2]! - rec[r + 1]!,
+					}),
 					integer: !flag,
 				});
 				break;
 			case K_PERCENTAGE:
-				tokens.push({ type: 'percentage', start, end, value: Number(css.slice(start, end - 1)) });
+				tokens.push({
+					type: 'percentage',
+					start,
+					end,
+					value: numberAt(input, {
+						css,
+						start,
+						offset: rec[r + 1]!,
+						length: rec[r + 2]! - rec[r + 1]! - 1,
+					}),
+				});
 				break;
 			case K_DIMENSION:
 				tokens.push({
 					type: 'dimension',
 					start,
 					end,
-					// The number is ASCII, so its UTF-16 length is its byte length.
-					value: Number(css.slice(start, start + rec[r + 5]!)),
+					value: numberAt(input, { css, start, offset: rec[r + 1]!, length: rec[r + 5]! }),
 					integer: !flag,
 					unit: text(rec[r + 3]!, rec[r + 4]!),
 				});
