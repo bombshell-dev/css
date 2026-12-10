@@ -117,6 +117,7 @@ export class StyleDocument {
 	readonly #x: Exports;
 	readonly #props: Properties;
 	#env: Environment = DEFAULT_ENVIRONMENT;
+	#time = Number.NaN;
 
 	constructor(options: StyleDocumentOptions = {}) {
 		const x = instantiate();
@@ -292,6 +293,28 @@ export class StyleDocument {
 	}
 
 	// ---- The lifecycle ----
+
+	/**
+	 * Sets the document timeline's current time in ms (`NaN`: inactive) and runs the frame's animation step: pending
+	 * plays and pauses commit, finished animations settle, and every element an animation affects is marked `Style`.
+	 * The engine has no clock, so the host calls this once per frame, before `update()`.
+	 */
+	setTime(ms: number): void {
+		const x = this.#x;
+		new DataView(x.memory.buffer, x.inbuf(8)).setFloat64(0, ms, true);
+		x.animTime();
+		this.#time = ms;
+	}
+
+	/** The time last given to `setTime`; `NaN` before the first call. */
+	get time(): number {
+		return this.#time;
+	}
+
+	/** Whether any animation or transition is running or pending, as of the last `setTime`: whether to keep ticking. */
+	get animating(): boolean {
+		return this.#x.animRunning() === 1;
+	}
 
 	/**
 	 * Brings every element's computed style up to date (RFC bombshell-dev/ui#168's StyleClean) and returns, in

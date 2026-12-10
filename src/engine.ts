@@ -20,6 +20,10 @@ export interface Exports extends Omit<StoreExports, 'storeResetProbe'> {
 	tokens(): number;
 	storeSeed(a: number, b: number, c: number, d: number): number;
 	storeReset(rootKind: number): number;
+	/** Sets the document timeline's time: an f64 in ms at `inbuf`, NaN for inactive. */
+	animTime(): number;
+	/** 1 when an animation is running or pending. */
+	animRunning(): number;
 	results(): number;
 	selectorMatches(len: number, node: number): number;
 	selectorClosest(len: number, node: number): number;
