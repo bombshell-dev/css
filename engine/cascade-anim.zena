@@ -1,0 +1,393 @@
+// Sampling an element's effects into the animation and transition origins: docs/contracts.md#sampling-and-the-effect-stack.
+//
+// animSample(el, pe, rec, transitions) runs the effect stack (Web Animations 1 §5.4.? "The effect stack") of the
+// effects that target el (pe: its pseudo-element) and belong to one origin: CSS transitions' for the transition
+// origin, every other animation's (CSS animations first, by animation-name position, then script animations in
+// creation order) for the animation origin. Each property's underlying value is its computed value in rec, or the
+// result of the effect below it. The results are computed values, which it writes to R_CDECL as declarations for the
+// cascade to put in the origin (engine/cascade.zena); it returns how many, and which properties in animProps.
+import { valKind, valSub, valWord, V_WIDE, V_UNPARSED } from './values-core.zena';
+import { W_INITIAL, W_INHERIT, W_UNSET, P_CUSTOM, propInherited } from './values.zena';
+import { emit, CDV_INITIAL } from './cascade-expand.zena';
+import { computeBegin, computedValue, computedInitial, fontSizeOf, lineHeightOf, lineHeightRecord, lhKind, lhValue, fontWeightOf,
+  P_FONT_SIZE, P_LINE_HEIGHT, P_FONT_WEIGHT } from './cascade-compute.zena';
+import { mkNum } from './values-math-simplify.zena';
+import { U_PX, U_NONE } from './values-core.zena';
+import { combine } from './anim-interp.zena';
+import { OP_INTERP, OP_ADD, OP_ACCUM, combineSetContext, computedOn, flatParent } from './anim-values.zena';
+import { easingAt } from './anim-easing.zena';
+import { tProgress, tIteration, PH_BEFORE } from './anim-timing.zena';
+import {
+  effectCount, effectLive, effectTarget, effectPseudo, effectAnimation, effectComposite, effectIterComposite,
+  effectTimingAt, keyframeCount, keyframeAt, kfOffset, kfEasing, kfComposite, kfDeclCount, kfDeclProp, kfDeclName,
+  kfDeclBlob, blobLoad, animLive, animKind, animOrder, animIndex, animOwner, animReplaceState, AK_CSS_ANIMATION,
+  AK_CSS_TRANSITION, KC_REPLACE, KC_ADD, KC_ACCUMULATE, KC_AUTO, RS_REMOVED,
+} from './anim-store.zena';
+import { R_CNODE, CN_SIZE, CN_REC } from './layout.zena';
+import { getI32 } from './mem.zena';
+import { regBase } from './region.zena';
+
+// ---- The element's font context, for keyframe values ----
+
+var pFs: f64 = 16.0;
+var pLh: f64 = 19.2;
+var pRfs: f64 = 16.0;
+var pRlh: f64 = 19.2;
+var pFw: f64 = 400.0;
+var eFs: f64 = 16.0;
+var eRfs: f64 = 16.0;
+var eRlh: f64 = 19.2;
+var eLh: f64 = 19.2;
+
+// Sets the parent's font metrics (font size, line height in px, the root's, font weight) and the element's, which
+// font-size, line-height and font-weight keyframe values compute against (engine/cascade.zena's metrics).
+export function animMetrics(pfs: f64, plh: f64, prfs: f64, prlh: f64, pfw: f64, fs: f64, lh: f64, rfs: f64, rlh: f64):
+  void {
+  eLh = lh;
+  pFs = pfs;
+  pLh = plh;
+  pRfs = prfs;
+  pRlh = prlh;
+  pFw = pfw;
+  eFs = fs;
+  eRfs = rfs;
+  eRlh = rlh;
+}
+
+// ---- The results ----
+
+var sProp: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var sName: FixedArray<i32> = new FixedArray<i32>(16, -1);
+var sVal: FixedArray<i32> = new FixedArray<i32>(16, -1);
+var nS: i32 = 0;
+
+function grown(a: FixedArray<i32>, n: i32): FixedArray<i32> {
+  if (n < a.length) return a;
+  let b = new FixedArray<i32>(a.length * 2, 0);
+  var i = 0;
+  while (i < a.length) {
+    b[i] = a[i];
+    i = i + 1;
+  }
+  return b;
+}
+
+function slotOf(p: i32, name: i32): i32 {
+  var i = 0;
+  while (i < nS) {
+    if (sProp[i] == p && (p != P_CUSTOM || sName[i] == name)) return i;
+    i = i + 1;
+  }
+  return -1;
+}
+
+// The properties the last animSample animated: count, and each one's longhand and custom property name.
+export function animatedCount(): i32 {
+  return nS;
+}
+
+export function animatedProp(i: i32): i32 {
+  return sProp[i];
+}
+
+export function animatedName(i: i32): i32 {
+  return sName[i];
+}
+
+// Whether the last animSample animated longhand p.
+export function animated(p: i32, name: i32): boolean {
+  return slotOf(p, name) >= 0;
+}
+
+// ---- Sampling ----
+
+var curEl: i32 = -1;
+var curRec: i32 = -1;
+
+// Runs the stack and writes the declarations; returns their count.
+export function animSample(el: i32, pe: i32, rec: i32, transitions: boolean): i32 {
+  nS = 0;
+  curEl = el;
+  curRec = rec;
+  combineSetContext(el, pe, rec);
+  // The effects, in composite order: selection by repeated minimum keeps this allocation-free and lists are short.
+  var last = -1;
+  var lastKey = -1;
+  while (true) {
+    var best = -1;
+    var bestKey = 0;
+    var e = 0;
+    let n = effectCount();
+    while (e < n) {
+      if (applies(e, el, pe, transitions)) {
+        let k = orderKey(effectAnimation(e));
+        if (k > lastKey || (k == lastKey && e > last)) {
+          if (best < 0 || k < bestKey || (k == bestKey && e < best)) {
+            best = e;
+            bestKey = k;
+          }
+        }
+      }
+      e = e + 1;
+    }
+    if (best < 0) break;
+    sampleEffect(best);
+    last = best;
+    lastKey = bestKey;
+  }
+  var i = 0;
+  while (i < nS) {
+    emit(sProp[i], sVal[i], sName[i], -1);
+    i = i + 1;
+  }
+  combineSetContext(-1, -1, -1);
+  return nS;
+}
+
+// Whether effect e targets el and pe, through an animation of the origin, and isn't replaced.
+function applies(e: i32, el: i32, pe: i32, transitions: boolean): boolean {
+  if (!effectLive(e) || effectTarget(e) != el || effectPseudo(e) != pe) return false;
+  let a = effectAnimation(e);
+  if (!animLive(a) || animReplaceState(a) == RS_REMOVED) return false;
+  return (animKind(a) == AK_CSS_TRANSITION) == transitions;
+}
+
+// The composite order key: CSS animations of an owner by their animation-name position below script animations by
+// creation order (CSS Animations 2 §4.2). Transitions sort by creation, which follows their generation.
+function orderKey(a: i32): i32 {
+  if (animKind(a) == AK_CSS_ANIMATION && animOwner(a) >= 0) return animIndex(a);
+  return 0x10000000 + animOrder(a);
+}
+
+var kfP: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var kfV: FixedArray<i32> = new FixedArray<i32>(16, 0);
+
+// Samples effect e (Web Animations 1 §5.3.? "The effect value of a keyframe effect") into the results.
+function sampleEffect(e: i32): void {
+  effectTimingAt(e);
+  let progress = tProgress;
+  if (progress != progress) return;
+  let iteration = tIteration;
+  let n = keyframeCount(e);
+  // Each property the keyframes name, once.
+  var k = 0;
+  while (k < n) {
+    let r = keyframeAt(e, k);
+    var d = 0;
+    while (d < kfDeclCount(r)) {
+      let p = kfDeclProp(r, d);
+      let name = kfDeclName(r, d);
+      if (!seenBefore(e, k, d, p, name)) sampleProperty(e, p, name, progress, iteration);
+      d = d + 1;
+    }
+    k = k + 1;
+  }
+}
+
+// Whether an earlier keyframe or declaration of e names p.
+function seenBefore(e: i32, k: i32, d: i32, p: i32, name: i32): boolean {
+  var j = 0;
+  while (j <= k) {
+    let r = keyframeAt(e, j);
+    var i = 0;
+    var end = kfDeclCount(r);
+    if (j == k) end = d;
+    while (i < end) {
+      if (kfDeclProp(r, i) == p && (p != P_CUSTOM || kfDeclName(r, i) == name)) return true;
+      i = i + 1;
+    }
+    j = j + 1;
+  }
+  return false;
+}
+
+// The keyframe declaration of p in keyframe record r, -1 for none.
+function declIn(r: i32, p: i32, name: i32): i32 {
+  var i = 0;
+  while (i < kfDeclCount(r)) {
+    if (kfDeclProp(r, i) == p && (p != P_CUSTOM || kfDeclName(r, i) == name)) return i;
+    i = i + 1;
+  }
+  return -1;
+}
+
+function underlying(p: i32, name: i32): i32 {
+  let s = slotOf(p, name);
+  if (s >= 0) return sVal[s];
+  if (p == P_CUSTOM) return -1;
+  return computedOn(curEl, curRec, p);
+}
+
+function setResult(p: i32, name: i32, v: i32): void {
+  var s = slotOf(p, name);
+  if (s < 0) {
+    sProp = grown(sProp, nS);
+    sName = grown(sName, nS);
+    sVal = grown(sVal, nS);
+    s = nS;
+    nS = nS + 1;
+    sProp[s] = p;
+    sName[s] = name;
+  }
+  sVal[s] = v;
+}
+
+function sampleProperty(e: i32, p: i32, name: i32, progress: f64, iteration: f64): void {
+  let under = underlying(p, name);
+  // The property-specific keyframes, with neutral keyframes (-1) at offsets 0 and 1 when missing.
+  let n = keyframeCount(e);
+  var m = 0;
+  var k = 0;
+  while (k < n) {
+    let r = keyframeAt(e, k);
+    if (declIn(r, p, name) >= 0) {
+      kfP = grown(kfP, m + 2);
+      kfV = grown(kfV, m + 2);
+      kfP[m] = r;
+      m = m + 1;
+    }
+    k = k + 1;
+  }
+  if (m == 0) return;
+  let hasStart = kfOffset(kfP[0]) == 0.0;
+  let hasEnd = kfOffset(kfP[m - 1]) == 1.0;
+  if (!hasStart) {
+    var i = m;
+    while (i > 0) {
+      kfP[i] = kfP[i - 1];
+      i = i - 1;
+    }
+    kfP[0] = -1;
+    m = m + 1;
+  }
+  if (!hasEnd) {
+    kfP[m] = -2;
+    m = m + 1;
+  }
+  // The interval endpoints.
+  var a = -1;
+  var b = -1;
+  var zeros = 0;
+  var ones = 0;
+  var i2 = 0;
+  while (i2 < m) {
+    let o = offsetOf(kfP[i2]);
+    if (o == 0.0) zeros = zeros + 1;
+    if (o == 1.0) ones = ones + 1;
+    i2 = i2 + 1;
+  }
+  if (progress < 0.0 && zeros > 1) {
+    a = 0;
+  } else if (progress >= 1.0 && ones > 1) {
+    a = m - 1;
+  } else {
+    var j = 0;
+    while (j < m) {
+      let o = offsetOf(kfP[j]);
+      if (o <= progress && o < 1.0) a = j;
+      j = j + 1;
+    }
+    if (a < 0) {
+      j = 0;
+      while (j < m) {
+        if (offsetOf(kfP[j]) == 0.0) a = j;
+        j = j + 1;
+      }
+    }
+    if (a < 0) a = 0;
+    b = a + 1;
+    if (b >= m) b = -1;
+  }
+  let va = endpoint(e, kfP[a], p, name, under, iteration, kfP[m - 1]);
+  if (va < 0) return;
+  if (b < 0) {
+    setResult(p, name, va);
+    return;
+  }
+  let vb = endpoint(e, kfP[b], p, name, under, iteration, kfP[m - 1]);
+  if (vb < 0) return;
+  let oa = offsetOf(kfP[a]);
+  let ob = offsetOf(kfP[b]);
+  var dist = 0.0;
+  if (ob != oa) dist = (progress - oa) / (ob - oa);
+  var easing = 0;
+  if (kfP[a] >= 0) easing = kfEasing(kfP[a]);
+  let t = easingAt(easing, dist, false);
+  var v = combine(p, OP_INTERP, va, vb, t);
+  if (v < 0) {
+    v = vb;
+    if (t < 0.5) v = va;
+  }
+  setResult(p, name, v);
+}
+
+function offsetOf(r: i32): f64 {
+  if (r == -1) return 0.0;
+  if (r == -2) return 1.0;
+  return kfOffset(r);
+}
+
+// The value keyframe r (or a neutral keyframe) contributes for p: its computed value, accumulated over iterations by
+// the iteration composite, composited onto the underlying value by its composite operation. -1 when it can't be.
+function endpoint(e: i32, r: i32, p: i32, name: i32, under: i32, iteration: f64, final: i32): i32 {
+  if (r < 0) return under;
+  var v = keyframeValue(p, kfDeclBlob(r, declIn(r, p, name)));
+  if (v < 0) return -1;
+  if (effectIterComposite(e) == KC_ACCUMULATE && iteration > 0.0 && iteration == iteration) {
+    var fv = under;
+    if (final >= 0) fv = keyframeValue(p, kfDeclBlob(final, declIn(final, p, name)));
+    if (fv >= 0) {
+      let acc = combine(p, OP_ACCUM, v, fv, iteration);
+      if (acc >= 0) v = acc;
+    }
+  }
+  var comp = kfComposite(r);
+  if (comp == KC_AUTO) comp = effectComposite(e);
+  if (comp == KC_REPLACE || under < 0) return v;
+  var op = OP_ADD;
+  if (comp == KC_ACCUMULATE) op = OP_ACCUM;
+  let c = combine(p, op, under, v, 1.0);
+  if (c < 0) return v;
+  return c;
+}
+
+// A keyframe's value for p as a computed value on the element: CSS-wide keywords resolved, font metrics as the
+// element's. -1 for one this can't compute (var(), revert).
+function keyframeValue(p: i32, blob: i32): i32 {
+  let v = blobLoad(blob);
+  if (v == CDV_INITIAL) return computedInitial(p);
+  if (v < 0) return -1;
+  let kind = valKind(v);
+  if (p == P_CUSTOM) {
+    if (kind == V_UNPARSED) return v;
+    return -1;
+  }
+  if (kind == V_WIDE) {
+    var w = valSub(v);
+    if (w == W_UNSET) {
+      w = W_INITIAL;
+      if (propInherited(p)) w = W_INHERIT;
+    }
+    if (w == W_INITIAL) return computedInitial(p);
+    if (w == W_INHERIT) {
+      let parent = flatParent(curEl);
+      if (parent < 0) return computedInitial(p);
+      return computedOn(parent, getI32(regBase(R_CNODE) + parent * CN_SIZE + CN_REC), p);
+    }
+    return -1;
+  }
+  if (kind == V_UNPARSED) return -1;
+  if (p == P_FONT_SIZE) {
+    let fs = fontSizeOf(v, pFs, pLh, pRfs, pRlh);
+    computeBegin(eFs, eRfs, eLh, eRlh);
+    return mkNum(U_PX, 0, fs);
+  }
+  if (p == P_LINE_HEIGHT) {
+    lineHeightOf(v, eFs, eRfs, pLh, eRlh);
+    let r = lineHeightRecord(lhKind, lhValue);
+    computeBegin(eFs, eRfs, eLh, eRlh);
+    return r;
+  }
+  if (p == P_FONT_WEIGHT) return mkNum(U_NONE, 0, fontWeightOf(v, pFw));
+  return computedValue(p, v);
+}

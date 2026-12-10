@@ -1,0 +1,315 @@
+// The animation entry points' bodies (docs/host-api.md's animations exports), which engine/main.zena and
+// engine/probe.zena both export under the same names. f64 arguments and results go through the input buffer
+// (IN_BASE); lists go to R_MOUT. Each returns a value >= 0, or a negative status.
+import { getI32, setI32, getF64, setF64, memMove } from './mem.zena';
+import { regClear, regPush, regLen } from './region.zena';
+import { IN_BASE, R_MOUT } from './layout.zena';
+import { fillTokens } from './tokens.zena';
+import { compileValue } from './values.zena';
+import { valMark, valReset, valKind, V_LIST } from './values-core.zena';
+import { parentOf, isLive } from './source.zena';
+import { easingCompile } from './anim-easing.zena';
+import { timingActiveDuration, tPhase, tActive, tSimple, tIteration, tProgress, tDirected } from './anim-timing.zena';
+import { timingFunctionProp, transitionFactor } from './anim-css.zena';
+import {
+  effectNew, effectFree, effectLive, effectSetTarget, effectSetTiming, effectSetEasing, effectSetComposite,
+  effectTimingAt, effectLocalTime, effectDuration, effectEndTime, effectTarget, effectPseudo, effectDelay,
+  effectEndDelay, effectIterStart, effectIterations, effectDirection, effectComposite, effectIterComposite,
+  keyframesClear, keyframeAdd, keyframeCount, keyframeAt, kfOffset, animNew, animFree, animLive, animSetEffect,
+  animSetTimelineTo, animPlay, animPause, animFinish, animCancel, animReverse, animPersist, animUpdateRate,
+  animSetRate, animSetCurrentTime, animSetStartTime, animCurrentTime, animStartTime, animRate, animEffectiveRate,
+  animPlayState, animPending, animPendingTask, animReplaceState, animKind, animEffect, animOwner, animName,
+  animIndex, animOrder, animTimeline, animRelevant, animCount, animSetTime, animRunning, animSetOverride,
+  logCount, logAnim, logKind, logClear, effectRawFill, effectRawDuration, AK_SCRIPT, ST_ANIM_STATE,
+} from './anim-store.zena';
+
+let ST_INPUT: i32 = 2;
+
+function f(i: i32): f64 {
+  return getF64(IN_BASE + i);
+}
+
+function live(a: i32): boolean {
+  return animLive(a);
+}
+
+// ---- The timeline ----
+
+export function animTimeImpl(): i32 {
+  animSetTime(f(0));
+  return 0;
+}
+
+export function animRunningImpl(): i32 {
+  if (animRunning()) return 1;
+  return 0;
+}
+
+// ---- Effects ----
+
+export function animEffectNewImpl(): i32 {
+  return effectNew();
+}
+
+export function animEffectFreeImpl(e: i32): i32 {
+  effectFree(e);
+  return 0;
+}
+
+export function animEffectTargetImpl(e: i32, node: i32, pe: i32): i32 {
+  if (!effectLive(e)) return -ST_INPUT;
+  var n = node;
+  if (n >= 0 && !isLive(n)) n = -1;
+  effectSetTarget(e, n, pe);
+  return 0;
+}
+
+// f64 delay, end delay, iteration start, iterations, duration (NaN: auto); i32 fill, direction, easing length at 40,
+// 44, 48; the easing's bytes at 52 (none: linear). Status 2 when the easing isn't one <easing-function>.
+export function animEffectTimingImpl(e: i32): i32 {
+  if (!effectLive(e)) return -ST_INPUT;
+  let delay = f(0);
+  let endDelay = f(8);
+  let iterStart = f(16);
+  let iters = f(24);
+  let dur = f(32);
+  let fill = getI32(IN_BASE + 40);
+  let dir = getI32(IN_BASE + 44);
+  let len = getI32(IN_BASE + 48);
+  if (len > 0) {
+    let mark = valMark();
+    memMove(IN_BASE, IN_BASE + 52, len);
+    let n = fillTokens(len);
+    let v = compileValue(timingFunctionProp(), 0, n - 1);
+    if (v < 0 || valKind(v) == V_LIST) {
+      valReset(mark);
+      return -ST_INPUT;
+    }
+    effectSetEasing(e, easingCompile(v));
+    valReset(mark);
+  }
+  effectSetTiming(e, delay, endDelay, iterStart, iters, dur, fill, dir);
+  return 0;
+}
+
+export function animEffectCompositeImpl(e: i32, c: i32, ic: i32): i32 {
+  if (!effectLive(e)) return -ST_INPUT;
+  effectSetComposite(e, c, ic);
+  return 0;
+}
+
+export function animKeyframesClearImpl(e: i32): i32 {
+  if (!effectLive(e)) return -ST_INPUT;
+  keyframesClear(e);
+  return 0;
+}
+
+// f64 offset (NaN: none); i32 composite, easing length, declarations length at 8, 12, 16; the easing's bytes then
+// the declaration list's at 20. The keyframe's index, or status 2 for an invalid easing.
+export function animKeyframeAddImpl(e: i32): i32 {
+  if (!effectLive(e)) return -ST_INPUT;
+  return keyframeAdd(e, f(0), getI32(IN_BASE + 8), 20, getI32(IN_BASE + 12), getI32(IN_BASE + 16),
+    timingFunctionProp());
+}
+
+// Keyframe k's computed offset, as an f64 at IN_BASE.
+export function animKeyframeOffsetImpl(e: i32, k: i32): i32 {
+  if (!effectLive(e) || k < 0 || k >= keyframeCount(e)) return -ST_INPUT;
+  setF64(IN_BASE, kfOffset(keyframeAt(e, k)));
+  return 0;
+}
+
+// Writes f64 local time, active duration, end time, transformed progress, current iteration, active time, simple
+// iteration progress, directed progress at 0..56, and i32 phase at 64.
+export function animEffectComputedImpl(e: i32): i32 {
+  if (!effectLive(e)) return -ST_INPUT;
+  effectTimingAt(e);
+  setF64(IN_BASE, effectLocalTime(e));
+  setF64(IN_BASE + 8, timingActiveDuration(effectDuration(e), effectIterations(e)));
+  setF64(IN_BASE + 16, effectEndTime(e));
+  setF64(IN_BASE + 24, tProgress);
+  setF64(IN_BASE + 32, tIteration);
+  setF64(IN_BASE + 40, tActive);
+  setF64(IN_BASE + 48, tSimple);
+  setF64(IN_BASE + 56, tDirected);
+  setI32(IN_BASE + 64, tPhase);
+  return 0;
+}
+
+// Writes f64 delay, end delay, iteration start, iterations, duration (NaN: auto) at 0..32, and i32 fill (raw, 4:
+// auto), direction, composite, iteration composite, target, pseudo-element, keyframe count at 40..64.
+export function animEffectReadImpl(e: i32): i32 {
+  if (!effectLive(e)) return -ST_INPUT;
+  setF64(IN_BASE, effectDelay(e));
+  setF64(IN_BASE + 8, effectEndDelay(e));
+  setF64(IN_BASE + 16, effectIterStart(e));
+  setF64(IN_BASE + 24, effectIterations(e));
+  setF64(IN_BASE + 32, effectRawDuration(e));
+  setI32(IN_BASE + 40, effectRawFill(e));
+  setI32(IN_BASE + 44, effectDirection(e));
+  setI32(IN_BASE + 48, effectComposite(e));
+  setI32(IN_BASE + 52, effectIterComposite(e));
+  setI32(IN_BASE + 56, effectTarget(e));
+  setI32(IN_BASE + 60, effectPseudo(e));
+  setI32(IN_BASE + 64, keyframeCount(e));
+  return 0;
+}
+
+// ---- Animations ----
+
+export function animNewImpl(e: i32, timeline: i32): i32 {
+  var x = e;
+  if (!effectLive(x)) x = -1;
+  return animNew(x, timeline, AK_SCRIPT);
+}
+
+export function animFreeImpl(a: i32): i32 {
+  animFree(a);
+  return 0;
+}
+
+export function animSetEffectImpl(a: i32, e: i32): i32 {
+  if (!live(a)) return -ST_INPUT;
+  var x = e;
+  if (!effectLive(x)) x = -1;
+  animSetEffect(a, x);
+  animSetOverride(a, 4);
+  return 0;
+}
+
+export function animSetTimelineImpl(a: i32, t: i32): i32 {
+  if (!live(a)) return -ST_INPUT;
+  animSetTimelineTo(a, t);
+  return 0;
+}
+
+export function animPlayImpl(a: i32, autoRewind: i32): i32 {
+  if (!live(a)) return -ST_INPUT;
+  return animPlay(a, autoRewind != 0);
+}
+
+export function animPauseImpl(a: i32): i32 {
+  if (!live(a)) return -ST_INPUT;
+  return animPause(a);
+}
+
+export function animFinishImpl(a: i32): i32 {
+  if (!live(a)) return -ST_INPUT;
+  return animFinish(a);
+}
+
+export function animCancelImpl(a: i32): i32 {
+  if (!live(a)) return -ST_INPUT;
+  animCancel(a);
+  return 0;
+}
+
+export function animReverseImpl(a: i32): i32 {
+  if (!live(a)) return -ST_INPUT;
+  return animReverse(a);
+}
+
+export function animPersistImpl(a: i32): i32 {
+  if (!live(a)) return -ST_INPUT;
+  animPersist(a);
+  return 0;
+}
+
+export function animUpdateRateImpl(a: i32): i32 {
+  if (!live(a)) return -ST_INPUT;
+  return animUpdateRate(a, f(0));
+}
+
+export function animSetRateImpl(a: i32): i32 {
+  if (!live(a)) return -ST_INPUT;
+  animSetRate(a, f(0));
+  return 0;
+}
+
+export function animSetCurrentTimeImpl(a: i32): i32 {
+  if (!live(a)) return -ST_INPUT;
+  return animSetCurrentTime(a, f(0));
+}
+
+export function animSetStartTimeImpl(a: i32): i32 {
+  if (!live(a)) return -ST_INPUT;
+  animSetStartTime(a, f(0));
+  return 0;
+}
+
+// Marks what a script set on a CSS animation (anim-store.zena's OV_*), so CSS no longer changes it.
+export function animOverrideImpl(a: i32, bits: i32): i32 {
+  if (!live(a)) return -ST_INPUT;
+  animSetOverride(a, bits);
+  return 0;
+}
+
+// Writes f64 current time, start time, playback rate, effective playback rate, reversing shortening factor at
+// 0..32, and i32 play state, pending task (0 none, 1 play, 2 pause), replace state, kind, effect, owner, name atom or
+// property, animation-name position, creation order, timeline at 40..76.
+export function animReadImpl(a: i32): i32 {
+  if (!live(a)) return -ST_INPUT;
+  setF64(IN_BASE, animCurrentTime(a));
+  setF64(IN_BASE + 8, animStartTime(a));
+  setF64(IN_BASE + 16, animRate(a));
+  setF64(IN_BASE + 24, animEffectiveRate(a));
+  setF64(IN_BASE + 32, transitionFactor(a));
+  setI32(IN_BASE + 40, animPlayState(a));
+  setI32(IN_BASE + 44, animPendingTask(a));
+  setI32(IN_BASE + 48, animReplaceState(a));
+  setI32(IN_BASE + 52, animKind(a));
+  setI32(IN_BASE + 56, animEffect(a));
+  setI32(IN_BASE + 60, animOwner(a));
+  setI32(IN_BASE + 64, animName(a));
+  setI32(IN_BASE + 68, animIndex(a));
+  setI32(IN_BASE + 72, animOrder(a));
+  setI32(IN_BASE + 76, animTimeline(a));
+  return 0;
+}
+
+// ---- Lists ----
+
+// Writes the log's (animation, AL_*) pairs to R_MOUT and clears it; returns the pair count.
+export function animLogImpl(): i32 {
+  regClear(R_MOUT);
+  let n = logCount();
+  var i = 0;
+  while (i < n) {
+    let p = regPush(R_MOUT, 8);
+    setI32(p, logAnim(i));
+    setI32(p + 4, logKind(i));
+    i = i + 1;
+  }
+  logClear();
+  return n;
+}
+
+// Writes the relevant animations whose effect targets node (or, with subtree, node or a descendant; every one for
+// node 0 with subtree) to R_MOUT in creation order; returns how many. The host sorts them into composite order.
+export function animListImpl(node: i32, subtree: i32): i32 {
+  regClear(R_MOUT);
+  var n = 0;
+  var a = 0;
+  while (a < animCount()) {
+    if (animLive(a) && animRelevant(a)) {
+      let t = effectTarget(animEffect(a));
+      if (t >= 0 && within(t, node, subtree != 0)) {
+        setI32(regPush(R_MOUT, 4), a);
+        n = n + 1;
+      }
+    }
+    a = a + 1;
+  }
+  return n;
+}
+
+function within(t: i32, node: i32, subtree: boolean): boolean {
+  if (t == node) return true;
+  if (!subtree) return false;
+  var x = parentOf(t);
+  while (x >= 0) {
+    if (x == node) return true;
+    x = parentOf(x);
+  }
+  return false;
+}

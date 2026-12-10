@@ -1,0 +1,358 @@
+// The animation model, timing, easing and the animation and transition origins at the engine's ABI
+// (engine/anim-*.zena, engine/cascade-anim.zena): docs/contracts.md#animations-and-transitions.
+import { describe, expect, it } from 'vitest';
+import { R_MOUT } from '../src/cssom/engine.ts';
+import { CascadeEngine } from './cascade.ts';
+import { doc, el } from './match.ts';
+import type { RefElement } from './reference-match.ts';
+
+interface AnimProbe {
+	memory: WebAssembly.Memory;
+	inbuf(cap: number): number;
+	animTime(): number;
+	animRunning(): number;
+	animEffectNew(): number;
+	animEffectTarget(e: number, node: number, pe: number): number;
+	animEffectTiming(e: number): number;
+	animEffectComposite(e: number, c: number, ic: number): number;
+	animKeyframeAdd(e: number): number;
+	animEffectComputed(e: number): number;
+	animNew(e: number, timeline: number): number;
+	animPlay(a: number, autoRewind: number): number;
+	animPause(a: number): number;
+	animFinish(a: number): number;
+	animCancel(a: number): number;
+	animSetCurrentTime(a: number): number;
+	animRead(a: number): number;
+	animLog(): number;
+	animList(node: number, subtree: number): number;
+	region(r: number): number;
+}
+
+class AnimProbeError extends Error {
+	constructor(call: string, status: number) {
+		super(`${call} returned ${status}`);
+		this.name = 'AnimProbeError';
+	}
+}
+
+const enc = new TextEncoder();
+
+interface Timing {
+	delay?: number;
+	duration?: number;
+	iterations?: number;
+	iterationStart?: number;
+	fill?: number;
+	direction?: number;
+	easing?: string;
+}
+
+interface Animate {
+	node: number;
+	frames: Keyframe[];
+	timing: Timing;
+	composite?: number;
+}
+
+interface Keyframe {
+	offset?: number;
+	easing?: string;
+	decls: string;
+	composite?: number;
+}
+
+/** `<body><div><p/></div></body>` under sheet, with helpers over the animation ABI. */
+function setup(sheet = '') {
+	const e = new CascadeEngine();
+	e.env({});
+	if (sheet) e.sheet('author', sheet);
+	const p = el('p');
+	const d = el('div', {}, p);
+	const { id } = e.load(doc(el('body', {}, d)));
+	e.full();
+	const x = e.x as unknown as AnimProbe;
+	const f64 = ({
+		values,
+		i32s = [],
+		bytes = '',
+	}: {
+		values: number[];
+		i32s?: number[];
+		bytes?: string;
+	}) => {
+		const b = enc.encode(bytes);
+		const at = x.inbuf(values.length * 8 + i32s.length * 4 + b.length + 8);
+		const v = new DataView(x.memory.buffer, at);
+		values.forEach((n, i) => v.setFloat64(i * 8, n, true));
+		i32s.forEach((n, i) => v.setInt32(values.length * 8 + i * 4, n, true));
+		new Uint8Array(x.memory.buffer, at + values.length * 8 + i32s.length * 4, b.length).set(b);
+		return at;
+	};
+	const check = (call: string, r: number) => {
+		if (r < 0) throw new AnimProbeError(call, r);
+		return r;
+	};
+	const time = (ms: number) => {
+		f64({ values: [ms] });
+		check('animTime', x.animTime());
+	};
+	/** An effect on node with timing and keyframes, played by a new animation on the document timeline. */
+	const animate = ({ node, frames, timing, composite = 0 }: Animate) => {
+		const fx = check('animEffectNew', x.animEffectNew());
+		check('animEffectTarget', x.animEffectTarget(fx, node, -1));
+		const easing = timing.easing ?? '';
+		f64({
+			values: [
+				timing.delay ?? 0,
+				0,
+				timing.iterationStart ?? 0,
+				timing.iterations ?? 1,
+				timing.duration ?? 0,
+			],
+			i32s: [timing.fill ?? 0, timing.direction ?? 0, enc.encode(easing).length],
+			bytes: easing,
+		});
+		check('animEffectTiming', x.animEffectTiming(fx));
+		check('animEffectComposite', x.animEffectComposite(fx, composite, 0));
+		for (const k of frames) {
+			const ke = k.easing ?? '';
+			f64({
+				values: [k.offset ?? Number.NaN],
+				i32s: [k.composite ?? 3, enc.encode(ke).length, enc.encode(k.decls).length],
+				bytes: ke + k.decls,
+			});
+			check('animKeyframeAdd', x.animKeyframeAdd(fx));
+		}
+		const a = check('animNew', x.animNew(fx, 0));
+		check('animPlay', x.animPlay(a, 1));
+		return a;
+	};
+	const read = (a: number) => {
+		check('animRead', x.animRead(a));
+		const v = new DataView(x.memory.buffer, x.inbuf(80));
+		return {
+			currentTime: v.getFloat64(0, true),
+			startTime: v.getFloat64(8, true),
+			playState: v.getInt32(40, true),
+			pending: v.getInt32(44, true),
+			kind: v.getInt32(52, true),
+		};
+	};
+	const log = () => {
+		const n = x.animLog();
+		const v = new Int32Array(x.memory.buffer, x.region(R_MOUT), n * 2);
+		return Array.from({ length: n }, (_, i) => [v[i * 2]!, v[i * 2 + 1]!]);
+	};
+	const text = (n: RefElement, prop: string) => {
+		e.update();
+		return e.text(e.record(id.get(n)!), prop);
+	};
+	return { e, x, p, d, id, time, animate, read, log, text, f64, check };
+}
+
+const FILL_BOTH = 3;
+const FILL_FORWARDS = 1;
+const ALTERNATE = 2;
+
+describe('timing', () => {
+	it('starts pending, resolves its start time at the next frame, and runs on the timeline', () => {
+		const { p, id, time, animate, read, text } = setup();
+		time(1000);
+		const a = animate({
+			node: id.get(p)!,
+			frames: [{ decls: 'opacity: 0' }, { decls: 'opacity: 1' }],
+			timing: {
+				duration: 100,
+			},
+		});
+		expect(read(a).pending).toBe(1);
+		expect(text(p, 'opacity')).toBe('0');
+		time(1016);
+		expect(read(a).startTime).toBe(1016);
+		expect(read(a).pending).toBe(0);
+		time(1041);
+		expect(read(a).currentTime).toBe(25);
+		expect(text(p, 'opacity')).toBe('0.25');
+		time(1200);
+		expect(read(a).playState).toBe(3);
+		expect(text(p, 'opacity')).toBe(null);
+	});
+
+	it('applies delay with fill, iterations and alternate direction', () => {
+		const { p, id, time, animate, text } = setup();
+		time(0);
+		animate({
+			node: id.get(p)!,
+			frames: [{ decls: 'margin-left: 0px' }, { decls: 'margin-left: 100px' }],
+			timing: {
+				duration: 100,
+				delay: 50,
+				iterations: 2,
+				direction: ALTERNATE,
+				fill: FILL_BOTH,
+			},
+		});
+		time(0);
+		expect(text(p, 'margin-left')).toBe('0px');
+		time(125);
+		expect(text(p, 'margin-left')).toBe('75px');
+		time(175);
+		expect(text(p, 'margin-left')).toBe('75px');
+		time(1000);
+		expect(text(p, 'margin-left')).toBe('0px');
+	});
+
+	it.each([
+		['steps(4, jump-end)', 30, 0.25],
+		['steps(4, jump-start)', 30, 0.5],
+		['linear(0, 0.8 50%, 1)', 25, 0.4],
+		['ease-in', 50, 0.315],
+		['cubic-bezier(0, 0, 1, 1)', 40, 0.4],
+	])('eases with %s', (easing, at, want) => {
+		const { p, id, time, animate, text } = setup();
+		time(0);
+		animate({
+			node: id.get(p)!,
+			frames: [{ decls: 'opacity: 0' }, { decls: 'opacity: 1' }],
+			timing: { duration: 100, easing },
+		});
+		time(0);
+		time(at);
+		expect(Number(text(p, 'opacity'))).toBeCloseTo(want, 2);
+	});
+
+	it('reports a finished event and finishes on finish()', () => {
+		const { x, p, id, time, animate, log, text } = setup();
+		time(0);
+		const a = animate({
+			node: id.get(p)!,
+			frames: [{ decls: 'opacity: 0' }, { decls: 'opacity: 0.5' }],
+			timing: {
+				duration: 100,
+				fill: FILL_FORWARDS,
+			},
+		});
+		expect(x.animFinish(a)).toBe(0);
+		expect(text(p, 'opacity')).toBe('0.5');
+		expect(log()).toContainEqual([a, 4]);
+	});
+});
+
+describe('origins', () => {
+	it('puts animations above normal author declarations and below important ones', () => {
+		const { p, id, time, animate, text } = setup(
+			'p { margin-left: 5px; margin-right: 5px !important }',
+		);
+		time(0);
+		animate({
+			node: id.get(p)!,
+			frames: [
+				{ decls: 'margin-left: 10px; margin-right: 10px' },
+				{ decls: 'margin-left: 20px; margin-right: 20px' },
+			],
+			timing: { duration: 100 },
+		});
+		time(0);
+		time(50);
+		expect(text(p, 'margin-left')).toBe('15px');
+		expect(text(p, 'margin-right')).toBe('5px');
+	});
+
+	it('composites with add onto the underlying value, and fills missing keyframes from it', () => {
+		const { p, id, time, animate, text } = setup('p { margin-left: 10px }');
+		time(0);
+		animate({
+			node: id.get(p)!,
+			frames: [{ decls: 'margin-left: 100px', offset: 1 }],
+			timing: { duration: 100 },
+		});
+		time(0);
+		time(50);
+		expect(text(p, 'margin-left')).toBe('55px');
+		const s = setup('p { margin-left: 10px }');
+		s.time(0);
+		s.animate({
+			node: s.id.get(s.p)!,
+			frames: [{ decls: 'margin-left: 0px' }, { decls: 'margin-left: 100px' }],
+			timing: {
+				duration: 100,
+			},
+			composite: 1,
+		});
+		s.time(0);
+		s.time(50);
+		expect(s.text(s.p, 'margin-left')).toBe('60px');
+	});
+
+	it('recomputes what depends on an animated value', () => {
+		const { p, id, time, animate, text } = setup('p { font-size: 10px; margin-left: 2em }');
+		time(0);
+		animate({
+			node: id.get(p)!,
+			frames: [{ decls: 'font-size: 20px' }, { decls: 'font-size: 40px' }],
+			timing: {
+				duration: 100,
+			},
+		});
+		time(0);
+		time(50);
+		expect(text(p, 'font-size')).toBe('30px');
+		expect(text(p, 'margin-left')).toBe('60px');
+	});
+});
+
+describe('CSS Animations', () => {
+	it('creates an animation from animation-name and @keyframes, and cancels it when the name goes', () => {
+		const { e, x, p, id, time, text, log } = setup(
+			'@keyframes k { to { margin-left: 100px } from { margin-left: 0px } } p { animation: k 100ms linear }',
+		);
+		time(0);
+		expect(text(p, 'margin-left')).toBe('0px');
+		time(0);
+		time(25);
+		expect(text(p, 'margin-left')).toBe('25px');
+		const n = x.animList(id.get(p)!, 0);
+		expect(n).toBe(1);
+		const a = new Int32Array(x.memory.buffer, x.region(R_MOUT), 1)[0]!;
+		expect(log()).toContainEqual([a, 1]);
+		e.sheet('author', 'p { animation-name: none }');
+		expect(text(p, 'margin-left')).toBe(null);
+		expect(log()).toContainEqual([a, 2]);
+	});
+
+	it('pauses with animation-play-state', () => {
+		const { p, time, text } = setup(
+			'@keyframes k { from { opacity: 0 } to { opacity: 1 } } p { animation: k 100ms linear paused }',
+		);
+		time(0);
+		time(50);
+		expect(text(p, 'opacity')).toBe('0');
+	});
+});
+
+describe('CSS Transitions', () => {
+	it('starts a transition when a computed value changes, and reverses it', () => {
+		const { e, p, time, text } = setup(
+			'p { transition: margin-left 100ms linear; margin-left: 0px }',
+		);
+		time(0);
+		expect(text(p, 'margin-left')).toBe('0px');
+		const s = e.sheet('author', 'p { margin-left: 100px }');
+		expect(s).toBeGreaterThanOrEqual(0);
+		expect(text(p, 'margin-left')).toBe('0px');
+		time(16);
+		time(66);
+		expect(text(p, 'margin-left')).toBe('50px');
+		time(200);
+		expect(text(p, 'margin-left')).toBe('100px');
+	});
+
+	it('does not transition with a zero duration or between unchanged values', () => {
+		const { e, p, time, text } = setup('p { transition: opacity 0s; opacity: 0 }');
+		time(0);
+		expect(text(p, 'opacity')).toBe('0');
+		e.sheet('author', 'p { opacity: 1 }');
+		expect(text(p, 'opacity')).toBe('1');
+	});
+});

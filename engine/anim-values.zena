@@ -501,3 +501,40 @@ export function valImport(reg: i32, base: i32, off: i32): i32 {
   memMove(valAddr(d), regBase(reg) + base + off, n);
   return d;
 }
+
+// Whether R_VAL records a and b are the same value, byte for byte through their references.
+export function valSame(a: i32, b: i32): boolean {
+  if (a == b) return true;
+  if (a < 0 || b < 0) return false;
+  let pa = valAddr(a);
+  let pb = valAddr(b);
+  let kind = getI32(pa) & 0xff;
+  if (kind == V_NUM) {
+    // Numbers compare by unit and value: the flag saying how one was written doesn't matter.
+    return (getI32(pa) & 0xffff) == (getI32(pb) & 0xffff) && getI32(pa + 4) == getI32(pb + 4) &&
+      valF64(a, 8) == valF64(b, 8);
+  }
+  if (getI32(pa) != getI32(pb)) return false;
+  if (hasKids(kind)) {
+    let n = getI32(pa + 4);
+    if (getI32(pb + 4) != n) return false;
+    var i = 0;
+    while (i < n) {
+      if (!valSame(getI32(valAddr(a) + 8 + i * 4), getI32(valAddr(b) + 8 + i * 4))) return false;
+      i = i + 1;
+    }
+    return true;
+  }
+  if (kind == V_FUNC) {
+    if (getI32(pa + 4) != getI32(pb + 4)) return false;
+    return valSame(getI32(pa + 8), getI32(pb + 8));
+  }
+  let n = flatSize(pa);
+  if (flatSize(pb) != n) return false;
+  var k = 4;
+  while (k < n) {
+    if (getU8(valAddr(a) + k) != getU8(valAddr(b) + k)) return false;
+    k = k + 1;
+  }
+  return true;
+}

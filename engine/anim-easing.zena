@@ -1,0 +1,344 @@
+// Easing functions (CSS Easing 2): compiling an <easing-function> value record and evaluating it.
+//
+// easingCompile(off) turns the record at R_VAL offset off (a keyword, or cubic-bezier(), steps() or linear() as a
+// V_FUNC) into an easing id: an offset into a table of f64s kept for the instance's lifetime, laid out as a kind and
+// its parameters:
+//
+//   E_LINEAR        nothing (id 0 is the one linear easing)
+//   E_BEZIER        x1, y1, x2, y2 (§2.2)
+//   E_STEPS         the step count, the position (STEP_*) (§2.3)
+//   E_POINTS        the point count n, then n pairs of input and output, inputs made explicit and non-decreasing
+//                   (§2.1.2 "Parsing linear() functions")
+//
+// easingAt(id, x, before) evaluates it at input progress x, with the before flag steps() reads (§2.3.1). Inputs
+// outside [0, 1] extrapolate: cubic-bezier() along the tangents at its ends (§2.2.2), linear() along its first and
+// last segments (§2.1.3).
+import { V_NUM, V_KEYWORD, V_FUNC, V_LIST, V_MATH, U_NONE, U_PERCENT, valKind, valSub, valWord, valF64 } from './values-core.zena';
+import { M_CALC } from './values-math-ops.zena';
+import { atomAddr, atomLen } from './atoms.zena';
+import { getU8 } from './mem.zena';
+import { floor as ffloor } from './values-color-math.zena';
+
+let E_LINEAR: f64 = 0.0;
+let E_BEZIER: f64 = 1.0;
+let E_STEPS: f64 = 2.0;
+let E_POINTS: f64 = 3.0;
+
+let STEP_START: f64 = 0.0;
+let STEP_END: f64 = 1.0;
+let STEP_NONE: f64 = 2.0;
+let STEP_BOTH: f64 = 3.0;
+
+// The easing table; id 0 is linear.
+var tab: FixedArray<f64> = new FixedArray<f64>(256, 0.0);
+var used: i32 = 1;
+
+function push(v: f64): void {
+  if (used == tab.length) {
+    let b = new FixedArray<f64>(tab.length * 2, 0.0);
+    var i = 0;
+    while (i < tab.length) {
+      b[i] = tab[i];
+      i = i + 1;
+    }
+    tab = b;
+  }
+  tab[used] = v;
+  used = used + 1;
+}
+
+export let EASE_LINEAR: i32 = 0;
+
+// Forgets every compiled easing (a new instance's state).
+export function easingReset(): void {
+  used = 1;
+}
+
+function isWord(a: i32, s: String): boolean {
+  if (atomLen(a) != s.length) return false;
+  let p = atomAddr(a);
+  var i = 0;
+  while (i < s.length) {
+    if (getU8(p + i) != s.getByteAt(i)) return false;
+    i = i + 1;
+  }
+  return true;
+}
+
+function bezier(x1: f64, y1: f64, x2: f64, y2: f64): i32 {
+  let id = used;
+  push(E_BEZIER);
+  push(x1);
+  push(y1);
+  push(x2);
+  push(y2);
+  return id;
+}
+
+function steps(n: f64, pos: f64): i32 {
+  let id = used;
+  push(E_STEPS);
+  push(n);
+  push(pos);
+  return id;
+}
+
+// A number argument, through a calc() around a number. NaN when it isn't one.
+function numArg(off: i32): f64 {
+  if (off < 0) return 0.0 / 0.0;
+  let k = valKind(off);
+  if (k == V_NUM) return valF64(off, 8);
+  if (k == V_MATH && valSub(off) == M_CALC) return numArg(valWord(off, 2));
+  return 0.0 / 0.0;
+}
+
+function pctArg(off: i32): f64 {
+  let k = valKind(off);
+  if (k == V_NUM && valSub(off) == U_PERCENT) return valF64(off, 8) / 100.0;
+  if (k == V_MATH && valSub(off) == M_CALC) return pctArg(valWord(off, 2));
+  return 0.0 / 0.0;
+}
+
+// Argument i of function record f, and the count.
+function argCount(f: i32): i32 {
+  let a = valWord(f, 2);
+  if (a < 0) return 0;
+  if (valKind(a) == V_LIST && valSub(a) == 1) return valWord(a, 1);
+  return 1;
+}
+
+function argAt(f: i32, i: i32): i32 {
+  let a = valWord(f, 2);
+  if (valKind(a) == V_LIST && valSub(a) == 1) return valWord(a, 2 + i);
+  return a;
+}
+
+// The easing id of easing record off; linear for a record it doesn't know.
+export function easingCompile(off: i32): i32 {
+  if (off < 0) return EASE_LINEAR;
+  let k = valKind(off);
+  if (k == V_LIST && valWord(off, 1) >= 1) return easingCompile(valWord(off, 2));
+  if (k == V_KEYWORD) {
+    let a = valWord(off, 1);
+    if (isWord(a, 'ease')) return bezier(0.25, 0.1, 0.25, 1.0);
+    if (isWord(a, 'ease-in')) return bezier(0.42, 0.0, 1.0, 1.0);
+    if (isWord(a, 'ease-out')) return bezier(0.0, 0.0, 0.58, 1.0);
+    if (isWord(a, 'ease-in-out')) return bezier(0.42, 0.0, 0.58, 1.0);
+    if (isWord(a, 'step-start')) return steps(1.0, STEP_START);
+    if (isWord(a, 'step-end')) return steps(1.0, STEP_END);
+    return EASE_LINEAR;
+  }
+  if (k != V_FUNC) return EASE_LINEAR;
+  let name = valWord(off, 1);
+  let n = argCount(off);
+  if (isWord(name, 'cubic-bezier') && n == 4) {
+    return bezier(numArg(argAt(off, 0)), numArg(argAt(off, 1)), numArg(argAt(off, 2)), numArg(argAt(off, 3)));
+  }
+  if (isWord(name, 'steps') && n >= 1) {
+    var pos = STEP_END;
+    if (n == 2) {
+      let w = valWord(argAt(off, 1), 1);
+      if (isWord(w, 'jump-start') || isWord(w, 'start')) pos = STEP_START;
+      if (isWord(w, 'jump-none')) pos = STEP_NONE;
+      if (isWord(w, 'jump-both')) pos = STEP_BOTH;
+    }
+    return steps(numArg(argAt(off, 0)), pos);
+  }
+  if (isWord(name, 'linear') && n >= 1) return points(off, n);
+  return EASE_LINEAR;
+}
+
+// linear(): each argument a number with up to two percentages; a point with two is two points.
+function points(f: i32, n: i32): i32 {
+  var outs = new FixedArray<f64>(n * 2, 0.0);
+  var ins = new FixedArray<f64>(n * 2, 0.0);
+  var m = 0;
+  var i = 0;
+  while (i < n) {
+    let g = argAt(f, i);
+    if (valKind(g) == V_LIST) {
+      let c = valWord(g, 1);
+      let out = numArg(valWord(g, 2));
+      var j = 1;
+      if (c == 1) {
+        outs[m] = out;
+        ins[m] = 0.0 / 0.0;
+        m = m + 1;
+      }
+      while (j < c) {
+        outs[m] = out;
+        ins[m] = pctArg(valWord(g, 2 + j));
+        m = m + 1;
+        j = j + 1;
+      }
+    } else {
+      outs[m] = numArg(g);
+      ins[m] = 0.0 / 0.0;
+      m = m + 1;
+    }
+    i = i + 1;
+  }
+  // §2.1.2: the first input defaults to 0 and the last to 1; an input below an earlier one is raised to it; runs of
+  // missing inputs spread evenly between their neighbours.
+  if (ins[0] != ins[0]) ins[0] = 0.0;
+  if (ins[m - 1] != ins[m - 1]) ins[m - 1] = 1.0;
+  if (m == 1) ins[0] = 0.0;
+  var hi = ins[0];
+  i = 1;
+  while (i < m) {
+    if (ins[i] == ins[i]) {
+      if (ins[i] < hi) ins[i] = hi;
+      hi = ins[i];
+    }
+    i = i + 1;
+  }
+  i = 1;
+  while (i < m) {
+    if (ins[i] != ins[i]) {
+      var e = i;
+      while (ins[e] != ins[e]) e = e + 1;
+      let from = ins[i - 1];
+      let span = (e - i + 1) as f64;
+      var k = i;
+      while (k < e) {
+        ins[k] = from + (ins[e] - from) * ((k - i + 1) as f64) / span;
+        k = k + 1;
+      }
+      i = e;
+    }
+    i = i + 1;
+  }
+  let id = used;
+  push(E_POINTS);
+  push(m as f64);
+  i = 0;
+  while (i < m) {
+    push(ins[i]);
+    push(outs[i]);
+    i = i + 1;
+  }
+  return id;
+}
+
+// ---- Evaluating ----
+
+export function easingAt(id: i32, x: f64, before: boolean): f64 {
+  if (id <= 0) return x;
+  let kind = tab[id];
+  if (kind == E_BEZIER) return bezierAt(tab[id + 1], tab[id + 2], tab[id + 3], tab[id + 4], x);
+  if (kind == E_STEPS) return stepsAt(tab[id + 1], tab[id + 2], x, before);
+  if (kind == E_POINTS) return pointsAt(id, x);
+  return x;
+}
+
+// Whether easing id is linear (the identity).
+export function easingLinear(id: i32): boolean {
+  return id <= 0;
+}
+
+function curve(a: f64, b: f64, t: f64): f64 {
+  // A cubic Bézier coordinate from 0 to 1 with control values a and b.
+  let u = 1.0 - t;
+  return 3.0 * u * u * t * a + 3.0 * u * t * t * b + t * t * t;
+}
+
+function slope(a: f64, b: f64, t: f64): f64 {
+  let u = 1.0 - t;
+  return 3.0 * u * u * a + 6.0 * u * t * (b - a) + 3.0 * t * t * (1.0 - b);
+}
+
+function bezierAt(x1: f64, y1: f64, x2: f64, y2: f64, x: f64): f64 {
+  if (x < 0.0) {
+    var s = 0.0;
+    if (x1 > 0.0) {
+      s = y1 / x1;
+    } else if (y1 == 0.0 && x2 > 0.0) {
+      s = y2 / x2;
+    } else if (y1 == 0.0 && y2 == 0.0) {
+      s = 0.0;
+    }
+    return s * x;
+  }
+  if (x > 1.0) {
+    var s2 = 0.0;
+    if (x2 < 1.0) {
+      s2 = (y2 - 1.0) / (x2 - 1.0);
+    } else if (y2 == 1.0 && x1 < 1.0) {
+      s2 = (y1 - 1.0) / (x1 - 1.0);
+    } else if (y1 == 1.0 && y2 == 1.0) {
+      s2 = 0.0;
+    }
+    return 1.0 + s2 * (x - 1.0);
+  }
+  // Solve curve(x1, x2, t) = x: Newton's method, then bisection when it stalls.
+  var t = x;
+  var i = 0;
+  while (i < 8) {
+    let err = curve(x1, x2, t) - x;
+    if (err < 0.000000001 && err > -0.000000001) return curve(y1, y2, t);
+    let d = slope(x1, x2, t);
+    if (d < 0.000001 && d > -0.000001) i = 8;
+    if (i < 8) t = t - err / d;
+    i = i + 1;
+  }
+  var lo = 0.0;
+  var hi = 1.0;
+  t = x;
+  i = 0;
+  while (i < 60) {
+    let v = curve(x1, x2, t);
+    let err = v - x;
+    if (err < 0.000000000001 && err > -0.000000000001) return curve(y1, y2, t);
+    if (err < 0.0) {
+      lo = t;
+    } else {
+      hi = t;
+    }
+    t = (lo + hi) * 0.5;
+    i = i + 1;
+  }
+  return curve(y1, y2, t);
+}
+
+// §2.3.1.
+function stepsAt(n: f64, pos: f64, x: f64, before: boolean): f64 {
+  var step = ffloor(x * n);
+  if (pos == STEP_START || pos == STEP_BOTH) step = step + 1.0;
+  if (before && ffloor(x * n) == x * n) step = step - 1.0;
+  if (x >= 0.0 && step < 0.0) step = 0.0;
+  var jumps = n;
+  if (pos == STEP_BOTH) jumps = n + 1.0;
+  if (pos == STEP_NONE) jumps = n - 1.0;
+  if (x <= 1.0 && step > jumps) step = jumps;
+  return step / jumps;
+}
+
+// §2.1.3.
+function pointsAt(id: i32, x: f64): f64 {
+  let m = tab[id + 1] as i32;
+  let base = id + 2;
+  if (m == 1) return tab[base + 1];
+  // The segment: the last point whose input is at most x, and the next; extrapolation uses the end segments.
+  var i = 0;
+  if (x < tab[base]) {
+    i = 0;
+  } else if (x >= tab[base + (m - 1) * 2]) {
+    i = m - 2;
+  } else {
+    var j = 0;
+    while (j < m - 1) {
+      if (tab[base + j * 2] <= x) i = j;
+      j = j + 1;
+    }
+  }
+  // Equal inputs: a jump; x at it takes the later output.
+  let ia = tab[base + i * 2];
+  let oa = tab[base + i * 2 + 1];
+  let ib = tab[base + (i + 1) * 2];
+  let ob = tab[base + (i + 1) * 2 + 1];
+  if (ib == ia) {
+    if (x < ia) return oa;
+    return ob;
+  }
+  return oa + (ob - oa) * (x - ia) / (ib - ia);
+}

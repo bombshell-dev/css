@@ -57,6 +57,7 @@
 //            FH_MARKS        the first layer mark, -1 when none
 //            FH_CUSTOM       the first @custom-media record, -1 when none
 //            FH_FUNCS        the first @function record (engine/flatten-function.zena), -1 when none
+//            FH_KEYFRAMES    the first @keyframes record, -1 when none
 //   rule     FR_SIZE words, then FR_COUNT declarations of FD_SIZE words each, in source order
 //            FR_NEXT         the next rule in document order, -1 at the end
 //            FR_SEL          its selector list (an R_SEL word index), already resolved
@@ -84,6 +85,12 @@
 //            LM_NEXT         the next mark, -1 at the end
 //            LM_LAYER        the layer
 //            LM_COND         the innermost enclosing condition, -1 when unconditional
+//   keyframes KF_SIZE words, one per @keyframes rule outside a style rule with a valid name, in document order
+//            KF_NEXT         the next one, -1 at the end
+//            KF_NAME         the name's atom (exact): an ident's or a string's value
+//            KF_TEXT         the block's contents as an atom (exact), -1 when empty; engine/anim-css.zena parses it
+//            KF_COND         the innermost enclosing condition, -1 when unconditional
+//            KF_LAYER        the innermost enclosing layer, -1 when unlayered
 //   property PR_SIZE words, one per @property rule outside a style rule, in document order
 //            PR_NEXT         the next one, -1 at the end
 //            PR_NAME         the custom property name's atom (exact)
@@ -118,7 +125,7 @@ import {
   K_IDENT, K_DELIM, K_WHITESPACE, K_COMMA, K_STRING, K_SEMICOLON, K_BAD_STRING, K_BAD_URL, K_FUNCTION, K_LPAREN,
   K_LBRACKET, K_LBRACE, K_RPAREN, K_RBRACKET, K_RBRACE, K_COLON, K_URL,
 } from './tokenizer.zena';
-import { tokKind, tokStart, tokValAddr, tokValLen } from './tokens.zena';
+import { tokKind, tokStart, tokValAddr, tokValLen, tokCount } from './tokens.zena';
 import { atom, atomTok, atomTokLower } from './atoms.zena';
 import {
   compileSelectorList, compileNestedSelectorList, resolveNesting, setScopeAnchors, SL_SIZE, SL_FIRST, SL_COUNT, SL_SPEC, SL_MODE,
@@ -140,7 +147,14 @@ export let FH_PROPS: i32 = 4;
 export let FH_MARKS: i32 = 5;
 export let FH_CUSTOM: i32 = 6;
 export let FH_FUNCS: i32 = 7;
-export let FH_SIZE: i32 = 8;
+export let FH_KEYFRAMES: i32 = 8;
+export let FH_SIZE: i32 = 9;
+export let KF_NEXT: i32 = 0;
+export let KF_NAME: i32 = 1;
+export let KF_TEXT: i32 = 2;
+export let KF_COND: i32 = 3;
+export let KF_LAYER: i32 = 4;
+export let KF_SIZE: i32 = 6;
 
 export let FR_NEXT: i32 = 0;
 export let FR_SEL: i32 = 1;
@@ -273,6 +287,7 @@ var lastMark: i32 = -1;
 var lastProp: i32 = -1;
 var lastCustom: i32 = -1;
 var lastFunc: i32 = -1;
+var lastKf: i32 = -1;
 
 // The word index of the header being written or read: 0 after flatten, the new sheet's header after flattenAppend.
 var base: i32 = 0;
@@ -297,16 +312,18 @@ export function flattenAppend(): i32 {
 function run(): i32 {
   selNamespaceClear();
   emit4(-1, 0, -1, 0);
-  let tail = alloc(4);
+  let tail = alloc(5);
   wr(tail, -1);
   wr(tail + 1, -1);
   wr(tail + 2, -1);
   wr(tail + 3, -1);
+  wr(tail + 4, -1);
   lastRule = -1;
   lastMark = -1;
   lastProp = -1;
   lastCustom = -1;
   lastFunc = -1;
+  lastKf = -1;
   let count = divU(regLen(R_RULE), NODE_SIZE);
   let need = count * CX;
   if (need > cx.length) cx = new FixedArray<i32>(need, 0);
@@ -488,6 +505,9 @@ function flattenAt(n: i32, owner: i32): void {
     // unknown at-rules are skipped with their contents.
     if (nameIs(name, 'property') && owner < 0) property(n, first, end, cx[o + CX_COND], cx[o + CX_LAYER]);
     if (nameIs(name, 'function') && owner < 0) customFunction(n, first, end, cx[o + CX_COND], cx[o + CX_LAYER]);
+    if ((nameIs(name, 'keyframes') || nameIs(name, '-webkit-keyframes')) && owner < 0) {
+      keyframes(n, first, end, cx[o + CX_COND], cx[o + CX_LAYER]);
+    }
     keep = false;
   }
   if (!keep) {
@@ -992,6 +1012,34 @@ function property(n: i32, first: i32, end: i32, cond: i32, inLayer: i32): void {
   lastProp = r;
 }
 
+// @keyframes rule n with prelude [first, end): its record, linked after the sheet's last one, when the prelude is one
+// <keyframes-name> (CSS Animations 1 §4): a string, or an ident other than none and the CSS-wide keywords.
+function keyframes(n: i32, first: i32, end: i32, cond: i32, inLayer: i32): void {
+  if (end != first + 1) return;
+  let k = tokKind(first);
+  if (k != K_IDENT && k != K_STRING) return;
+  if (k == K_IDENT && (nameIs(first, 'none') || cssWide(first))) return;
+  let block = node(n, NODE_BLOCK);
+  if (block < 0) return;
+  var close = closeOf(block, tokCount());
+  if (close < 0) close = tokCount() - 1;
+  var text = -1;
+  if (close > block + 1) text = atom(srcAddr(block + 1), srcLen(block + 1, close));
+  let r = alloc(KF_SIZE);
+  wr(r + KF_NEXT, -1);
+  wr(r + KF_NAME, atom(tokValAddr(first), tokValLen(first)));
+  wr(r + KF_TEXT, text);
+  wr(r + KF_COND, cond);
+  wr(r + KF_LAYER, inLayer);
+  wr(r + KF_SIZE - 1, 0);
+  if (lastKf < 0) {
+    wr(base + FH_KEYFRAMES, r);
+  } else {
+    wr(lastKf + KF_NEXT, r);
+  }
+  lastKf = r;
+}
+
 // @function rule n: its record, linked after the sheet's last one, when its prelude is valid.
 function customFunction(n: i32, first: i32, end: i32, cond: i32, inLayer: i32): void {
   let r = functionRule(n, first, end, cond, inLayer);
@@ -1197,6 +1245,15 @@ export function customMediaNext(c: i32): i32 {
 
 export function customMediaField(c: i32, f: i32): i32 {
   return rd(c + f);
+}
+
+// The header at word h's first @keyframes record, and record r's field (KF_*); KF_NEXT is -1 past the end.
+export function flatSheetKeyframes(h: i32): i32 {
+  return rd(h + FH_KEYFRAMES);
+}
+
+export function keyframesField(r: i32, f: i32): i32 {
+  return rd(r + f);
 }
 
 // The header at word h's first @function record, and the record after f; -1 past the end.
