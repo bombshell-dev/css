@@ -269,7 +269,23 @@ Lower priority, because they are not properties or values:
 - `@scope` rules with a `::slotted()` or `::part()` subject never match. A pseudo-element's scope proximity is its
   element's (the spec doesn't say).
 
-## 8. WPT tests that contradict the Editor's Drafts
+## 8. Animations and transitions
+
+docs/contracts.md's "Animations and transitions" section ends with what the model leaves out. In short:
+
+- Scroll-driven animations (`animation-timeline`, `animation-range`, scroll and view timelines) and `animation-trigger`.
+- `@starting-style`: an element's first style starts no transitions.
+- Replacing and removing animations (Web Animations 1 §5.5) and `commitStyles()`.
+- CSS animations and transitions on pseudo-elements, and their events' `pseudoElement`.
+- `var()`, `revert` and `revert-layer` in keyframes.
+- Transitions of custom properties, and of an inherited value the element doesn't set itself.
+- `getKeyframes()` on CSS animations and transitions: the engine has no ABI to read keyframes back.
+- Extrapolated colors clamp alpha before un-premultiplying, as browsers do; CSS Color 4 §12.3 doesn't say which alpha
+  divides.
+- Zero terms in a mixed length-percentage result: the percentage term stays and other zero terms drop, as browsers and
+  WPT's translate tests expect; CSS Values 4 §10.10.1 drops none.
+
+## 9. WPT tests that contradict the Editor's Drafts
 
 Kept at the spec's behavior; each stays in `test/wpt-run/expected-failures.json`.
 

@@ -28,7 +28,7 @@
 // (engine/cascade-property-text.zena). While the cascade decides font-size or line-height (the unit guard), a value
 // that would need the font metrics being decided is a dependency cycle (§2.7.1): em, ex, cap, ch, ic and lh for
 // font-size, lh for line-height, and the root-relative units on the root element.
-import { getU8, memMove } from './mem.zena';
+import { getU8, setI32, memMove } from './mem.zena';
 import { regBase, regLen, regClear, regPush } from './region.zena';
 import { R_CSCR, R_ASTR, IN_BASE } from './layout.zena';
 import { atom, atomAddr, atomLen, atomCount, atomTok } from './atoms.zena';
@@ -42,7 +42,7 @@ import { compileValue, propertyId, substitutionAt } from './values.zena';
 import {
   V_NUM, V_KEYWORD, V_STRING, V_URL, V_MATH, V_LIST, V_FUNC, U_PX, U_NONE, T_NUMBER, T_LENGTH, T_PERCENT, T_PCT,
   T_ANGLE, T_TIME, T_RES, NUMF_INT, valMark, valReset, valKind, valSub, valFlags, valWord, valF64, putNum, putWord,
-  putText, compEnd, skipWS, closeOf, wordIndex,
+  putText, compEnd, skipWS, closeOf, wordIndex, valNew, valAddr, header,
 } from './values-core.zena';
 import { numToken, parseMath, mathOp, typeOf, setMathDeclaration, setMathRandomBase, randomsIn, elementDependent } from './values-math.zena';
 import { parseColor } from './values-color.zena';
@@ -1106,4 +1106,91 @@ export function propertyCheck(synLen: i32, iniLen: i32): i32 {
   nComp = saveComp;
   nId = saveId;
   return out;
+}
+
+// ---- Animating registered custom properties (docs/contracts.md#combining-values) ----
+
+// How a registered property's parsed value combines: not at all (idents, strings, urls, images: discrete), as one
+// value, as a list item by item (`+` and `#` multipliers), or as a transform list.
+export let RK_DISCRETE: i32 = 0;
+export let RK_VALUE: i32 = 1;
+export let RK_LIST: i32 = 2;
+export let RK_TRANSFORM: i32 = 3;
+
+var aType: i32 = -1;
+var aMult: i32 = 0;
+
+// Parses the n bytes at offset off of reg (a computed value's text) against registration r for animation: returns
+// the value as R_VAL records (one item, or a list of the items: space for `+` and a transform list, comma for `#`),
+// and sets what animParsedKind, animParsedType and animParsedMult read. -1 when r is universal or the text doesn't
+// parse. Overwrites the input and token buffers.
+export function animParse(r: i32, reg: i32, off: i32, n: i32): i32 {
+  if (r < 0 || rCount[r] == 0) return -1;
+  let e = tokenize(reg, off, n);
+  setMathDeclaration(rName[r], 0);
+  if (!parseTokens(rFirst[r], rCount[r], 0, e)) return -1;
+  aType = cType[matched];
+  aMult = cMult[matched];
+  if (aType == Y_TRANSFORM_LIST) aMult = 1;
+  if (aMult == 0 && nItems == 1) return items[0];
+  var sep = 0;
+  if (aMult == 2) sep = 1;
+  let off2 = valNew(8 + nItems * 4);
+  setI32(valAddr(off2), header(V_LIST, sep, 0));
+  setI32(valAddr(off2) + 4, nItems);
+  var i = 0;
+  while (i < nItems) {
+    setI32(valAddr(off2) + 8 + i * 4, items[i]);
+    i = i + 1;
+  }
+  return off2;
+}
+
+export function animParsedKind(): i32 {
+  if (aType == Y_TRANSFORM_LIST || aType == Y_TRANSFORM_FUNCTION) return RK_TRANSFORM;
+  if (aType == Y_IDENT || aType == Y_CUSTOM_IDENT || aType == Y_STRING || aType == Y_URL || aType == Y_IMAGE) {
+    return RK_DISCRETE;
+  }
+  if (aMult != 0) return RK_LIST;
+  return RK_VALUE;
+}
+
+export function animParsedType(): i32 {
+  return aType;
+}
+
+export function animParsedMult(): i32 {
+  return aMult;
+}
+
+// Writes value v, combined from values animParse gave with type ty and multiplier mult, as computed-value text to
+// the end of R_CSCR, as computeRegistered writes a value.
+export function animText(v: i32, ty: i32, mult: i32): void {
+  setPercent(0, 0.0);
+  if (valKind(v) == V_LIST && (mult != 0 || ty == Y_TRANSFORM_LIST)) {
+    let n = valWord(v, 1);
+    var i = 0;
+    while (i < n) {
+      if (i > 0) {
+        if (mult == 2) textByte(44);
+        textByte(32);
+      }
+      animTextItem(valWord(v, 2 + i), ty);
+      i = i + 1;
+    }
+    return;
+  }
+  animTextItem(v, ty);
+}
+
+function animTextItem(it: i32, ty: i32): void {
+  if (ty == Y_INTEGER) {
+    var v = it;
+    if (valKind(v) == V_MATH) v = computeMath(v);
+    if (valKind(v) == V_NUM) {
+      textNumber(ffloor(valF64(v, 8) + 0.5));
+      return;
+    }
+  }
+  textComputed(it);
 }

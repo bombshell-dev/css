@@ -694,7 +694,11 @@ reason:
 
 A registered custom property's type follows its syntax: `*` is discrete; a data type component combines by computed
 value; `+` and `#` lists combine item by item when their lengths match; `<transform-list>` and
-`<transform-function>` combine as transforms. An unregistered custom property is discrete.
+`<transform-function>` combine as transforms. An unregistered custom property is discrete. `combine` takes a
+longhand, so custom properties go through `anim-interp.zena`'s `combineCustom(name, op, a, b, t)`: it parses both
+computed texts against the registration (`cascade-property.zena`'s `animParse`), requires the same syntax
+component, combines (`<ident>`, `<custom-ident>`, `<string>`, `<url>` and `<image>` components don't), and writes the
+result back as computed-value text (`animText`), a `V_UNPARSED` record.
 
 ### Combining values
 
@@ -873,8 +877,12 @@ restyle walk), not beside it:
 ### Gaps
 
 Scroll and view timelines (`animation-timeline`, `animation-range`), `animation-trigger`, `@starting-style`, CSS
-animations and transitions on pseudo-elements (a script effect may target one), `revert` and `revert-layer` inside
-keyframes, and the per-property types in the table above, which are discrete until their modules exist.
+animations and transitions on pseudo-elements (a script effect may target one), `revert`, `revert-layer` and `var()`
+inside keyframes (the declaration is dropped from the effect), replacing and removing animations (§5.5, so
+`AL_REMOVED` is never logged, and `commitStyles`), transitions of custom properties, transitions of an inherited
+value an element doesn't set (records leave inherited values out, so a change that comes only from an ancestor isn't
+seen), cancelling CSS animations under a `display: none` ancestor or of a released node, and reading a CSS animation's
+or transition's keyframes back (`getKeyframes()`).
 
 ## Probes and tests
 

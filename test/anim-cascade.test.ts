@@ -356,3 +356,37 @@ describe('CSS Transitions', () => {
 		expect(text(p, 'opacity')).toBe('1');
 	});
 });
+
+describe('custom properties', () => {
+	const run = (registered: boolean, [syntax, from, to] = ['<length>', '0px', '100px']) => {
+		const s = setup();
+		if (registered) s.e.register('--x', syntax, false, from);
+		s.e.full();
+		s.time(0);
+		s.animate({
+			node: s.id.get(s.p)!,
+			frames: [{ decls: `--x: ${from}` }, { decls: `--x: ${to}` }],
+			timing: { duration: 100 },
+		});
+		s.time(0);
+		s.time(30);
+		s.e.update();
+		return s.e.customs(s.e.record(s.id.get(s.p)!)).get('--x');
+	};
+
+	it('interpolates a registered property by its syntax', () => {
+		expect(run(true)).toBe('30px');
+	});
+
+	it('interpolates <transform-list> as transform, and `+` lists item by item', () => {
+		expect(run(true, ['<transform-list>', 'translateX(0px)', 'translateX(100px)'])).toBe(
+			'translateX(30px)',
+		);
+		expect(run(true, ['<length>+', '0px 10px', '100px 20px'])).toBe('30px 13px');
+		expect(run(true, ['<custom-ident>', 'a', 'b'])).toBe('a');
+	});
+
+	it('flips an unregistered property at the midpoint', () => {
+		expect(run(false)).toBe('0px');
+	});
+});

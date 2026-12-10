@@ -13,8 +13,9 @@ import { computeBegin, computedValue, computedInitial, fontSizeOf, lineHeightOf,
   P_FONT_SIZE, P_LINE_HEIGHT, P_FONT_WEIGHT } from './cascade-compute.zena';
 import { mkNum } from './values-math-simplify.zena';
 import { U_PX, U_NONE } from './values-core.zena';
-import { combine } from './anim-interp.zena';
-import { OP_INTERP, OP_ADD, OP_ACCUM, combineSetContext, computedOn, flatParent } from './anim-values.zena';
+import { combine, combineCustom, customComputed } from './anim-interp.zena';
+import { OP_INTERP, OP_ADD, OP_ACCUM, combineSetContext, computedOn, flatParent, valImport } from './anim-values.zena';
+import { recCustomFind, recCustomValue, recBody } from './cascade-record.zena';
 import { easingAt } from './anim-easing.zena';
 import { tProgress, tIteration, PH_BEFORE } from './anim-timing.zena';
 import {
@@ -23,7 +24,7 @@ import {
   kfDeclBlob, blobLoad, animLive, animKind, animOrder, animIndex, animOwner, animReplaceState, AK_CSS_ANIMATION,
   AK_CSS_TRANSITION, KC_REPLACE, KC_ADD, KC_ACCUMULATE, KC_AUTO, RS_REMOVED,
 } from './anim-store.zena';
-import { R_CNODE, CN_SIZE, CN_REC } from './layout.zena';
+import { R_CNODE, R_CREC, CN_SIZE, CN_REC } from './layout.zena';
 import { getI32 } from './mem.zena';
 import { regBase } from './region.zena';
 
@@ -214,7 +215,11 @@ function declIn(r: i32, p: i32, name: i32): i32 {
 function underlying(p: i32, name: i32): i32 {
   let s = slotOf(p, name);
   if (s >= 0) return sVal[s];
-  if (p == P_CUSTOM) return -1;
+  if (p == P_CUSTOM) {
+    let i = recCustomFind(curRec, name);
+    if (i < 0) return -1;
+    return valImport(R_CREC, recBody(curRec), recCustomValue(curRec, i));
+  }
   return computedOn(curEl, curRec, p);
 }
 
@@ -313,7 +318,7 @@ function sampleProperty(e: i32, p: i32, name: i32, progress: f64, iteration: f64
   var easing = 0;
   if (kfP[a] >= 0) easing = kfEasing(kfP[a]);
   let t = easingAt(easing, dist, false);
-  var v = combine(p, OP_INTERP, va, vb, t);
+  var v = combineAt(p, name, OP_INTERP, va, vb, t);
   if (v < 0) {
     v = vb;
     if (t < 0.5) v = va;
@@ -327,17 +332,23 @@ function offsetOf(r: i32): f64 {
   return kfOffset(r);
 }
 
+// Combines p's values (custom property name's, for P_CUSTOM).
+function combineAt(p: i32, name: i32, op: i32, a: i32, b: i32, t: f64): i32 {
+  if (p == P_CUSTOM) return combineCustom(name, op, a, b, t);
+  return combine(p, op, a, b, t);
+}
+
 // The value keyframe r (or a neutral keyframe) contributes for p: its computed value, accumulated over iterations by
 // the iteration composite, composited onto the underlying value by its composite operation. -1 when it can't be.
 function endpoint(e: i32, r: i32, p: i32, name: i32, under: i32, iteration: f64, final: i32): i32 {
   if (r < 0) return under;
-  var v = keyframeValue(p, kfDeclBlob(r, declIn(r, p, name)));
+  var v = keyframeValue(p, name, kfDeclBlob(r, declIn(r, p, name)));
   if (v < 0) return -1;
   if (effectIterComposite(e) == KC_ACCUMULATE && iteration > 0.0 && iteration == iteration) {
     var fv = under;
-    if (final >= 0) fv = keyframeValue(p, kfDeclBlob(final, declIn(final, p, name)));
+    if (final >= 0) fv = keyframeValue(p, name, kfDeclBlob(final, declIn(final, p, name)));
     if (fv >= 0) {
-      let acc = combine(p, OP_ACCUM, v, fv, iteration);
+      let acc = combineAt(p, name, OP_ACCUM, v, fv, iteration);
       if (acc >= 0) v = acc;
     }
   }
@@ -346,20 +357,20 @@ function endpoint(e: i32, r: i32, p: i32, name: i32, under: i32, iteration: f64,
   if (comp == KC_REPLACE || under < 0) return v;
   var op = OP_ADD;
   if (comp == KC_ACCUMULATE) op = OP_ACCUM;
-  let c = combine(p, op, under, v, 1.0);
+  let c = combineAt(p, name, op, under, v, 1.0);
   if (c < 0) return v;
   return c;
 }
 
 // A keyframe's value for p as a computed value on the element: CSS-wide keywords resolved, font metrics as the
 // element's. -1 for one this can't compute (var(), revert).
-function keyframeValue(p: i32, blob: i32): i32 {
+function keyframeValue(p: i32, name: i32, blob: i32): i32 {
   let v = blobLoad(blob);
   if (v == CDV_INITIAL) return computedInitial(p);
   if (v < 0) return -1;
   let kind = valKind(v);
   if (p == P_CUSTOM) {
-    if (kind == V_UNPARSED) return v;
+    if (kind == V_UNPARSED) return customComputed(name, v);
     return -1;
   }
   if (kind == V_WIDE) {
