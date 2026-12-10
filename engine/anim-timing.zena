@@ -1,0 +1,148 @@
+// The timing model (Web Animations 1 §4 "Timing model", §4.7 "Calculating progress"), as pure functions of an
+// effect's timing and a local time. Times are f64 ms; NaN is unresolved.
+//
+// timingAt(...) computes everything at once into the t* globals below, since callers read several results: the
+// phase, active time, overall progress, simple iteration progress, current iteration, directed progress and
+// transformed progress; timingActiveDuration and timingEndTime are the effect's.
+import { floor as ffloor } from './values-color-math.zena';
+import { easingAt } from './anim-easing.zena';
+
+// Phases.
+export let PH_IDLE: i32 = 0;
+export let PH_BEFORE: i32 = 1;
+export let PH_ACTIVE: i32 = 2;
+export let PH_AFTER: i32 = 3;
+
+// Fill modes.
+export let FILL_NONE: i32 = 0;
+export let FILL_FORWARDS: i32 = 1;
+export let FILL_BACKWARDS: i32 = 2;
+export let FILL_BOTH: i32 = 3;
+export let FILL_AUTO: i32 = 4;
+
+// Playback directions.
+export let DIR_NORMAL: i32 = 0;
+export let DIR_REVERSE: i32 = 1;
+export let DIR_ALTERNATE: i32 = 2;
+export let DIR_ALTERNATE_REVERSE: i32 = 3;
+
+let INF: f64 = 1.0 / 0.0;
+
+function isNaN(x: f64): boolean {
+  return x != x;
+}
+
+// The results of the last timingAt.
+export var tPhase: i32 = 0;
+export var tActive: f64 = 0.0;
+export var tOverall: f64 = 0.0;
+export var tSimple: f64 = 0.0;
+export var tIteration: f64 = 0.0;
+export var tDirected: f64 = 0.0;
+export var tProgress: f64 = 0.0;
+
+// §4.6.? "Calculating the active duration": the iteration duration times the iteration count, 0 when either is.
+export function timingActiveDuration(duration: f64, iterations: f64): f64 {
+  if (duration == 0.0 || iterations == 0.0) return 0.0;
+  return duration * iterations;
+}
+
+// The end time: delay + active duration + end delay, never below 0.
+export function timingEndTime(delay: f64, duration: f64, iterations: f64, endDelay: f64): f64 {
+  let e = delay + timingActiveDuration(duration, iterations) + endDelay;
+  if (e < 0.0) return 0.0;
+  return e;
+}
+
+function minF(a: f64, b: f64): f64 {
+  if (a < b) return a;
+  return b;
+}
+
+function maxF(a: f64, b: f64): f64 {
+  if (a > b) return a;
+  return b;
+}
+
+// x mod 1, for a finite x.
+function frac(x: f64): f64 {
+  return x - ffloor(x);
+}
+
+// Computes the timing at local time local (NaN: unresolved, so the phase is idle). backwards: the animation's
+// playback rate is negative (§4.6.? "animation direction"), which decides the phase at a boundary.
+export function timingAt(local: f64, delay: f64, endDelay: f64, fill: i32, iterationStart: f64, iterations: f64,
+  duration: f64, direction: i32, easing: i32, backwards: boolean): void {
+  tActive = 0.0 / 0.0;
+  tOverall = 0.0 / 0.0;
+  tSimple = 0.0 / 0.0;
+  tIteration = 0.0 / 0.0;
+  tDirected = 0.0 / 0.0;
+  tProgress = 0.0 / 0.0;
+  if (isNaN(local)) {
+    tPhase = PH_IDLE;
+    return;
+  }
+  let ad = timingActiveDuration(duration, iterations);
+  let end = timingEndTime(delay, duration, iterations, endDelay);
+  let beforeActive = maxF(minF(delay, end), 0.0);
+  let activeAfter = maxF(minF(delay + ad, end), 0.0);
+  if (local < beforeActive || (backwards && local == beforeActive)) {
+    tPhase = PH_BEFORE;
+  } else if (local > activeAfter || (!backwards && local == activeAfter)) {
+    tPhase = PH_AFTER;
+  } else {
+    tPhase = PH_ACTIVE;
+  }
+  // §4.7.? active time.
+  if (tPhase == PH_BEFORE) {
+    if (fill == FILL_BACKWARDS || fill == FILL_BOTH) tActive = maxF(local - delay, 0.0);
+  } else if (tPhase == PH_ACTIVE) {
+    tActive = local - delay;
+  } else if (fill == FILL_FORWARDS || fill == FILL_BOTH) {
+    tActive = maxF(minF(local - delay, ad), 0.0);
+  }
+  if (isNaN(tActive)) return;
+  // Overall progress.
+  if (duration == 0.0) {
+    if (tPhase == PH_BEFORE) {
+      tOverall = iterationStart;
+    } else {
+      tOverall = iterationStart + iterations;
+    }
+  } else {
+    tOverall = tActive / duration + iterationStart;
+  }
+  // Simple iteration progress.
+  if (tOverall == INF) {
+    tSimple = frac(iterationStart);
+  } else {
+    tSimple = frac(tOverall);
+  }
+  if (tSimple == 0.0 && (tPhase == PH_ACTIVE || tPhase == PH_AFTER) && tActive == ad && iterations != 0.0) {
+    tSimple = 1.0;
+  }
+  // Current iteration.
+  if (tPhase == PH_AFTER && iterations == INF) {
+    tIteration = INF;
+  } else if (tSimple == 1.0) {
+    tIteration = ffloor(tOverall) - 1.0;
+  } else {
+    tIteration = ffloor(tOverall);
+  }
+  // Directed progress: the current direction is forwards unless reversed, or an alternate's odd iteration.
+  var forwards = direction == DIR_NORMAL || direction == DIR_ALTERNATE;
+  if (direction == DIR_ALTERNATE || direction == DIR_ALTERNATE_REVERSE) {
+    var d = tIteration;
+    if (d == INF) d = 0.0;
+    if (frac(d / 2.0) != 0.0) forwards = !forwards;
+  }
+  if (forwards) {
+    tDirected = tSimple;
+  } else {
+    tDirected = 1.0 - tSimple;
+  }
+  // Transformed progress: the before flag is set going forwards in the before phase or backwards in the after one.
+  let before = (forwards && tPhase == PH_BEFORE) || (!forwards && tPhase == PH_AFTER);
+  tProgress = easingAt(easing, tDirected, before);
+}

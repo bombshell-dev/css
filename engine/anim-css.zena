@@ -1,0 +1,676 @@
+// CSS Animations and CSS Transitions as animations in the store (engine/anim-store.zena): docs/contracts.md#css-animations
+// and #css-transitions.
+//
+// cssAnimationsUpdate(el, rec) runs at each style change of el, with rec its style before animations: it matches the
+// names in animation-name to el's CSS animations (by name, in list order), creates the new ones whose @keyframes
+// exist, updates timing, keyframes and play state from the animation-* lists (except what a script overrode), and
+// cancels the ones no longer named. transitionsUpdate(el, before, after) applies CSS Transitions 1 §3's rules between
+// the before-change style (el's previous record) and the after-change style.
+import { getI32, getU8, memMove, divU } from './mem.zena';
+import { IN_BASE, R_RULE, NODE_SIZE, NODE_KIND, NODE_CHILD, NODE_NEXT, NODE_FIRST, NODE_END, NK_QUALIFIED } from
+  './layout.zena';
+import { regBase } from './region.zena';
+import { valAddr, valKind, valSub, valWord, valF64, valMark, valReset, V_NUM, V_KEYWORD, V_STRING, V_LIST, V_MATH,
+  U_S } from './values-core.zena';
+import { M_CALC } from './values-math-ops.zena';
+import { propertyId, propCount, P_CUSTOM } from './values.zena';
+import { atom, atomAddr, atomLen } from './atoms.zena';
+import { fillTokens, tokKind, tokValAddr, tokValLen, tokNumAddr, tokNumLen } from './tokens.zena';
+import { K_IDENT, K_PERCENTAGE, K_COMMA, K_WHITESPACE } from './tokenizer.zena';
+import { parseNumber } from './values-number.zena';
+import { parseStylesheet } from './parser.zena';
+import { pidOf, isShorthand, longhandCount, longhandAt } from './cascade-expand.zena';
+import { isLogical } from './cascade-logical.zena';
+import { recSameProp } from './cascade-record.zena';
+import { keyframesLookup, keyframesGeneration } from './cascade-sheets.zena';
+import { KF_TEXT } from './flatten.zena';
+import { keyframesField } from './flatten.zena';
+import { animatable } from './anim-types.zena';
+import { combine } from './anim-interp.zena';
+import { OP_INTERP, computedOn, valSame, combineSetContext } from './anim-values.zena';
+import { easingCompile, easingAt, EASE_LINEAR } from './anim-easing.zena';
+import { tDirected, FILL_NONE, FILL_FORWARDS, FILL_BACKWARDS, FILL_BOTH, DIR_NORMAL, DIR_REVERSE, DIR_ALTERNATE,
+  DIR_ALTERNATE_REVERSE } from './anim-timing.zena';
+import {
+  effectNew, effectSetNeutralEasing, effectSetTarget, effectSetTiming, effectSetComposite, effectTimingAt, keyframesClear, keyframeAddRaw,
+  keyframeDecl, keyframeDecls, keyframesSort, keyframeAt, kfEasing, kfSetEasingBlob, effectSetKfEasing, computeOffsets, animNew,
+  animLive, animKind, animOwner, animName, animEffect, animOverride, animSetCss, animSetIndex, animPlay, animPause,
+  animCancel, animPlayState, animCount, blobStore, blobLoad, logAdd, setCompositionProp,
+  AK_CSS_ANIMATION, AK_CSS_TRANSITION, KC_REPLACE, KC_ADD, KC_ACCUMULATE, KC_AUTO, OV_DELAY, OV_DURATION, OV_ITERATIONS, OV_FILL, OV_DIRECTION, OV_PLAY_STATE, OV_EFFECT,
+  effectDelay, effectEndDelay, effectIterStart, effectIterations, effectRawFill, effectRawDuration, effectDirection,
+  PS_FINISHED, PS_IDLE, AL_CREATED, AL_CANCELLED,
+} from './anim-store.zena';
+import { animated } from './cascade-anim.zena';
+
+let INF: f64 = 1.0 / 0.0;
+let U_MS: i32 = 56;
+
+var inited: boolean = false;
+var P_NAME: i32 = -1;
+var P_DURATION: i32 = -1;
+var P_TIMING: i32 = -1;
+var P_ITERATIONS: i32 = -1;
+var P_DIRECTION: i32 = -1;
+var P_PLAY_STATE: i32 = -1;
+var P_DELAY: i32 = -1;
+var P_FILL: i32 = -1;
+var P_COMPOSITION: i32 = -1;
+var P_T_PROPERTY: i32 = -1;
+var P_T_DURATION: i32 = -1;
+var P_T_TIMING: i32 = -1;
+var P_T_DELAY: i32 = -1;
+var P_T_BEHAVIOR: i32 = -1;
+var P_DISPLAY: i32 = -1;
+
+function init(): void {
+  if (inited) return;
+  inited = true;
+  P_NAME = pidOf('animation-name');
+  P_DURATION = pidOf('animation-duration');
+  P_TIMING = pidOf('animation-timing-function');
+  P_ITERATIONS = pidOf('animation-iteration-count');
+  P_DIRECTION = pidOf('animation-direction');
+  P_PLAY_STATE = pidOf('animation-play-state');
+  P_DELAY = pidOf('animation-delay');
+  P_FILL = pidOf('animation-fill-mode');
+  P_COMPOSITION = pidOf('animation-composition');
+  P_T_PROPERTY = pidOf('transition-property');
+  P_T_DURATION = pidOf('transition-duration');
+  P_T_TIMING = pidOf('transition-timing-function');
+  P_T_DELAY = pidOf('transition-delay');
+  P_T_BEHAVIOR = pidOf('transition-behavior');
+  P_DISPLAY = pidOf('display');
+  setCompositionProp(P_COMPOSITION);
+}
+
+// The animation-timing-function's id, for anim-store's keyframe-specific easing.
+export function timingFunctionProp(): i32 {
+  init();
+  return P_TIMING;
+}
+
+// ---- Reading values ----
+
+function count(v: i32): i32 {
+  if (v < 0) return 0;
+  if (valKind(v) == V_LIST && valSub(v) == 1) return valWord(v, 1);
+  return 1;
+}
+
+// Item i of a comma list, repeated to cover i (CSS Animations 1 §2: lists repeat to animation-name's length).
+function item(v: i32, i: i32): i32 {
+  if (v < 0) return -1;
+  if (valKind(v) == V_LIST && valSub(v) == 1) {
+    let n = valWord(v, 1);
+    if (n == 0) return -1;
+    return valWord(v, 2 + (i - divU(i, n) * n));
+  }
+  return v;
+}
+
+function kwIs(v: i32, s: String): boolean {
+  if (v < 0 || valKind(v) != V_KEYWORD) return false;
+  let a = valWord(v, 1);
+  if (atomLen(a) != s.length) return false;
+  let p = atomAddr(a);
+  var i = 0;
+  while (i < s.length) {
+    var c = getU8(p + i);
+    if (c >= 65 && c <= 90) c = c + 32;
+    if (c != s.getByteAt(i)) return false;
+    i = i + 1;
+  }
+  return true;
+}
+
+// A time in ms; 0 for anything else.
+function timeMs(v: i32): f64 {
+  if (v < 0) return 0.0;
+  let k = valKind(v);
+  if (k == V_NUM) {
+    if (valSub(v) == U_S) return valF64(v, 8) * 1000.0;
+    if (valSub(v) == U_MS) return valF64(v, 8);
+    return 0.0;
+  }
+  if (k == V_MATH && valSub(v) == M_CALC) return timeMs(valWord(v, 2));
+  return 0.0;
+}
+
+function numOf(v: i32): f64 {
+  if (v < 0) return 0.0;
+  let k = valKind(v);
+  if (k == V_NUM) return valF64(v, 8);
+  if (k == V_MATH && valSub(v) == M_CALC) return numOf(valWord(v, 2));
+  return 0.0;
+}
+
+// An animation-name item's name as an atom (exact), -1 for none.
+function nameAtom(v: i32): i32 {
+  if (v < 0) return -1;
+  if (valKind(v) == V_KEYWORD) {
+    if (kwIs(v, 'none')) return -1;
+    return valWord(v, 1);
+  }
+  if (valKind(v) == V_STRING) return atom(valAddr(v) + 8, getI32(valAddr(v) + 4));
+  return -1;
+}
+
+// ---- Per animation state ----
+
+// CSS animations: the keyframes generation and timing function their keyframes were built for, and the play state
+// CSS last set. CSS transitions: the end value, the reversing-adjusted start value (blobs) and the reversing
+// shortening factor.
+var cGen: FixedArray<i32> = new FixedArray<i32>(16, -1);
+var cTf: FixedArray<i32> = new FixedArray<i32>(16, -1);
+var cPaused: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var tEnd: FixedArray<i32> = new FixedArray<i32>(16, -1);
+var tRev: FixedArray<i32> = new FixedArray<i32>(16, -1);
+var tFactor: FixedArray<f64> = new FixedArray<f64>(16, 1.0);
+
+function grow(a: FixedArray<i32>, n: i32, fill: i32): FixedArray<i32> {
+  if (n < a.length) return a;
+  var size = a.length * 2;
+  while (size <= n) size = size * 2;
+  let b = new FixedArray<i32>(size, fill);
+  var i = 0;
+  while (i < a.length) {
+    b[i] = a[i];
+    i = i + 1;
+  }
+  return b;
+}
+
+function side(a: i32): void {
+  cGen = grow(cGen, a, -1);
+  cTf = grow(cTf, a, -1);
+  cPaused = grow(cPaused, a, 0);
+  tEnd = grow(tEnd, a, -1);
+  tRev = grow(tRev, a, -1);
+  if (a >= tFactor.length) {
+    var size = tFactor.length * 2;
+    while (size <= a) size = size * 2;
+    let b = new FixedArray<f64>(size, 1.0);
+    var i = 0;
+    while (i < tFactor.length) {
+      b[i] = tFactor[i];
+      i = i + 1;
+    }
+    tFactor = b;
+  }
+}
+
+// The reversing shortening factor of transition a (CSS Transitions 1 §3).
+export function transitionFactor(a: i32): f64 {
+  side(a);
+  return tFactor[a];
+}
+
+// Forgets the CSS state kept for animation a (a new instance's state).
+export function cssReset(): void {
+  var i = 0;
+  while (i < cGen.length) {
+    cGen[i] = -1;
+    cTf[i] = -1;
+    cPaused[i] = 0;
+    tEnd[i] = -1;
+    tRev[i] = -1;
+    tFactor[i] = 1.0;
+    i = i + 1;
+  }
+}
+
+// ---- CSS Animations ----
+
+var matched: FixedArray<i32> = new FixedArray<i32>(16, 0);
+
+export function cssAnimationsUpdate(el: i32, rec: i32): void {
+  init();
+  let mark = valMark();
+  let names = computedOn(el, rec, P_NAME);
+  var n = count(names);
+  // An element with display: none has no animations (CSS Animations 1 §3).
+  if (kwIs(computedOn(el, rec, P_DISPLAY), 'none')) n = 0;
+  let total = animCount();
+  matched = grow(matched, total, 0);
+  var a = 0;
+  while (a < total) {
+    matched[a] = 0;
+    a = a + 1;
+  }
+  var i = 0;
+  while (i < n) {
+    let name = nameAtom(item(names, i));
+    if (name >= 0) matchName(el, rec, name, i);
+    i = i + 1;
+  }
+  a = 0;
+  while (a < total) {
+    if (matched[a] == 0 && isCssAnimationOf(a, el)) cancelCss(a);
+    a = a + 1;
+  }
+  valReset(mark);
+}
+
+function isCssAnimationOf(a: i32, el: i32): boolean {
+  return animLive(a) && animKind(a) == AK_CSS_ANIMATION && animOwner(a) == el;
+}
+
+function matchName(el: i32, rec: i32, name: i32, i: i32): void {
+  var a = 0;
+  var found = -1;
+  let total = animCount();
+  while (a < total && found < 0) {
+    if (isCssAnimationOf(a, el) && animName(a) == name && (a >= matched.length || matched[a] == 0)) found = a;
+    a = a + 1;
+  }
+  let kf = keyframesLookup(name);
+  if (found < 0) {
+    if (kf < 0) return;
+    found = createCss(el, name, i);
+  }
+  matched = grow(matched, found, 0);
+  matched[found] = 1;
+  updateCss(found, el, rec, i, kf);
+}
+
+function createCss(el: i32, name: i32, i: i32): i32 {
+  let e = effectNew();
+  effectSetTarget(e, el, -1);
+  let a = animNew(e, 0, AK_CSS_ANIMATION);
+  side(a);
+  cGen[a] = -1;
+  cTf[a] = -1;
+  cPaused[a] = 2;
+  animSetCss(a, el, name, i);
+  logAdd(a, AL_CREATED);
+  return a;
+}
+
+function cancelCss(a: i32): void {
+  if (animPlayState(a) != PS_IDLE) logAdd(a, AL_CANCELLED);
+  animCancel(a);
+  animSetCss(a, -1, animName(a), 0);
+}
+
+function fillOf(v: i32): i32 {
+  if (kwIs(v, 'forwards')) return FILL_FORWARDS;
+  if (kwIs(v, 'backwards')) return FILL_BACKWARDS;
+  if (kwIs(v, 'both')) return FILL_BOTH;
+  return FILL_NONE;
+}
+
+function dirOf(v: i32): i32 {
+  if (kwIs(v, 'reverse')) return DIR_REVERSE;
+  if (kwIs(v, 'alternate')) return DIR_ALTERNATE;
+  if (kwIs(v, 'alternate-reverse')) return DIR_ALTERNATE_REVERSE;
+  return DIR_NORMAL;
+}
+
+function compOf(v: i32): i32 {
+  if (kwIs(v, 'add')) return KC_ADD;
+  if (kwIs(v, 'accumulate')) return KC_ACCUMULATE;
+  return KC_REPLACE;
+}
+
+// Effect e's timing from the animation-* properties at index i of el's style rec, except the members script set.
+function updateTiming(e: i32, el: i32, rec: i32, i: i32, ov: i32): void {
+  var delay = effectDelay(e);
+  var dur = effectRawDuration(e);
+  var iters = effectIterations(e);
+  var fill = effectRawFill(e);
+  var dir = effectDirection(e);
+  if ((ov & OV_DELAY) == 0) delay = timeMs(item(computedOn(el, rec, P_DELAY), i));
+  if ((ov & OV_DURATION) == 0) dur = timeMs(item(computedOn(el, rec, P_DURATION), i));
+  if ((ov & OV_ITERATIONS) == 0) {
+    iters = numOf(item(computedOn(el, rec, P_ITERATIONS), i));
+    if (kwIs(item(computedOn(el, rec, P_ITERATIONS), i), 'infinite')) iters = INF;
+  }
+  if ((ov & OV_FILL) == 0) fill = fillOf(item(computedOn(el, rec, P_FILL), i));
+  if ((ov & OV_DIRECTION) == 0) dir = dirOf(item(computedOn(el, rec, P_DIRECTION), i));
+  effectSetTiming(e, delay, effectEndDelay(e), effectIterStart(e), iters, dur, fill, dir);
+}
+
+function updateCss(a: i32, el: i32, rec: i32, i: i32, kf: i32): void {
+  side(a);
+  animSetIndex(a, i);
+  let e = animEffect(a);
+  if (e < 0) return;
+  let ov = animOverride(a);
+  if ((ov & OV_EFFECT) == 0) updateTiming(e, el, rec, i, ov);
+  if ((ov & OV_EFFECT) == 0) {
+    effectSetComposite(e, compOf(item(computedOn(el, rec, P_COMPOSITION), i)), KC_REPLACE);
+    let tf = item(computedOn(el, rec, P_TIMING), i);
+    let kgen = keyframesGeneration();
+    if (cGen[a] != kgen || !valSame(blobLoad(cTf[a]), tf)) {
+      cGen[a] = kgen;
+      cTf[a] = blobStore(tf);
+      let ease = easingCompile(tf);
+      effectSetNeutralEasing(e, ease);
+      buildKeyframes(e, kf, ease, cTf[a]);
+    }
+  }
+  let paused = kwIs(item(computedOn(el, rec, P_PLAY_STATE), i), 'paused');
+  if ((ov & OV_PLAY_STATE) == 0) {
+    if (cPaused[a] == 2) {
+      // New: CSS plays it, or pauses it at its start.
+      if (paused) {
+        animPause(a);
+      } else {
+        animPlay(a, true);
+      }
+    } else if (paused && cPaused[a] == 0) {
+      animPause(a);
+    } else if (!paused && cPaused[a] == 1) {
+      animPlay(a, false);
+    }
+  }
+  cPaused[a] = 0;
+  if (paused) cPaused[a] = 1;
+}
+
+// Rebuilds effect e's keyframes from @keyframes record kf (-1: none), with easing (and easingBlob, its animation-
+// timing-function value's blob) as their default easing.
+function buildKeyframes(e: i32, kf: i32, easing: i32, easingBlob: i32): void {
+  keyframesClear(e);
+  effectSetKfEasing(e, easingBlob);
+  if (kf < 0) return;
+  let text = keyframesField(kf, KF_TEXT);
+  if (text < 0) return;
+  let len = atomLen(text);
+  memMove(IN_BASE, atomAddr(text), len);
+  fillTokens(len);
+  parseStylesheet();
+  var r = nodeWord(0, NODE_CHILD);
+  while (r >= 0) {
+    if ((nodeWord(r, NODE_KIND) & 0xff) == NK_QUALIFIED) keyframeRule(e, r, easing, easingBlob);
+    r = nodeWord(r, NODE_NEXT);
+  }
+  keyframesSort(e);
+}
+
+function nodeWord(n: i32, f: i32): i32 {
+  return getI32(regBase(R_RULE) + n * NODE_SIZE + f);
+}
+
+// A keyframe rule: one keyframe per selector in its prelude, which must all be valid (CSS Animations 1 §4).
+function keyframeRule(e: i32, r: i32, easing: i32, easingBlob: i32): void {
+  let first = nodeWord(r, NODE_FIRST);
+  let end = nodeWord(r, NODE_END);
+  var offs = new FixedArray<f64>(8, 0.0);
+  var n = 0;
+  var t = first;
+  var want = true;
+  while (t < end) {
+    let k = tokKind(t);
+    if (k == K_WHITESPACE) {
+      t = t + 1;
+    } else if (k == K_COMMA) {
+      if (want) return;
+      want = true;
+      t = t + 1;
+    } else {
+      if (!want) return;
+      let o = selectorOffset(t);
+      if (o != o) return;
+      if (n == offs.length) {
+        let b = new FixedArray<f64>(n * 2, 0.0);
+        var i = 0;
+        while (i < n) {
+          b[i] = offs[i];
+          i = i + 1;
+        }
+        offs = b;
+      }
+      offs[n] = o;
+      n = n + 1;
+      want = false;
+      t = t + 1;
+    }
+  }
+  if (want) return;
+  var j = 0;
+  while (j < n) {
+    let kr = keyframeAddRaw(e, offs[j], easing, KC_AUTO);
+    kfSetEasingBlob(kr, easingBlob);
+    keyframeDecls(kr, r, P_TIMING);
+    j = j + 1;
+  }
+}
+
+function selectorOffset(t: i32): f64 {
+  let k = tokKind(t);
+  if (k == K_PERCENTAGE) {
+    let v = parseNumber(tokNumAddr(t), tokNumLen(t));
+    if (v < 0.0 || v > 100.0) return 0.0 / 0.0;
+    return v / 100.0;
+  }
+  if (k == K_IDENT) {
+    let a = atom(tokValAddr(t), tokValLen(t));
+    if (atomIsCi(a, 'from')) return 0.0;
+    if (atomIsCi(a, 'to')) return 1.0;
+  }
+  return 0.0 / 0.0;
+}
+
+function atomIsCi(a: i32, s: String): boolean {
+  if (atomLen(a) != s.length) return false;
+  let p = atomAddr(a);
+  var i = 0;
+  while (i < s.length) {
+    var c = getU8(p + i);
+    if (c >= 65 && c <= 90) c = c + 32;
+    if (c != s.getByteAt(i)) return false;
+    i = i + 1;
+  }
+  return true;
+}
+
+// ---- CSS Transitions ----
+
+export function transitionsUpdate(el: i32, before: i32, after: i32): void {
+  init();
+  if (before < 0 || after < 0) return;
+  let mark = valMark();
+  let props = computedOn(el, after, P_T_PROPERTY);
+  // Transitions of properties no longer listed are canceled, completed ones forgotten. (An element becoming
+  // display: none keeps them: with transition-behavior: allow-discrete, display itself transitions to none.)
+  let total = animCount();
+  var a = 0;
+  while (a < total) {
+    if (isTransitionOf(a, el) && listedIndex(props, animName(a)) < 0) endTransition(a);
+    a = a + 1;
+  }
+  // An element that was display: none has no before-change style (CSS Transitions 2 §3), so starts none.
+  if (kwIs(computedOn(el, before, P_DISPLAY), 'none')) {
+    valReset(mark);
+    return;
+  }
+  // Whether a pair transitions is combine's answer, which may read the element's other values.
+  combineSetContext(el, -1, after);
+  var all = false;
+  var i = 0;
+  while (i < count(props)) {
+    if (kwIs(item(props, i), 'all')) all = true;
+    i = i + 1;
+  }
+  if (all) {
+    var p = 1;
+    let pc = propCount();
+    while (p < pc) {
+      if (animatable(p) && !isLogical(p) && (!recSameProp(before, after, p) || runningFor(el, p) >= 0)) {
+        consider(el, p, before, after, listedIndex(props, p));
+      }
+      p = p + 1;
+    }
+  } else {
+    i = 0;
+    while (i < count(props)) {
+      listed(el, item(props, i), before, after, props);
+      i = i + 1;
+    }
+  }
+  combineSetContext(-1, -1, -1);
+  valReset(mark);
+}
+
+function listed(el: i32, v: i32, before: i32, after: i32, props: i32): void {
+  if (v < 0 || valKind(v) != V_KEYWORD) return;
+  let p = propertyId(valWord(v, 1));
+  if (p <= 0 || p == P_CUSTOM) return;
+  if (isShorthand(p)) {
+    var k = 0;
+    while (k < longhandCount(p)) {
+      let q = longhandAt(p, k);
+      if (isShorthand(q)) {
+        var j = 0;
+        while (j < longhandCount(q)) {
+          considerListed(el, longhandAt(q, j), before, after, props);
+          j = j + 1;
+        }
+      } else {
+        considerListed(el, q, before, after, props);
+      }
+      k = k + 1;
+    }
+    return;
+  }
+  considerListed(el, p, before, after, props);
+}
+
+function considerListed(el: i32, p: i32, before: i32, after: i32, props: i32): void {
+  if (!animatable(p) || isLogical(p)) return;
+  if (recSameProp(before, after, p) && runningFor(el, p) < 0) return;
+  consider(el, p, before, after, listedIndex(props, p));
+}
+
+// The index of the last transition-property item matching longhand p, -1 for none.
+function listedIndex(props: i32, p: i32): i32 {
+  var found = -1;
+  var i = 0;
+  while (i < count(props)) {
+    let v = item(props, i);
+    if (kwIs(v, 'all')) {
+      found = i;
+    } else if (v >= 0 && valKind(v) == V_KEYWORD) {
+      let q = propertyId(valWord(v, 1));
+      if (q == p || (q > 0 && covers(q, p))) found = i;
+    }
+    i = i + 1;
+  }
+  return found;
+}
+
+function covers(s: i32, p: i32): boolean {
+  if (!isShorthand(s)) return false;
+  var k = 0;
+  while (k < longhandCount(s)) {
+    let q = longhandAt(s, k);
+    if (q == p) return true;
+    if (isShorthand(q) && covers(q, p)) return true;
+    k = k + 1;
+  }
+  return false;
+}
+
+function isTransitionOf(a: i32, el: i32): boolean {
+  return animLive(a) && animKind(a) == AK_CSS_TRANSITION && animOwner(a) == el;
+}
+
+function runningFor(el: i32, p: i32): i32 {
+  var a = 0;
+  let total = animCount();
+  while (a < total) {
+    if (isTransitionOf(a, el) && animName(a) == p) return a;
+    a = a + 1;
+  }
+  return -1;
+}
+
+// Cancels running transition a, or forgets it when completed.
+function endTransition(a: i32): void {
+  if (animPlayState(a) != PS_FINISHED) {
+    if (animPlayState(a) != PS_IDLE) logAdd(a, AL_CANCELLED);
+    animCancel(a);
+  }
+  animSetCss(a, -1, animName(a), 0);
+}
+
+function transitionable(p: i32, a: i32, b: i32, discrete: boolean): boolean {
+  if (a < 0 || b < 0 || !animatable(p)) return false;
+  if (combine(p, OP_INTERP, a, b, 0.5) >= 0) return true;
+  return discrete;
+}
+
+// CSS Transitions 1 §3's rules for longhand p, matched by transition-property item idx.
+function consider(el: i32, p: i32, before: i32, after: i32, idx: i32): void {
+  if (idx < 0) return;
+  // A property the animation origin animates isn't transitioned: both styles hold the animation's value.
+  if (animated(p, -1)) return;
+  var dur = timeMs(item(computedOn(el, after, P_T_DURATION), idx));
+  if (dur < 0.0) dur = 0.0;
+  let delay = timeMs(item(computedOn(el, after, P_T_DELAY), idx));
+  let discrete = kwIs(item(computedOn(el, after, P_T_BEHAVIOR), idx), 'allow-discrete');
+  let tf = item(computedOn(el, after, P_T_TIMING), idx);
+  let bv = computedOn(el, before, p);
+  let av = computedOn(el, after, p);
+  var a = runningFor(el, p);
+  side(a + 1);
+  if (a >= 0 && animPlayState(a) == PS_FINISHED) {
+    side(a);
+    if (valSame(blobLoad(tEnd[a]), av)) return;
+    endTransition(a);
+    a = -1;
+  }
+  if (a < 0) {
+    if (!valSame(bv, av) && dur + delay > 0.0 && transitionable(p, bv, av, discrete)) {
+      start(el, p, bv, av, bv, 1.0, dur, delay, tf);
+    }
+    return;
+  }
+  side(a);
+  if (valSame(blobLoad(tEnd[a]), av)) return;
+  if (valSame(bv, av) || dur + delay <= 0.0 || !transitionable(p, bv, av, discrete)) {
+    endTransition(a);
+    return;
+  }
+  if (valSame(blobLoad(tRev[a]), av)) {
+    let e = animEffect(a);
+    var progress = 1.0;
+    if (e >= 0) {
+      effectTimingAt(e);
+      var d = tDirected;
+      if (d != d) d = 1.0;
+      progress = easingAt(kfEasing(keyframeAt(e, 0)), d, false);
+    }
+    var f = progress * tFactor[a] + 1.0 - tFactor[a];
+    if (f < 0.0) f = 0.0 - f;
+    if (f > 1.0) f = 1.0;
+    let oldEnd = blobLoad(tEnd[a]);
+    endTransition(a);
+    var nd = delay;
+    if (nd < 0.0) nd = nd * f;
+    start(el, p, bv, av, oldEnd, f, dur * f, nd, tf);
+    return;
+  }
+  endTransition(a);
+  start(el, p, bv, av, bv, 1.0, dur, delay, tf);
+}
+
+function start(el: i32, p: i32, from: i32, to: i32, revStart: i32, factor: f64, dur: f64, delay: f64, tf: i32): void {
+  let e = effectNew();
+  effectSetTarget(e, el, -1);
+  effectSetTiming(e, delay, 0.0, 0.0, 1.0, dur, FILL_BACKWARDS, DIR_NORMAL);
+  let k0 = keyframeAddRaw(e, 0.0, easingCompile(tf), KC_AUTO);
+  keyframeDecl(k0, p, -1, from);
+  let k1 = keyframeAddRaw(e, 1.0, EASE_LINEAR, KC_AUTO);
+  keyframeDecl(k1, p, -1, to);
+  computeOffsets(e);
+  let a = animNew(e, 0, AK_CSS_TRANSITION);
+  side(a);
+  animSetCss(a, el, p, 0);
+  tEnd[a] = blobStore(to);
+  tRev[a] = blobStore(revStart);
+  tFactor[a] = factor;
+  animPlay(a, true);
+  logAdd(a, AL_CREATED);
+}

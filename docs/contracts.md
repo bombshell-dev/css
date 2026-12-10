@@ -575,6 +575,329 @@ from its rules, as any sheet is once a script changes it. Each `@import` of the 
 
 `scope()` on `@import` (CSS Cascade 6) isn't read.
 
+## Animations and transitions
+
+Web Animations 1 and 2, CSS Animations 1 and 2, CSS Transitions 1 and 2, CSS Easing 2 and CSS Values 4 §3
+("Combining Values"), as their Editor's Drafts say. Everything that is value or cascade semantics is in the engine,
+so a host without JavaScript (tty) runs CSS animations and transitions with the same results. The JavaScript objects
+(`Animation`, `KeyframeEffect`, `CSSAnimation`, `CSSTransition`, `document.timeline`, `getAnimations`, promises and
+events) are a CSSOM-layer API over engine state (`src/cssom/animations.ts`).
+
+**Owns** `engine/anim-*.zena` (except per-type modules), `engine/cascade-anim.zena`, `engine/flatten-keyframes.zena`,
+`scripts/gen/anim-types.mjs` with `scripts/gen/anim-types-overrides.txt`, `src/cssom/animations.ts`, `test/anim*` and
+its probe section. A per-type combine module (`engine/anim-type-<name>.zena`) belongs to whoever writes it.
+
+| File | Holds |
+| --- | --- |
+| `engine/anim-easing.zena` | easing functions: compiling an `<easing-function>` record and evaluating it (CSS Easing 2) |
+| `engine/anim-timing.zena` | the timing model (Web Animations 1 §4 "Timing model"): pure functions of a timing and a local time |
+| `engine/anim-store.zena` | the effect and animation tables, keyframes, the animation procedures, the log |
+| `engine/anim-interp.zena` | `combine`, the entry point |
+| `engine/anim-values.zena` | the core value types, which `combine` and per-type modules build on |
+| `engine/anim-types.zena` | animation type ids, `animType(p)`, the dispatch to per-type modules |
+| `engine/anim-types-data.zena` | the generated per-property animation type table |
+| `engine/cascade-anim.zena` | sampling effects, the effect stack, the two origins, CSS animations, CSS transitions |
+| `engine/flatten-keyframes.zena` | `@keyframes` rules, compiled with their sheet |
+
+### Time comes from the host
+
+The engine has no imports, so it can't read a clock, and it shouldn't: tests need deterministic time, and tty
+already owns a frame loop. There is one timeline per engine instance, the document timeline. The host writes its
+current time with `animTime` (an f64 in ms at `inbuf`, NaN for an inactive timeline) once per frame, as HTML's
+"update animations and send events" step. The call:
+
+1. sets the timeline's current time (the host keeps it monotonic);
+2. commits every pending play and pause task, with that time as the ready time (Web Animations 1 §4.5.8 "Playing an
+   animation", §4.5.9 "Pausing an animation");
+3. runs "updating the finished state" (§4.5.12) for every animation, without did-seek, which logs finish
+   notifications;
+4. marks `D_STYLE` on the target of every animation whose effect is current or in effect, and on the target of every
+   animation that step 2 or 3 changed.
+
+The timeline's time is constant between two `animTime` calls, so style computed twice in one frame agrees. Timing and
+easing are in the engine, not in JavaScript, so tty needs no script to run a CSS animation.
+
+### The animation model
+
+`anim-store.zena` keeps two tables, each with i32 ids from 0, stable while alive and reused after free:
+
+- **Effects** (keyframe effects): target element and pseudo-element (`PS_*`, -1 for the element), timing (delay, end
+  delay, fill, iteration start, iteration count, duration with NaN for `auto`, direction, easing), composite
+  operation, iteration composite operation and keyframes. An effect exists apart from any animation (`new
+  KeyframeEffect`) and belongs to at most one.
+- **Animations**: kind (`AK_SCRIPT`, `AK_CSS_ANIMATION`, `AK_CSS_TRANSITION`), effect (or -1), timeline (0 the
+  document timeline, -1 none), start time, hold time (NaN for unresolved), playback rate, pending playback rate,
+  pending task (none, play, pause), replace state, the previous current time, and its place in the global animation
+  list. A CSS animation also holds its owning element, its name, its index in `animation-name`, and which
+  `animation-*` properties a script overrode (CSS Animations 2 §2: after `play()` or `pause()`, a change to
+  `animation-play-state` no longer applies; after `updateTiming()`, nor does one to the matching property). A CSS
+  transition holds its owning element, its property, its start and end values, its reversing-adjusted start value,
+  its reversing shortening factor and its generation.
+
+The animation procedures of Web Animations 1 §4.5 are engine calls (`animPlay`, `animPause`, `animFinish`,
+`animCancel`, `animReverse`, `animUpdateRate`, and setting the current time, start time and playback rate), each
+returning 0, or `ST_ANIM_STATE` 7 where the spec throws an `InvalidStateError`. The engine runs the same procedures
+itself for `animation-play-state` and for transitions, so script and style can't disagree. Promises, events and
+object identity are JavaScript's: the engine writes a log of what happened (`animLog`), and JavaScript resolves and
+dispatches from it.
+
+| Log record | Written when |
+| --- | --- |
+| `AL_CREATED` | style created a CSS animation or a CSS transition |
+| `AL_CANCELLED` | style or the engine cancelled an animation: its owner left the tree or has `display: none`, its name went away, a new transition replaced it |
+| `AL_READY` | a pending task committed: resolve `ready` |
+| `AL_FINISHED` | the finish notification steps ran: resolve `finished`, queue `finish` |
+| `AL_REMOVED` | the animation was removed as replaced (§5.5 "Replacing animations"): queue `remove` |
+
+**Replacing.** After `animSetTime` (and on `animReplace`, which a host calls once style is current, since a
+flow-relative property maps to a physical one by the writing mode style last computed) the engine runs "remove
+replaced animations" (Web Animations 1 §5.5): a script animation, or a CSS one no longer tied to its owner, that is
+finished, on a timeline, active and in effect with a target, is removed (`RS_REMOVED`, `AL_REMOVED`) when every
+property of its effect is named by a later such animation on the same target and pseudo-element. A removed animation
+stops applying and is no longer relevant, until `animPersist`.
+
+**Committing and reading keyframes.** `animCommit(a)` runs the effect stack of a's target up to and including a over
+the base style (removed animations count; at the exact boundary of its active interval a's own effect counts as
+filling) and gives each property of a's effect, with flow-relative longhands as physical ones, its value in the stack
+or else its underlying one. `animKeyframeRead`, `animKeyframeDeclRead` and `animKeyframeEasing` read an effect's
+keyframes, with a CSS animation's `animation-timing-function` kept as the easing record of each keyframe, and
+`animBaseValue` a base computed value: what `getKeyframes()` of a CSS animation or transition is made of.
+
+CSS animation and transition events (`animationstart`, `transitionrun` and the rest) are computed by JavaScript from
+each animation's phase and current iteration before and after a frame, which the engine reports per animation (CSS
+Animations 2 and CSS Transitions 2 define the events by phase).
+
+### Keyframes
+
+A script effect's keyframes are what JavaScript processed (Web Animations 1 §6.6.3 "Processing a keyframes
+argument"): each keyframe is an offset (NaN when it has none), an easing, a composite (`KC_AUTO`, replace, add,
+accumulate) and a declaration list. `animKeyframeAdd` parses the declaration list as a style attribute's: values
+compile against their property, shorthands expand into longhands, custom properties keep their text, and invalid
+declarations are dropped. The engine computes missing offsets. Values are kept in the effect, outside `R_VAL`, so a
+sheet change doesn't drop them.
+
+A CSS animation's keyframes are its `@keyframes` rule, looked up by name each time its element is styled, so a change
+to the rule reaches a running animation. `flatten-keyframes.zena` compiles each rule with its sheet: the name, then
+each keyframe's offsets, its `animation-timing-function` and `animation-composition`, and its declarations, expanded,
+with `!important` ones dropped (CSS Animations 1). The last rule of a name wins, and keyframes with equal offsets
+merge, the later one winning per property.
+
+### Timing and easing
+
+`anim-timing.zena` is Web Animations 1 §4 as pure functions: from a timing and a local time it gives the phase
+(before, active, after), active time, overall progress, simple iteration progress, current iteration, directed
+progress and transformed progress, and the end time and active duration. `anim-easing.zena` compiles an
+`<easing-function>` record (`linear`, the `ease` keywords, `cubic-bezier()`, `steps()` with every step position,
+`linear()` with its points and stops: CSS Easing 2 §2.1 to §2.3) and evaluates it at an input progress, with the
+before flag `steps()` needs. Easings extrapolate: `cubic-bezier()` outside [0, 1] along the tangents at its ends
+(§2.2.2), `linear()` along its end segments.
+
+### Animation types
+
+Each longhand has an animation type (`AT_*`, `anim-types.zena`), generated from `@webref/css`'s "Animation type"
+lines by `scripts/gen/anim-types.mjs`, with corrections in `scripts/gen/anim-types-overrides.txt`, each with its
+reason:
+
+| Id | Spec line | Combined by |
+| --- | --- | --- |
+| `AT_NONE` | not animatable | nothing: keyframes and transitions ignore the property |
+| `AT_DISCRETE` | discrete | flipping at 50%; addition and accumulation replace |
+| `AT_COMPUTED` | by computed value (type) | `combineValue`, by record kind |
+| `AT_REPEATABLE` | repeatable list | lists repeated to their least common multiple length, then `combineValue` per item |
+| `AT_SHADOW`, `AT_TRANSFORM`, `AT_FILTER`, `AT_SHAPE`, `AT_IMAGE`, `AT_GRID`, `AT_FIT_CONTENT`, `AT_VISUAL_BOX`, `AT_CORNER_SHAPE`, `AT_ROTATE`, `AT_SCALE`, `AT_TRANSLATE`, `AT_FONT_STYLE`, `AT_VISIBILITY`, `AT_DISPLAY`, `AT_CONTENT_VISIBILITY`, `AT_CALC_SIZE`, `AT_DASHARRAY`, `AT_DYNAMIC_RANGE` | a rule of the property's own | a per-type module; discrete until it exists |
+
+A registered custom property's type follows its syntax: `*` is discrete; a data type component combines by computed
+value; `+` and `#` lists combine item by item when their lengths match; `<transform-list>` and
+`<transform-function>` combine as transforms. An unregistered custom property is discrete. `combine` takes a
+longhand, so custom properties go through `anim-interp.zena`'s `combineCustom(name, op, a, b, t)`: it parses both
+computed texts against the registration (`cascade-property.zena`'s `animParse`), requires the same syntax
+component, combines (`<ident>`, `<custom-ident>`, `<string>`, `<url>` and `<image>` components don't), and writes the
+result back as computed-value text (`animText`), a `V_UNPARSED` record.
+
+### Combining values
+
+One entry point, in `engine/anim-interp.zena`:
+
+```zena
+export let OP_INTERP: i32 = 0; // a · (1 − t) + b · t; t is any real, so results extrapolate
+export let OP_ADD: i32 = 1;    // a + b · t (t is 1 for composite add)
+export let OP_ACCUM: i32 = 2;  // a + b · t (t is 1 for composite accumulate, the iteration for iteration composite)
+
+// Combines computed values a and b (R_VAL records) of longhand p. Returns a new R_VAL record, or -1 when the pair
+// doesn't combine: interpolation then flips at t = 0.5, addition and accumulation take b.
+export function combine(p: i32, op: i32, a: i32, b: i32, t: f64): i32
+```
+
+`combine` reads `animType(p)`: `AT_DISCRETE` returns -1, `AT_COMPUTED` and `AT_REPEATABLE` go to `combineValue`,
+and every other type goes to `combineSpecial(at, p, op, a, b, t)` in `anim-types.zena`. **A per-type worker adds one
+case there**, calling its own module's
+
+```zena
+// engine/anim-type-<name>.zena
+export function combine<Name>(p: i32, op: i32, a: i32, b: i32, t: f64): i32
+```
+
+with the same contract, and touches nothing else in the core. A type without a case is discrete, except the ones
+whose rule is "by computed value" plus a special case (`AT_FIT_CONTENT`, `AT_VISUAL_BOX`, `AT_SCALE`,
+`AT_TRANSLATE`, `AT_FONT_STYLE`, `AT_DASHARRAY`), which combine by computed value until their module handles the
+special case. `combine` then fits the result to the property: a
+value outside its range is clamped (CSS Values 4 §3.1 "Range Checking"), and an `<integer>` rounds to the nearest
+integer, halves towards positive infinity. Per-type modules build on the core's pieces in `engine/anim-values.zena`
+(which also holds `OP_*`; import from it, not from `anim-interp.zena`, so modules don't import in a cycle):
+
+| Function | Combines |
+| --- | --- |
+| `combineValue(op, a, b, t)` | any two records, by kind: the recursion a per-type module uses for its components |
+| `combineNum(op, a, b, t)` | two `V_NUM`s of one unit: `<number>`, `<integer>`, `<percentage>`, `<length>`, `<angle>`, `<time>`, `<resolution>`, `<flex>` |
+| `combineCalc(op, a, b, t)` | numbers of one type in different units, or with a percentage: a `V_MATH` sum, "as a calc()" (CSS Values 4 §3.1) |
+| `combineColor(op, a, b, t)` | two colors (CSS Color 4 §13 "Color Interpolation"): premultiplied, in Oklab, but two legacy sRGB colors in gamma-encoded sRGB; addition and accumulation per premultiplied component |
+| `combineList(op, a, b, t, repeat)` | two `V_LIST`s item by item: equal lengths only, or with `repeat` repeated to their least common multiple length |
+
+Records are computed values as `engine/cascade-compute.zena` writes them: lengths in px, a `<length-percentage>` with
+both parts as a `V_MATH` sum, numbers bare, keywords as atoms. Colors are resolved before they are combined
+(`currentcolor` to the element's color, `light-dark()` and system colors to their value), since combining needs
+absolute channels. Two equal keywords combine to that keyword; a pair that `combineValue` doesn't know returns -1.
+
+**The combining context.** A type whose rule reads the element's other computed values (`calc-size()` reads
+`interpolate-size`, CSS Sizing 4) reads them through `anim-values.zena`. While `cascade-anim.zena` samples an
+element's effects, before every `combine` for it, it sets (`combineSetContext`) the element, its pseudo-element and
+the record of its **base style** (pass 1 below: no animation or transition origin). Outside sampling, in the probe for
+one, all three are -1.
+
+| Function | Gives |
+| --- | --- |
+| `combineElement()` | the element being sampled |
+| `combinePseudo()` | its pseudo-element (`PS_*`), -1 for the element itself |
+| `combineRecord()` | its base style's record (`engine/cascade-record.zena`'s id) |
+| `combineComputed(p)` | longhand `p`'s computed value there, as a new `R_VAL` record: the base style's, the nearest ancestor's for an inherited property the record leaves out, else the initial value |
+
+The base style is complete before anything is sampled, so every property is computed by then; a property that isn't
+animatable (`interpolate-size` is not, CSS Sizing 4) has its final value there, since no animation can change it.
+
+**Scratch buffers.** `combine` may overwrite the input buffer and the token buffer (a per-type module may compile a
+word with `compileWord`, as `cascade-expand.zena` does). Callers hold nothing in either across a `combine` call:
+`cascade-anim.zena` keeps keyframe values in the animation store's value heap and loads them into `R_VAL` before
+combining.
+
+**Extrapolated colors.** When `t` is outside [0, 1], an interpolated alpha is clamped to [0, 1] before the
+components are un-premultiplied by it, and a clamped alpha of 0 gives transparent black. CSS Color 4 §12.3 doesn't say
+which alpha divides; this matches browsers and web-platform-tests.
+
+### Sampling and the effect stack
+
+`cascade-anim.zena` samples an element's effects when the cascade computes it. For each property the effects target,
+in composite order, the result of the effects below is the next one's underlying value (Web Animations 1 §5.4.2 "The
+effect stack", §5.4.3 "Calculating the result of an effect stack"); the lowest one's underlying value is the
+element's value without the animation origin. Composite order is CSS animations first, by their owning element's tree
+order and then their place in `animation-name`, then script animations by their place in the global animation list.
+Within an effect (§5.3.4 "The effect value of a keyframe effect"): the property-specific keyframes, the interval
+around the transformed progress, that keyframe's easing, each endpoint composited with the underlying value by its
+composite operation (a missing 0% or 100% keyframe is a neutral keyframe: the underlying value, added), interpolation,
+then the iteration composite (`OP_ACCUM` with the last keyframe's value, the current iteration times). Keyframe values
+compute in the element's context before they combine: `var()` substitutes, `em` resolves against the element's font
+size, and `initial`, `inherit` and `unset` take the value they give there.
+
+Transitions sample the same way, one property each, between their start and end values.
+
+### Cascade origins
+
+The candidate key's origin bits (`engine/cascade-order.zena`) become CSS Cascade 5 §6.1's eight ranks:
+
+| Rank | Origin |
+| --- | --- |
+| 0 to 2 | normal user-agent, user and author declarations (presentation hints within author, as now) |
+| 3 | **animations** |
+| 4 to 6 | important author, user and user-agent declarations (`6 − origin`) |
+| 7 | **transitions** |
+
+An element with effects is computed in up to three passes, each a full cascade:
+
+1. **Base style**: no animation or transition candidates. Its values are the effects' underlying values.
+2. **After-change style**: the animation origin's values join as candidates of rank 3, one declaration per animated
+   longhand or custom property. Each is a computed value, so computing it again changes nothing, and whatever depends
+   on it (`em` against an animated `font-size`, `currentcolor` against an animated `color`) sees it.
+3. **Final style**: when the element has transitions, their current values join as candidates of rank 7.
+
+An important declaration outranks the animation origin and so hides an animation; only a transition outranks a
+transition. For `revert` the animation origin is part of the author origin (CSS Cascade 5 §7.3.4), so it rolls back
+to the user origin; for `revert-layer` it is an origin of its own (§7.3.5), so it rolls back to author declarations.
+An element without effects takes one pass, as before.
+
+### CSS Animations
+
+When the cascade computes an element, after pass 1 it reads the computed `animation-*` lists, every list but
+`animation-name` repeated or truncated to its length. Each name that isn't `none` and has a `@keyframes` rule is one
+CSS animation. Existing animations are matched by name in order (the k-th occurrence of a name matches the k-th
+existing animation of that name); a matched one takes the new timing, except what a script overrode, and an
+unmatched name creates one and plays it. An animation whose name went away is cancelled. An element whose computed
+`display` is `none`, or that has a `display: none` ancestor, has no CSS animations, so the cascade cancels them; a
+released node's are dropped. `animation-play-state: paused` runs the pause procedure and `running` the play
+procedure, unless a script took over.
+
+### CSS Transitions
+
+When the cascade recomputes an element that already has a record, that record is the **before-change style**, except
+that a property with a running transition takes the transition's current value. Pass 2 gives the **after-change
+style**. For each longhand that `transition-property` names (`all`: every animatable longhand; a shorthand: its
+longhands; the last matching item wins; custom properties only by name), with the matching `transition-duration`,
+`transition-delay`, `transition-timing-function` and `transition-behavior`, CSS Transitions 1 §3's rules run in order:
+
+1. start a transition when the two values differ and can be interpolated (or `allow-discrete` holds, CSS Transitions
+   2 §2.5), the combined duration is positive, and none runs for the property;
+2. cancel a running transition when the property isn't transitioned any more;
+3. replace a running transition whose end value differs, reversing it when the new end value is its
+   reversing-adjusted start value, shortened by the reversing shortening factor;
+4. drop a completed transition.
+
+A discrete property with `allow-discrete` transitions as one step at 50%. An element with no before-change style (its
+first style, or coming out of `display: none`) starts no transitions: `@starting-style` (CSS Transitions 2 §3.3) would
+give it one, and is a gap.
+
+### The JavaScript API
+
+| JavaScript | Engine |
+| --- | --- |
+| `new KeyframeEffect(target, keyframes, options)` | `animEffectNew`, `animEffectTarget`, `animEffectTiming`, `animEffectComposite`, one `animKeyframeAdd` per keyframe |
+| `effect.getComputedTiming()` | `animEffectComputed`: phase, local time, active duration, end time, progress, current iteration |
+| `effect.getKeyframes()` | what JavaScript passed, with the computed offsets from `animKeyframeOffset` |
+| `new Animation(effect, timeline)`, setting `effect` and `timeline` | `animNew`, `animSetEffect`, `animSetTimeline` |
+| `play()`, `pause()`, `finish()`, `cancel()`, `reverse()`, `updatePlaybackRate()`, `persist()` | `animPlay`, `animPause`, `animFinish`, `animCancel`, `animReverse`, `animUpdateRate`, `animPersist` |
+| `currentTime`, `startTime`, `playbackRate` (both ways), `playState`, `pending`, `replaceState` | `animSetCurrentTime`, `animSetStartTime`, `animSetRate`, `animRead` |
+| `ready`, `finished`, the `finish`, `cancel` and `remove` events | the log (`animLog`) |
+| `Element.animate()` | a `KeyframeEffect`, an `Animation`, then `play()` |
+| `getAnimations()` (an element's, with `subtree`, the document's) | `animList`: relevant animations in composite order |
+| `CSSAnimation`, `CSSTransition` | wrappers made from `AL_CREATED`; `animationName` and `transitionProperty` from `animRead` |
+| `document.timeline.currentTime` | the time the host last passed to `animTime` |
+
+A JavaScript object holds an id and caches no engine state, except what it passed in (keyframe objects and timing as
+given, for `getKeyframes()` and `getTiming()`).
+
+### Invalidation
+
+Animated values are recomputed through the existing model (`docs/tree-source.md`'s dirty bits and the cascade's
+restyle walk), not beside it:
+
+- `animTime` marks `D_STYLE` as above; `update()` recomputes those elements and sets `D_BUILD` where a record
+  changed, as for any style change.
+- Every writer that can change an effect's output (a procedure, keyframes, timing, target, a new or freed effect or
+  animation) marks its target `D_STYLE`, and the old target when the target moves.
+- Recomputing an element can create, update and cancel its CSS animations and transitions. That changes only its own
+  animated values, so it needs no further marking.
+- What already restyles everything (a sheet change, an environment change that flips a condition) re-resolves
+  `@keyframes` too, since rules are looked up when an element is styled.
+- A released node's CSS animations and transitions are dropped and logged `AL_CANCELLED`; a script effect targeting
+  it keeps its id and loses its target.
+
+### Gaps
+
+Scroll and view timelines (`animation-timeline`, `animation-range`), `animation-trigger`, `@starting-style`, CSS
+animations and transitions on pseudo-elements (a script effect may target one), `revert`, `revert-layer` and `var()`
+inside keyframes (the declaration is dropped from the effect, so `commitStyles()` and `getKeyframes()` skip it),
+transitions of custom properties, transitions of an inherited value an element doesn't set (records leave inherited
+values out, so a change that comes only from an ancestor isn't seen), cancelling CSS animations under a `display: none`
+ancestor or of a released node, and more than one timeline when replacing animations (§5.5 compares against the one
+document timeline).
+
 ## Probes and tests
 
 `engine/probe.zena` has one section per slice. Change only your own section. `test/probe.ts` loads

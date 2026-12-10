@@ -394,19 +394,19 @@ export function customValue(a: i32): void {
 // its origin's normal groups from that layer's up, the style attribute's included. An important one in the style
 // attribute reverts only the style attribute.
 export function revertLayerLow(key: i32): i32 {
-  if ((key >> 18) < 3 || (key & KEY_INLINE) != 0) return key;
+  if ((key >> 18) < 4 || (key & KEY_INLINE) != 0) return key;
   return (key >> 18) << 18;
 }
 
 export function revertLayerLow2(key: i32): i32 {
-  if ((key >> 18) < 3) return -1;
-  let origin = 5 - (key >> 18);
+  if ((key >> 18) < 4) return -1;
+  let origin = 6 - (key >> 18);
   if ((key & KEY_INLINE) != 0) return (origin << 18) | KEY_INLINE;
   return (origin << 18) | (0xffff - (key & 0xffff));
 }
 
 export function revertLayerHigh2(key: i32): i32 {
-  let origin = 5 - (key >> 18);
+  let origin = 6 - (key >> 18);
   if ((key & KEY_INLINE) != 0) return (origin << 18) | KEY_INLINE;
   return (origin << 18) | 0x3ffff;
 }

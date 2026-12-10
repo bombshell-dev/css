@@ -72,12 +72,19 @@ import {
   riDeps, riStateDeps, riDependsOnAttr, DEP_NTH, DEP_EDGE, DEP_EMPTY, DEP_SIBLING, DEP_HAS, DEP_TREE, DEP_TEXT,
   DEP_ATTRS, DEP_CUSTOM_STATE,
 } from './ruleindex.zena';
-import { sheetsRebuild, sheetsEnvRefresh, sheetsViewport, entryTree, O_UA } from './cascade-sheets.zena';
+import { sheetsRebuild, sheetsEnvRefresh, sheetsViewport, entryTree, O_UA, O_AUTHOR } from './cascade-sheets.zena';
 import {
   expandInit, isShorthand, expandPick, cdProp, cdValue, cdSrc, cdCount, cdTruncate, CDV_INITIAL, P_ALL, P_COLOR,
   P_DIRECTION, P_UNICODE_BIDI, pidOf,
 } from './cascade-expand.zena';
-import { orderMatch, orderFinish, listCount, listEntry, listKey, listOrigin, listRule } from './cascade-order.zena';
+import {
+  orderMatch, orderCollect, orderCandidate, orderSort, listCount, listEntry, listKey, listOrigin, listRule,
+  KEY_ANIMATION, KEY_TRANSITION,
+} from './cascade-order.zena';
+import { animSample, animMetrics, animCommitSample, animBaseBlob } from './cascade-anim.zena';
+import { cssAnimationsUpdate, transitionsUpdate, cssReset } from './anim-css.zena';
+import { effectsAny, ownsAny, animReset, AK_CSS_ANIMATION, AK_CSS_TRANSITION } from './anim-store.zena';
+import { easingReset } from './anim-easing.zena';
 import {
   containerFilter, functionContainers, containerRead, containerUnitsBegin, containerSetSize, containerSetScroll, containerForget,
   containerReset, containerViewportRead, clearContainerViewportRead,
@@ -475,8 +482,90 @@ function computeElement(el: i32): i32 {
   return computeFor(el, styleParent(el));
 }
 
-// Computes the record of el (or its pseudo-element pseudoTarget) inheriting from parent.
+// ---- Animations and transitions (docs/contracts.md#cascade-origins) ----
+
+// The declarations of the animation and transition origins for the pass being computed: R_CDECL entries.
+var candAFirst: i32 = 0;
+var candACount: i32 = 0;
+var candTFirst: i32 = 0;
+var candTCount: i32 = 0;
+var P_ANIM_NAME: i32 = -1;
+var P_T_DURATION: i32 = -1;
+var P_T_DELAY: i32 = -1;
+
+// Computes the record of el (or its pseudo-element pseudoTarget) inheriting from parent: its style without
+// animations, then, when any could apply, with the animation origin (whose values the CSS animations and script
+// animations give at the current time), and with the transition origin (after CSS Transitions' rules compare the
+// element's previous record with the style that has the animation origin).
 function computeFor(el: i32, parent: i32): i32 {
+  candACount = 0;
+  candTCount = 0;
+  let base = computePass(el, parent);
+  if (P_ANIM_NAME < 0) {
+    P_ANIM_NAME = pidOf('animation-name');
+    P_T_DURATION = pidOf('transition-duration');
+    P_T_DELAY = pidOf('transition-delay');
+  }
+  let css = pseudoTarget < 0 && (recValue(base, P_ANIM_NAME) >= 0 || (effectsAny() && ownsAny(el, AK_CSS_ANIMATION)));
+  let trans = pseudoTarget < 0 && (recValue(base, P_T_DURATION) >= 0 || recValue(base, P_T_DELAY) >= 0 ||
+    (effectsAny() && ownsAny(el, AK_CSS_TRANSITION)));
+  if (!css && !trans && !effectsAny()) return base;
+  return animate(el, parent, base, css, trans);
+}
+
+function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean): i32 {
+  let vmark = valMark();
+  let cmark = cdCount();
+  if (css) cssAnimationsUpdate(el, base);
+  passMetrics();
+  var after = base;
+  let n1 = animSample(el, pseudoTarget, base, false);
+  if (n1 > 0) {
+    candAFirst = cmark;
+    candACount = n1;
+    after = computePass(el, parent);
+  }
+  if (trans) transitionsUpdate(el, recOf(el), after);
+  passMetrics();
+  let first = cdCount();
+  let n2 = animSample(el, pseudoTarget, after, true);
+  var fin = after;
+  if (n2 > 0) {
+    candTFirst = first;
+    candTCount = n2;
+    fin = computePass(el, parent);
+  }
+  candACount = 0;
+  candTCount = 0;
+  if (after != base && after != fin) recRelease(after);
+  if (base != fin) recRelease(base);
+  cdTruncate(cmark);
+  valReset(vmark);
+  return fin;
+}
+
+// Gives the sampler the font metrics keyframe values compute against: the parent's and the element's, as the last
+// pass left them.
+function passMetrics(): void {
+  var pfs = 16.0;
+  var plk = 0;
+  var plv = 0.0;
+  var prfs = 16.0;
+  var prlh = 19.2;
+  var pfw = 400.0;
+  if (curParent >= 0) {
+    pfs = metric(curParent, CN_FS);
+    plk = lhKindOf(curParent);
+    plv = metric(curParent, CN_LHV);
+    prfs = metric(curParent, CN_RFS);
+    prlh = metric(curParent, CN_RLH);
+    pfw = metric(curParent, CN_FW);
+  }
+  animMetrics(pfs, lineHeightPx(plk, plv, pfs), prfs, prlh, pfw, mFs, lineHeightPx(mLhK, mLhV, mFs), mRfs, mRlh);
+}
+
+// One cascade pass for el (or pseudoTarget), with the origins' declarations the candidates above hold.
+function computePass(el: i32, parent: i32): i32 {
   init();
   let count = propCount();
   if (dGen.length < count) {
@@ -497,7 +586,10 @@ function computeFor(el: i32, parent: i32): i32 {
   orderMatch(el, pseudoTarget);
   containerFilter(el, pseudoTarget >= 0);
   functionContainers(el, pseudoTarget >= 0);
-  orderFinish(el, pseudoTarget);
+  orderCollect(el, pseudoTarget);
+  if (candACount > 0) orderCandidate(KEY_ANIMATION, candAFirst, candACount, O_AUTHOR);
+  if (candTCount > 0) orderCandidate(KEY_TRANSITION, candTFirst, candTCount, O_AUTHOR);
+  orderSort();
   let read = containerRead;
   containerUnitsBegin(el);
   customsBegin(el, curParentRec);
@@ -1231,6 +1323,42 @@ export function cascadeComputePseudo(el: i32, pe: i32): i32 {
   return made;
 }
 
+// Runs element el's effect stack up to and including animation a over its base style (Web Animations 1 §6.4.6
+// "commitStyles"): the properties of a's effect, with their values, are cascade-anim.zena's committed*. Returns how
+// many. The element's style is brought up to date first, and nothing it computes here is kept.
+export function cascadeCommit(el: i32, a: i32): i32 {
+  if (cascadeCompute(el) < 0) return 0;
+  return onBase(el, a, -1, -1);
+}
+
+// Element el's base style's value of longhand p (custom property name's), as an animation blob, -1 for none.
+export function cascadeBaseValue(el: i32, p: i32, name: i32): i32 {
+  if (cascadeCompute(el) < 0) return -1;
+  return onBase(el, -1, p, name);
+}
+
+// Computes el's style without animations and hands it to the commit sampler (when a >= 0) or the base value
+// reader.
+function onBase(el: i32, a: i32, p: i32, name: i32): i32 {
+  pseudoTarget = -1;
+  candACount = 0;
+  candTCount = 0;
+  let vmark = valMark();
+  let cmark = cdCount();
+  let base = computePass(el, styleParent(el));
+  passMetrics();
+  var r = -1;
+  if (a >= 0) {
+    r = animCommitSample(el, base, a);
+  } else {
+    r = animBaseBlob(el, base, p, name);
+  }
+  recRelease(base);
+  cdTruncate(cmark);
+  valReset(vmark);
+  return r;
+}
+
 // Whether any condition in the live sheets reads the viewport, so a viewport resize may restyle.
 export function cascadeViewport(): boolean {
   return sheetsViewport() || vpUsed;
@@ -1246,6 +1374,9 @@ export function cascadeInitial(p: i32): i32 {
 // Forgets every record (the store was reset): the next pass computes everything.
 export function cascadeReset(): void {
   recReset();
+  animReset();
+  cssReset();
+  easingReset();
   propertiesReset();
   containerReset();
   vpUsed = false;

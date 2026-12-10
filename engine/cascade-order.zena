@@ -40,6 +40,13 @@ import { expandDecl, ensureInput, cdCount } from './cascade-expand.zena';
 // The pseudo rule records of the style attribute and of a presentation hint.
 export let RULE_STYLE: i32 = -2;
 export let RULE_HINT: i32 = -3;
+// The pseudo rule record of the animation and transition origins' declarations.
+export let RULE_ANIM: i32 = -4;
+
+// The animation and transition origins' keys (CSS Cascade 5 §6.1): above normal author declarations and below
+// important ones, and above everything.
+export let KEY_ANIMATION: i32 = 3 << 18;
+export let KEY_TRANSITION: i32 = 7 << 18;
 
 // The style attribute's flag in a key: above every layer of its origin and importance.
 export let KEY_INLINE: i32 = 1 << 17;
@@ -212,6 +219,13 @@ export function orderPendingDrop(i: i32): void {
 }
 
 export function orderFinish(el: i32, pe: i32): void {
+  orderCollect(el, pe);
+  orderSort();
+}
+
+// The first half of orderFinish: the candidates of the pending rules and, for el itself, of its presentation hints
+// and style attribute. orderCandidate can add more before orderSort.
+export function orderCollect(el: i32, pe: i32): void {
   nk = 0;
   var i = 0;
   while (i < np) {
@@ -222,6 +236,16 @@ export function orderFinish(el: i32, pe: i32): void {
     presentationDecls(el);
     styleDecls(el);
   }
+}
+
+// A candidate of R_CDECL entries [first, first + count) with key hi (an origin rank << 18: the animation origin's
+// KEY_ANIMATION, the transition origin's KEY_TRANSITION), whose revert acts as origin's (CSS Cascade 5 §7.3.4).
+export function orderCandidate(hi: i32, first: i32, count: i32, origin: i32): void {
+  candidate(hi, 0, 0, PROX_NONE, 0, first, count, origin, RULE_ANIM);
+}
+
+// The second half of orderFinish: sorts the candidates into the list.
+export function orderSort(): void {
   // Insertion sort: lists are short.
   var perm = new FixedArray<i32>(nk, 0);
   var a = 0;
@@ -427,7 +451,7 @@ function declsFromInput(len: i32, hint: boolean): void {
       i = i + 1;
     }
     var hi = (O_AUTHOR << 18) | KEY_INLINE;
-    if (pass == 1) hi = ((5 - O_AUTHOR) << 18) | KEY_INLINE;
+    if (pass == 1) hi = ((6 - O_AUTHOR) << 18) | KEY_INLINE;
     if (hint) {
       // Below every author declaration, whatever its tree context. Its own revert-layer group (§6.5: an origin of
       // its own for revert-layer, part of the author origin for revert): bit 16 is no layer's rank.

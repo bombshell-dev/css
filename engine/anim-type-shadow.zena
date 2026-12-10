@@ -1,0 +1,286 @@
+// Shadow lists (CSS Backgrounds 3 §7.2 "Animating shadows"; Backgrounds 4's box-shadow-* longhands combine the same
+// way; text-shadow in CSS Text Decoration 3 §3.1 and Filter Effects 1 §6.4 for drop-shadow()): AT_SHADOW.
+//
+// A computed value is `none` or one shadow, or a comma list of them. A shadow is a space list: the color (absent
+// means currentcolor), two to four lengths (x, y, blur, spread; omitted ones are zero) and `inset`, in any order.
+//
+// - Interpolation: the shorter list is padded at the end with transparent shadows of zero lengths whose inset matches
+//   the longer list's. Shadows then combine pairwise, color and each length. A pair whose inset differs doesn't
+//   combine, so the whole value is discrete.
+// - Addition: the lists concatenate (b scaled by t, when t isn't 1, as b interpolated from transparent zero shadows).
+// - Accumulation: like interpolation, with the components added (a + b · t) instead of mixed.
+//
+// A result always lists every length (three for text-shadow and drop-shadow(), four for box-shadow, which has a
+// spread), its color first and `inset` last. The blur radius can't be negative: it clamps to 0.
+import { getU8, getI32, setI32, setU8 } from './mem.zena';
+import { regBase, regLen, regPush, regTruncate } from './region.zena';
+import { R_TOK } from './layout.zena';
+import { V_NUM, V_KEYWORD, V_LIST, V_MATH, U_PX, valNew, valAddr, header, valKind, valSub, valWord, valF64 } from './values-core.zena';
+import { mkNum } from './values-math-simplify.zena';
+import { putColor, COLORF_LEGACY, CS_SRGB } from './values-color.zena';
+import { atomAddr, atomLen, atomLower } from './atoms.zena';
+import { propName } from './values.zena';
+import { OP_INTERP, OP_ADD, combineValue, combineColor, isColor } from './anim-values.zena';
+
+// The atom of s, with its bytes staged where atomLower requires them (values-image.zena does the same).
+export function atomOfText(s: String): i32 {
+  let n = s.length;
+  let len = regLen(R_TOK);
+  regPush(R_TOK, n);
+  let p = regBase(R_TOK) + len;
+  var i = 0;
+  while (i < n) {
+    setU8(p + i, s.getByteAt(i));
+    i = i + 1;
+  }
+  let a = atomLower(regBase(R_TOK) + len, n);
+  regTruncate(R_TOK, len);
+  return a;
+}
+
+// Whether atom a is the text s.
+export function atomIs(a: i32, s: String): boolean {
+  let n = atomLen(a);
+  if (n != s.length) return false;
+  let p = atomAddr(a);
+  var i = 0;
+  while (i < n) {
+    if (getU8(p + i) != s.getByteAt(i)) return false;
+    i = i + 1;
+  }
+  return true;
+}
+
+function keywordIs(off: i32, s: String): boolean {
+  return valKind(off) == V_KEYWORD && atomIs(valWord(off, 1), s);
+}
+
+// A list record of n items with separator sep (0 spaces, 1 commas).
+export function mkList(sep: i32, items: FixedArray<i32>, n: i32): i32 {
+  let out = valNew(8 + n * 4);
+  setI32(valAddr(out), header(V_LIST, sep, 0));
+  setI32(valAddr(out) + 4, n);
+  var i = 0;
+  while (i < n) {
+    setI32(valAddr(out) + 8 + i * 4, items[i]);
+    i = i + 1;
+  }
+  return out;
+}
+
+var currentColorAtom: i32 = -1;
+
+function currentColor(): i32 {
+  if (currentColorAtom < 0) currentColorAtom = atomOfText('currentcolor');
+  let off = valNew(8);
+  setI32(valAddr(off), header(V_KEYWORD, 0, 0));
+  setI32(valAddr(off) + 4, currentColorAtom);
+  return off;
+}
+
+function transparent(): i32 {
+  return putColor(CS_SRGB, COLORF_LEGACY, -1, 0.0, 0.0, 0.0, 0.0);
+}
+
+function zeroPx(): i32 {
+  return mkNum(U_PX, 0, 0.0);
+}
+
+// ---- One shadow ----
+
+function isLength(off: i32): boolean {
+  let k = valKind(off);
+  return k == V_NUM || k == V_MATH;
+}
+
+function itemCount(s: i32): i32 {
+  if (valKind(s) != V_LIST) return 0;
+  return valWord(s, 1);
+}
+
+// Shadow s's color record, or -1 when it has none.
+function shColor(s: i32): i32 {
+  let n = itemCount(s);
+  var i = 0;
+  while (i < n) {
+    let it = valWord(s, 2 + i);
+    if (!isLength(it) && !keywordIs(it, 'inset')) return it;
+    i = i + 1;
+  }
+  return -1;
+}
+
+// Shadow s's i-th length, or -1 when it has fewer.
+function shLen(s: i32, idx: i32): i32 {
+  let n = itemCount(s);
+  var seen = 0;
+  var i = 0;
+  while (i < n) {
+    let it = valWord(s, 2 + i);
+    if (isLength(it)) {
+      if (seen == idx) return it;
+      seen = seen + 1;
+    }
+    i = i + 1;
+  }
+  return -1;
+}
+
+// Shadow s's `inset` keyword record, or -1.
+function shInset(s: i32): i32 {
+  let n = itemCount(s);
+  var i = 0;
+  while (i < n) {
+    let it = valWord(s, 2 + i);
+    if (keywordIs(it, 'inset')) return it;
+    i = i + 1;
+  }
+  return -1;
+}
+
+function clampBlur(off: i32): i32 {
+  if (off >= 0 && valKind(off) == V_NUM && valF64(off, 8) < 0.0) return mkNum(valSub(off), valWord(off, 1), 0.0);
+  return off;
+}
+
+// The color of the pair, from a's and b's (-1: omitted, so currentcolor; a missing shadow, so transparent).
+function pairColor(op: i32, sa: i32, sb: i32, t: f64): i32 {
+  var ca = -1;
+  var cb = -1;
+  if (sa >= 0) ca = shColor(sa);
+  if (sb >= 0) cb = shColor(sb);
+  if (sa >= 0 && sb >= 0 && ca < 0 && cb < 0) return -2;
+  if (ca < 0) {
+    if (sa < 0) {
+      ca = transparent();
+    } else {
+      ca = currentColor();
+    }
+  }
+  if (cb < 0) {
+    if (sb < 0) {
+      cb = transparent();
+    } else {
+      cb = currentColor();
+    }
+  }
+  if (!isColor(ca) || !isColor(cb)) return -1;
+  return combineColor(op, ca, cb, t);
+}
+
+// Shadows a and b combined (-1: a missing one, as padding). With spread, four lengths; otherwise three. -1 when they
+// don't combine. A pair with no colors at all and no inset keeps none of them, as the inputs did.
+export function combineShadowItem(op: i32, sa: i32, sb: i32, t: f64, spread: boolean): i32 {
+  var ia = -1;
+  var ib = -1;
+  if (sa >= 0) ia = shInset(sa);
+  if (sb >= 0) ib = shInset(sb);
+  if (sa >= 0 && sb >= 0 && (ia >= 0) != (ib >= 0)) return -1;
+  var inset = ia;
+  if (inset < 0) inset = ib;
+  var n = 3;
+  if (spread) n = 4;
+  var out = new FixedArray<i32>(6, -1);
+  var count = 0;
+  let c = pairColor(op, sa, sb, t);
+  if (c == -1) return -1;
+  if (c >= 0) {
+    out[0] = c;
+    count = 1;
+  }
+  var i = 0;
+  while (i < n) {
+    var la = -1;
+    var lb = -1;
+    if (sa >= 0) la = shLen(sa, i);
+    if (sb >= 0) lb = shLen(sb, i);
+    if (la < 0) la = zeroPx();
+    if (lb < 0) lb = zeroPx();
+    var r = combineValue(op, la, lb, t);
+    if (r < 0) return -1;
+    if (i == 2) r = clampBlur(r);
+    out[count] = r;
+    count = count + 1;
+    i = i + 1;
+  }
+  if (inset >= 0) {
+    out[count] = inset;
+    count = count + 1;
+  }
+  return mkList(0, out, count);
+}
+
+// ---- Lists ----
+
+function listCount(v: i32): i32 {
+  if (valKind(v) == V_KEYWORD) return 0;
+  if (valKind(v) == V_LIST && valSub(v) == 1) return valWord(v, 1);
+  return 1;
+}
+
+function listItem(v: i32, i: i32): i32 {
+  if (valKind(v) == V_LIST && valSub(v) == 1) return valWord(v, 2 + i);
+  return v;
+}
+
+function isNone(v: i32): boolean {
+  return valKind(v) == V_KEYWORD && atomIs(valWord(v, 1), 'none');
+}
+
+// A list of the n shadows, or its only one.
+function shadowList(items: FixedArray<i32>, n: i32): i32 {
+  if (n == 1) return items[0];
+  return mkList(1, items, n);
+}
+
+function wellFormed(v: i32): boolean {
+  return isNone(v) || valKind(v) == V_LIST;
+}
+
+// The shadow lists a and b of longhand p. -1 when they don't combine.
+export function combineShadow(p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
+  if (!wellFormed(a) || !wellFormed(b)) return -1;
+  let spread = atomIs(propName(p), 'box-shadow');
+  let na = listCount(a);
+  let nb = listCount(b);
+  if (na == 0 && nb == 0) {
+    if (op == OP_INTERP) return a;
+    return b;
+  }
+  if (op == OP_ADD) return addShadows(a, na, b, nb, t, spread);
+  var n = na;
+  if (nb > n) n = nb;
+  var items = new FixedArray<i32>(n, -1);
+  var i = 0;
+  while (i < n) {
+    var x = -1;
+    var y = -1;
+    if (i < na) x = listItem(a, i);
+    if (i < nb) y = listItem(b, i);
+    let r = combineShadowItem(op, x, y, t, spread);
+    if (r < 0) return -1;
+    items[i] = r;
+    i = i + 1;
+  }
+  return shadowList(items, n);
+}
+
+// Concatenation, b's shadows fading in by t.
+function addShadows(a: i32, na: i32, b: i32, nb: i32, t: f64, spread: boolean): i32 {
+  let n = na + nb;
+  var items = new FixedArray<i32>(n, -1);
+  var i = 0;
+  while (i < na) {
+    items[i] = listItem(a, i);
+    i = i + 1;
+  }
+  i = 0;
+  while (i < nb) {
+    var r = listItem(b, i);
+    if (t != 1.0) r = combineShadowItem(OP_INTERP, -1, r, t, spread);
+    if (r < 0) return -1;
+    items[na + i] = r;
+    i = i + 1;
+  }
+  return shadowList(items, n);
+}

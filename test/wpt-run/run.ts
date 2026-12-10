@@ -33,6 +33,10 @@ const SUITES = [
 	'css/css-page',
 	'css/css-mixins',
 	'css/cssom',
+	'css/css-animations',
+	'css/css-transitions',
+	'css/css-easing',
+	'web-animations',
 ];
 const CSSOM_SUBSET =
 	/^css\/cssom\/(CSS-|CSSConditionRule|CSSContainerRule|CSSGroupingRule|CSSImportRule|CSSNamespaceRule|CSSRule-|CSSRuleList\.|CSSStyleDeclaration|CSSStyleRule|CSSStyleSheet|CSSCounterStyleRule|CSSFontFaceRule|CSSFontFeatureValuesRule|CSSKeyframe|cssom-fontfacerule|cssom-pagerule|page-descriptors|delete-namespace-rule|import-namespace-invalid|nested-import-namespace|MediaList|StyleSheet-properties|StyleSheetList\.|at-namespace|computed-style-|css-rule-selector-text|css-style-|cssom-(cssText|cssstyledeclaration|getPropertyValue|ruleTypeAndOrder|setProperty)|cssstyledeclaration-|escape|getComputedStyle-(basic|calc|live|mutations|root|style-element-updates|important|detached-subtree)|grouping-rule-|insertRule-|medialist-|mediaquery-|rule-restrictions|selectorSerialize|serializ|setproperty-|style-attr-|style-set-|style-sheet-interfaces-|style-cssText-mutations|style-element-|style-global-variable|adoptedstylesheets-)/;
@@ -90,7 +94,7 @@ function propertySuites(wpt: URL): string[] {
 
 /** The suite a file is counted under: one of SUITES, or `properties` for the other specs' parsing tests. */
 function suiteOf(file: string): string {
-	return SUITES.find((s) => file.startsWith(`${s}/`))?.slice(4) ?? 'properties';
+	return SUITES.find((s) => file.startsWith(`${s}/`))?.replace(/^css\//, '') ?? 'properties';
 }
 
 /** Upstream testharness files in the suites, as paths from the checkout's root. */

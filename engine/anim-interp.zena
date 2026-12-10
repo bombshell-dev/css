@@ -1,0 +1,153 @@
+// Combining computed values: the entry point (CSS Values 4 §3 "Combining Values: Interpolation, Addition, and
+// Accumulation"), docs/contracts.md#combining-values.
+//
+// combine(p, op, a, b, t) combines computed values a and b of longhand p, R_VAL records as
+// engine/cascade-compute.zena writes them, and returns a new R_VAL record, or -1 when the pair doesn't combine:
+// interpolation then flips at t = 0.5 (discrete), addition and accumulation take b. op is engine/anim-values.zena's
+// OP_INTERP, OP_ADD or OP_ACCUM.
+//
+// The property's animation type (engine/anim-types.zena) picks how: a discrete pair never combines, "by computed
+// value" and repeatable lists go to anim-values.zena, and every other type to its module through combineSpecial.
+// The result is then fitted to the property: numbers clamped to its range and, for an <integer>, rounded to the
+// nearest integer, halves towards positive infinity (CSS Values 4 §3.1 "Range Checking").
+import { setI32, getU8, setU8 } from './mem.zena';
+import { V_NUM, V_LIST, V_UNPARSED, valKind, valSub, valWord, valAddr, valNew, header } from './values-core.zena';
+import { regBase, regLen, regTruncate } from './region.zena';
+import { R_VAL, R_CSCR } from './layout.zena';
+import {
+  regOf, regUniversal, computeRegistered, animParse, animParsedKind, animParsedType, animParsedMult, animText,
+  RK_VALUE, RK_LIST, RK_TRANSFORM,
+} from './cascade-property.zena';
+import { pidOf } from './cascade-expand.zena';
+import { fitRange, computeInit, computedValue } from './cascade-compute.zena';
+import { animType, combineSpecial, AT_NONE, AT_DISCRETE, AT_COMPUTED, AT_REPEATABLE, AT_TRANSFORM } from './anim-types.zena';
+import { combineValue, combineList, OP_INTERP } from './anim-values.zena';
+
+export function combine(p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
+  if (a < 0 || b < 0) return -1;
+  let at = animType(p);
+  if (at == AT_NONE || at == AT_DISCRETE) return -1;
+  var r = -1;
+  if (at == AT_COMPUTED) {
+    r = combineValue(op, a, b, t);
+  } else if (at == AT_REPEATABLE) {
+    let la = valKind(a) == V_LIST;
+    let lb = valKind(b) == V_LIST;
+    if (la && lb) {
+      r = combineList(op, a, b, t, true);
+    } else if (la) {
+      r = combineList(op, a, listOf(valSub(a), b), t, true);
+    } else if (lb) {
+      r = combineList(op, listOf(valSub(b), a), b, t, true);
+    } else {
+      r = combineValue(op, a, b, t);
+    }
+  } else {
+    r = combineSpecial(at, p, op, a, b, t);
+  }
+  if (r < 0) return -1;
+  return fit(p, r);
+}
+
+// What a pair that doesn't combine gives: interpolation flips from a to b at t = 0.5 (CSS Values 4 §3.1), addition
+// and accumulation take b.
+export function discrete(op: i32, a: i32, b: i32, t: f64): i32 {
+  if (op == OP_INTERP && t < 0.5) return a;
+  return b;
+}
+
+// A one-item list of separator sep holding v: a repeatable list's single value.
+function listOf(sep: i32, v: i32): i32 {
+  let off = valNew(12);
+  setI32(valAddr(off), header(V_LIST, sep, 0));
+  setI32(valAddr(off) + 4, 1);
+  setI32(valAddr(off) + 8, v);
+  return off;
+}
+
+// r fitted to property p's range: a number, or each number of a list.
+function fit(p: i32, r: i32): i32 {
+  computeInit();
+  let k = valKind(r);
+  // Computing the number again applies the property's own clamps (opacity's [0, 1]).
+  if (k == V_NUM) return computedValue(p, fitRange(p, r));
+  if (k != V_LIST) return r;
+  let n = valWord(r, 1);
+  var i = 0;
+  while (i < n) {
+    let c = valWord(r, 2 + i);
+    if (c >= 0 && valKind(c) == V_NUM) setI32(valAddr(r) + 8 + i * 4, fitRange(p, c));
+    i = i + 1;
+  }
+  return r;
+}
+
+// ---- Custom properties ----
+
+var pTransform: i32 = -1;
+
+// Combines custom property name's computed values a and b (V_UNPARSED text records) and returns a V_UNPARSED
+// record, or -1 when the pair doesn't combine (an unregistered or universal property's values are discrete). A
+// registered property's values combine by the syntax component they match (CSS Properties and Values API 1 §2.5):
+// <transform-function> and <transform-list> as transform's values, a `+` or `#` list item by item when the lengths
+// match, idents, strings, urls and images not at all, anything else as its value type. Overwrites the input and
+// token buffers.
+export function combineCustom(name: i32, op: i32, a: i32, b: i32, t: f64): i32 {
+  if (a < 0 || b < 0) return -1;
+  let r = regOf(name);
+  if (r < 0 || regUniversal(r)) return -1;
+  let pa = animParse(r, R_VAL, a + 8, valWord(a, 1));
+  if (pa < 0) return -1;
+  let kind = animParsedKind();
+  let ty = animParsedType();
+  let mult = animParsedMult();
+  let pb = animParse(r, R_VAL, b + 8, valWord(b, 1));
+  if (pb < 0 || animParsedType() != ty || animParsedMult() != mult) return -1;
+  var v = -1;
+  if (kind == RK_TRANSFORM) {
+    if (pTransform < 0) pTransform = pidOf('transform');
+    v = combineSpecial(AT_TRANSFORM, pTransform, op, pa, pb, t);
+  } else if (kind == RK_LIST) {
+    v = combineList(op, pa, pb, t, false);
+  } else if (kind == RK_VALUE) {
+    v = combineValue(op, pa, pb, t);
+  }
+  if (v < 0) return -1;
+  let start = regLen(R_CSCR);
+  animText(v, ty, mult);
+  return unparsedFrom(start);
+}
+
+// Registered custom property name's keyframe value v (V_UNPARSED text) as its computed value, a V_UNPARSED record;
+// v for an unregistered or universal property; -1 when it doesn't parse.
+export function customComputed(name: i32, v: i32): i32 {
+  let r = regOf(name);
+  if (r < 0 || regUniversal(r)) return v;
+  let start = regLen(R_CSCR);
+  if (computeRegistered(r, R_VAL, v + 8, valWord(v, 1), -1) != 0) {
+    regTruncate(R_CSCR, start);
+    return -1;
+  }
+  return unparsedFrom(start);
+}
+
+// The text R_CSCR holds from byte start as a V_UNPARSED record; R_CSCR is cut back to start.
+function unparsedFrom(start: i32): i32 {
+  let n = regLen(R_CSCR) - start;
+  var bytes = new FixedArray<i32>(n, 0);
+  var i = 0;
+  while (i < n) {
+    bytes[i] = getU8(regBase(R_CSCR) + start + i);
+    i = i + 1;
+  }
+  regTruncate(R_CSCR, start);
+  let off = valNew(8 + n);
+  setI32(valAddr(off), header(V_UNPARSED, 0, 0));
+  setI32(valAddr(off) + 4, n);
+  i = 0;
+  while (i < n) {
+    setU8(valAddr(off) + 8 + i, bytes[i]);
+    i = i + 1;
+  }
+  return off;
+}

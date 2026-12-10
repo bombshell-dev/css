@@ -11,6 +11,14 @@ import { compileContainer, serializeMedia } from '../../src/cssom/compile.ts';
 import { conditionsText } from '../../src/cssom/container.ts';
 import { CSS, registerProperty } from '../../src/cssom/css.ts';
 import { CSSStyleProperties, loadDecls } from '../../src/cssom/declaration.ts';
+import {
+	AnimationHost,
+	animateElement,
+	bindAnimations,
+	documentAnimations,
+	elementAnimations,
+} from '../../src/cssom/animations.ts';
+import type { Animation, AnimationEnv, DocumentTimeline } from '../../src/cssom/animations.ts';
 import { Engine, Origin, R_MOUT } from '../../src/cssom/engine.ts';
 import { indexed } from '../../src/cssom/indexed.ts';
 import { createSheet, setSheetHost, setSheetOwner, sheetText } from '../../src/cssom/rules.ts';
@@ -1221,6 +1229,14 @@ export class Element extends Node {
 	#style: CSSStyleProperties | undefined;
 	#writingStyle = false;
 	#classList: DOMTokenList | undefined;
+
+	animate(keyframes: unknown, options?: unknown): Animation {
+		return animateElement(this, keyframes, options);
+	}
+
+	getAnimations(options?: { subtree?: boolean }): Animation[] {
+		return elementAnimations(this, options);
+	}
 
 	/** Element.matchContainer (tentative, w3c/csswg-drafts#13551): a container query list evaluated for this element. */
 	matchContainer(query: string): ContainerQueryList {
@@ -3030,6 +3046,25 @@ export class Document extends Node {
 	/** @internal Counts the changes to the tree, its sheets and the viewport: layout.ts's cache is good for one value. */
 	_generation = 0;
 	#layout: { key: string; layout: Layout } | null = null;
+	#animations: AnimationHost | undefined;
+
+	/** @internal The document's animations (src/cssom/animations.ts): its timeline and the engine's frame step. */
+	_animations(): AnimationHost {
+		return (this.#animations ??= new AnimationHost(animationEnv(this), performance.now()));
+	}
+
+	/** @internal The animation host when one exists. */
+	_animationsIfAny(): AnimationHost | undefined {
+		return this.#animations;
+	}
+
+	get timeline(): DocumentTimeline {
+		return this._animations().timeline;
+	}
+
+	getAnimations(): Animation[] {
+		return documentAnimations(this._animations());
+	}
 
 	/** @internal The synthetic layout of the document as it is now. */
 	_layout(): Layout {
@@ -3114,6 +3149,9 @@ export class Document extends Node {
 		this._tree.createRoot(false);
 		if (!html) this._tree.setXml(true);
 		engine.x.cascadeResetProbe();
+		this._animations();
+		// The first frame, so that what the document starts with is styled and its events sent.
+		scheduleFrame(this);
 		this._nodes = new Map([[0, this]]);
 		this._html = html;
 		// oxlint-disable-next-line typescript/no-this-alias -- `current` is the document new nodes belong to.
@@ -3976,6 +4014,60 @@ function frameQueue(doc: Document | null | undefined) {
 	return queue;
 }
 
+/** Schedules the document's next frame: the rendering update, the animation step, then the callbacks asked for. */
+function scheduleFrame(doc: Document | null | undefined): void {
+	const queue = frameQueue(doc);
+	queue.timer ??= setTimeout(() => {
+		queue.timer = undefined;
+		const run = [...queue.callbacks.values()];
+		queue.callbacks.clear();
+		// Updating the rendering reports resizes and evaluates media and container query lists first.
+		doc?._updateRendering();
+		const animations = doc?._animationsIfAny();
+		animations?.frame(performance.now());
+		const now = animations ? animations.time : performance.now();
+		for (const callback of run) callback(now);
+		if (queue.callbacks.size > 0 || animations?.needsFrame()) scheduleFrame(doc);
+	}, 16);
+}
+
+/** What src/cssom/animations.ts needs from the document that owns an animation host. */
+function animationEnv(doc: Document): AnimationEnv {
+	return {
+		engine: doc._engine,
+		flushStyle: () => {
+			doc._flush();
+			doc._engine.check('cascadeUpdate', doc._x.cascadeUpdateProbe());
+		},
+		element: (id) => doc._node(id),
+		nodeOf: (target) => (target instanceof Element && target._doc === doc ? target._id : -1),
+		pseudoId: (text) => pseudoId(text),
+		before: (a, b) => {
+			const na = doc._node(a);
+			const nb = doc._node(b);
+			return na !== null && nb !== null && (na.compareDocumentPosition(nb) & 4) !== 0;
+		},
+		wake: () => scheduleFrame(doc),
+		rendered: (id) => {
+			const node = doc._node(id);
+			if (!(node instanceof Element) || !node.isConnected) return false;
+			for (let e: Element | null = node; e; e = e.parentElement) {
+				if (doc._computedNoFlush(e._id).getPropertyValue('display') === 'none') return false;
+			}
+			return true;
+		},
+		styleOf: (id) => {
+			const node = doc._node(id);
+			return node instanceof HTMLElement || node instanceof SVGElement ? node.style : null;
+		},
+	};
+}
+
+bindAnimations({
+	hostOf: (target) => (target instanceof Element ? target._doc._animations() : null),
+	current: () => currentDocument()._animations(),
+});
+
 export class Window extends EventTargetBase {
 	declare readonly document: Document;
 
@@ -4040,7 +4132,10 @@ export class Window extends EventTargetBase {
 		const doc = element._doc;
 		const host: ComputeHost = {
 			engine: doc._engine,
-			flush: () => doc._flush(),
+			flush: () => {
+				doc._flush();
+				doc._animationsIfAny()?.afterStyle();
+			},
 			// The flat tree's parent, as the engine inherits (a shadow root's host, a slotted element's slot).
 			parent: (id) => {
 				const x = doc._x;
@@ -4071,14 +4166,7 @@ export class Window extends EventTargetBase {
 		const id = ++frameIds;
 		queue.callbacks.set(id, cb);
 		// The callbacks asked for before the frame run in it, after the rendering update.
-		queue.timer ??= setTimeout(() => {
-			queue.timer = undefined;
-			const run = [...queue.callbacks.values()];
-			queue.callbacks.clear();
-			// Updating the rendering reports resizes and evaluates media and container query lists first.
-			doc?._updateRendering();
-			for (const callback of run) callback(performance.now());
-		}, 16);
+		scheduleFrame(doc);
 		return id;
 	}
 

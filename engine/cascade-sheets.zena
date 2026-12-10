@@ -13,8 +13,9 @@
 //   doesn't apply doesn't count (6.4.3), one inside an @container does (its condition is per element), so an
 //   environment change that flips a mark's condition rebuilds.
 // - the registered custom properties (engine/cascade-property.zena): every @property rule whose @media conditions
-//   apply, with its layer's sort key and position; A rule's normal sort key is tier << 18 | rank, its important key reverses both (tier 5 -
-//   origin, 0xffff - rank), so one integer compare orders origin, importance and layer.
+//   apply, with its layer's sort key and position; A rule's normal sort key is tier << 18 | rank, its important key reverses both (tier 6 -
+//   origin, 0xffff - rank; tier 3 is the animation origin and 7 the transition origin), so one integer compare orders
+//   origin, importance and layer.
 // - the custom functions (engine/cascade-function.zena): every @function rule whose @media conditions apply, with
 //   its sheet's tree scope, its layer's sort key and position;
 // - the rule index (engine/ruleindex.zena), every live rule's selector list with the flat rule as payload, and R_CENT
@@ -45,7 +46,7 @@ import {
   layerName, layerOrder, FCK_MEDIA, flatSheetMarks, markNext, markLayer, markCondition, flatSheetProperties,
   flatSheetCustomMedia, customMediaNext, customMediaField, CM_NAME, CM_VALUE,
   propertyNext, propertyField, PR_NAME, PR_SYNTAX, PR_INHERITS, PR_INITIAL, PR_COND, PR_LAYER, flatSheetFunctions,
-  functionNext,
+  functionNext, flatSheetKeyframes, keyframesField, KF_NEXT, KF_NAME, KF_COND, KF_LAYER,
 } from './flatten.zena';
 import { fnField, FN_COND, FN_LAYER } from './flatten-function.zena';
 import { functionsBegin, functionsOffer } from './cascade-function.zena';
@@ -317,6 +318,13 @@ var opRec: FixedArray<i32> = new FixedArray<i32>(8, 0);
 var opOrigin: FixedArray<i32> = new FixedArray<i32>(8, 0);
 var opLayer: FixedArray<i32> = new FixedArray<i32>(8, 0);
 var nop: i32 = 0;
+// The @keyframes rules whose conditions apply: record, sort key ((origin << 18) | layer rank, its layer's group
+// until ranks are known), in document order. kfWin[i] is 1 for the rule its name resolves to.
+var okRec: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var okKey: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var okOrigin: FixedArray<i32> = new FixedArray<i32>(8, 0);
+var nok: i32 = 0;
+var kfGeneration: i32 = 0;
 // The @function rules offered: record, origin, global layer, sheet.
 var ofRec: FixedArray<i32> = new FixedArray<i32>(8, 0);
 var ofOrigin: FixedArray<i32> = new FixedArray<i32>(8, 0);
@@ -441,6 +449,16 @@ function noteConditions(): boolean {
         n = n + 1;
         p = propertyNext(p);
       }
+      var kc = flatSheetKeyframes(shHeader[s]);
+      while (kc >= 0) {
+        var on = 0;
+        if (condOn(keyframesField(kc, KF_COND))) on = 1;
+        if (n == seen.length) seen = grow(seen);
+        if (n >= nseen || seen[n] != on) differs = true;
+        seen[n] = on;
+        n = n + 1;
+        kc = keyframesField(kc, KF_NEXT);
+      }
       var f = flatSheetFunctions(shHeader[s]);
       while (f >= 0) {
         var on = 0;
@@ -468,6 +486,8 @@ export function sheetsRebuild(): boolean {
   ng = 0;
   nop = 0;
   nof = 0;
+  nok = 0;
+  kfGeneration = kfGeneration + 1;
   defineCustomMedia();
   noteConditions();
   var order = 0;
@@ -512,6 +532,24 @@ export function sheetsRebuild(): boolean {
           nop = nop + 1;
         }
         p = propertyNext(p);
+      }
+      var kf = flatSheetKeyframes(shHeader[s]);
+      while (kf >= 0) {
+        if (condOn(keyframesField(kf, KF_COND))) {
+          let ly = keyframesField(kf, KF_LAYER);
+          var g = -1;
+          if (ly >= 0) g = lmap[layerOrder(ly)];
+          if (nok == okRec.length) {
+            okRec = grow(okRec);
+            okKey = grow(okKey);
+            okOrigin = grow(okOrigin);
+          }
+          okRec[nok] = kf;
+          okKey[nok] = g;
+          okOrigin[nok] = origin;
+          nok = nok + 1;
+        }
+        kf = keyframesField(kf, KF_NEXT);
       }
       var f = flatSheetFunctions(shHeader[s]);
       while (f >= 0) {
@@ -573,6 +611,13 @@ export function sheetsRebuild(): boolean {
     k = k + 1;
   }
   propertiesEnd();
+  k = 0;
+  while (k < nok) {
+    var rank = rootRank[okOrigin[k]];
+    if (okKey[k] >= 0) rank = glRank[okKey[k]];
+    okKey[k] = (okOrigin[k] << 18) | rank;
+    k = k + 1;
+  }
   functionsBegin();
   k = 0;
   while (k < nof) {
@@ -593,7 +638,7 @@ export function sheetsRebuild(): boolean {
         var rank = rootRank[origin];
         if (g >= 0) rank = glRank[g];
         wr(i, CR_NHI, (origin << 18) | rank);
-        wr(i, CR_IHI, ((5 - origin) << 18) | (0xffff - rank));
+        wr(i, CR_IHI, ((6 - origin) << 18) | (0xffff - rank));
         if (readsViewport(rr(i, CR_FLAT))) viewport = true;
         i = i + 1;
       }
@@ -670,4 +715,25 @@ export function sheetsEnvRefresh(): boolean {
     return true;
   }
   return flipped;
+}
+
+// ---- @keyframes ----
+
+// The @keyframes rule name (an atom) resolves to: of the rules whose conditions apply, the one in the latest origin
+// and layer, the last in document order among those (CSS Animations 1 §4, CSS Cascade 5 §6.4.2). Its flat record
+// (engine/flatten.zena's KF_*), -1 for none.
+export function keyframesLookup(name: i32): i32 {
+  var best = -1;
+  var k = 0;
+  while (k < nok) {
+    if (keyframesField(okRec[k], KF_NAME) == name && (best < 0 || okKey[k] >= okKey[best])) best = k;
+    k = k + 1;
+  }
+  if (best < 0) return -1;
+  return okRec[best];
+}
+
+// Counts sheet rebuilds: keyframes resolved under an older generation are resolved again.
+export function keyframesGeneration(): i32 {
+  return kfGeneration;
 }

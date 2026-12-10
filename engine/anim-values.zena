@@ -1,0 +1,547 @@
+// The core value types that combining is built from (CSS Values 4 §3 "Combining Values: Interpolation, Addition, and
+// Accumulation"): docs/contracts.md#combining-values. engine/anim-interp.zena's combine is the entry point; these
+// are the pieces it and every per-type module (engine/anim-type-*.zena) use, each with combine's contract: computed
+// values a and b (R_VAL records), op and t as below, a new R_VAL record or -1 when the pair doesn't combine.
+//
+//   OP_INTERP  a · (1 − t) + b · t, for any real t, so results extrapolate
+//   OP_ADD     a + b · t (t is 1 for composite add)
+//   OP_ACCUM   a + b · t (t is 1 for composite accumulate, the current iteration for iteration composite)
+//
+// Numbers of one unit (combineNum), numbers of one type in mixed units or with a percentage, as a calc() sum
+// (combineCalc), colors (combineColor), lists (combineList), and equal keywords, strings and urls; functions of the
+// same name combine argument by argument. combineValue picks one by record kind.
+import { getI32, setI32, getU8, divU, memMove } from './mem.zena';
+import { R_VAL, R_CREC, R_CNODE, CN_SIZE, CN_REC } from './layout.zena';
+import { regBase } from './region.zena';
+import { recValue, recBody } from './cascade-record.zena';
+import { computedInitial } from './cascade-compute.zena';
+import { propInherited } from './values.zena';
+import { parentOf, kindOf, hostOf, shadowRootOf, NK_ELEMENT } from './source.zena';
+import { assignedSlot } from './match-dom.zena';
+import {
+  V_NUM, V_KEYWORD, V_STRING, V_URL, V_COLOR, V_LIST, V_FUNC, V_MATH, V_MIX, V_LIGHT_DARK, V_CFN, V_CONTRAST,
+  V_UNPARSED, V_LAYERS,
+  U_NONE, U_PERCENT, T_PCT, T_PERCENT, valNew, valAddr, header, valKind, valSub, valFlags, valWord, valF64, unitType,
+} from './values-core.zena';
+import { M_CALC, M_SUM, M_PRODUCT } from './values-math-ops.zena';
+import { mkNum } from './values-math-simplify.zena';
+import { putColor, COLORF_LEGACY } from './values-color.zena';
+import { resolveColor, outCol, interpolate, LEGACY } from './values-color-compute.zena';
+import { Col, copyCol, convertCarry, getC, setC, hueIndex, CS_OKLAB } from './values-color-space.zena';
+import { CS_SRGB } from './values-color.zena';
+
+export let OP_INTERP: i32 = 0;
+export let OP_ADD: i32 = 1;
+export let OP_ACCUM: i32 = 2;
+
+// ---- By record kind ----
+
+// Any two computed values: the recursion every type uses for its components. -1 when they don't combine.
+export function combineValue(op: i32, a: i32, b: i32, t: f64): i32 {
+  let ka = valKind(a);
+  let kb = valKind(b);
+  if (ka == V_NUM && kb == V_NUM && valSub(a) == valSub(b)) return combineNum(op, a, b, t);
+  if (isNumeric(a) && isNumeric(b)) return combineCalc(op, a, b, t);
+  if (ka == V_LIST && kb == V_LIST) return combineList(op, a, b, t, false);
+  if (ka == V_KEYWORD && kb == V_KEYWORD && valWord(a, 1) == valWord(b, 1) && valSub(a) == valSub(b)) {
+    if (op == OP_INTERP) return a;
+    if (isColor(a)) return combineColor(op, a, b, t);
+    return -1;
+  }
+  if ((ka == V_STRING && kb == V_STRING) || (ka == V_URL && kb == V_URL)) {
+    if (op == OP_INTERP && sameText(a, b)) return a;
+    return -1;
+  }
+  if (ka == V_FUNC && kb == V_FUNC) return combineFunc(op, a, b, t);
+  if (isColor(a) && isColor(b)) return combineColor(op, a, b, t);
+  return -1;
+}
+
+// Two V_NUMs of one unit.
+export function combineNum(op: i32, a: i32, b: i32, t: f64): i32 {
+  let u = valSub(a);
+  if (u != valSub(b)) return -1;
+  return mkNum(u, valWord(a, 1), mix(op, valF64(a, 8), valF64(b, 8), t));
+}
+
+// The numbers a and b combined by op at t.
+export function mix(op: i32, a: f64, b: f64, t: f64): f64 {
+  if (op == OP_INTERP) return a * (1.0 - t) + b * t;
+  return a + b * t;
+}
+
+// A V_NUM or a math tree of a numeric type.
+function isNumeric(off: i32): boolean {
+  let k = valKind(off);
+  return k == V_NUM || k == V_MATH;
+}
+
+// The base type of a numeric record, with percentages folded into the type they mix with (T_PCT) so a length and a
+// percentage, or a length-percentage sum, share one.
+function baseType(off: i32): i32 {
+  if (valKind(off) == V_NUM) return unitType(valSub(off));
+  return valFlags(off) & 7;
+}
+
+// ---- calc() sums (CSS Values 4 §3.1: mixed values combine "as a calc()") ----
+
+// The terms being collected: a unit's coefficient, or a factor and a subtree that isn't a linear sum.
+var tUnit: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var tAux: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var tVal: FixedArray<f64> = new FixedArray<f64>(16, 0.0);
+var tTree: FixedArray<i32> = new FixedArray<i32>(16, -1);
+var nt: i32 = 0;
+var tType: i32 = 0;
+
+function grownI(x: FixedArray<i32>): FixedArray<i32> {
+  if (nt < x.length) return x;
+  let y = new FixedArray<i32>(x.length * 2, -1);
+  var i = 0;
+  while (i < x.length) {
+    y[i] = x[i];
+    i = i + 1;
+  }
+  return y;
+}
+
+function grownF(x: FixedArray<f64>): FixedArray<f64> {
+  if (nt < x.length) return x;
+  let y = new FixedArray<f64>(x.length * 2, 0.0);
+  var i = 0;
+  while (i < x.length) {
+    y[i] = x[i];
+    i = i + 1;
+  }
+  return y;
+}
+
+function addTerm(unit: i32, aux: i32, v: f64, tree: i32): void {
+  if (tree < 0) {
+    var i = 0;
+    while (i < nt) {
+      if (tTree[i] < 0 && tUnit[i] == unit && tAux[i] == aux) {
+        tVal[i] = tVal[i] + v;
+        return;
+      }
+      i = i + 1;
+    }
+  }
+  tUnit = grownI(tUnit);
+  tAux = grownI(tAux);
+  tTree = grownI(tTree);
+  tVal = grownF(tVal);
+  tUnit[nt] = unit;
+  tAux[nt] = aux;
+  tVal[nt] = v;
+  tTree[nt] = tree;
+  nt = nt + 1;
+}
+
+// Adds numeric record off, scaled by w, to the terms: a number, a calc() around a sum, a sum's terms, or any other
+// tree as a product.
+function collect(off: i32, w: f64): void {
+  let k = valKind(off);
+  if (k == V_NUM) {
+    let u = valSub(off);
+    if (u == U_PERCENT) tType = tType | T_PCT;
+    addTerm(u, valWord(off, 1), valF64(off, 8) * w, -1);
+    return;
+  }
+  tType = tType | (valFlags(off) & T_PCT);
+  let op = valSub(off);
+  if (op == M_CALC) {
+    collect(valWord(off, 2), w);
+    return;
+  }
+  if (op == M_SUM) {
+    let n = valWord(off, 1);
+    var i = 0;
+    while (i < n) {
+      collect(valWord(off, 2 + i), w);
+      i = i + 1;
+    }
+    return;
+  }
+  addTerm(0, 0, w, off);
+}
+
+// The order terms serialize in: numbers, percentages, then dimensions by unit, then other trees.
+function termKey(i: i32): i32 {
+  if (tTree[i] >= 0) return 0x10000 + i;
+  return tUnit[i];
+}
+
+function kids(kind: i32, sub: i32, flags: i32, n: i32): i32 {
+  let off = valNew(8 + n * 4);
+  setI32(valAddr(off), header(kind, sub, flags));
+  setI32(valAddr(off) + 4, n);
+  return off;
+}
+
+// Numbers of one base type, in units that differ or with percentages: their linear combination, as a single number
+// when the units agree, and otherwise as calc() around a sum.
+export function combineCalc(op: i32, a: i32, b: i32, t: f64): i32 {
+  var ta = baseType(a);
+  var tb = baseType(b);
+  if (ta == T_PERCENT) ta = tb;
+  if (tb == T_PERCENT) tb = ta;
+  if (ta != tb) return -1;
+  nt = 0;
+  tType = ta;
+  if (op == OP_INTERP) {
+    collect(a, 1.0 - t);
+  } else {
+    collect(a, 1.0);
+  }
+  collect(b, t);
+  // A zero term is dropped unless it is the percentage, which stays once an input had one (as browsers and
+  // web-platform-tests do: 10px to 20% at 0 is calc(0% + 10px), 0px to 160% at 1 is 160%); never every term.
+  var order = new FixedArray<i32>(nt, 0);
+  var n = 0;
+  var i = 0;
+  while (i < nt) {
+    if (tTree[i] >= 0 || tVal[i] != 0.0 || tUnit[i] == U_PERCENT || nt == 1) {
+      var j = n - 1;
+      while (j >= 0 && termKey(order[j]) > termKey(i)) {
+        order[j + 1] = order[j];
+        j = j - 1;
+      }
+      order[j + 1] = i;
+      n = n + 1;
+    }
+    i = i + 1;
+  }
+  if (n == 0) {
+    // Every term cancelled: zero in the first unit that isn't a percentage.
+    var u = tUnit[0];
+    i = 0;
+    while (i < nt) {
+      if (tUnit[i] != U_PERCENT) u = tUnit[i];
+      i = i + 1;
+    }
+    return mkNum(u, 0, 0.0);
+  }
+  if (n == 1 && tTree[order[0]] < 0) return mkNum(tUnit[order[0]], tAux[order[0]], tVal[order[0]]);
+  var terms = new FixedArray<i32>(n, 0);
+  i = 0;
+  while (i < n) {
+    let k = order[i];
+    if (tTree[k] < 0) {
+      terms[i] = mkNum(tUnit[k], tAux[k], tVal[k]);
+    } else if (tVal[k] == 1.0) {
+      terms[i] = tTree[k];
+    } else {
+      let f = mkNum(U_NONE, 0, tVal[k]);
+      let prod = kids(V_MATH, M_PRODUCT, valFlags(tTree[k]), 2);
+      setI32(valAddr(prod) + 8, f);
+      setI32(valAddr(prod) + 12, tTree[k]);
+      terms[i] = prod;
+    }
+    i = i + 1;
+  }
+  var root = terms[0];
+  if (n > 1) {
+    root = kids(V_MATH, M_SUM, tType, n);
+    i = 0;
+    while (i < n) {
+      setI32(valAddr(root) + 8 + i * 4, terms[i]);
+      i = i + 1;
+    }
+  }
+  let calc = kids(V_MATH, M_CALC, tType, 1);
+  setI32(valAddr(calc) + 8, root);
+  return calc;
+}
+
+// ---- Colors (CSS Color 4 §13 "Color Interpolation") ----
+
+// Whether off is a color the engine can resolve: an absolute or computed color function, or a color keyword
+// (currentcolor and system colors, which resolve against the context engine/cascade-anim.zena sets).
+export function isColor(off: i32): boolean {
+  let k = valKind(off);
+  if (k == V_COLOR || k == V_CFN || k == V_MIX || k == V_LIGHT_DARK || k == V_CONTRAST) return true;
+  if (k != V_KEYWORD) return false;
+  return resolveColor(R_VAL, 0, off);
+}
+
+// Two colors: premultiplied, in Oklab, but in gamma-encoded sRGB when both are legacy sRGB colors, as WPT and
+// browsers do for legacy content (Color 4 §13.3). Addition and accumulation sum the premultiplied components.
+export function combineColor(op: i32, a: i32, b: i32, t: f64): i32 {
+  if (!resolveColor(R_VAL, 0, a)) return -1;
+  let A = copyCol(outCol);
+  if (!resolveColor(R_VAL, 0, b)) return -1;
+  let B = copyCol(outCol);
+  let legacy = (A.none & LEGACY) != 0 && (B.none & LEGACY) != 0;
+  var space = CS_OKLAB;
+  if (legacy) space = CS_SRGB;
+  var C = A;
+  if (op == OP_INTERP) {
+    C = interpolate(A, B, t, space, 0);
+  } else {
+    let x = convertCarry(A, space);
+    let y = convertCarry(B, space);
+    var alpha = x.alpha + y.alpha * t;
+    if (alpha > 1.0) alpha = 1.0;
+    if (alpha < 0.0) alpha = 0.0;
+    C = copyCol(x);
+    var i = 0;
+    while (i < 3) {
+      let s = getC(x, i) * x.alpha + getC(y, i) * y.alpha * t;
+      if (alpha > 0.0) {
+        setC(C, i, s / alpha);
+      } else {
+        setC(C, i, 0.0);
+      }
+      i = i + 1;
+    }
+    C.alpha = alpha;
+    C.none = 0;
+  }
+  var alpha = C.alpha;
+  if (alpha < 0.0) alpha = 0.0;
+  if (alpha > 1.0) alpha = 1.0;
+  // Extrapolation can leave the range: Oklab lightness is clamped to [0, 1] (CSS Color 4 §9.2).
+  var c0 = C.c0;
+  if (space == CS_OKLAB) {
+    if (c0 < 0.0) c0 = 0.0;
+    if (c0 > 1.0) c0 = 1.0;
+  }
+  var flags = C.none & 15;
+  if (legacy) flags = COLORF_LEGACY;
+  return putColor(space, flags, -1, c0, C.c1, C.c2, alpha);
+}
+
+// ---- Lists ----
+
+function gcd(a: i32, b: i32): i32 {
+  var x = a;
+  var y = b;
+  while (y != 0) {
+    let r = x - divU(x, y) * y;
+    x = y;
+    y = r;
+  }
+  return x;
+}
+
+// Two lists of one separator, item by item: of equal length, or with repeat, each repeated to their least common
+// multiple length (CSS Values 4 §3.2 "repeatable list"). -1 when an item pair doesn't combine.
+export function combineList(op: i32, a: i32, b: i32, t: f64, repeat: boolean): i32 {
+  if (valSub(a) != valSub(b)) return -1;
+  let na = valWord(a, 1);
+  let nb = valWord(b, 1);
+  if (na == 0 || nb == 0) return -1;
+  var n = na;
+  if (na != nb) {
+    if (!repeat) return -1;
+    n = divU(na, gcd(na, nb)) * nb;
+  }
+  var items = new FixedArray<i32>(n, -1);
+  var i = 0;
+  while (i < n) {
+    let ia = valWord(a, 2 + (i - divU(i, na) * na));
+    let ib = valWord(b, 2 + (i - divU(i, nb) * nb));
+    if (ia < 0 || ib < 0) return -1;
+    let r = combineValue(op, ia, ib, t);
+    if (r < 0) return -1;
+    items[i] = r;
+    i = i + 1;
+  }
+  let out = kids(V_LIST, valSub(a), 0, n);
+  i = 0;
+  while (i < n) {
+    setI32(valAddr(out) + 8 + i * 4, items[i]);
+    i = i + 1;
+  }
+  return out;
+}
+
+// Two functions of one name, argument by argument.
+function combineFunc(op: i32, a: i32, b: i32, t: f64): i32 {
+  if (valSub(a) != valSub(b) || valWord(a, 1) != valWord(b, 1)) return -1;
+  let aa = valWord(a, 2);
+  let ab = valWord(b, 2);
+  var args = -1;
+  if (aa >= 0 || ab >= 0) {
+    if (aa < 0 || ab < 0) return -1;
+    args = combineValue(op, aa, ab, t);
+    if (args < 0) return -1;
+  }
+  let out = valNew(12);
+  setI32(valAddr(out), getI32(valAddr(a)));
+  setI32(valAddr(out) + 4, valWord(a, 1));
+  setI32(valAddr(out) + 8, args);
+  return out;
+}
+
+function sameText(a: i32, b: i32): boolean {
+  let n = valWord(a, 1);
+  if (valWord(b, 1) != n) return false;
+  var i = 0;
+  while (i < n) {
+    if (getU8(valAddr(a) + 8 + i) != getU8(valAddr(b) + 8 + i)) return false;
+    i = i + 1;
+  }
+  return true;
+}
+
+// ---- The combining context ----
+//
+// While engine/cascade-anim.zena samples an element's effects it sets the element, its pseudo-element and the record
+// of its base style (the style without animations and transitions, engine/cascade-record.zena's id) here, so a type
+// whose rule reads the element's other computed values (calc-size() reads interpolate-size, CSS Sizing 4) can. All
+// three are -1 outside sampling (in the probe, for one).
+
+var ctxEl: i32 = -1;
+var ctxPe: i32 = -1;
+var ctxRec: i32 = -1;
+
+export function combineSetContext(el: i32, pe: i32, rec: i32): void {
+  ctxEl = el;
+  ctxPe = pe;
+  ctxRec = rec;
+}
+
+// The element being sampled, -1 outside sampling.
+export function combineElement(): i32 {
+  return ctxEl;
+}
+
+// Its pseudo-element (a PS_* id), -1 for the element itself or outside sampling.
+export function combinePseudo(): i32 {
+  return ctxPe;
+}
+
+// The record of its base style, -1 outside sampling.
+export function combineRecord(): i32 {
+  return ctxRec;
+}
+
+// Longhand p's computed value on the element being sampled, as a new R_VAL record: its base style's, the nearest
+// ancestor's that holds one for an inherited property, or the initial value. -1 outside sampling.
+export function combineComputed(p: i32): i32 {
+  if (ctxEl < 0) return -1;
+  return computedOn(ctxEl, ctxRec, p);
+}
+
+// Longhand p's computed value on element el whose record is rec, as a new R_VAL record.
+export function computedOn(el: i32, rec: i32, p: i32): i32 {
+  var r = rec;
+  var n = el;
+  while (n >= 0) {
+    let v = recValue(r, p);
+    if (v >= 0) return valImport(R_CREC, recBody(r), v);
+    if (!propInherited(p)) return computedInitial(p);
+    n = flatParent(n);
+    if (n >= 0) r = getI32(regBase(R_CNODE) + n * CN_SIZE + CN_REC);
+  }
+  return computedInitial(p);
+}
+
+// The element el inherits from: the flat tree's parent (CSS Scoping §2.3), as engine/cascade.zena's styleParent.
+export function flatParent(el: i32): i32 {
+  let p = parentOf(el);
+  if (p < 0) return -1;
+  if (kindOf(p) != NK_ELEMENT) return hostOf(p);
+  if (shadowRootOf(p) >= 0) {
+    let slot = assignedSlot(el);
+    if (slot >= 0) return slot;
+  }
+  return p;
+}
+
+// ---- Copying records ----
+
+// Records laid out as a header, a count n and n child offsets (-1 for an absent child).
+function hasKids(kind: i32): boolean {
+  return kind == V_LIST || kind == V_MATH || kind == V_MIX || kind == V_LIGHT_DARK || kind == V_CFN ||
+    kind == V_CONTRAST || kind == V_LAYERS;
+}
+
+// The bytes a record with no references holds.
+export function flatSize(a: i32): i32 {
+  let kind = getI32(a) & 0xff;
+  if (kind == V_NUM) return 16;
+  if (kind == V_COLOR) return 40;
+  if (kind == V_STRING || kind == V_URL || kind == V_UNPARSED) return 8 + getI32(a + 4);
+  return 8;
+}
+
+// Copies the record at base + off of region reg (whose references are relative to base) into R_VAL, and returns its
+// offset there.
+export function valImport(reg: i32, base: i32, off: i32): i32 {
+  let at = regBase(reg) + base + off;
+  let head = getI32(at);
+  let kind = head & 0xff;
+  if (hasKids(kind)) {
+    let n = getI32(at + 4);
+    var kids = new FixedArray<i32>(n, -1);
+    var i = 0;
+    while (i < n) {
+      let c = getI32(regBase(reg) + base + off + 8 + i * 4);
+      if (c >= 0) kids[i] = valImport(reg, base, c);
+      i = i + 1;
+    }
+    let d = valNew(8 + n * 4);
+    setI32(valAddr(d), head);
+    setI32(valAddr(d) + 4, n);
+    i = 0;
+    while (i < n) {
+      setI32(valAddr(d) + 8 + i * 4, kids[i]);
+      i = i + 1;
+    }
+    return d;
+  }
+  if (kind == V_FUNC) {
+    let a = getI32(at + 8);
+    let name = getI32(at + 4);
+    var args = -1;
+    if (a >= 0) args = valImport(reg, base, a);
+    let d = valNew(12);
+    setI32(valAddr(d), head);
+    setI32(valAddr(d) + 4, name);
+    setI32(valAddr(d) + 8, args);
+    return d;
+  }
+  let n = flatSize(at);
+  let d = valNew(n);
+  memMove(valAddr(d), regBase(reg) + base + off, n);
+  return d;
+}
+
+// Whether R_VAL records a and b are the same value, byte for byte through their references.
+export function valSame(a: i32, b: i32): boolean {
+  if (a == b) return true;
+  if (a < 0 || b < 0) return false;
+  let pa = valAddr(a);
+  let pb = valAddr(b);
+  let kind = getI32(pa) & 0xff;
+  if (kind == V_NUM) {
+    // Numbers compare by unit and value: the flag saying how one was written doesn't matter.
+    return (getI32(pa) & 0xffff) == (getI32(pb) & 0xffff) && getI32(pa + 4) == getI32(pb + 4) &&
+      valF64(a, 8) == valF64(b, 8);
+  }
+  if (getI32(pa) != getI32(pb)) return false;
+  if (hasKids(kind)) {
+    let n = getI32(pa + 4);
+    if (getI32(pb + 4) != n) return false;
+    var i = 0;
+    while (i < n) {
+      if (!valSame(getI32(valAddr(a) + 8 + i * 4), getI32(valAddr(b) + 8 + i * 4))) return false;
+      i = i + 1;
+    }
+    return true;
+  }
+  if (kind == V_FUNC) {
+    if (getI32(pa + 4) != getI32(pb + 4)) return false;
+    return valSame(getI32(pa + 8), getI32(pb + 8));
+  }
+  let n = flatSize(pa);
+  if (flatSize(pb) != n) return false;
+  var k = 4;
+  while (k < n) {
+    if (getU8(valAddr(a) + k) != getU8(valAddr(b) + k)) return false;
+    k = k + 1;
+  }
+  return true;
+}

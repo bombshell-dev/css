@@ -2,6 +2,18 @@
 // interfaces as globals (CSS is the window's, so registerProperty reaches its document), and the upstream files test/wpt-run/run.ts selects (passed in WPT_SELECTION).
 import { readFileSync } from 'node:fs';
 import { CSSStyleDeclaration, CSSStyleProperties } from '../../src/cssom/declaration.ts';
+import {
+	Animation,
+	AnimationEffect,
+	AnimationEvent,
+	AnimationPlaybackEvent,
+	AnimationTimeline,
+	CSSAnimation,
+	CSSTransition,
+	DocumentTimeline,
+	KeyframeEffect,
+	TransitionEvent,
+} from '../../src/cssom/animations.ts';
 import { MediaList } from '../../src/cssom/media.ts';
 import {
 	CSSConditionRule,
@@ -116,6 +128,16 @@ const config: Config = {
 	},
 	globals: {
 		...htmlInterfaces,
+		Animation,
+		AnimationEffect,
+		AnimationEvent,
+		AnimationPlaybackEvent,
+		AnimationTimeline,
+		CSSAnimation,
+		CSSTransition,
+		DocumentTimeline,
+		KeyframeEffect,
+		TransitionEvent,
 		CharacterData,
 		Comment,
 		CSSConditionRule,

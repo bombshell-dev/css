@@ -302,7 +302,7 @@ function rangeOf(p: i32, t: i32): i32 {
 
 // A math function's folded value v (record off) clamped to the range property p's grammar gives its type, and
 // rounded to the nearest integer (halves up) when the grammar takes an <integer>.
-function fitRange(p: i32, off: i32): i32 {
+export function fitRange(p: i32, off: i32): i32 {
   let u = valSub(off);
   let t = unitType(u);
   let bits = rangeOf(p, t);

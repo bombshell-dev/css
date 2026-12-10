@@ -520,7 +520,12 @@ export function interpolate(A: Col, B: Col, t: f64, space: i32, method: i32): Co
   let premul = (both & 8) == 0;
   let aa = a.alpha;
   let ba = b.alpha;
+  // Extrapolating (t outside [0, 1], animations only) can take alpha out of range: it is clamped before the
+  // components are un-premultiplied by it, so a fully transparent result is transparent black (as browsers do and
+  // web-platform-tests expect; CSS Color 4 §12.3 doesn't say which alpha divides).
   var alpha = aa + (ba - aa) * t;
+  if (alpha < 0.0) alpha = 0.0;
+  if (alpha > 1.0) alpha = 1.0;
   let out = col(space, 0.0, 0.0, 0.0, alpha, both);
   i = 0;
   while (i < 3) {
@@ -532,7 +537,13 @@ export function interpolate(A: Col, B: Col, t: f64, space: i32, method: i32): Co
         cb = cb * ba;
       }
       var v = ca + (cb - ca) * t;
-      if (premul && i != h && alpha != 0.0) v = v / alpha;
+      if (premul && i != h) {
+        if (alpha != 0.0) {
+          v = v / alpha;
+        } else {
+          v = 0.0;
+        }
+      }
       if (i == h) v = normHue(v);
       setC(out, i, v);
     }
