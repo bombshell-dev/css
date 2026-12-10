@@ -740,6 +740,22 @@ both parts as a `V_MATH` sum, numbers bare, keywords as atoms. Colors are resolv
 (`currentcolor` to the element's color, `light-dark()` and system colors to their value), since combining needs
 absolute channels. Two equal keywords combine to that keyword; a pair that `combineValue` doesn't know returns -1.
 
+**The combining context.** A type whose rule reads the element's other computed values (`calc-size()` reads
+`interpolate-size`, CSS Sizing 4) reads them through `anim-values.zena`. While `cascade-anim.zena` samples an
+element's effects, before every `combine` for it, it sets (`combineSetContext`) the element, its pseudo-element and
+the record of its **base style** (pass 1 below: no animation or transition origin). Outside sampling, in the probe for
+one, all three are -1.
+
+| Function | Gives |
+| --- | --- |
+| `combineElement()` | the element being sampled |
+| `combinePseudo()` | its pseudo-element (`PS_*`), -1 for the element itself |
+| `combineRecord()` | its base style's record (`engine/cascade-record.zena`'s id) |
+| `combineComputed(p)` | longhand `p`'s computed value there, as a new `R_VAL` record: the base style's, the nearest ancestor's for an inherited property the record leaves out, else the initial value |
+
+The base style is complete before anything is sampled, so every property is computed by then; a property that isn't
+animatable (`interpolate-size` is not, CSS Sizing 4) has its final value there, since no animation can change it.
+
 ### Sampling and the effect stack
 
 `cascade-anim.zena` samples an element's effects when the cascade computes it. For each property the effects target,

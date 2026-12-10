@@ -10,10 +10,17 @@
 // Numbers of one unit (combineNum), numbers of one type in mixed units or with a percentage, as a calc() sum
 // (combineCalc), colors (combineColor), lists (combineList), and equal keywords, strings and urls; functions of the
 // same name combine argument by argument. combineValue picks one by record kind.
-import { getI32, setI32, getU8, divU } from './mem.zena';
-import { R_VAL } from './layout.zena';
+import { getI32, setI32, getU8, divU, memMove } from './mem.zena';
+import { R_VAL, R_CREC, R_CNODE, CN_SIZE, CN_REC } from './layout.zena';
+import { regBase } from './region.zena';
+import { recValue, recBody } from './cascade-record.zena';
+import { computedInitial } from './cascade-compute.zena';
+import { propInherited } from './values.zena';
+import { parentOf, kindOf, hostOf, shadowRootOf, NK_ELEMENT } from './source.zena';
+import { assignedSlot } from './match-dom.zena';
 import {
   V_NUM, V_KEYWORD, V_STRING, V_URL, V_COLOR, V_LIST, V_FUNC, V_MATH, V_MIX, V_LIGHT_DARK, V_CFN, V_CONTRAST,
+  V_UNPARSED, V_LAYERS,
   U_NONE, U_PERCENT, T_PCT, T_PERCENT, valNew, valAddr, header, valKind, valSub, valFlags, valWord, valF64, unitType,
 } from './values-core.zena';
 import { M_CALC, M_SUM, M_PRODUCT } from './values-math-ops.zena';
@@ -368,4 +375,128 @@ function sameText(a: i32, b: i32): boolean {
     i = i + 1;
   }
   return true;
+}
+
+// ---- The combining context ----
+//
+// While engine/cascade-anim.zena samples an element's effects it sets the element, its pseudo-element and the record
+// of its base style (the style without animations and transitions, engine/cascade-record.zena's id) here, so a type
+// whose rule reads the element's other computed values (calc-size() reads interpolate-size, CSS Sizing 4) can. All
+// three are -1 outside sampling (in the probe, for one).
+
+var ctxEl: i32 = -1;
+var ctxPe: i32 = -1;
+var ctxRec: i32 = -1;
+
+export function combineSetContext(el: i32, pe: i32, rec: i32): void {
+  ctxEl = el;
+  ctxPe = pe;
+  ctxRec = rec;
+}
+
+// The element being sampled, -1 outside sampling.
+export function combineElement(): i32 {
+  return ctxEl;
+}
+
+// Its pseudo-element (a PS_* id), -1 for the element itself or outside sampling.
+export function combinePseudo(): i32 {
+  return ctxPe;
+}
+
+// The record of its base style, -1 outside sampling.
+export function combineRecord(): i32 {
+  return ctxRec;
+}
+
+// Longhand p's computed value on the element being sampled, as a new R_VAL record: its base style's, the nearest
+// ancestor's that holds one for an inherited property, or the initial value. -1 outside sampling.
+export function combineComputed(p: i32): i32 {
+  if (ctxEl < 0) return -1;
+  return computedOn(ctxEl, ctxRec, p);
+}
+
+// Longhand p's computed value on element el whose record is rec, as a new R_VAL record.
+export function computedOn(el: i32, rec: i32, p: i32): i32 {
+  var r = rec;
+  var n = el;
+  while (n >= 0) {
+    let v = recValue(r, p);
+    if (v >= 0) return valImport(R_CREC, recBody(r), v);
+    if (!propInherited(p)) return computedInitial(p);
+    n = flatParent(n);
+    if (n >= 0) r = getI32(regBase(R_CNODE) + n * CN_SIZE + CN_REC);
+  }
+  return computedInitial(p);
+}
+
+// The element el inherits from: the flat tree's parent (CSS Scoping §2.3), as engine/cascade.zena's styleParent.
+export function flatParent(el: i32): i32 {
+  let p = parentOf(el);
+  if (p < 0) return -1;
+  if (kindOf(p) != NK_ELEMENT) return hostOf(p);
+  if (shadowRootOf(p) >= 0) {
+    let slot = assignedSlot(el);
+    if (slot >= 0) return slot;
+  }
+  return p;
+}
+
+// ---- Copying records ----
+
+// Records laid out as a header, a count n and n child offsets (-1 for an absent child).
+function hasKids(kind: i32): boolean {
+  return kind == V_LIST || kind == V_MATH || kind == V_MIX || kind == V_LIGHT_DARK || kind == V_CFN ||
+    kind == V_CONTRAST || kind == V_LAYERS;
+}
+
+// The bytes a record with no references holds.
+export function flatSize(a: i32): i32 {
+  let kind = getI32(a) & 0xff;
+  if (kind == V_NUM) return 16;
+  if (kind == V_COLOR) return 40;
+  if (kind == V_STRING || kind == V_URL || kind == V_UNPARSED) return 8 + getI32(a + 4);
+  return 8;
+}
+
+// Copies the record at base + off of region reg (whose references are relative to base) into R_VAL, and returns its
+// offset there.
+export function valImport(reg: i32, base: i32, off: i32): i32 {
+  let at = regBase(reg) + base + off;
+  let head = getI32(at);
+  let kind = head & 0xff;
+  if (hasKids(kind)) {
+    let n = getI32(at + 4);
+    var kids = new FixedArray<i32>(n, -1);
+    var i = 0;
+    while (i < n) {
+      let c = getI32(regBase(reg) + base + off + 8 + i * 4);
+      if (c >= 0) kids[i] = valImport(reg, base, c);
+      i = i + 1;
+    }
+    let d = valNew(8 + n * 4);
+    setI32(valAddr(d), head);
+    setI32(valAddr(d) + 4, n);
+    i = 0;
+    while (i < n) {
+      setI32(valAddr(d) + 8 + i * 4, kids[i]);
+      i = i + 1;
+    }
+    return d;
+  }
+  if (kind == V_FUNC) {
+    let a = getI32(at + 8);
+    let name = getI32(at + 4);
+    var args = -1;
+    if (a >= 0) args = valImport(reg, base, a);
+    let d = valNew(12);
+    setI32(valAddr(d), head);
+    setI32(valAddr(d) + 4, name);
+    setI32(valAddr(d) + 8, args);
+    return d;
+  }
+  let n = flatSize(at);
+  let d = valNew(n);
+  memMove(valAddr(d), regBase(reg) + base + off, n);
+  return d;
 }
