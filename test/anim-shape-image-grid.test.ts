@@ -188,7 +188,7 @@ describe('basic shapes', () => {
 	it('computes rect() and xywh() to inset()', () => {
 		clip('xywh(5px 5px 150% 150%)', 'xywh(10px 10px 100% 100%)', [
 			[0, 'inset(5px calc(100% - 5px - 150%) calc(100% - 5px - 150%) 5px)'],
-			[1, 'inset(10px -10px -10px 10px)'],
+			[1, 'inset(10px calc(0% - 10px) calc(0% - 10px) 10px)'],
 		]);
 		clip('rect(10px 100px 50% 10%)', 'rect(50px 200px 90% 50%)', [
 			[0.125, 'inset(15px calc(100% - 112.5px) 45% 15%)'],

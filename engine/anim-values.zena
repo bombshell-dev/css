@@ -194,12 +194,13 @@ export function combineCalc(op: i32, a: i32, b: i32, t: f64): i32 {
     collect(a, 1.0);
   }
   collect(b, t);
-  // Drop zero terms of units the sum keeps otherwise, but never every term.
+  // A zero term is dropped unless it is the percentage, which stays once an input had one (as browsers and
+  // web-platform-tests do: 10px to 20% at 0 is calc(0% + 10px), 0px to 160% at 1 is 160%); never every term.
   var order = new FixedArray<i32>(nt, 0);
   var n = 0;
   var i = 0;
   while (i < nt) {
-    if (tTree[i] >= 0 || tVal[i] != 0.0 || nt == 1) {
+    if (tTree[i] >= 0 || tVal[i] != 0.0 || tUnit[i] == U_PERCENT || nt == 1) {
       var j = n - 1;
       while (j >= 0 && termKey(order[j]) > termKey(i)) {
         order[j + 1] = order[j];

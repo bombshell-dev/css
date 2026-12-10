@@ -73,6 +73,7 @@ describe('combine', () => {
 
 	it('mixes lengths and percentages as calc()', () => {
 		expect(at('margin-left', ['10px', '20%', 0.5])).toBe(norm('margin-left', 'calc(10% + 5px)'));
+		expect(at('margin-left', ['10px', '20%', 0])).toBe(norm('margin-left', 'calc(0% + 10px)'));
 		expect(combine({ prop: 'margin-left', op: 'add', a: '10px', b: '20%', t: 1 })).toBe(
 			norm('margin-left', 'calc(20% + 10px)'),
 		);
