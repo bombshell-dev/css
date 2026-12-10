@@ -1,0 +1,47 @@
+// Animation types that are discrete with one exception: where one endpoint is a particular keyword, the other value
+// holds for the whole of (0, 1), so a transition to or from it keeps the box around for the whole of its duration.
+//
+//   AT_VISIBILITY          `visible` holds in (0, 1) when either endpoint is `visible` (CSS Display 4 §visibility's
+//                          "Animation type: discrete, but visible for 0 < p < 1")
+//   AT_DISPLAY             the non-`none` value holds in (0, 1) when one endpoint is `none` (CSS Display 4
+//                          §display; `overlay` animates as it, CSS Position 4 §overlay)
+//   AT_CONTENT_VISIBILITY  the other value holds in (0, 1) when one endpoint is `hidden` (CSS Contain 2
+//                          §content-visibility)
+//
+// Outside (0, 1) the value is the nearest endpoint: a at p <= 0, b at p >= 1. Any other pair, addition and
+// accumulation are discrete (-1: interpolation flips at 0.5, the others take b).
+import { kwIs } from './cascade-expand-core.zena';
+import { OP_INTERP } from './anim-values.zena';
+
+// The value at t when h holds throughout (0, 1).
+function held(a: i32, b: i32, t: f64, h: i32): i32 {
+  if (t <= 0.0) return a;
+  if (t >= 1.0) return b;
+  return h;
+}
+
+export function combineVisibility(p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
+  if (op != OP_INTERP) return -1;
+  if (kwIs(a, 'visible')) return held(a, b, t, a);
+  if (kwIs(b, 'visible')) return held(a, b, t, b);
+  return -1;
+}
+
+export function combineDisplay(p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
+  return heldAgainst(op, a, b, t, 'none');
+}
+
+export function combineContentVisibility(p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
+  return heldAgainst(op, a, b, t, 'hidden');
+}
+
+// Pairs where one endpoint is the keyword k hold the other value in (0, 1).
+function heldAgainst(op: i32, a: i32, b: i32, t: f64, k: String): i32 {
+  if (op != OP_INTERP) return -1;
+  let ka = kwIs(a, k);
+  let kb = kwIs(b, k);
+  if (ka && kb) return a;
+  if (ka) return held(a, b, t, b);
+  if (kb) return held(a, b, t, a);
+  return -1;
+}

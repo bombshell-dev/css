@@ -17,6 +17,10 @@
 // else in the core changes; a type without a case is discrete.
 import { animTypeData } from './anim-types-data.zena';
 import { combineValue } from './anim-values.zena';
+import { combineCalcSize } from './anim-type-calc-size.zena';
+import { combineVisibility, combineDisplay, combineContentVisibility } from './anim-type-discrete-step.zena';
+import { combineFontStyle } from './anim-type-font-style.zena';
+import { combineDynamicRange } from './anim-type-dynamic-range.zena';
 import { combineShadow } from './anim-type-shadow.zena';
 import { combineFilter } from './anim-type-filter.zena';
 import { combineDasharray } from './anim-type-dasharray.zena';
@@ -60,6 +64,12 @@ export function animatable(p: i32): boolean {
 // module yet is discrete, except the ones whose rule is "by computed value" plus a special case (fit-content(),
 // a <visual-box>, `none`, `normal`): they combine by computed value, and the special case stays discrete.
 export function combineSpecial(at: i32, p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
+  if (at == AT_CALC_SIZE) return combineCalcSize(p, op, a, b, t);
+  if (at == AT_VISIBILITY) return combineVisibility(p, op, a, b, t);
+  if (at == AT_DISPLAY) return combineDisplay(p, op, a, b, t);
+  if (at == AT_CONTENT_VISIBILITY) return combineContentVisibility(p, op, a, b, t);
+  if (at == AT_FONT_STYLE) return combineFontStyle(p, op, a, b, t);
+  if (at == AT_DYNAMIC_RANGE) return combineDynamicRange(p, op, a, b, t);
   if (
     at == AT_FIT_CONTENT || at == AT_VISUAL_BOX || at == AT_SCALE || at == AT_TRANSLATE || at == AT_FONT_STYLE
   ) {
