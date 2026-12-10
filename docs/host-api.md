@@ -181,6 +181,27 @@ depends on (the RFC's first, conservative policy).
 `computedStyle(element)` is the synchronous `getComputedStyle`. It brings only the element and its ancestors up to
 date, and doesn't hide the change from the next `update()`: an element it restyles still gets `Build`.
 
+### Animations and transitions
+
+CSS animations (`animation-*` and `@keyframes`) and CSS transitions (`transition-*`) run in the engine, which has no
+clock: the host gives it the time.
+
+| Member | Does |
+| --- | --- |
+| `setTime(ms)` | Sets the document timeline's current time, in ms (`NaN`: inactive), and runs the frame's animation step: pending plays and pauses commit, finished animations settle, and every element an animation affects is marked `Style`. Call it once per frame, before `update()`. |
+| `time` | The time last set, `NaN` before the first call. |
+
+A frame is `setTime(now)`, then `update()`, then rebuilding what it returned. Between two `setTime` calls the time
+stands still, so style computed twice in one frame agrees. An animation affects only the elements it targets, so a
+frame restyles those elements and whatever inherits from them; a page with no running animations costs nothing.
+Transitions start when `update()` or `computedStyle()` recomputes an element whose transitioned property changed,
+at the current time. The host can stop calling `setTime` while nothing runs: `animating` says whether any animation
+is running or pending as of the last call.
+
+Script animations (`Element.animate()` and the rest of Web Animations) are the CSSOM layer's
+(`src/cssom/animations.ts`), over the engine calls below; `docs/contracts.md#animations-and-transitions` says how the
+two divide the work.
+
 ### Computed styles
 
 Computed styles come in two forms:
@@ -297,6 +318,23 @@ the style IR is meant to cross into tty's module, and that crossing is the case 
 - properties and atoms: `propertyCount`, `propertyName`, `propertyInherited`, `propertyInitial`, `values`,
   `atomAddr`, `atomLen`
 - packing: `pack`, `packed`
+- animations (status 7: the operation is invalid in the animation's state, an `InvalidStateError`); f64 arguments
+  and results go through `inbuf`:
+  - the timeline: `animTime` (f64 ms, NaN inactive), `animRunning` (1 when an animation is running or pending)
+  - effects: `animEffectNew`, `animEffectFree`, `animEffectTarget(e, node, pe)`, `animEffectTiming(e)` (f64 delay,
+    end delay, iteration start, iterations, duration with NaN for `auto`; i32 fill, direction, easing length; the
+    easing's bytes; status 2 for an invalid easing), `animEffectComposite(e, composite, iterationComposite)`,
+    `animKeyframesClear(e)`, `animKeyframeAdd(e)` (f64 offset with NaN for none; i32 composite, easing length,
+    declarations length; the easing's bytes, then the declaration list's), `animKeyframeOffset(e, k)` (the computed
+    offset), `animEffectComputed(e)` (f64 local time, active duration, end time, progress, current iteration; i32
+    phase)
+  - animations: `animNew(e, timeline)`, `animFree`, `animSetEffect`, `animSetTimeline`, `animPlay(a, autoRewind)`,
+    `animPause`, `animFinish`, `animCancel`, `animReverse`, `animPersist`, `animUpdateRate` (f64), `animSetRate`
+    (f64), `animSetCurrentTime` (f64), `animSetStartTime` (f64), `animRead(a)` (f64 current time, start time,
+    playback rate; i32 play state, pending, replace state, kind, effect, owner, name atom or property, phase,
+    current iteration)
+  - lists: `animLog` (pairs of animation id and `AL_*` to `results()`, then cleared), `animList(node, subtree)` (the
+    relevant animations targeting node, or its subtree, or every one for node 0, in composite order)
 
 The store's names match `engine/probe.zena`'s, so `Tree` drives either engine. The one exception is `storeReset`,
 which also forgets computed styles (the probe's `storeResetProbe` doesn't). The other names are new. Queries return a
