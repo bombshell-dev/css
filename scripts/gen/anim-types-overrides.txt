@@ -31,3 +31,18 @@ stroke-dasharray dasharray # repeatable list of <length-percentage> and numbers 
 -webkit-user-select discrete # legacy; Compat Standard gives no type
 all none # a shorthand in effect (it sets every longhand), though the table keeps it as a longhand
 animation-delay none # the animation-* properties are not animatable (CSS Animations 1); webref reads a shorthand form
+width calc-size # takes <box-size>, so calc-size() and sizing keywords (CSS Sizing 4 §7.2, interpolate-size); anim-type-calc-size.zena combines fit-content() by argument as the fit-content type does
+height calc-size # takes <box-size>, so calc-size() and sizing keywords (CSS Sizing 4 §7.2, interpolate-size); anim-type-calc-size.zena combines fit-content() by argument as the fit-content type does
+inline-size calc-size # takes <box-size>, so calc-size() and sizing keywords (CSS Sizing 4 §7.2, interpolate-size); anim-type-calc-size.zena combines fit-content() by argument as the fit-content type does
+block-size calc-size # takes <box-size>, so calc-size() and sizing keywords (CSS Sizing 4 §7.2, interpolate-size); anim-type-calc-size.zena combines fit-content() by argument as the fit-content type does
+min-width calc-size # takes <box-size>, so calc-size() and sizing keywords (CSS Sizing 4 §7.2, interpolate-size); anim-type-calc-size.zena combines fit-content() by argument as the fit-content type does
+min-height calc-size # takes <box-size>, so calc-size() and sizing keywords (CSS Sizing 4 §7.2, interpolate-size); anim-type-calc-size.zena combines fit-content() by argument as the fit-content type does
+min-inline-size calc-size # takes <box-size>, so calc-size() and sizing keywords (CSS Sizing 4 §7.2, interpolate-size); anim-type-calc-size.zena combines fit-content() by argument as the fit-content type does
+min-block-size calc-size # takes <box-size>, so calc-size() and sizing keywords (CSS Sizing 4 §7.2, interpolate-size); anim-type-calc-size.zena combines fit-content() by argument as the fit-content type does
+max-width calc-size # takes <box-size>, so calc-size() and sizing keywords (CSS Sizing 4 §7.2, interpolate-size); anim-type-calc-size.zena combines fit-content() by argument as the fit-content type does
+max-height calc-size # takes <box-size>, so calc-size() and sizing keywords (CSS Sizing 4 §7.2, interpolate-size); anim-type-calc-size.zena combines fit-content() by argument as the fit-content type does
+max-inline-size calc-size # takes <box-size>, so calc-size() and sizing keywords (CSS Sizing 4 §7.2, interpolate-size); anim-type-calc-size.zena combines fit-content() by argument as the fit-content type does
+max-block-size calc-size # takes <box-size>, so calc-size() and sizing keywords (CSS Sizing 4 §7.2, interpolate-size); anim-type-calc-size.zena combines fit-content() by argument as the fit-content type does
+flex-basis calc-size # takes <box-size>, so calc-size() and sizing keywords (CSS Sizing 4 §7.2, interpolate-size); anim-type-calc-size.zena combines fit-content() by argument as the fit-content type does
+fill-image image # a repeatable list of <paint>, which Fill and Stroke 3 extends with <image>: each pair cross-fades or interpolates gradients (Images 4 §7), per engine/anim-type-image.zena
+stroke-image image # as fill-image

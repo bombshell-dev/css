@@ -1,0 +1,810 @@
+// <basic-shape> values (clip-path, shape-outside, shape-inside, offset-path, d, object-view-box): CSS Shapes 1 §3.4
+// "Interpolation of Basic Shapes" and §3.1.1.2 "Interpolating the shape() Function", with §3.2's computed values.
+//
+// A value is a shape function and an optional reference box, or something that isn't a shape (`none`, a url, a box
+// alone, ray()). Two values combine when both hold a shape function and
+//
+// - their reference boxes agree (an omitted box is the property's default: margin-box for shape-outside and
+//   shape-inside, border-box for the rest);
+// - the functions are the same: circle() and ellipse() with <length-percentage> radii (a keyword radius never
+//   combines, as Shapes 1 says "rather than keywords"), inset(), polygon() with the same fill rule and vertex count,
+//   shape() with the same commands, or a path() and a shape() (or two of them) with the same commands. rect() and
+//   xywh() compute to the equivalent inset() (§3.2) and so combine with it.
+//
+// Each side is read the way the computed value is: omitted values filled in (the radii, the position, a missing
+// border-radius), a <position> as a pair of <length-percentage> offsets from the top left, inset()'s offsets and radii
+// expanded. The result is written back as short as the grammar allows (inset() offsets as 1 to 4 values, no `round`
+// when every radius is zero, one radius list when the vertical radii equal the horizontal ones), with circle() and
+// ellipse() always spelling their radii and position, which is what a computed value holds.
+//
+// The numbers combine as computed values (combineValue): lengths and percentages as calc() when they mix. A radius
+// or an extent is raised to zero; a calc() is left, since its sign isn't known until it resolves. Addition and
+// accumulation are componentwise on the same pairs; a pair that doesn't combine (a keyword radius, different fill
+// rules) gives -1 and so the second value.
+import { setI32, getU8 } from './mem.zena';
+import { atomAddr, atomLen } from './atoms.zena';
+import {
+  V_NUM, V_KEYWORD, V_LIST, V_DELIM, U_DEG, valKind, valSub, valWord, valF64, valAddr, header, putWord, stackCut,
+} from './values-core.zena';
+import { mkNum } from './values-math-simplify.zena';
+import { OP_INTERP, OP_ACCUM, combineValue } from './anim-values.zena';
+import { propName } from './values.zena';
+import {
+  kw, kwIs, isKw, atomIs, funcIs, isFunc, funcNamed, argCount, argAt, begin, add, end, endOne, itemCount, itemAt,
+  percent, px, isLengthPercentage, nonNegative, same, flatten, addPair,
+} from './anim-type-build.zena';
+import { pathToShape, shapeToPath } from './anim-type-shape-path.zena';
+
+// ---- The value: a function and a box ----
+
+var shapeF: i32 = -1;
+var boxK: i32 = -1;
+
+function isBoxKeyword(v: i32): boolean {
+  return kwIs(v, 'border-box') || kwIs(v, 'padding-box') || kwIs(v, 'content-box') || kwIs(v, 'margin-box') ||
+    kwIs(v, 'fill-box') || kwIs(v, 'stroke-box') || kwIs(v, 'view-box');
+}
+
+// Splits value v into its shape function (shapeF, -1 when there is none) and its explicit reference box (boxK).
+function split(v: i32): void {
+  shapeF = -1;
+  boxK = -1;
+  if (isFunc(v)) {
+    shapeF = v;
+    return;
+  }
+  if (isBoxKeyword(v)) {
+    boxK = v;
+    return;
+  }
+  if (valKind(v) == V_LIST && valSub(v) == 0) {
+    let n = valWord(v, 1);
+    var i = 0;
+    while (i < n) {
+      let it = valWord(v, 2 + i);
+      if (isFunc(it)) shapeF = it;
+      if (isBoxKeyword(it)) boxK = it;
+      i = i + 1;
+    }
+  }
+}
+
+// The reference box of keyword k, or the property's default when k is omitted (-1): a number per box.
+function boxId(k: i32, p: i32): i32 {
+  if (kwIs(k, 'content-box')) return 1;
+  if (kwIs(k, 'padding-box')) return 2;
+  if (kwIs(k, 'border-box')) return 3;
+  if (kwIs(k, 'margin-box')) return 4;
+  if (kwIs(k, 'fill-box')) return 5;
+  if (kwIs(k, 'stroke-box')) return 6;
+  if (kwIs(k, 'view-box')) return 7;
+  let name = propName(p);
+  if (atomIs(name, 'shape-outside') || atomIs(name, 'shape-inside')) return 4;
+  return 3;
+}
+
+export function combineShape(p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
+  split(a);
+  let fa = shapeF;
+  let ba = boxK;
+  split(b);
+  let fb = shapeF;
+  let bb = boxK;
+  if (fa < 0 || fb < 0) {
+    if (op == OP_INTERP && fa < 0 && fb < 0 && same(a, b)) return a;
+    return -1;
+  }
+  if (boxId(ba, p) != boxId(bb, p)) return -1;
+  let f = combineFunction(op, fa, fb, t);
+  if (f < 0) return -1;
+  var box = ba;
+  if (box < 0) box = bb;
+  if (box < 0) return f;
+  let m = begin();
+  add(f);
+  add(box);
+  return end(m, 0);
+}
+
+function combineFunction(op: i32, fa: i32, fb: i32, t: f64): i32 {
+  let pa = funcIs(fa, 'path');
+  let pb = funcIs(fb, 'path');
+  if (pa || pb) {
+    var a = fa;
+    var b = fb;
+    if (pa) a = pathToShape(fa);
+    if (pb) b = pathToShape(fb);
+    if (a < 0 || b < 0 || !funcIs(a, 'shape') || !funcIs(b, 'shape')) return -1;
+    let r = combineCommands(op, a, b, t);
+    if (r < 0) return -1;
+    if (pa && pb) return shapeToPath(r, fillOf(argAt(r, 0)));
+    return r;
+  }
+  if (funcIs(fa, 'circle') && funcIs(fb, 'circle')) return combineRound(op, fa, fb, t, false);
+  if (funcIs(fa, 'ellipse') && funcIs(fb, 'ellipse')) return combineRound(op, fa, fb, t, true);
+  if (isInsetLike(fa) && isInsetLike(fb)) return combineInset(op, fa, fb, t);
+  if (funcIs(fa, 'polygon') && funcIs(fb, 'polygon')) return combinePolygon(op, fa, fb, t);
+  if (funcIs(fa, 'shape') && funcIs(fb, 'shape')) return combineCommands(op, fa, fb, t);
+  return -1;
+}
+
+function isInsetLike(f: i32): boolean {
+  return funcIs(f, 'inset') || funcIs(f, 'rect') || funcIs(f, 'xywh');
+}
+
+function isFillRule(v: i32): boolean {
+  return kwIs(v, 'nonzero') || kwIs(v, 'evenodd');
+}
+
+// The fill rule keyword in a shape()'s head group, or -1.
+function fillOf(head: i32): i32 {
+  let n = itemCount(head);
+  var i = 0;
+  while (i < n) {
+    if (isFillRule(itemAt(head, i))) return itemAt(head, i);
+    i = i + 1;
+  }
+  return -1;
+}
+
+// 1 for evenodd, 0 for nonzero or omitted.
+function fillRule(v: i32): i32 {
+  if (kwIs(v, 'evenodd')) return 1;
+  return 0;
+}
+
+// ---- <position> as a pair of offsets ----
+
+var gx: i32 = -1;
+var gy: i32 = -1;
+
+// 100% minus v.
+function fromEnd(v: i32): i32 {
+  return combineValue(OP_ACCUM, percent(100.0), v, -1.0);
+}
+
+// Reads <position> pos into gx and gy: <length-percentage> offsets from the top left. False when it isn't one.
+function readPosition(pos: i32): boolean {
+  // The components: a keyword, an offset, or both.
+  var ck0 = -1;
+  var co0 = -1;
+  var ck1 = -1;
+  var co1 = -1;
+  var nc = 0;
+  let n = itemCount(pos);
+  var i = 0;
+  while (i < n) {
+    let it = itemAt(pos, i);
+    var k = -1;
+    var o = -1;
+    if (isKw(it)) {
+      k = it;
+      if (i + 1 < n && isLengthPercentage(itemAt(pos, i + 1))) {
+        o = itemAt(pos, i + 1);
+        i = i + 1;
+      }
+    } else if (isLengthPercentage(it)) {
+      o = it;
+    } else {
+      return false;
+    }
+    if (nc == 0) {
+      ck0 = k;
+      co0 = o;
+    } else if (nc == 1) {
+      ck1 = k;
+      co1 = o;
+    } else {
+      return false;
+    }
+    nc = nc + 1;
+    i = i + 1;
+  }
+  if (nc == 0) return false;
+  if (nc == 1) {
+    ck1 = kw('center');
+    co1 = -1;
+  }
+  // Which axis each component is on: a keyword says, a bare offset or `center` takes what the other leaves.
+  var ax0 = axisOf(ck0);
+  var ax1 = axisOf(ck1);
+  if (ax0 < 0 && ax1 < 0) {
+    ax0 = 0;
+    ax1 = 1;
+  } else if (ax0 < 0) {
+    ax0 = 1 - ax1;
+  } else if (ax1 < 0) {
+    ax1 = 1 - ax0;
+  }
+  if (ax0 == ax1) return false;
+  var xk = ck0;
+  var xo = co0;
+  var yk = ck1;
+  var yo = co1;
+  if (ax0 == 1) {
+    xk = ck1;
+    xo = co1;
+    yk = ck0;
+    yo = co0;
+  }
+  gx = offsetOf(xk, xo, 'left', 'right');
+  gy = offsetOf(yk, yo, 'top', 'bottom');
+  return gx >= 0 && gy >= 0;
+}
+
+// 0 for left and right, 1 for top and bottom, -1 for `center` and a bare offset.
+function axisOf(k: i32): i32 {
+  if (kwIs(k, 'left') || kwIs(k, 'right')) return 0;
+  if (kwIs(k, 'top') || kwIs(k, 'bottom')) return 1;
+  return -1;
+}
+
+// The offset from the top left of an edge keyword (or `center`, or none) and its offset.
+function offsetOf(k: i32, o: i32, near: String, far: String): i32 {
+  if (k < 0) return o;
+  if (kwIs(k, 'center')) return percent(50.0);
+  if (kwIs(k, near)) {
+    if (o < 0) return percent(0.0);
+    return o;
+  }
+  if (kwIs(k, far)) {
+    if (o < 0) return percent(100.0);
+    return fromEnd(o);
+  }
+  return -1;
+}
+
+// Reads <position> pos into out[0] and out[1] as readPosition does, for the image module's gradient centers.
+export function positionOf(pos: i32, out: FixedArray<i32>): boolean {
+  if (!readPosition(pos)) return false;
+  out[0] = gx;
+  out[1] = gy;
+  return true;
+}
+
+export function positionList(x: i32, y: i32): i32 {
+  let m = begin();
+  add(x);
+  add(y);
+  return endFlagged(m, 2);
+}
+
+// A space list of the items added since m, flagged as a <position> (values-image.zena's LISTF_POSITION).
+function endFlagged(m: i32, flags: i32): i32 {
+  let off = end(m, 0);
+  setI32(valAddr(off), header(V_LIST, 0, flags));
+  return off;
+}
+
+// ---- circle() and ellipse() ----
+
+var CA: FixedArray<i32> = new FixedArray<i32>(8, -1);
+var CB: FixedArray<i32> = new FixedArray<i32>(8, -1);
+
+// Loads f into s: radii at 0 and 1 (a keyword record or a length-percentage), the position at 2 and 3.
+function loadRound(f: i32, s: FixedArray<i32>, ellipse: boolean): boolean {
+  s[0] = kw('closest-side');
+  s[1] = kw('closest-side');
+  s[2] = percent(50.0);
+  s[3] = percent(50.0);
+  if (argCount(f) == 0) return true;
+  let g = argAt(f, 0);
+  let n = itemCount(g);
+  var i = 0;
+  var radii = 0;
+  while (i < n) {
+    let it = itemAt(g, i);
+    if (kwIs(it, 'at')) {
+      if (i + 1 >= n) return false;
+      if (!readPosition(itemAt(g, i + 1))) return false;
+      s[2] = gx;
+      s[3] = gy;
+      i = i + 2;
+      continue;
+    }
+    if (radii >= 1 && !ellipse) return false;
+    if (radii >= 2) return false;
+    if (!isLengthPercentage(it) && !kwIs(it, 'closest-side') && !kwIs(it, 'farthest-side')) return false;
+    s[radii] = it;
+    radii = radii + 1;
+    i = i + 1;
+  }
+  // `circle(10px)`: one radius. `ellipse(10px)` isn't valid, and neither is a lone ellipse radius pair of one.
+  if (!ellipse) s[1] = s[0];
+  if (ellipse && radii == 1) return false;
+  return true;
+}
+
+function combineRound(op: i32, fa: i32, fb: i32, t: f64, ellipse: boolean): i32 {
+  if (!loadRound(fa, CA, ellipse) || !loadRound(fb, CB, ellipse)) return -1;
+  let rx = combineRadius(op, CA[0], CB[0], t);
+  if (rx < 0) return -1;
+  var ry = rx;
+  if (ellipse) {
+    ry = combineRadius(op, CA[1], CB[1], t);
+    if (ry < 0) return -1;
+  }
+  let x = combineValue(op, CA[2], CB[2], t);
+  let y = combineValue(op, CA[3], CB[3], t);
+  if (x < 0 || y < 0) return -1;
+  let m = begin();
+  add(rx);
+  if (ellipse) add(ry);
+  add(kw('at'));
+  add(positionList(x, y));
+  let g = end(m, 0);
+  let am = begin();
+  add(g);
+  if (ellipse) return funcNamed('ellipse', end(am, 1));
+  return funcNamed('circle', end(am, 1));
+}
+
+// Two radii: both <length-percentage>, never a keyword. Raised to zero.
+function combineRadius(op: i32, a: i32, b: i32, t: f64): i32 {
+  if (!isLengthPercentage(a) || !isLengthPercentage(b)) return -1;
+  let r = combineValue(op, a, b, t);
+  if (r < 0) return -1;
+  return nonNegative(r);
+}
+
+// ---- inset(), rect() and xywh() ----
+
+var IA: FixedArray<i32> = new FixedArray<i32>(16, -1);
+var IB: FixedArray<i32> = new FixedArray<i32>(16, -1);
+var IR: FixedArray<i32> = new FixedArray<i32>(16, -1);
+var tmp: FixedArray<i32> = new FixedArray<i32>(8, -1);
+
+// 4 values by the shorthand rule (1 to 4 given at tmp[from..from+n)) into dst[at..at+4), top, right, bottom, left.
+function expand4(dst: FixedArray<i32>, at: i32, from: i32, n: i32): void {
+  let a = tmp[from];
+  var b = a;
+  var c = a;
+  var d = a;
+  if (n >= 2) {
+    b = tmp[from + 1];
+    d = b;
+  }
+  if (n >= 3) c = tmp[from + 2];
+  if (n >= 4) d = tmp[from + 3];
+  dst[at] = a;
+  dst[at + 1] = b;
+  dst[at + 2] = c;
+  dst[at + 3] = d;
+}
+
+function isZero(v: i32): boolean {
+  return v >= 0 && valKind(v) == V_NUM && valF64(v, 8) == 0.0;
+}
+
+// Loads inset(), rect() or xywh() f into s: offsets at 0 to 3, horizontal radii at 4 to 7, vertical at 8 to 11.
+function loadInset(f: i32, s: FixedArray<i32>): boolean {
+  if (argCount(f) != 1) return false;
+  let g = argAt(f, 0);
+  let n = itemCount(g);
+  let isInset = funcIs(f, 'inset');
+  let isRect = funcIs(f, 'rect');
+  var i = 0;
+  var cnt = 0;
+  while (i < n) {
+    let it = itemAt(g, i);
+    if (kwIs(it, 'round')) break;
+    if (cnt >= 4) return false;
+    if (!isLengthPercentage(it) && !(isRect && kwIs(it, 'auto'))) return false;
+    tmp[cnt] = it;
+    cnt = cnt + 1;
+    i = i + 1;
+  }
+  if (cnt == 0 || (!isInset && cnt != 4)) return false;
+  if (isInset) {
+    expand4(s, 0, 0, cnt);
+  } else if (isRect) {
+    // rect(t r b l) is inset(t calc(100% - r) calc(100% - b) l), and `auto` is the box's own edge.
+    s[0] = edgeOrZero(tmp[0], false);
+    s[1] = edgeOrZero(tmp[1], true);
+    s[2] = edgeOrZero(tmp[2], true);
+    s[3] = edgeOrZero(tmp[3], false);
+  } else {
+    // xywh(x y w h) is inset(y calc(100% - x - w) calc(100% - y - h) x).
+    s[0] = tmp[1];
+    s[1] = combineValue(OP_ACCUM, fromEnd(tmp[0]), tmp[2], -1.0);
+    s[2] = combineValue(OP_ACCUM, fromEnd(tmp[1]), tmp[3], -1.0);
+    s[3] = tmp[0];
+    if (s[1] < 0 || s[2] < 0) return false;
+  }
+  var j = 4;
+  while (j < 12) {
+    s[j] = px(0.0);
+    j = j + 1;
+  }
+  if (i >= n) return true;
+  // `round`: horizontal radii, then after `/` the vertical ones.
+  i = i + 1;
+  var hn = 0;
+  while (i < n && !isSlash(itemAt(g, i))) {
+    let it = itemAt(g, i);
+    if (hn >= 4 || !isLengthPercentage(it)) return false;
+    tmp[hn] = it;
+    hn = hn + 1;
+    i = i + 1;
+  }
+  if (hn == 0) return false;
+  expand4(s, 4, 0, hn);
+  expand4(s, 8, 0, hn);
+  if (i < n) {
+    i = i + 1;
+    var vn = 0;
+    while (i < n) {
+      let it = itemAt(g, i);
+      if (vn >= 4 || !isLengthPercentage(it)) return false;
+      tmp[vn] = it;
+      vn = vn + 1;
+      i = i + 1;
+    }
+    if (vn == 0) return false;
+    expand4(s, 8, 0, vn);
+  }
+  return true;
+}
+
+function isSlash(v: i32): boolean {
+  return v >= 0 && valKind(v) == V_DELIM && valWord(v, 1) == 47;
+}
+
+// A rect() edge: 100% minus it for the far sides, or 0% for `auto`.
+function edgeOrZero(v: i32, far: boolean): i32 {
+  if (kwIs(v, 'auto')) return percent(0.0);
+  if (far) return fromEnd(v);
+  return v;
+}
+
+function combineInset(op: i32, fa: i32, fb: i32, t: f64): i32 {
+  if (!loadInset(fa, IA) || !loadInset(fb, IB)) return -1;
+  var i = 0;
+  while (i < 12) {
+    var r = combineValue(op, IA[i], IB[i], t);
+    if (r < 0) return -1;
+    if (i >= 4) r = nonNegative(r);
+    IR[i] = r;
+    i = i + 1;
+  }
+  // The shortest form: 1 to 4 offsets, `round` unless every radius is zero, the vertical radii only when they differ.
+  let m = begin();
+  emit4(IR, 0);
+  var allZero = true;
+  var vertSame = true;
+  i = 4;
+  while (i < 8) {
+    if (!isZero(IR[i]) || !isZero(IR[i + 4])) allZero = false;
+    if (!same(IR[i], IR[i + 4])) vertSame = false;
+    i = i + 1;
+  }
+  if (!allZero) {
+    add(kw('round'));
+    emit4(IR, 4);
+    if (!vertSame) {
+      add(putWord(V_DELIM, 0, 47));
+      emit4(IR, 8);
+    }
+  }
+  let g = endOne(m);
+  let am = begin();
+  add(g);
+  return funcNamed('inset', end(am, 1));
+}
+
+// Adds the 4 values at s[at..at+4) in the shortest form the shorthand rule allows.
+function emit4(s: FixedArray<i32>, at: i32): void {
+  let a = s[at];
+  let b = s[at + 1];
+  let c = s[at + 2];
+  let d = s[at + 3];
+  add(a);
+  if (same(b, d)) {
+    if (same(a, c)) {
+      if (same(a, b)) return;
+      add(b);
+      return;
+    }
+    add(b);
+    add(c);
+    return;
+  }
+  add(b);
+  add(c);
+  add(d);
+}
+
+// ---- polygon() ----
+
+var polyRound: i32 = -1;
+var polyFill: i32 = -1;
+
+// Reads polygon f's head: its fill rule (polyFill) and `round` length (polyRound). Returns the index of the first
+// vertex group.
+function polygonHead(f: i32): i32 {
+  polyFill = -1;
+  polyRound = -1;
+  if (argCount(f) == 0) return 0;
+  let g = argAt(f, 0);
+  if (isFillRule(g)) {
+    polyFill = g;
+    return 1;
+  }
+  if (valKind(g) == V_LIST && valSub(g) == 0 && isKw(valWord(g, 2))) {
+    let n = valWord(g, 1);
+    var i = 0;
+    while (i < n) {
+      let it = valWord(g, 2 + i);
+      if (isFillRule(it)) polyFill = it;
+      if (kwIs(it, 'round') && i + 1 < n) {
+        polyRound = valWord(g, 3 + i);
+        i = i + 1;
+      }
+      i = i + 1;
+    }
+    return 1;
+  }
+  return 0;
+}
+
+function combinePolygon(op: i32, fa: i32, fb: i32, t: f64): i32 {
+  let sa = polygonHead(fa);
+  let fillA = polyFill;
+  let roundA = polyRound;
+  let sb = polygonHead(fb);
+  let fillB = polyFill;
+  let roundB = polyRound;
+  if (fillRule(fillA) != fillRule(fillB)) return -1;
+  let n = argCount(fa) - sa;
+  if (n != argCount(fb) - sb || n < 1) return -1;
+  var round = -1;
+  if (roundA >= 0 || roundB >= 0) {
+    var ra = roundA;
+    var rb = roundB;
+    if (ra < 0) ra = px(0.0);
+    if (rb < 0) rb = px(0.0);
+    round = combineValue(op, ra, rb, t);
+    if (round < 0) return -1;
+    round = nonNegative(round);
+    if (isZero(round)) round = -1;
+  }
+  var fill = fillA;
+  if (fill < 0) fill = fillB;
+  let outer = begin();
+  if (fill >= 0 || round >= 0) {
+    let h = begin();
+    if (fill >= 0) add(fill);
+    if (round >= 0) {
+      add(kw('round'));
+      add(round);
+    }
+    add(endOne(h));
+  }
+  var i = 0;
+  while (i < n) {
+    let v = combinePair(op, argAt(fa, sa + i), argAt(fb, sb + i), t);
+    if (v < 0) {
+      stackCut(outer);
+      return -1;
+    }
+    add(v);
+    i = i + 1;
+  }
+  return funcNamed('polygon', end(outer, 1));
+}
+
+// Two coordinate pairs, each a space list of two <length-percentage>.
+function combinePair(op: i32, a: i32, b: i32, t: f64): i32 {
+  if (a < 0 || b < 0 || valKind(a) != V_LIST || valKind(b) != V_LIST || valWord(a, 1) != 2 || valWord(b, 1) != 2) {
+    return -1;
+  }
+  let x = combineValue(op, valWord(a, 2), valWord(b, 2), t);
+  let y = combineValue(op, valWord(a, 3), valWord(b, 3), t);
+  if (x < 0 || y < 0) return -1;
+  let m = begin();
+  add(x);
+  add(y);
+  return end(m, 0);
+}
+
+// ---- shape() ----
+
+function combineCommands(op: i32, fa: i32, fb: i32, t: f64): i32 {
+  let n = argCount(fa);
+  if (n == 0 || n != argCount(fb)) return -1;
+  let outer = begin();
+  var i = 0;
+  while (i < n) {
+    var g = -1;
+    if (i == 0) {
+      g = combineHead(op, argAt(fa, 0), argAt(fb, 0), t);
+    } else {
+      g = combineCommand(op, argAt(fa, i), argAt(fb, i), t);
+    }
+    if (g < 0) {
+      stackCut(outer);
+      return -1;
+    }
+    add(g);
+    i = i + 1;
+  }
+  return funcNamed('shape', end(outer, 1));
+}
+
+// The head group [fill?, from, point]: the same fill rule, the points combined.
+function combineHead(op: i32, a: i32, b: i32, t: f64): i32 {
+  if (valKind(a) != V_LIST || valKind(b) != V_LIST) return -1;
+  if (fillRule(fillOf(a)) != fillRule(fillOf(b))) return -1;
+  let pa = valWord(a, 1 + valWord(a, 1));
+  let pb = valWord(b, 1 + valWord(b, 1));
+  let pt = combinePair(op, pa, pb, t);
+  if (pt < 0) return -1;
+  var fill = fillOf(a);
+  if (fill < 0) fill = fillOf(b);
+  let m = begin();
+  if (fill >= 0) add(fill);
+  add(kw('from'));
+  add(pt);
+  return end(m, 0);
+}
+
+function isNumeric(v: i32): boolean {
+  return v >= 0 && isLengthPercentage(v);
+}
+
+function atomEq(x: i32, y: i32): boolean {
+  let n = atomLen(x);
+  if (atomLen(y) != n) return false;
+  var i = 0;
+  while (i < n) {
+    if (getU8(atomAddr(x) + i) != getU8(atomAddr(y) + i)) return false;
+    i = i + 1;
+  }
+  return true;
+}
+
+// Whether two keywords or delimiters are the same word, whatever else their records say.
+function sameWord(a: i32, b: i32): boolean {
+  if (a < 0 || b < 0 || valKind(a) != valKind(b)) return false;
+  if (valWord(a, 1) == valWord(b, 1)) return true;
+  if (valKind(a) != V_KEYWORD) return false;
+  return atomEq(valWord(a, 1), valWord(b, 1));
+}
+
+// One command of each: `close`, or [verb, to|by, ...]. Both are read flat, since the engine writes a `by` pair loose and a
+// `to` pair grouped; the result is written the same way.
+var FA: FixedArray<i32> = new FixedArray<i32>(32, -1);
+var FB: FixedArray<i32> = new FixedArray<i32>(32, -1);
+
+function combineCommand(op: i32, a: i32, b: i32, t: f64): i32 {
+  if (kwIs(a, 'close') || kwIs(b, 'close')) {
+    if (kwIs(a, 'close') && kwIs(b, 'close')) return a;
+    return -1;
+  }
+  if (valKind(a) != V_LIST || valKind(b) != V_LIST) return -1;
+  let na = flatten(a, FA);
+  let nb = flatten(b, FB);
+  if (na < 3 || nb < 3) return -1;
+  if (!sameWord(FA[0], FB[0]) || !sameWord(FA[1], FB[1])) return -1;
+  if (kwIs(FA[0], 'arc')) return combineArc(op, na, nb, t);
+  if (na != nb) return -1;
+  let relative = kwIs(FA[1], 'by');
+  let single = kwIs(FA[0], 'hline') || kwIs(FA[0], 'vline');
+  let m = begin();
+  add(FA[0]);
+  add(FA[1]);
+  var i = 2;
+  while (i < na) {
+    let x = FA[i];
+    if (isKw(x) || valKind(x) == V_DELIM) {
+      // `with` and `/` between control points.
+      if (!sameWord(x, FB[i])) {
+        stackCut(m);
+        return -1;
+      }
+      add(x);
+      i = i + 1;
+    } else if (single) {
+      let r = combineValue(op, x, FB[i], t);
+      if (r < 0 || na != 3) {
+        stackCut(m);
+        return -1;
+      }
+      add(r);
+      i = i + 1;
+    } else {
+      if (i + 1 >= na || isKw(FA[i + 1]) || isKw(FB[i + 1])) {
+        stackCut(m);
+        return -1;
+      }
+      let cx = combineValue(op, x, FB[i], t);
+      let cy = combineValue(op, FA[i + 1], FB[i + 1], t);
+      if (cx < 0 || cy < 0) {
+        stackCut(m);
+        return -1;
+      }
+      addPair(cx, cy, relative);
+      i = i + 2;
+    }
+  }
+  return end(m, 0);
+}
+
+// Loads a flat arc (n items) into s: the point at 0 and 1, the radii at 2 and 3, sweep (1 cw) at 4, size (1 large) at 5,
+// the rotation angle at 6 (-1 for none). False when it isn't a well-formed arc.
+function loadArc(f: FixedArray<i32>, n: i32, s: FixedArray<i32>): boolean {
+  if (n < 6 || !kwIs(f[4], 'of')) return false;
+  s[0] = f[2];
+  s[1] = f[3];
+  s[2] = f[5];
+  s[3] = f[5];
+  s[4] = 0;
+  s[5] = 0;
+  s[6] = -1;
+  var i = 6;
+  if (n > 6 && isNumeric(f[6])) {
+    s[3] = f[6];
+    i = 7;
+  }
+  while (i < n) {
+    let it = f[i];
+    if (kwIs(it, 'cw')) {
+      s[4] = 1;
+    } else if (kwIs(it, 'large')) {
+      s[5] = 1;
+    } else if (kwIs(it, 'rotate') && i + 1 < n) {
+      s[6] = f[i + 1];
+      i = i + 1;
+    } else if (!kwIs(it, 'ccw') && !kwIs(it, 'small')) {
+      return false;
+    }
+    i = i + 1;
+  }
+  return isNumeric(s[0]) && isNumeric(s[1]) && isNumeric(s[2]) && isNumeric(s[3]);
+}
+
+// The flag of an arc between values fa and fb: the same when they agree, and otherwise the one a pair mixes at
+// (Shapes 1 §3.1.1.2: cw and large for any progress between 0 and 1, the ends keeping theirs). -1 when no flag does,
+// which is addition and accumulation of different flags.
+function combineFlag(op: i32, fa: i32, fb: i32, t: f64): i32 {
+  if (fa == fb) return fa;
+  if (op != OP_INTERP) return -1;
+  if (t <= 0.0) return fa;
+  if (t >= 1.0) return fb;
+  return 1;
+}
+
+var AA: FixedArray<i32> = new FixedArray<i32>(8, -1);
+var AB: FixedArray<i32> = new FixedArray<i32>(8, -1);
+
+function combineArc(op: i32, na: i32, nb: i32, t: f64): i32 {
+  if (!loadArc(FA, na, AA) || !loadArc(FB, nb, AB)) return -1;
+  let x = combineValue(op, AA[0], AB[0], t);
+  let y = combineValue(op, AA[1], AB[1], t);
+  let rx = combineRadius(op, AA[2], AB[2], t);
+  let ry = combineRadius(op, AA[3], AB[3], t);
+  if (x < 0 || y < 0 || rx < 0 || ry < 0) return -1;
+  let sweep = combineFlag(op, AA[4], AB[4], t);
+  let large = combineFlag(op, AA[5], AB[5], t);
+  if (sweep < 0 || large < 0) return -1;
+  var ra = AA[6];
+  var rb = AB[6];
+  if (ra < 0) ra = mkNum(U_DEG, 0, 0.0);
+  if (rb < 0) rb = mkNum(U_DEG, 0, 0.0);
+  let rot = combineValue(op, ra, rb, t);
+  if (rot < 0) return -1;
+  let m = begin();
+  add(FA[0]);
+  add(FA[1]);
+  addPair(x, y, kwIs(FA[1], 'by'));
+  add(kw('of'));
+  add(rx);
+  if (!same(rx, ry)) add(ry);
+  if (sweep == 1) add(kw('cw'));
+  if (large == 1) add(kw('large'));
+  if (!isZero(rot)) {
+    add(kw('rotate'));
+    add(rot);
+  }
+  return end(m, 0);
+}

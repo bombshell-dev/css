@@ -1,0 +1,501 @@
+// path() as a shape() (CSS Shapes 1 §3.1.1.2 "Interpolating the shape() Function"): path() and shape() combine with
+// each other when they hold the same commands, so a path() is read into the shape() that spells the same commands,
+// and a result of two path()s is written back as path data.
+//
+// SVG path data to shape() commands: the first M or m is `from`; later ones are `move to` and `move by`; L, H, V are
+// `line`, `hline`, `vline`; C and Q are `curve` with two or one control points; S and T are `smooth` with one or
+// none; A is `arc`; Z is `close`. Uppercase is `to`, lowercase `by`. Nothing is resolved to absolute coordinates: the
+// combination is per command, and a `by` command stays `by`.
+//
+// Path data numbers are user units, which are px here. Numbers written back keep up to six decimals.
+import { getU8, setU8, setI32, divU } from './mem.zena';
+import {
+  V_NUM, V_STRING, V_LIST, V_DELIM, U_PX, U_DEG, valKind, valSub, valWord, valF64, valNew, valAddr, header, putWord,
+  stackCut,
+} from './values-core.zena';
+import { mkNum } from './values-math-simplify.zena';
+import { parseNumber } from './values-number.zena';
+import { floor } from './values-color-math.zena';
+import {
+  kw, kwIs, isKw, funcNamed, argCount, argAt, begin, add, end, px, flatten, addPair,
+} from './anim-type-build.zena';
+
+// ---- Path data to shape() ----
+
+var base: i32 = -1;
+var pos: i32 = 0;
+var stop: i32 = 0;
+var num: f64 = 0.0;
+var px0: f64 = 0.0;
+var py0: f64 = 0.0;
+
+function at(i: i32): i32 {
+  return getU8(valAddr(base) + 8 + i);
+}
+
+function isSpace(c: i32): boolean {
+  return c == 32 || c == 9 || c == 10 || c == 12 || c == 13;
+}
+
+function isDigit(c: i32): boolean {
+  return c >= 48 && c <= 57;
+}
+
+function isLetter(c: i32): boolean {
+  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+}
+
+function skipSpaces(): void {
+  while (pos < stop && isSpace(at(pos))) pos = pos + 1;
+}
+
+// Skips the separator before the next argument: whitespace and at most one comma.
+function skipSeparator(): void {
+  skipSpaces();
+  if (pos < stop && at(pos) == 44) {
+    pos = pos + 1;
+    skipSpaces();
+  }
+}
+
+// Reads a number (SVG 2 §9.3.9: an optional sign, digits with an optional fraction, an optional exponent) into num.
+function readNumber(): boolean {
+  skipSeparator();
+  let start = pos;
+  var i = pos;
+  if (i < stop && (at(i) == 43 || at(i) == 45)) i = i + 1;
+  var digits = 0;
+  while (i < stop && isDigit(at(i))) {
+    i = i + 1;
+    digits = digits + 1;
+  }
+  var textEnd = i;
+  if (i < stop && at(i) == 46) {
+    i = i + 1;
+    var frac = 0;
+    while (i < stop && isDigit(at(i))) {
+      i = i + 1;
+      frac = frac + 1;
+    }
+    digits = digits + frac;
+    textEnd = i;
+    // "5." is a number in SVG and not in CSS: the dot is consumed, and not parsed.
+    if (frac == 0) textEnd = i - 1;
+  }
+  if (digits == 0) return false;
+  if (i < stop && (at(i) == 101 || at(i) == 69)) {
+    var j = i + 1;
+    if (j < stop && (at(j) == 43 || at(j) == 45)) j = j + 1;
+    if (j < stop && isDigit(at(j))) {
+      while (j < stop && isDigit(at(j))) j = j + 1;
+      i = j;
+      textEnd = j;
+    }
+  }
+  var s = start;
+  if (at(s) == 43) s = s + 1;
+  num = parseNumber(valAddr(base) + 8 + s, textEnd - s);
+  pos = i;
+  return true;
+}
+
+// An arc flag: one '0' or '1' character, with no separator needed after it.
+function readFlag(): i32 {
+  skipSeparator();
+  if (pos >= stop) return -1;
+  let c = at(pos);
+  if (c != 48 && c != 49) return -1;
+  pos = pos + 1;
+  return c - 48;
+}
+
+function readPair(): boolean {
+  if (!readNumber()) return false;
+  px0 = num;
+  if (!readNumber()) return false;
+  py0 = num;
+  return true;
+}
+
+function pair(x: f64, y: f64): i32 {
+  let m = begin();
+  add(px(x));
+  add(px(y));
+  return end(m, 0);
+}
+
+// The start of a command: its verb and `to` or `by`, as the mark of the list being built.
+function open(verb: String, relative: boolean): i32 {
+  let m = begin();
+  add(kw(verb));
+  if (relative) {
+    add(kw('by'));
+  } else {
+    add(kw('to'));
+  }
+  return m;
+}
+
+// Reads the arguments of command letter c and adds its shape() command to the list being built. False on bad data.
+function command(c: i32): boolean {
+  let relative = c >= 97;
+  let u = c & 0xdf;
+  if (u == 77 || u == 76 || u == 84) {
+    if (!readPair()) return false;
+    var verb = 'line';
+    if (u == 77) verb = 'move';
+    if (u == 84) verb = 'smooth';
+    let m = open(verb, relative);
+    addPair(px(px0), px(py0), relative);
+    add(end(m, 0));
+    return true;
+  }
+  if (u == 72 || u == 86) {
+    if (!readNumber()) return false;
+    var verb = 'hline';
+    if (u == 86) verb = 'vline';
+    let m = open(verb, relative);
+    add(px(num));
+    add(end(m, 0));
+    return true;
+  }
+  if (u == 67) {
+    // C x1 y1 x2 y2 x y
+    if (!readPair()) return false;
+    let ax = px0;
+    let ay = py0;
+    if (!readPair()) return false;
+    let bx = px0;
+    let by = py0;
+    if (!readPair()) return false;
+    let m = open('curve', relative);
+    addPair(px(px0), px(py0), relative);
+    add(kw('with'));
+    addPair(px(ax), px(ay), relative);
+    add(putWord(V_DELIM, 0, 47));
+    addPair(px(bx), px(by), relative);
+    add(end(m, 0));
+    return true;
+  }
+  if (u == 83 || u == 81) {
+    // S x2 y2 x y, Q x1 y1 x y
+    if (!readPair()) return false;
+    let ax = px0;
+    let ay = py0;
+    if (!readPair()) return false;
+    var verb = 'curve';
+    if (u == 83) verb = 'smooth';
+    let m = open(verb, relative);
+    addPair(px(px0), px(py0), relative);
+    add(kw('with'));
+    addPair(px(ax), px(ay), relative);
+    add(end(m, 0));
+    return true;
+  }
+  if (u == 65) {
+    // A rx ry rotation large-arc sweep x y
+    if (!readNumber()) return false;
+    let rx = num;
+    if (!readNumber()) return false;
+    let ry = num;
+    if (!readNumber()) return false;
+    let rot = num;
+    let large = readFlag();
+    let sweep = readFlag();
+    if (large < 0 || sweep < 0) return false;
+    if (!readPair()) return false;
+    let m = open('arc', relative);
+    addPair(px(px0), px(py0), relative);
+    add(kw('of'));
+    add(px(rx));
+    add(px(ry));
+    if (sweep == 1) add(kw('cw'));
+    if (large == 1) add(kw('large'));
+    if (rot != 0.0) {
+      add(kw('rotate'));
+      add(mkNum(U_DEG, 0, rot));
+    }
+    add(end(m, 0));
+    return true;
+  }
+  return false;
+}
+
+// The shape() that spells the same commands as path() function f, or -1 when its data isn't path data.
+export function pathToShape(f: i32): i32 {
+  var fill = -1;
+  var str = -1;
+  let n = argCount(f);
+  var i = 0;
+  while (i < n) {
+    let x = argAt(f, i);
+    if (valKind(x) == V_STRING) str = x;
+    if (isKw(x)) fill = x;
+    i = i + 1;
+  }
+  if (str < 0) return -1;
+  base = str;
+  pos = 0;
+  stop = valWord(str, 1);
+  let outer = begin();
+  skipSpaces();
+  if (pos >= stop || (at(pos) != 77 && at(pos) != 109)) {
+    stackCut(outer);
+    return -1;
+  }
+  // Pairs that follow the first move are lines, `to` after M and `by` after m.
+  var cmd = 76;
+  if (at(pos) == 109) cmd = 108;
+  pos = pos + 1;
+  if (!readPair()) {
+    stackCut(outer);
+    return -1;
+  }
+  let head = begin();
+  if (fill >= 0) add(fill);
+  add(kw('from'));
+  add(pair(px0, py0));
+  add(end(head, 0));
+  var closed = false;
+  while (true) {
+    skipSpaces();
+    if (pos >= stop) break;
+    let c = at(pos);
+    if (isLetter(c)) {
+      pos = pos + 1;
+      if (c == 90 || c == 122) {
+        add(kw('close'));
+        closed = true;
+        continue;
+      }
+      cmd = c;
+      closed = false;
+    } else if (closed) {
+      stackCut(outer);
+      return -1;
+    }
+    if (!command(cmd)) {
+      stackCut(outer);
+      return -1;
+    }
+    // Pairs that follow a move are lines.
+    if (cmd == 77) cmd = 76;
+    if (cmd == 109) cmd = 108;
+  }
+  return funcNamed('shape', end(outer, 1));
+}
+
+// ---- shape() commands to path data ----
+
+var sb: FixedArray<i32> = new FixedArray<i32>(256, 0);
+var sn: i32 = 0;
+var bad: boolean = false;
+
+function put(c: i32): void {
+  if (sn == sb.length) {
+    let bigger = new FixedArray<i32>(sb.length * 2, 0);
+    var i = 0;
+    while (i < sn) {
+      bigger[i] = sb[i];
+      i = i + 1;
+    }
+    sb = bigger;
+  }
+  sb[sn] = c;
+  sn = sn + 1;
+}
+
+function putWhole(w: f64): void {
+  if (w >= 10.0) putWhole(floor(w / 10.0));
+  let q = floor(w / 10.0);
+  put(48 + ((w - q * 10.0) as i32));
+}
+
+// A number as text, with up to six decimals and no trailing zeros.
+function putValue(v: f64): void {
+  var x = v;
+  if (x != x) x = 0.0;
+  if (x > 1000000000000.0) x = 1000000000000.0;
+  if (x < -1000000000000.0) x = -1000000000000.0;
+  var neg = false;
+  if (x < 0.0) {
+    neg = true;
+    x = -x;
+  }
+  var whole = floor(x);
+  var frac = floor((x - whole) * 1000000.0 + 0.5) as i32;
+  if (frac >= 1000000) {
+    whole = whole + 1.0;
+    frac = frac - 1000000;
+  }
+  if (neg && (whole != 0.0 || frac != 0)) put(45);
+  putWhole(whole);
+  if (frac != 0) {
+    put(46);
+    var div = 100000;
+    while (frac != 0) {
+      let d = divU(frac, div);
+      put(48 + d);
+      frac = frac - d * div;
+      div = divU(div, 10);
+    }
+  }
+}
+
+// The value of a px number record, or flags the path as unwritable.
+function pxOf(v: i32): f64 {
+  if (v < 0 || valKind(v) != V_NUM || valSub(v) != U_PX) {
+    bad = true;
+    return 0.0;
+  }
+  return valF64(v, 8);
+}
+
+function putNumber(v: i32): void {
+  put(32);
+  putValue(pxOf(v));
+}
+
+function putXY(x: i32, y: i32): void {
+  putNumber(x);
+  putNumber(y);
+}
+
+function letter(upper: i32, relative: boolean): i32 {
+  if (relative) return upper | 32;
+  return upper;
+}
+
+var fl: FixedArray<i32> = new FixedArray<i32>(32, -1);
+
+// Writes command group g, a shape() command, as path data.
+function putCommand(g: i32): void {
+  if (kwIs(g, 'close')) {
+    put(32);
+    put(90);
+    return;
+  }
+  if (g < 0 || valKind(g) != V_LIST) {
+    bad = true;
+    return;
+  }
+  let n = flatten(g, fl);
+  if (n < 3) {
+    bad = true;
+    return;
+  }
+  let verb = fl[0];
+  let relative = kwIs(fl[1], 'by');
+  put(32);
+  if (kwIs(verb, 'move')) {
+    put(letter(77, relative));
+    putXY(fl[2], fl[3]);
+  } else if (kwIs(verb, 'line')) {
+    put(letter(76, relative));
+    putXY(fl[2], fl[3]);
+  } else if (kwIs(verb, 'hline')) {
+    put(letter(72, relative));
+    putNumber(fl[2]);
+  } else if (kwIs(verb, 'vline')) {
+    put(letter(86, relative));
+    putNumber(fl[2]);
+  } else if (kwIs(verb, 'curve')) {
+    // [curve, to, x, y, with, x1, y1] is a quadratic; [..., /, x2, y2] a cubic.
+    if (n == 7) {
+      put(letter(81, relative));
+      putXY(fl[5], fl[6]);
+      putXY(fl[2], fl[3]);
+    } else {
+      put(letter(67, relative));
+      putXY(fl[5], fl[6]);
+      putXY(fl[8], fl[9]);
+      putXY(fl[2], fl[3]);
+    }
+  } else if (kwIs(verb, 'smooth')) {
+    if (n == 4) {
+      put(letter(84, relative));
+      putXY(fl[2], fl[3]);
+    } else {
+      put(letter(83, relative));
+      putXY(fl[5], fl[6]);
+      putXY(fl[2], fl[3]);
+    }
+  } else if (kwIs(verb, 'arc')) {
+    putArc(n, relative);
+  } else {
+    bad = true;
+  }
+}
+
+// arc: [arc, to|by, x, y, of, rx, ry?, cw?, large?, (rotate, angle)?], where a missing ry is rx.
+function putArc(n: i32, relative: boolean): void {
+  put(letter(65, relative));
+  let rx = fl[5];
+  var ry = rx;
+  var i = 6;
+  if (n > 6 && valKind(fl[6]) == V_NUM) {
+    ry = fl[6];
+    i = 7;
+  }
+  putNumber(rx);
+  putNumber(ry);
+  var rot = 0.0;
+  var sweep = 0;
+  var large = 0;
+  while (i < n) {
+    let it = fl[i];
+    if (kwIs(it, 'cw')) sweep = 1;
+    if (kwIs(it, 'large')) large = 1;
+    if (kwIs(it, 'rotate') && i + 1 < n) {
+      let a = fl[i + 1];
+      if (a >= 0 && valKind(a) == V_NUM && valSub(a) == U_DEG) {
+        rot = valF64(a, 8);
+      } else {
+        bad = true;
+      }
+      i = i + 1;
+    }
+    i = i + 1;
+  }
+  put(32);
+  putValue(rot);
+  put(32);
+  put(48 + large);
+  put(32);
+  put(48 + sweep);
+  putXY(fl[2], fl[3]);
+}
+
+// The path() that writes shape() function f's commands (with the fill rule fill, -1 for none), or -1 when a command
+// has no path data form (a calc() coordinate, a unit other than px).
+export function shapeToPath(f: i32, fill: i32): i32 {
+  sn = 0;
+  bad = false;
+  let n = argCount(f);
+  if (n == 0) return -1;
+  let head = argAt(f, 0);
+  if (head < 0 || valKind(head) != V_LIST) return -1;
+  // The head is [fill?, from, point].
+  put(77);
+  let hn = flatten(head, fl);
+  if (hn < 2) return -1;
+  putXY(fl[hn - 2], fl[hn - 1]);
+  var i = 1;
+  while (i < n) {
+    putCommand(argAt(f, i));
+    i = i + 1;
+  }
+  if (bad) return -1;
+  let off = valNew(8 + sn);
+  setI32(valAddr(off), header(V_STRING, 0, 0));
+  setI32(valAddr(off) + 4, sn);
+  i = 0;
+  while (i < sn) {
+    setU8(valAddr(off) + 8 + i, sb[i]);
+    i = i + 1;
+  }
+  let m = begin();
+  if (fill >= 0) add(fill);
+  add(off);
+  return funcNamed('path', end(m, 1));
+}

@@ -16,8 +16,19 @@
 // (combineValue, combineNum, combineCalc, combineColor, combineList). Then add its case to combineSpecial. Nothing
 // else in the core changes; a type without a case is discrete.
 import { animTypeData } from './anim-types-data.zena';
-import { V_LIST, valKind } from './values-core.zena';
-import { combineValue, combineList } from './anim-values.zena';
+import { combineCalcSize } from './anim-type-calc-size.zena';
+import { combineVisibility, combineDisplay, combineContentVisibility } from './anim-type-discrete-step.zena';
+import { combineFontStyle } from './anim-type-font-style.zena';
+import { combineDynamicRange } from './anim-type-dynamic-range.zena';
+import { combineShadow } from './anim-type-shadow.zena';
+import { combineFilter } from './anim-type-filter.zena';
+import { combineDasharray } from './anim-type-dasharray.zena';
+import { combineTransform, combineRotate, combineScale, combineTranslate } from './anim-type-transform.zena';
+import { combineCornerShape } from './anim-type-corner-shape.zena';
+import { combineImage } from './anim-type-image.zena';
+import { combineGrid } from './anim-type-grid.zena';
+import { combineShape } from './anim-type-shape.zena';
+import { combineVisualBox } from './anim-type-visual-box.zena';
 
 // scripts/gen/anim-types.mjs's TYPES, in order.
 export let AT_NONE: i32 = 0;
@@ -58,12 +69,23 @@ export function animatable(p: i32): boolean {
 // module yet is discrete, except the ones whose rule is "by computed value" plus a special case (fit-content(),
 // a <visual-box>, `none`, `normal`): they combine by computed value, and the special case stays discrete.
 export function combineSpecial(at: i32, p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
-  if (
-    at == AT_FIT_CONTENT || at == AT_VISUAL_BOX || at == AT_SCALE || at == AT_TRANSLATE || at == AT_FONT_STYLE ||
-    at == AT_DASHARRAY
-  ) {
-    if (at == AT_DASHARRAY && valKind(a) == V_LIST && valKind(b) == V_LIST) return combineList(op, a, b, t, true);
-    return combineValue(op, a, b, t);
-  }
+  if (at == AT_CALC_SIZE) return combineCalcSize(p, op, a, b, t);
+  if (at == AT_VISIBILITY) return combineVisibility(p, op, a, b, t);
+  if (at == AT_DISPLAY) return combineDisplay(p, op, a, b, t);
+  if (at == AT_CONTENT_VISIBILITY) return combineContentVisibility(p, op, a, b, t);
+  if (at == AT_FONT_STYLE) return combineFontStyle(p, op, a, b, t);
+  if (at == AT_DYNAMIC_RANGE) return combineDynamicRange(p, op, a, b, t);
+  if (at == AT_TRANSFORM) return combineTransform(p, op, a, b, t);
+  if (at == AT_ROTATE) return combineRotate(p, op, a, b, t);
+  if (at == AT_SCALE) return combineScale(p, op, a, b, t);
+  if (at == AT_TRANSLATE) return combineTranslate(p, op, a, b, t);
+  if (at == AT_CORNER_SHAPE) return combineCornerShape(p, op, a, b, t);
+  if (at == AT_IMAGE) return combineImage(op, a, b, t);
+  if (at == AT_GRID) return combineGrid(op, a, b, t);
+  if (at == AT_SHAPE) return combineShape(p, op, a, b, t);
+  if (at == AT_VISUAL_BOX) return combineVisualBox(p, op, a, b, t);
+  if (at == AT_SHADOW) return combineShadow(p, op, a, b, t);
+  if (at == AT_FILTER) return combineFilter(p, op, a, b, t);
+  if (at == AT_DASHARRAY) return combineDasharray(p, op, a, b, t);
   return -1;
 }
