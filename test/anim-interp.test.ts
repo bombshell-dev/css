@@ -48,14 +48,14 @@ function setup() {
 
 describe('combine', () => {
 	const { combine, norm } = setup();
-	const at = (prop: string, [a, b]: [string, string], t: number) =>
+	const at = (prop: string, [a, b, t]: [string, string, number]) =>
 		combine({ prop, op: 'interp', a, b, t });
 
 	it('interpolates numbers and lengths, and extrapolates', () => {
-		expect(at('opacity', ['0', '1'], 0.25)).toBe('0.25');
-		expect(at('margin-left', ['10px', '20px'], 0.5)).toBe('15px');
-		expect(at('margin-left', ['10px', '20px'], 1.5)).toBe('25px');
-		expect(at('margin-left', ['10px', '20px'], -0.5)).toBe('5px');
+		expect(at('opacity', ['0', '1', 0.25])).toBe('0.25');
+		expect(at('margin-left', ['10px', '20px', 0.5])).toBe('15px');
+		expect(at('margin-left', ['10px', '20px', 1.5])).toBe('25px');
+		expect(at('margin-left', ['10px', '20px', -0.5])).toBe('5px');
 	});
 
 	it('adds and accumulates', () => {
@@ -64,38 +64,41 @@ describe('combine', () => {
 	});
 
 	it('clamps to the range and rounds integers', () => {
-		expect(at('padding-left', ['0px', '10px'], -1)).toBe('0px');
-		expect(at('opacity', ['0', '1'], 2)).toBe('1');
-		expect(at('z-index', ['1', '2'], 0.5)).toBe('2');
-		expect(at('z-index', ['1', '2'], 0.4)).toBe('1');
-		expect(at('z-index', ['-2', '-1'], 0.5)).toBe('-1');
+		expect(at('padding-left', ['0px', '10px', -1])).toBe('0px');
+		expect(at('opacity', ['0', '1', 2])).toBe('1');
+		expect(at('z-index', ['1', '2', 0.5])).toBe('2');
+		expect(at('z-index', ['1', '2', 0.4])).toBe('1');
+		expect(at('z-index', ['-2', '-1', 0.5])).toBe('-1');
 	});
 
 	it('mixes lengths and percentages as calc()', () => {
-		expect(at('margin-left', ['10px', '20%'], 0.5)).toBe(norm('margin-left', 'calc(10% + 5px)'));
+		expect(at('margin-left', ['10px', '20%', 0.5])).toBe(norm('margin-left', 'calc(10% + 5px)'));
 		expect(combine({ prop: 'margin-left', op: 'add', a: '10px', b: '20%', t: 1 })).toBe(
 			norm('margin-left', 'calc(20% + 10px)'),
 		);
-		expect(at('margin-left', ['10%', '20%'], 0.5)).toBe('15%');
+		expect(at('margin-left', ['10%', '20%', 0.5])).toBe('15%');
 	});
 
 	it('interpolates legacy colors in sRGB and others in Oklab', () => {
-		expect(at('color', ['rgb(255, 255, 0)', 'rgb(0, 128, 0)'], 0.3)).toBe('rgb(179, 217, 0)');
-		expect(at('color', ['oklab(0 0 0)', 'oklab(1 0 0)'], 0.5)).toBe('oklab(0.5 0 0)');
+		expect(at('color', ['rgb(255, 255, 0)', 'rgb(0, 128, 0)', 0.3])).toBe('rgb(179, 217, 0)');
+		expect(at('color', ['oklab(0 0 0)', 'oklab(1 0 0)', 0.5])).toBe('oklab(0.5 0 0)');
+		// Extrapolated alpha is clamped before un-premultiplying; at 0 the color is transparent black.
+		expect(at('color', ['transparent', 'rgb(0, 128, 0)', 1.5])).toBe('rgb(0, 192, 0)');
+		expect(at('color', ['transparent', 'rgb(0, 128, 0)', -1])).toBe('rgba(0, 0, 0, 0)');
 		expect(
 			combine({ prop: 'color', op: 'add', a: 'rgb(10, 20, 30)', b: 'rgb(10, 20, 30)', t: 1 }),
 		).toBe('rgb(20, 40, 60)');
 	});
 
 	it('flips discrete values and keywords that differ', () => {
-		expect(at('display', ['block', 'inline'], 0.5)).toBeNull();
-		expect(at('margin-left', ['auto', '10px'], 0.5)).toBeNull();
-		expect(at('margin-left', ['auto', 'auto'], 0.5)).toBe('auto');
-		expect(at('transition-duration', ['1s', '2s'], 0.5)).toBeNull();
+		expect(at('display', ['block', 'inline', 0.5])).toBeNull();
+		expect(at('margin-left', ['auto', '10px', 0.5])).toBeNull();
+		expect(at('margin-left', ['auto', 'auto', 0.5])).toBe('auto');
+		expect(at('transition-duration', ['1s', '2s', 0.5])).toBeNull();
 	});
 
 	it('repeats lists to their least common multiple length', () => {
-		expect(at('background-position-x', ['0px, 10px', '10px'], 0.5)).toBe('5px, 10px');
+		expect(at('background-position-x', ['0px, 10px', '10px', 0.5])).toBe('5px, 10px');
 	});
 });
 

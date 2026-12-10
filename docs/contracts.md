@@ -756,6 +756,15 @@ one, all three are -1.
 The base style is complete before anything is sampled, so every property is computed by then; a property that isn't
 animatable (`interpolate-size` is not, CSS Sizing 4) has its final value there, since no animation can change it.
 
+**Scratch buffers.** `combine` may overwrite the input buffer and the token buffer (a per-type module may compile a
+word with `compileWord`, as `cascade-expand.zena` does). Callers hold nothing in either across a `combine` call:
+`cascade-anim.zena` keeps keyframe values in the animation store's value heap and loads them into `R_VAL` before
+combining.
+
+**Extrapolated colors.** When `t` is outside [0, 1], an interpolated alpha is clamped to [0, 1] before the
+components are un-premultiplied by it, and a clamped alpha of 0 gives transparent black. CSS Color 4 §12.3 doesn't say
+which alpha divides; this matches browsers and web-platform-tests.
+
 ### Sampling and the effect stack
 
 `cascade-anim.zena` samples an element's effects when the cascade computes it. For each property the effects target,
