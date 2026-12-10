@@ -63,7 +63,7 @@ import {
   packSetBorderSide, packSetClip, packSetFloating, packSetTransition, packSetCursor, packGroups,
 } from './pack.zena';
 import {
-  animTimeImpl, animRunningImpl, animEffectNewImpl, animEffectFreeImpl, animEffectTargetImpl, animEffectTimingImpl, animEffectCompositeImpl, animKeyframesClearImpl, animKeyframeAddImpl, animKeyframeOffsetImpl, animEffectComputedImpl, animEffectReadImpl, animNewImpl, animFreeImpl, animSetEffectImpl, animSetTimelineImpl, animPlayImpl, animPauseImpl, animFinishImpl, animCancelImpl, animReverseImpl, animPersistImpl, animUpdateRateImpl, animSetRateImpl, animSetCurrentTimeImpl, animSetStartTimeImpl, animOverrideImpl, animReadImpl, animLogImpl, animListImpl,
+  animAnimatableImpl, animTimeImpl, animRunningImpl, animEffectNewImpl, animEffectFreeImpl, animEffectTargetImpl, animEffectTimingImpl, animEffectCompositeImpl, animKeyframesClearImpl, animKeyframeAddImpl, animKeyframeOffsetImpl, animEffectComputedImpl, animEffectReadImpl, animNewImpl, animFreeImpl, animSetEffectImpl, animSetTimelineImpl, animPlayImpl, animPauseImpl, animFinishImpl, animCancelImpl, animReverseImpl, animPersistImpl, animUpdateRateImpl, animSetRateImpl, animSetCurrentTimeImpl, animSetStartTimeImpl, animOverrideImpl, animReadImpl, animLogImpl, animListImpl,
 } from './anim-abi.zena';
 
 // ---- Shared ----
@@ -1567,6 +1567,14 @@ export function animLog(): i32 {
 export function animList(node: i32, subtree: i32): i32 {
   return try {
     animListImpl(node, subtree)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function animAnimatable(p: i32): i32 {
+  return try {
+    animAnimatableImpl(p)
   } catch (e) {
     -statusOf(e)
   };

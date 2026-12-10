@@ -11,6 +11,9 @@ import { parentOf, isLive } from './source.zena';
 import { easingCompile } from './anim-easing.zena';
 import { timingActiveDuration, tPhase, tActive, tSimple, tIteration, tProgress, tDirected } from './anim-timing.zena';
 import { timingFunctionProp, transitionFactor } from './anim-css.zena';
+import { animatable } from './anim-types.zena';
+import { isShorthand, longhandCount, longhandAt } from './cascade-expand.zena';
+import { propCount } from './values.zena';
 import {
   effectNew, effectFree, effectLive, effectSetTarget, effectSetTiming, effectSetEasing, effectSetComposite,
   effectTimingAt, effectLocalTime, effectDuration, effectEndTime, effectTarget, effectPseudo, effectDelay,
@@ -42,6 +45,20 @@ export function animTimeImpl(): i32 {
 
 export function animRunningImpl(): i32 {
   if (animRunning()) return 1;
+  return 0;
+}
+
+// 1 when property p animates (Web Animations' animatable properties: a longhand whose animation type isn't
+// "not animatable", or a shorthand with one), else 0.
+export function animAnimatableImpl(p: i32): i32 {
+  if (p <= 0 || p >= propCount()) return 0;
+  if (animatable(p)) return 1;
+  if (!isShorthand(p)) return 0;
+  var i = 0;
+  while (i < longhandCount(p)) {
+    if (animAnimatableImpl(longhandAt(p, i)) == 1) return 1;
+    i = i + 1;
+  }
   return 0;
 }
 
