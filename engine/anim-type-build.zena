@@ -1,0 +1,248 @@
+// Reading and writing computed-value records, for the per-type combine modules (engine/anim-type-*.zena): keyword and
+// function tests, the arguments of a V_FUNC, building lists and functions, and structural equality. Every type that
+// recombines a compound value (shapes, images, track lists, visual boxes) needs the same few moves, so they live here.
+import { getU8, setU8, getI32, setI32 } from './mem.zena';
+import { regBase, regLen, regPush, regTruncate } from './region.zena';
+import { R_TOK } from './layout.zena';
+import { atomLower, atomAddr, atomLen } from './atoms.zena';
+import {
+  V_NUM, V_KEYWORD, V_DELIM, V_STRING, V_URL, V_LIST, V_FUNC, V_MATH, V_COLOR, U_NONE, valKind, valSub, valWord, valF64,
+  valFlags, valNew, valAddr, header, putWord, push, stackTop, putList,
+} from './values-core.zena';
+import { mkNum } from './values-math-simplify.zena';
+
+// ---- Atoms and keywords ----
+
+// The atom of s, ASCII-lowercased. The bytes are staged past the token records, below the atom text, as atomLower
+// requires, and dropped again.
+export function atomOf(s: String): i32 {
+  let n = s.length;
+  let len = regLen(R_TOK);
+  regPush(R_TOK, n);
+  let p = regBase(R_TOK) + len;
+  var i = 0;
+  while (i < n) {
+    setU8(p + i, s.getByteAt(i));
+    i = i + 1;
+  }
+  let a = atomLower(regBase(R_TOK) + len, n);
+  regTruncate(R_TOK, len);
+  return a;
+}
+
+// A new keyword record for s.
+export function kw(s: String): i32 {
+  return putWord(V_KEYWORD, 0, atomOf(s));
+}
+
+// Whether atom a is the text s.
+export function atomIs(a: i32, s: String): boolean {
+  let n = atomLen(a);
+  if (n != s.length) return false;
+  let p = atomAddr(a);
+  var k = 0;
+  while (k < n) {
+    if (getU8(p + k) != s.getByteAt(k)) return false;
+    k = k + 1;
+  }
+  return true;
+}
+
+// Whether v is the keyword s.
+export function kwIs(v: i32, s: String): boolean {
+  if (v < 0 || valKind(v) != V_KEYWORD) return false;
+  return atomIs(valWord(v, 1), s);
+}
+
+export function isKw(v: i32): boolean {
+  return v >= 0 && valKind(v) == V_KEYWORD;
+}
+
+// ---- Functions ----
+
+// Whether v is the function s() (not a block).
+export function funcIs(v: i32, s: String): boolean {
+  if (v < 0 || valKind(v) != V_FUNC || valSub(v) != 0) return false;
+  return atomIs(valWord(v, 1), s);
+}
+
+export function isFunc(v: i32): boolean {
+  return v >= 0 && valKind(v) == V_FUNC && valSub(v) == 0;
+}
+
+// The arguments of function f: the comma list's items, or its one item when the arguments are not a list.
+export function argCount(f: i32): i32 {
+  let a = valWord(f, 2);
+  if (a < 0) return 0;
+  if (valKind(a) == V_LIST && valSub(a) == 1) return valWord(a, 1);
+  return 1;
+}
+
+export function argAt(f: i32, i: i32): i32 {
+  let a = valWord(f, 2);
+  if (valKind(a) == V_LIST && valSub(a) == 1) return valWord(a, 2 + i);
+  return a;
+}
+
+// A function record like f (its name and form) with arguments args, a comma list or -1.
+export function funcLike(f: i32, args: i32): i32 {
+  let out = valNew(12);
+  setI32(valAddr(out), getI32(valAddr(f)));
+  setI32(valAddr(out) + 4, valWord(f, 1));
+  setI32(valAddr(out) + 8, args);
+  return out;
+}
+
+// A function named s with arguments args.
+export function funcNamed(s: String, args: i32): i32 {
+  let out = valNew(12);
+  setI32(valAddr(out), header(V_FUNC, 0, 0));
+  setI32(valAddr(out) + 4, atomOf(s));
+  setI32(valAddr(out) + 8, args);
+  return out;
+}
+
+// ---- Lists ----
+
+// Building a list: m = begin(), add(item) for each, then end(m, sep). Lists nest, so begin and end pair up.
+export function begin(): i32 {
+  return stackTop();
+}
+
+export function add(item: i32): void {
+  push(item);
+}
+
+// The items added since mark as a V_LIST of separator sep (0 space, 1 comma), always a list, even of one item.
+export function end(mark: i32, sep: i32): i32 {
+  return putList(sep, mark, false);
+}
+
+// The items added since mark: the item itself when there is one, a space list otherwise.
+export function endOne(mark: i32): i32 {
+  return putList(0, mark, true);
+}
+
+// The number of items of a space list, or 1 for a value that is not one.
+export function itemCount(v: i32): i32 {
+  if (valKind(v) == V_LIST && valSub(v) == 0) return valWord(v, 1);
+  return 1;
+}
+
+export function itemAt(v: i32, i: i32): i32 {
+  if (valKind(v) == V_LIST && valSub(v) == 0) return valWord(v, 2 + i);
+  return v;
+}
+
+// Flattens space list g one level into dst, so a command written `line by 1px 2px` (its pair loose) and `line to 1px 2px`
+// (its pair grouped) read the same. Returns the count, or -1 when dst is too small.
+export function flatten(g: i32, dst: FixedArray<i32>): i32 {
+  var n = 0;
+  let c = itemCount(g);
+  var i = 0;
+  while (i < c) {
+    let it = itemAt(g, i);
+    if (valKind(it) == V_LIST && valSub(it) == 0) {
+      let k = valWord(it, 1);
+      var j = 0;
+      while (j < k) {
+        if (n >= dst.length) return -1;
+        dst[n] = valWord(it, 2 + j);
+        n = n + 1;
+        j = j + 1;
+      }
+    } else {
+      if (n >= dst.length) return -1;
+      dst[n] = it;
+      n = n + 1;
+    }
+    i = i + 1;
+  }
+  return n;
+}
+
+// Adds the coordinate pair x y to the list being built the way the engine writes it: loose after `by`, grouped after
+// `to` (and everywhere else a pair appears).
+export function addPair(x: i32, y: i32, loose: boolean): void {
+  if (loose) {
+    add(x);
+    add(y);
+    return;
+  }
+  let m = begin();
+  add(x);
+  add(y);
+  add(end(m, 0));
+}
+
+// ---- Numbers ----
+
+export function px(v: f64): i32 {
+  return mkNum(2, 0, v);
+}
+
+export function percent(v: f64): i32 {
+  return mkNum(1, 0, v);
+}
+
+export function isNum(v: i32): boolean {
+  return v >= 0 && valKind(v) == V_NUM;
+}
+
+// Whether v is a length, a percentage or a calc() of them, which is what a <length-percentage> computes to.
+export function isLengthPercentage(v: i32): boolean {
+  if (v < 0) return false;
+  let k = valKind(v);
+  if (k == V_NUM) return valSub(v) != U_NONE && valSub(v) != 255 && valSub(v) < 51;
+  return k == V_MATH;
+}
+
+// v with a negative number raised to zero: the range of a radius, an extent or a length that can't be negative. A
+// calc() is left as it is: its sign is unknown until it resolves.
+export function nonNegative(v: i32): i32 {
+  if (v >= 0 && valKind(v) == V_NUM && valF64(v, 8) < 0.0) return mkNum(valSub(v), valWord(v, 1), 0.0);
+  return v;
+}
+
+// ---- Equality ----
+
+// Whether two records are the same value: numbers, keywords, text, lists, functions and calc() trees by what they
+// hold. Colors are compared by their channels.
+export function same(a: i32, b: i32): boolean {
+  if (a == b) return true;
+  if (a < 0 || b < 0) return false;
+  let k = valKind(a);
+  if (k != valKind(b) || valSub(a) != valSub(b)) return false;
+  if (k == V_NUM) return valWord(a, 1) == valWord(b, 1) && valF64(a, 8) == valF64(b, 8);
+  if (k == V_KEYWORD || k == V_DELIM) return valWord(a, 1) == valWord(b, 1);
+  if (k == V_STRING || k == V_URL) {
+    let n = valWord(a, 1);
+    if (valWord(b, 1) != n) return false;
+    var i = 0;
+    while (i < n) {
+      if (getU8(valAddr(a) + 8 + i) != getU8(valAddr(b) + 8 + i)) return false;
+      i = i + 1;
+    }
+    return true;
+  }
+  if (k == V_LIST || k == V_MATH) {
+    let n = valWord(a, 1);
+    if (valWord(b, 1) != n) return false;
+    var i = 0;
+    while (i < n) {
+      if (!same(valWord(a, 2 + i), valWord(b, 2 + i))) return false;
+      i = i + 1;
+    }
+    return true;
+  }
+  if (k == V_FUNC) return valWord(a, 1) == valWord(b, 1) && same(valWord(a, 2), valWord(b, 2));
+  if (k == V_COLOR) {
+    var i = 0;
+    while (i < 9) {
+      if (getI32(valAddr(a) + 4 + i * 4) != getI32(valAddr(b) + 4 + i * 4)) return false;
+      i = i + 1;
+    }
+    return valFlags(a) == valFlags(b);
+  }
+  return false;
+}
