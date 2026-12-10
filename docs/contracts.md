@@ -892,11 +892,11 @@ restyle walk), not beside it:
 
 Scroll and view timelines (`animation-timeline`, `animation-range`), `animation-trigger`, `@starting-style`, CSS
 animations and transitions on pseudo-elements (a script effect may target one), `revert`, `revert-layer` and `var()`
-inside keyframes (the declaration is dropped from the effect), replacing and removing animations (§5.5, so
-`AL_REMOVED` is never logged, and `commitStyles`), transitions of custom properties, transitions of an inherited
-value an element doesn't set (records leave inherited values out, so a change that comes only from an ancestor isn't
-seen), cancelling CSS animations under a `display: none` ancestor or of a released node, and reading a CSS animation's
-or transition's keyframes back (`getKeyframes()`).
+inside keyframes (the declaration is dropped from the effect, so `commitStyles()` and `getKeyframes()` skip it),
+transitions of custom properties, transitions of an inherited value an element doesn't set (records leave inherited
+values out, so a change that comes only from an ancestor isn't seen), cancelling CSS animations under a `display: none`
+ancestor or of a released node, and more than one timeline when replacing animations (§5.5 compares against the one
+document timeline).
 
 ## Probes and tests
 

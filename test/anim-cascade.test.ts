@@ -367,6 +367,19 @@ describe('CSS Transitions', () => {
 		expect(text(p, 'margin-left')).toBe('100px');
 	});
 
+	it('transitions from initial and from an inherited value, with the WPT timing', () => {
+		// The interpolation harness: a huge duration, half of it as a negative delay, and cubic-bezier(0, y, 1, y)
+		// with y = (0.25 - 0.125) / 0.75 for progress 0.25 at the midpoint.
+		const tr =
+			'transition: all 2000s cubic-bezier(0, 0.16666666666666666, 1, 0.16666666666666666) -1000s';
+		const { e, p, time, text } = setup(`p { ${tr}; margin-left: initial; font-size: inherit }`);
+		time(0);
+		e.sheet('author', 'p { margin-left: 80px; font-size: 32px }');
+		time(0);
+		expect(text(p, 'margin-left')).toBe('20px');
+		expect(text(p, 'font-size')).toBe('20px');
+	});
+
 	it('does not transition out of display: none', () => {
 		const { e, p, time, text } = setup(
 			'p { transition: all 100ms; display: none; margin-left: 0px }',
