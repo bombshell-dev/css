@@ -1,0 +1,65 @@
+// overflow-clip-margin-*: "per computed value if the <visual-box> values match; otherwise discrete" (CSS Overflow 4
+// §3.2). The value is `<visual-box> || <length>`, and the computed value is the length and a box keyword, so the
+// omitted parts are filled in: the box defaults to padding-box and the length to zero. The lengths combine as
+// lengths (addition and accumulation too, since the boxes agree); boxes that differ don't combine. The result always
+// holds both parts, box first.
+import { V_LIST, valKind, valWord } from './values-core.zena';
+import { combineValue } from './anim-values.zena';
+import { kw, kwIs, begin, add, end, px } from './anim-type-build.zena';
+
+let CONTENT: i32 = 0;
+let PADDING: i32 = 1;
+let BORDER: i32 = 2;
+
+function isBox(v: i32): boolean {
+  return kwIs(v, 'content-box') || kwIs(v, 'padding-box') || kwIs(v, 'border-box');
+}
+
+// The box a value names: its explicit one, or padding-box when omitted.
+function boxOf(v: i32): i32 {
+  var box = v;
+  if (valKind(v) == V_LIST) {
+    box = -1;
+    let n = valWord(v, 1);
+    var i = 0;
+    while (i < n) {
+      if (isBox(valWord(v, 2 + i))) box = valWord(v, 2 + i);
+      i = i + 1;
+    }
+  }
+  if (kwIs(box, 'content-box')) return CONTENT;
+  if (kwIs(box, 'border-box')) return BORDER;
+  return PADDING;
+}
+
+// The length of a value: its explicit one, or 0px when omitted.
+function lengthOf(v: i32): i32 {
+  if (valKind(v) == V_LIST) {
+    let n = valWord(v, 1);
+    var i = 0;
+    while (i < n) {
+      if (!isBox(valWord(v, 2 + i))) return valWord(v, 2 + i);
+      i = i + 1;
+    }
+    return px(0.0);
+  }
+  if (isBox(v)) return px(0.0);
+  return v;
+}
+
+export function combineVisualBox(p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
+  let box = boxOf(a);
+  if (box != boxOf(b)) return -1;
+  let len = combineValue(op, lengthOf(a), lengthOf(b), t);
+  if (len < 0) return -1;
+  let m = begin();
+  if (box == CONTENT) {
+    add(kw('content-box'));
+  } else if (box == BORDER) {
+    add(kw('border-box'));
+  } else {
+    add(kw('padding-box'));
+  }
+  add(len);
+  return end(m, 0);
+}

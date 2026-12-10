@@ -18,6 +18,9 @@
 import { animTypeData } from './anim-types-data.zena';
 import { V_LIST, valKind } from './values-core.zena';
 import { combineValue, combineList } from './anim-values.zena';
+import { combineCornerShape } from './anim-type-corner-shape.zena';
+import { combineShape } from './anim-type-shape.zena';
+import { combineVisualBox } from './anim-type-visual-box.zena';
 
 // scripts/gen/anim-types.mjs's TYPES, in order.
 export let AT_NONE: i32 = 0;
@@ -58,6 +61,9 @@ export function animatable(p: i32): boolean {
 // module yet is discrete, except the ones whose rule is "by computed value" plus a special case (fit-content(),
 // a <visual-box>, `none`, `normal`): they combine by computed value, and the special case stays discrete.
 export function combineSpecial(at: i32, p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
+  if (at == AT_CORNER_SHAPE) return combineCornerShape(p, op, a, b, t);
+  if (at == AT_SHAPE) return combineShape(p, op, a, b, t);
+  if (at == AT_VISUAL_BOX) return combineVisualBox(p, op, a, b, t);
   if (
     at == AT_FIT_CONTENT || at == AT_VISUAL_BOX || at == AT_SCALE || at == AT_TRANSLATE || at == AT_FONT_STYLE ||
     at == AT_DASHARRAY
