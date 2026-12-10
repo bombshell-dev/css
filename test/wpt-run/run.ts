@@ -37,6 +37,9 @@ const SUITES = [
 	'css/css-transitions',
 	'css/css-easing',
 	'web-animations',
+	'css/css-backgrounds/animations',
+	'css/css-text-decor/animations',
+	'css/filter-effects/animation',
 ];
 const CSSOM_SUBSET =
 	/^css\/cssom\/(CSS-|CSSConditionRule|CSSContainerRule|CSSGroupingRule|CSSImportRule|CSSNamespaceRule|CSSRule-|CSSRuleList\.|CSSStyleDeclaration|CSSStyleRule|CSSStyleSheet|CSSCounterStyleRule|CSSFontFaceRule|CSSFontFeatureValuesRule|CSSKeyframe|cssom-fontfacerule|cssom-pagerule|page-descriptors|delete-namespace-rule|import-namespace-invalid|nested-import-namespace|MediaList|StyleSheet-properties|StyleSheetList\.|at-namespace|computed-style-|css-rule-selector-text|css-style-|cssom-(cssText|cssstyledeclaration|getPropertyValue|ruleTypeAndOrder|setProperty)|cssstyledeclaration-|escape|getComputedStyle-(basic|calc|live|mutations|root|style-element-updates|important|detached-subtree)|grouping-rule-|insertRule-|medialist-|mediaquery-|rule-restrictions|selectorSerialize|serializ|setproperty-|style-attr-|style-set-|style-sheet-interfaces-|style-cssText-mutations|style-element-|style-global-variable|adoptedstylesheets-)/;
