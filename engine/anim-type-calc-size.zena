@@ -1,0 +1,303 @@
+// Sizing properties (width, min-height, max-inline-size and the rest): lengths, percentages, sizing keywords and
+// calc-size(), CSS Sizing 4 §7.2 "Interpolating calc-size()" and §interpolate-size.
+//
+// Two lengths or percentages combine as usual. Anything with a calc-size() in it, or with a keyword when the element
+// has `interpolate-size: allow-keywords`, combines as two calc-size()s:
+//
+//   - a <length-percentage> counts as calc-size(any, value), a sizing keyword as calc-size(keyword, size);
+//   - each is prepared (§7.2 "prepare for interpolation"): a nested calc-size() basis is flattened into the outer one,
+//     a basis that is a length becomes `any` and a basis with a percentage becomes 100%, the old basis substituted
+//     for `size` in the calculation, and the calculation simplified;
+//   - the bases must be identical, except that `any` matches every basis; the result takes the one that isn't `any`;
+//   - the calculations combine as calc() sums do.
+//
+// A pair that can't (different keywords, a keyword and a length without allow-keywords, a keyword the other side
+// doesn't match) is discrete. The element's interpolate-size is its computed value (engine/anim-values.zena's
+// combineComputed), and numeric-only outside sampling.
+import { V_NUM, V_KEYWORD, V_MATH, U_NONE, U_PERCENT, U_PX, valKind, valSub, valFlags, valWord, valNew, valAddr, header, valF64 } from './values-core.zena';
+import { M_CALC, M_SUM, M_NEGATE, M_PRODUCT, M_CALC_SIZE, M_SIZE } from './values-math-ops.zena';
+import { mkNum, simplifySpecified } from './values-math-simplify.zena';
+import { setI32 } from './mem.zena';
+import { kwIs, compileWord } from './cascade-expand-core.zena';
+import { pidOf } from './cascade-expand.zena';
+import { OP_INTERP, combineValue, combineCalc, combineComputed } from './anim-values.zena';
+
+// ---- The pieces of a calc-size() ----
+
+// The `size` keyword and `any`, from a calc-size() the grammar compiled.
+var sizeLeaf: i32 = -1;
+var anyBasis: i32 = -1;
+
+function templates(p: i32): boolean {
+  let t = compileWord(p, 'calc-size(any, 0px)');
+  if (t < 0) return false;
+  anyBasis = valWord(t, 2);
+  let u = compileWord(p, 'calc-size(min-content, size)');
+  if (u < 0) return false;
+  sizeLeaf = valWord(u, 3);
+  return true;
+}
+
+function isCalcSize(v: i32): boolean {
+  return valKind(v) == V_MATH && valSub(v) == M_CALC_SIZE;
+}
+
+// A <length-percentage> value: a length, a percentage or a calc() of them.
+function isNumeric(v: i32): boolean {
+  let k = valKind(v);
+  return (k == V_NUM && valSub(v) != U_NONE) || (k == V_MATH && valSub(v) != M_CALC_SIZE);
+}
+
+// A sizing keyword: auto, min-content, max-content, fit-content, stretch, contain or content.
+function isSizeKeyword(v: i32): boolean {
+  return valKind(v) == V_KEYWORD && !kwIs(v, 'none') && !kwIs(v, 'any');
+}
+
+function node(op: i32, flags: i32, n: i32): i32 {
+  let off = valNew(8 + n * 4);
+  setI32(valAddr(off), header(V_MATH, op, flags));
+  setI32(valAddr(off) + 4, n);
+  return off;
+}
+
+function setKid(off: i32, i: i32, k: i32): void {
+  setI32(valAddr(off) + 8 + i * 4, k);
+}
+
+// ---- Substitution ----
+
+// calc with every `size` leaf replaced by r.
+function substitute(calc: i32, r: i32): i32 {
+  if (calc < 0 || valKind(calc) != V_MATH) return calc;
+  let op = valSub(calc);
+  if (op == M_SIZE) return r;
+  let n = valWord(calc, 1);
+  let out = node(op, valFlags(calc), n);
+  var i = 0;
+  while (i < n) {
+    setKid(out, i, substitute(valWord(calc, 2 + i), r));
+    i = i + 1;
+  }
+  return out;
+}
+
+// Whether the calculation holds a percentage.
+function hasPercent(v: i32): boolean {
+  if (v < 0) return false;
+  if (valKind(v) == V_NUM) return valSub(v) == U_PERCENT;
+  if (valKind(v) != V_MATH) return false;
+  let n = valWord(v, 1);
+  var i = 0;
+  while (i < n) {
+    if (hasPercent(valWord(v, 2 + i))) return true;
+    i = i + 1;
+  }
+  return false;
+}
+
+// A basis with its percentages as parts of `size` (the 100% it becomes): 50% is 0.5 * size.
+function depercent(v: i32): i32 {
+  if (valKind(v) == V_NUM) {
+    if (valSub(v) != U_PERCENT) return v;
+    let prod = node(M_PRODUCT, 1, 2);
+    setKid(prod, 0, sizeLeaf);
+    setKid(prod, 1, mkNum(U_NONE, 0, valF64(v, 8) / 100.0));
+    return prod;
+  }
+  if (valKind(v) != V_MATH) return v;
+  let n = valWord(v, 1);
+  let out = node(valSub(v), valFlags(v), n);
+  var i = 0;
+  while (i < n) {
+    setKid(out, i, depercent(valWord(v, 2 + i)));
+    i = i + 1;
+  }
+  return out;
+}
+
+// ---- Preparing for interpolation ----
+
+var pBasis: i32 = -1;
+var pCalc: i32 = -1;
+
+// Sets pBasis and pCalc to v as a prepared calc-size(): a sizing keyword or `any` or 100%, and a simplified
+// calculation. False for a value that is none of a calc-size(), a <length-percentage> and a sizing keyword.
+function prepare(v: i32): boolean {
+  if (isNumeric(v)) {
+    pBasis = anyBasis;
+    pCalc = simplifySpecified(v);
+    return true;
+  }
+  if (isSizeKeyword(v)) {
+    pBasis = v;
+    pCalc = sizeLeaf;
+    return true;
+  }
+  if (!isCalcSize(v)) return false;
+  var basis = valWord(v, 2);
+  var calc = valWord(v, 3);
+  while (isCalcSize(basis)) {
+    calc = substitute(calc, valWord(basis, 3));
+    basis = valWord(basis, 2);
+  }
+  if (valKind(basis) == V_KEYWORD) {
+    // A sizing keyword, or `any`.
+    pBasis = basis;
+  } else if (hasPercent(basis)) {
+    calc = substitute(calc, depercent(basis));
+    pBasis = mkNum(U_PERCENT, 0, 100.0);
+  } else {
+    calc = substitute(calc, basis);
+    pBasis = anyBasis;
+  }
+  pCalc = simplifySpecified(calc);
+  return true;
+}
+
+function isAny(basis: i32): boolean {
+  return valKind(basis) == V_KEYWORD && kwIs(basis, 'any');
+}
+
+// The basis two prepared calc-size()s share, -1 when they have none.
+function sharedBasis(x: i32, y: i32): i32 {
+  if (isAny(x)) return y;
+  if (isAny(y)) return x;
+  if (valKind(x) == V_KEYWORD && valKind(y) == V_KEYWORD) {
+    if (valWord(x, 1) == valWord(y, 1)) return x;
+    return -1;
+  }
+  if (valKind(x) == V_NUM && valKind(y) == V_NUM) return x;
+  return -1;
+}
+
+// ---- Calculations ----
+
+// The coefficients of a calculation of lengths, percentages and `size`: px, % and size. False for one that isn't a
+// sum of them (min(), max(), a product of two lengths).
+var cPx: f64 = 0.0;
+var cPct: f64 = 0.0;
+var cSize: f64 = 0.0;
+
+function linear(v: i32, w: f64): boolean {
+  let k = valKind(v);
+  if (k == V_NUM) {
+    let u = valSub(v);
+    if (u == U_PX) {
+      cPx = cPx + w * valF64(v, 8);
+      return true;
+    }
+    if (u == U_PERCENT) {
+      cPct = cPct + w * valF64(v, 8);
+      return true;
+    }
+    return false;
+  }
+  if (k != V_MATH) return false;
+  let op = valSub(v);
+  if (op == M_SIZE) {
+    cSize = cSize + w;
+    return true;
+  }
+  if (op == M_CALC) return linear(valWord(v, 2), w);
+  if (op == M_NEGATE) return linear(valWord(v, 2), 0.0 - w);
+  let n = valWord(v, 1);
+  var i = 0;
+  if (op == M_SUM) {
+    while (i < n) {
+      if (!linear(valWord(v, 2 + i), w)) return false;
+      i = i + 1;
+    }
+    return true;
+  }
+  if (op == M_PRODUCT && n == 2) {
+    let f = valWord(v, 2);
+    let g = valWord(v, 3);
+    if (valKind(f) == V_NUM && valSub(f) == U_NONE) return linear(g, w * valF64(f, 8));
+    if (valKind(g) == V_NUM && valSub(g) == U_NONE) return linear(f, w * valF64(g, 8));
+  }
+  return false;
+}
+
+// The calculation with coefficients px, pct and size: its percentage, length and `size` terms, without the zero ones.
+function build(px: f64, pct: f64, size: f64): i32 {
+  var terms = 0;
+  if (pct != 0.0) terms = terms + 1;
+  if (px != 0.0) terms = terms + 1;
+  if (size != 0.0) terms = terms + 1;
+  if (terms == 0) return mkNum(U_PX, 0, 0.0);
+  var flags = 1;
+  if (pct != 0.0) flags = 1 | 8;
+  let root = node(M_SUM, flags, terms);
+  var at = 0;
+  if (pct != 0.0) {
+    setKid(root, at, mkNum(U_PERCENT, 0, pct));
+    at = at + 1;
+  }
+  if (px != 0.0) {
+    setKid(root, at, mkNum(U_PX, 0, px));
+    at = at + 1;
+  }
+  if (size != 0.0) {
+    if (size == 1.0) {
+      setKid(root, at, sizeLeaf);
+    } else {
+      let prod = node(M_PRODUCT, 1, 2);
+      setKid(prod, 0, sizeLeaf);
+      setKid(prod, 1, mkNum(U_NONE, 0, size));
+      setKid(root, at, prod);
+    }
+  }
+  if (terms == 1) return valWord(root, 2);
+  return root;
+}
+
+// Calculation x combined with y by op at t.
+function combineCalcs(op: i32, x: i32, y: i32, t: f64): i32 {
+  var wx = 1.0;
+  if (op == OP_INTERP) wx = 1.0 - t;
+  cPx = 0.0;
+  cPct = 0.0;
+  cSize = 0.0;
+  if (linear(x, wx) && linear(y, t)) return build(cPx, cPct, cSize);
+  // Not linear: the terms as trees, which keeps whatever min() and max() hold.
+  let r = combineCalc(op, x, y, t);
+  if (r >= 0 && valKind(r) == V_MATH && valSub(r) == M_CALC) return valWord(r, 2);
+  return r;
+}
+
+// ---- The entry point ----
+
+var interpolateSize: i32 = -1;
+
+// Whether the element being sampled allows keywords to interpolate with lengths.
+function allowKeywords(): boolean {
+  if (interpolateSize < 0) interpolateSize = pidOf('interpolate-size');
+  let v = combineComputed(interpolateSize);
+  return v >= 0 && kwIs(v, 'allow-keywords');
+}
+
+export function combineCalcSize(p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
+  let ca = isCalcSize(a);
+  let cb = isCalcSize(b);
+  if (!ca && !cb) {
+    let na = isNumeric(a);
+    let nb = isNumeric(b);
+    // Two lengths, or two equal keywords: as any value.
+    if (na == nb) return combineValue(op, a, b, t);
+    // A keyword and a length: as calc-size()s, when the element allows it.
+    if (!allowKeywords()) return -1;
+  }
+  if (!templates(p)) return -1;
+  if (!prepare(a)) return -1;
+  let basisA = pBasis;
+  let calcA = pCalc;
+  if (!prepare(b)) return -1;
+  let basis = sharedBasis(basisA, pBasis);
+  if (basis < 0) return -1;
+  let calc = combineCalcs(op, calcA, pCalc, t);
+  if (calc < 0) return -1;
+  let out = node(M_CALC_SIZE, 1 | 8, 2);
+  setKid(out, 0, basis);
+  setKid(out, 1, calc);
+  return out;
+}
