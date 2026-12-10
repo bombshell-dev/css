@@ -300,9 +300,15 @@ export function combineColor(op: i32, a: i32, b: i32, t: f64): i32 {
   var alpha = C.alpha;
   if (alpha < 0.0) alpha = 0.0;
   if (alpha > 1.0) alpha = 1.0;
+  // Extrapolation can leave the range: Oklab lightness is clamped to [0, 1] (CSS Color 4 §9.2).
+  var c0 = C.c0;
+  if (space == CS_OKLAB) {
+    if (c0 < 0.0) c0 = 0.0;
+    if (c0 > 1.0) c0 = 1.0;
+  }
   var flags = C.none & 15;
   if (legacy) flags = COLORF_LEGACY;
-  return putColor(space, flags, -1, C.c0, C.c1, C.c2, alpha);
+  return putColor(space, flags, -1, c0, C.c1, C.c2, alpha);
 }
 
 // ---- Lists ----

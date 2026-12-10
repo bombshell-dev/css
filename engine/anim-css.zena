@@ -27,12 +27,12 @@ import { KF_TEXT } from './flatten.zena';
 import { keyframesField } from './flatten.zena';
 import { animatable } from './anim-types.zena';
 import { combine } from './anim-interp.zena';
-import { OP_INTERP, computedOn, valSame } from './anim-values.zena';
+import { OP_INTERP, computedOn, valSame, combineSetContext } from './anim-values.zena';
 import { easingCompile, easingAt, EASE_LINEAR } from './anim-easing.zena';
 import { tDirected, FILL_NONE, FILL_FORWARDS, FILL_BACKWARDS, FILL_BOTH, DIR_NORMAL, DIR_REVERSE, DIR_ALTERNATE,
   DIR_ALTERNATE_REVERSE } from './anim-timing.zena';
 import {
-  effectNew, effectSetTarget, effectSetTiming, effectSetComposite, effectTimingAt, keyframesClear, keyframeAddRaw,
+  effectNew, effectSetNeutralEasing, effectSetTarget, effectSetTiming, effectSetComposite, effectTimingAt, keyframesClear, keyframeAddRaw,
   keyframeDecl, keyframeDecls, keyframesSort, keyframeAt, kfEasing, kfSetEasingBlob, effectSetKfEasing, computeOffsets, animNew,
   animLive, animKind, animOwner, animName, animEffect, animOverride, animSetCss, animSetIndex, animPlay, animPause,
   animCancel, animPlayState, animCount, blobStore, blobLoad, logAdd, setCompositionProp,
@@ -344,7 +344,9 @@ function updateCss(a: i32, el: i32, rec: i32, i: i32, kf: i32): void {
     if (cGen[a] != kgen || !valSame(blobLoad(cTf[a]), tf)) {
       cGen[a] = kgen;
       cTf[a] = blobStore(tf);
-      buildKeyframes(e, kf, easingCompile(tf), cTf[a]);
+      let ease = easingCompile(tf);
+      effectSetNeutralEasing(e, ease);
+      buildKeyframes(e, kf, ease, cTf[a]);
     }
   }
   let paused = kwIs(item(computedOn(el, rec, P_PLAY_STATE), i), 'paused');
@@ -470,13 +472,21 @@ export function transitionsUpdate(el: i32, before: i32, after: i32): void {
   if (before < 0 || after < 0) return;
   let mark = valMark();
   let props = computedOn(el, after, P_T_PROPERTY);
-  // Transitions of properties no longer listed are canceled, completed ones forgotten.
+  // Transitions of properties no longer listed are canceled, completed ones forgotten. (An element becoming
+  // display: none keeps them: with transition-behavior: allow-discrete, display itself transitions to none.)
   let total = animCount();
   var a = 0;
   while (a < total) {
     if (isTransitionOf(a, el) && listedIndex(props, animName(a)) < 0) endTransition(a);
     a = a + 1;
   }
+  // An element that was display: none has no before-change style (CSS Transitions 2 §3), so starts none.
+  if (kwIs(computedOn(el, before, P_DISPLAY), 'none')) {
+    valReset(mark);
+    return;
+  }
+  // Whether a pair transitions is combine's answer, which may read the element's other values.
+  combineSetContext(el, -1, after);
   var all = false;
   var i = 0;
   while (i < count(props)) {
@@ -499,6 +509,7 @@ export function transitionsUpdate(el: i32, before: i32, after: i32): void {
       i = i + 1;
     }
   }
+  combineSetContext(-1, -1, -1);
   valReset(mark);
 }
 

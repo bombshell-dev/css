@@ -236,15 +236,20 @@ export function easingLinear(id: i32): boolean {
   return id <= 0;
 }
 
+// A cubic Bézier coordinate from 0 to 1 with control values a and b, in polynomial form ((A t + B) t + C) t, the form
+// browsers evaluate, so that cubic-bezier(0, y, 1, y) at 0.5 gives 0.75 y + 0.125 without rounding drift.
 function curve(a: f64, b: f64, t: f64): f64 {
-  // A cubic Bézier coordinate from 0 to 1 with control values a and b.
-  let u = 1.0 - t;
-  return 3.0 * u * u * t * a + 3.0 * u * t * t * b + t * t * t;
+  let c = 3.0 * a;
+  let bb = 3.0 * (b - a) - c;
+  let aa = 1.0 - c - bb;
+  return ((aa * t + bb) * t + c) * t;
 }
 
 function slope(a: f64, b: f64, t: f64): f64 {
-  let u = 1.0 - t;
-  return 3.0 * u * u * a + 6.0 * u * t * (b - a) + 3.0 * t * t * (1.0 - b);
+  let c = 3.0 * a;
+  let bb = 3.0 * (b - a) - c;
+  let aa = 1.0 - c - bb;
+  return (3.0 * aa * t + 2.0 * bb) * t + c;
 }
 
 function bezierAt(x1: f64, y1: f64, x2: f64, y2: f64, x: f64): f64 {

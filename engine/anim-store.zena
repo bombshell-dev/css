@@ -276,6 +276,8 @@ var eIters: FixedArray<f64> = new FixedArray<f64>(16, 1.0);
 var eDur: FixedArray<f64> = new FixedArray<f64>(16, 0.0);
 var eDir: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var eEasing: FixedArray<i32> = new FixedArray<i32>(16, 0);
+// The easing of the neutral keyframes the sampler adds: a CSS animation's animation-timing-function, else linear.
+var eNeutral: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var eComp: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var eIterComp: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var eKfFirst: FixedArray<i32> = new FixedArray<i32>(16, 0);
@@ -322,6 +324,7 @@ function growEffects(n: i32): void {
   eDur = growF(eDur, n);
   eDir = growI(eDir, n, 0);
   eEasing = growI(eEasing, n, 0);
+  eNeutral = growI(eNeutral, n, 0);
   eComp = growI(eComp, n, 0);
   eIterComp = growI(eIterComp, n, 0);
   eKfFirst = growI(eKfFirst, n, 0);
@@ -348,6 +351,7 @@ export function effectNew(): i32 {
   eDur[e] = NAN;
   eDir[e] = DIR_NORMAL;
   eEasing[e] = EASE_LINEAR;
+  eNeutral[e] = EASE_LINEAR;
   eComp[e] = KC_REPLACE;
   eIterComp[e] = KC_REPLACE;
   eKfFirst[e] = 0;
@@ -1465,4 +1469,14 @@ export function animSetTimelineTo(a: i32, t: i32): void {
     aHold[a] = NAN;
   }
   animUpdateFinished(a, false);
+}
+
+// The easing of effect e's neutral keyframes (CSS Animations 1 §4: a missing from or to keyframe takes the
+// animation's animation-timing-function).
+export function effectNeutralEasing(e: i32): i32 {
+  return eNeutral[e];
+}
+
+export function effectSetNeutralEasing(e: i32, easing: i32): void {
+  eNeutral[e] = easing;
 }

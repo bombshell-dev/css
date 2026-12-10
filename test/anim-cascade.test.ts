@@ -329,6 +329,17 @@ describe('CSS Animations', () => {
 		expect(log()).toContainEqual([a, 2]);
 	});
 
+	it('eases a missing from keyframe with animation-timing-function', () => {
+		// cubic-bezier(0, y, 1, y) maps progress 0.5 to 0.75 y + 0.125: y = 0.5 gives 0.5, y = 0.1 gives 0.2.
+		const { p, time, text } = setup(
+			'@keyframes k { to { margin-left: 100px } } p { margin-left: 0px; animation: k 100ms cubic-bezier(0, 0.1, 1, 0.1) }',
+		);
+		time(0);
+		time(0);
+		time(50);
+		expect(text(p, 'margin-left')).toBe('20px');
+	});
+
 	it('pauses with animation-play-state', () => {
 		const { p, time, text } = setup(
 			'@keyframes k { from { opacity: 0 } to { opacity: 1 } } p { animation: k 100ms linear paused }',
@@ -353,6 +364,16 @@ describe('CSS Transitions', () => {
 		time(66);
 		expect(text(p, 'margin-left')).toBe('50px');
 		time(200);
+		expect(text(p, 'margin-left')).toBe('100px');
+	});
+
+	it('does not transition out of display: none', () => {
+		const { e, p, time, text } = setup(
+			'p { transition: all 100ms; display: none; margin-left: 0px }',
+		);
+		time(0);
+		expect(text(p, 'display')).toBe('none');
+		e.sheet('author', 'p { display: block; margin-left: 100px }');
 		expect(text(p, 'margin-left')).toBe('100px');
 	});
 

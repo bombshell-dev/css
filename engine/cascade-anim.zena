@@ -22,7 +22,7 @@ import { physicalOf } from './cascade-logical.zena';
 import { isLive } from './source.zena';
 import {
   effectCount, effectLive, effectTarget, effectPseudo, effectAnimation, effectComposite, effectIterComposite,
-  effectTimingAt, keyframeCount, keyframeAt, kfOffset, kfEasing, kfComposite, kfDeclCount, kfDeclProp, kfDeclName,
+  effectTimingAt, effectNeutralEasing, keyframeCount, keyframeAt, kfOffset, kfEasing, kfComposite, kfDeclCount, kfDeclProp, kfDeclName,
   kfDeclBlob, blobLoad, blobStore, effectSetBoundaryFill, animLive, animKind, animOrder, animIndex, animOwner, animReplaceState, animCount,
   animTimeline, animPlayState, animEffect, animRemove, AK_CSS_ANIMATION, AK_CSS_TRANSITION, AK_SCRIPT, KC_REPLACE,
   KC_ADD, KC_ACCUMULATE, KC_AUTO, RS_REMOVED, RS_ACTIVE, PS_FINISHED,
@@ -318,7 +318,7 @@ function sampleProperty(e: i32, p: i32, name: i32, progress: f64, iteration: f64
   let ob = offsetOf(kfP[b]);
   var dist = 0.0;
   if (ob != oa) dist = (progress - oa) / (ob - oa);
-  var easing = 0;
+  var easing = effectNeutralEasing(e);
   if (kfP[a] >= 0) easing = kfEasing(kfP[a]);
   let t = easingAt(easing, dist, false);
   var v = combineAt(p, name, OP_INTERP, va, vb, t);

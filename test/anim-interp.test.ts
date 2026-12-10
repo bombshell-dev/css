@@ -83,6 +83,9 @@ describe('combine', () => {
 	it('interpolates legacy colors in sRGB and others in Oklab', () => {
 		expect(at('color', ['rgb(255, 255, 0)', 'rgb(0, 128, 0)', 0.3])).toBe('rgb(179, 217, 0)');
 		expect(at('color', ['oklab(0 0 0)', 'oklab(1 0 0)', 0.5])).toBe('oklab(0.5 0 0)');
+		expect(at('color', ['black', 'orange', 0.3])).toBe('rgb(77, 50, 0)');
+		expect(at('color', ['oklab(0 0 0)', 'oklab(1 0 0)', -0.3])).toBe('oklab(0 0 0)');
+		expect(at('color', ['oklab(0 0 0)', 'oklab(1 0 0)', 1.5])).toBe('oklab(1 0 0)');
 		// Extrapolated alpha is clamped before un-premultiplying; at 0 the color is transparent black.
 		expect(at('color', ['transparent', 'rgb(0, 128, 0)', 1.5])).toBe('rgb(0, 192, 0)');
 		expect(at('color', ['transparent', 'rgb(0, 128, 0)', -1])).toBe('rgba(0, 0, 0, 0)');
