@@ -47,6 +47,29 @@ const FONTS_SUBSET =
 const EXTRA_FILES = [
 	'css/css-anchor-position/at-position-try-cssom.html',
 	'css/css-view-transitions/navigation/at-rule-cssom.html',
+	// Interpolation of the types with a rule of their own: sizes, display, content-visibility, visibility, font-style
+	// and dynamic-range-limit.
+	...[
+		'height-composition',
+		'height-interpolation',
+		'height-no-interpolation',
+		'max-height-composition',
+		'max-height-interpolation',
+		'max-width-composition',
+		'max-width-interpolation',
+		'min-height-composition',
+		'min-height-interpolation',
+		'min-width-composition',
+		'min-width-interpolation',
+		'width-composition',
+		'width-interpolation',
+	].map((f) => `css/css-sizing/animation/${f}.html`),
+	'css/css-display/animations/display-interpolation-none.html',
+	'css/css-display/animations/display-interpolation.html',
+	'css/css-contain/content-visibility/content-visibility-interpolation.html',
+	'css/css-fonts/animations/font-style-interpolation.html',
+	'css/css-color-hdr/interpolation.html',
+	'css/CSS2/visufx/animation/visibility-interpolation.html',
 ];
 const SKIP_DIRS = new Set(['support', 'resources', 'reference', 'tools', 'crashtests']);
 
