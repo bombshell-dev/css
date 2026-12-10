@@ -19,6 +19,7 @@ import { animTypeData } from './anim-types-data.zena';
 import { V_LIST, valKind } from './values-core.zena';
 import { combineValue, combineList } from './anim-values.zena';
 import { combineCornerShape } from './anim-type-corner-shape.zena';
+import { combineImage } from './anim-type-image.zena';
 import { combineGrid } from './anim-type-grid.zena';
 import { combineShape } from './anim-type-shape.zena';
 import { combineVisualBox } from './anim-type-visual-box.zena';
@@ -63,6 +64,7 @@ export function animatable(p: i32): boolean {
 // a <visual-box>, `none`, `normal`): they combine by computed value, and the special case stays discrete.
 export function combineSpecial(at: i32, p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
   if (at == AT_CORNER_SHAPE) return combineCornerShape(p, op, a, b, t);
+  if (at == AT_IMAGE) return combineImage(op, a, b, t);
   if (at == AT_GRID) return combineGrid(op, a, b, t);
   if (at == AT_SHAPE) return combineShape(p, op, a, b, t);
   if (at == AT_VISUAL_BOX) return combineVisualBox(p, op, a, b, t);

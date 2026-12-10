@@ -1,0 +1,352 @@
+// <image> values (AT_IMAGE): CSS Images 4 §7 "Interpolating <image>" and Values 4 §3.2 for the repeatable list a
+// property of several images holds.
+//
+// Two images combine when
+//
+// - they are the same value (interpolation keeps it);
+// - they are gradients of one function (linear-gradient(), radial-gradient(), conic-gradient(), or their repeating
+//   forms) whose geometry and stops line up: the same number of stops of the same kinds (a color with the same number
+//   of positions, or a hint), and a geometry that can be put in numbers without a layout: a linear gradient's angle (a
+//   side keyword is its angle; a corner needs the box), a conic gradient's `from` angle and center, a radial
+//   gradient's shape, explicit radii and center. The numbers combine as computed values, the stop colors as colors
+//   (premultiplied, in Oklab). A gradient that spells a color interpolation method (`in oklch`) is left to the
+//   cross-fade, since the pair may name different methods;
+// - otherwise, for interpolation, as a cross-fade: cross-fade(a (1 - t)*100%, b t*100%), with t held to [0, 1] (the
+//   ends are a and b themselves). `none` doesn't cross-fade: Images 4 gives it no image to fade with.
+//
+// Addition and accumulation of images isn't defined, so it is -1 (the second value). A list of images (a comma list)
+// combines item by item, the shorter repeated to the least common multiple of the two lengths.
+import { divU } from './mem.zena';
+import { V_NUM, V_LIST, V_KEYWORD, U_DEG, valKind, valSub, valWord, stackCut } from './values-core.zena';
+import { mkNum } from './values-math-simplify.zena';
+import { OP_INTERP, combineValue, combineNum, isColor } from './anim-values.zena';
+import {
+  begin, add, end, kw, kwIs, isKw, funcIs, isFunc, argCount, argAt, funcLike, funcNamed, itemCount, itemAt, same,
+  isLengthPercentage, percent, nonNegative,
+} from './anim-type-build.zena';
+import { positionOf, positionList } from './anim-type-shape.zena';
+
+var GA: FixedArray<i32> = new FixedArray<i32>(8, -1);
+var GB: FixedArray<i32> = new FixedArray<i32>(8, -1);
+
+function isGradient(v: i32): boolean {
+  return isFunc(v) && (
+    funcIs(v, 'linear-gradient') || funcIs(v, 'radial-gradient') || funcIs(v, 'conic-gradient') ||
+    funcIs(v, 'repeating-linear-gradient') || funcIs(v, 'repeating-radial-gradient') ||
+    funcIs(v, 'repeating-conic-gradient')
+  );
+}
+
+// 0 for linear, 1 for radial, 2 for conic.
+function gradientKind(v: i32): i32 {
+  if (funcIs(v, 'linear-gradient') || funcIs(v, 'repeating-linear-gradient')) return 0;
+  if (funcIs(v, 'radial-gradient') || funcIs(v, 'repeating-radial-gradient')) return 1;
+  return 2;
+}
+
+function isAngle(v: i32): boolean {
+  return v >= 0 && valKind(v) == V_NUM && valSub(v) == U_DEG;
+}
+
+// Whether argument v is the geometry argument of a gradient rather than a stop or a hint.
+function isConfig(v: i32): boolean {
+  if (v < 0) return false;
+  let k = valKind(v);
+  if (k == V_NUM) return !isLengthPercentage(v);
+  if (k == V_LIST) return !isColor(itemAt(v, 0));
+  if (k == V_KEYWORD) return !isColor(v);
+  return false;
+}
+
+// Loads gradient f's geometry into s and returns the index of its first stop in the arguments, or -1 when the
+// geometry can't be put in numbers. Linear: the angle at 0. Radial: the shape (1 circle) at 0, the radii at 1 and 2,
+// the center at 3 and 4. Conic: the angle at 0, the center at 1 and 2.
+function loadGradient(f: i32, kind: i32, s: FixedArray<i32>): i32 {
+  var cfg = -1;
+  var first = 0;
+  if (argCount(f) > 0 && isConfig(argAt(f, 0))) {
+    cfg = argAt(f, 0);
+    first = 1;
+  }
+  if (argCount(f) - first < 2) return -1;
+  var ok = false;
+  if (kind == 0) ok = loadLinear(cfg, s);
+  if (kind == 1) ok = loadRadial(cfg, s);
+  if (kind == 2) ok = loadConic(cfg, s);
+  if (!ok) return -1;
+  return first;
+}
+
+function sideAngle(k: i32): f64 {
+  if (kwIs(k, 'top')) return 0.0;
+  if (kwIs(k, 'right')) return 90.0;
+  if (kwIs(k, 'bottom')) return 180.0;
+  if (kwIs(k, 'left')) return 270.0;
+  return -1.0;
+}
+
+function loadLinear(cfgArg: i32, s: FixedArray<i32>): boolean {
+  s[0] = mkNum(U_DEG, 0, 180.0);
+  if (cfgArg < 0) return true;
+  // A lone angle is written as a list of one.
+  let cfg = itemAt(cfgArg, 0);
+  if (isAngle(cfg) && itemCount(cfgArg) == 1) {
+    s[0] = cfg;
+    return true;
+  }
+  if (valKind(cfgArg) != V_LIST || itemCount(cfgArg) != 2 || !kwIs(itemAt(cfgArg, 0), 'to')) return false;
+  let a = sideAngle(itemAt(cfgArg, 1));
+  if (a < 0.0) return false;
+  s[0] = mkNum(U_DEG, 0, a);
+  return true;
+}
+
+var pos2: FixedArray<i32> = new FixedArray<i32>(2, -1);
+
+function loadCenter(at: i32, s: FixedArray<i32>, i: i32): boolean {
+  if (!positionOf(at, pos2)) return false;
+  s[i] = pos2[0];
+  s[i + 1] = pos2[1];
+  return true;
+}
+
+function loadConic(cfg: i32, s: FixedArray<i32>): boolean {
+  s[0] = mkNum(U_DEG, 0, 0.0);
+  s[1] = percent(50.0);
+  s[2] = percent(50.0);
+  if (cfg < 0) return true;
+  if (valKind(cfg) != V_LIST) return false;
+  let n = itemCount(cfg);
+  var i = 0;
+  while (i < n) {
+    let it = itemAt(cfg, i);
+    if (kwIs(it, 'from') && i + 1 < n && isAngle(itemAt(cfg, i + 1))) {
+      s[0] = itemAt(cfg, i + 1);
+    } else if (!(kwIs(it, 'at') && i + 1 < n && loadCenter(itemAt(cfg, i + 1), s, 1))) {
+      return false;
+    }
+    i = i + 2;
+  }
+  return true;
+}
+
+function loadRadial(cfg: i32, s: FixedArray<i32>): boolean {
+  if (cfg < 0 || valKind(cfg) != V_LIST) return false;
+  s[3] = percent(50.0);
+  s[4] = percent(50.0);
+  var circle = false;
+  var ellipse = false;
+  var radii = 0;
+  let n = itemCount(cfg);
+  var i = 0;
+  while (i < n) {
+    let it = itemAt(cfg, i);
+    if (kwIs(it, 'circle')) {
+      circle = true;
+    } else if (kwIs(it, 'ellipse')) {
+      ellipse = true;
+    } else if (isLengthPercentage(it) && radii < 2) {
+      s[1 + radii] = it;
+      radii = radii + 1;
+    } else if (kwIs(it, 'at') && i + 1 < n && loadCenter(itemAt(cfg, i + 1), s, 3)) {
+      i = i + 1;
+    } else {
+      return false;
+    }
+    i = i + 1;
+  }
+  if (radii == 0 || circle && ellipse) return false;
+  if (radii == 1) {
+    if (ellipse) return false;
+    circle = true;
+    s[2] = s[1];
+  }
+  if (radii == 2 && circle) return false;
+  s[0] = 0;
+  if (circle) s[0] = 1;
+  return true;
+}
+
+// The geometry argument of the combined gradient.
+function combineGeometry(op: i32, kind: i32, t: f64): i32 {
+  if (kind == 0) return combineNum(op, GA[0], GB[0], t);
+  let m = begin();
+  if (kind == 2) {
+    let ang = combineNum(op, GA[0], GB[0], t);
+    let x = combineValue(op, GA[1], GB[1], t);
+    let y = combineValue(op, GA[2], GB[2], t);
+    if (x < 0 || y < 0) return -1;
+    add(kw('from'));
+    add(ang);
+    add(kw('at'));
+    add(positionList(x, y));
+    return end(m, 0);
+  }
+  if (GA[0] != GB[0]) return -1;
+  let rx = combineValue(op, GA[1], GB[1], t);
+  let ry = combineValue(op, GA[2], GB[2], t);
+  let x = combineValue(op, GA[3], GB[3], t);
+  let y = combineValue(op, GA[4], GB[4], t);
+  if (rx < 0 || ry < 0 || x < 0 || y < 0) return -1;
+  if (GA[0] == 1) {
+    add(kw('circle'));
+    add(nonNegative(rx));
+  } else {
+    add(kw('ellipse'));
+    add(nonNegative(rx));
+    add(nonNegative(ry));
+  }
+  add(kw('at'));
+  add(positionList(x, y));
+  return end(m, 0);
+}
+
+function isHint(v: i32): boolean {
+  return isLengthPercentage(v);
+}
+
+// Two color stops (or hints) of a gradient. -1 when their kinds or positions differ.
+function combineStop(op: i32, x: i32, y: i32, t: f64): i32 {
+  if (isHint(x) || isHint(y)) {
+    if (!isHint(x) || !isHint(y)) return -1;
+    return combineValue(op, x, y, t);
+  }
+  var cx = x;
+  var cy = y;
+  var n = 1;
+  if (valKind(x) == V_LIST) {
+    cx = itemAt(x, 0);
+    n = itemCount(x);
+  }
+  var ny = 1;
+  if (valKind(y) == V_LIST) {
+    cy = itemAt(y, 0);
+    ny = itemCount(y);
+  }
+  if (n != ny || !isColor(cx) || !isColor(cy)) return -1;
+  let color = combineValue(op, cx, cy, t);
+  if (color < 0) return -1;
+  if (n == 1) return color;
+  let m = begin();
+  add(color);
+  var i = 1;
+  while (i < n) {
+    let p = combineValue(op, itemAt(x, i), itemAt(y, i), t);
+    if (p < 0) {
+      stackCut(m);
+      return -1;
+    }
+    add(p);
+    i = i + 1;
+  }
+  return end(m, 0);
+}
+
+// Two gradients of one function with stops that line up, or -1.
+function combineGradient(op: i32, a: i32, b: i32, t: f64): i32 {
+  if (valWord(a, 1) != valWord(b, 1)) return -1;
+  let kind = gradientKind(a);
+  let fa = loadGradient(a, kind, GA);
+  let fb = loadGradient(b, kind, GB);
+  if (fa < 0 || fb < 0) return -1;
+  let n = argCount(a) - fa;
+  if (n != argCount(b) - fb) return -1;
+  let m = begin();
+  let geometry = combineGeometry(op, kind, t);
+  if (geometry < 0) {
+    stackCut(m);
+    return -1;
+  }
+  add(geometry);
+  if (!combineStops(op, a, fa, b, fb, n, t, m)) return -1;
+  return funcLike(a, end(m, 1));
+}
+
+function combineStops(op: i32, a: i32, fa: i32, b: i32, fb: i32, n: i32, t: f64, m: i32): boolean {
+  var i = 0;
+  while (i < n) {
+    let s = combineStop(op, argAt(a, fa + i), argAt(b, fb + i), t);
+    if (s < 0) {
+      stackCut(m);
+      return false;
+    }
+    add(s);
+    i = i + 1;
+  }
+  return true;
+}
+
+// cross-fade(a (1 - t)*100%, b t*100%).
+function crossFade(a: i32, b: i32, t: f64): i32 {
+  if (t <= 0.0) return a;
+  if (t >= 1.0) return b;
+  let m = begin();
+  let ma = begin();
+  add(a);
+  add(percent((1.0 - t) * 100.0));
+  add(end(ma, 0));
+  let mb = begin();
+  add(b);
+  add(percent(t * 100.0));
+  add(end(mb, 0));
+  return funcNamed('cross-fade', end(m, 1));
+}
+
+// One image of each.
+function combineItem(op: i32, a: i32, b: i32, t: f64): i32 {
+  if (a < 0 || b < 0) return -1;
+  if (op != OP_INTERP) return -1;
+  if (same(a, b)) return a;
+  if (isKw(a) || isKw(b)) return -1;
+  if (isGradient(a) && isGradient(b)) {
+    let g = combineGradient(op, a, b, t);
+    if (g >= 0) return g;
+  }
+  return crossFade(a, b, t);
+}
+
+function modN(i: i32, n: i32): i32 {
+  return i - divU(i, n) * n;
+}
+
+function gcdOf(a: i32, b: i32): i32 {
+  var x = a;
+  var y = b;
+  while (y != 0) {
+    let r = modN(x, y);
+    x = y;
+    y = r;
+  }
+  return x;
+}
+
+// Property p's images: a comma list of them (the one property of this type that holds one, fill-image and
+// stroke-image, is a list), or one.
+export function combineImage(op: i32, a: i32, b: i32, t: f64): i32 {
+  let la = valKind(a) == V_LIST && valSub(a) == 1;
+  let lb = valKind(b) == V_LIST && valSub(b) == 1;
+  if (!la && !lb) return combineItem(op, a, b, t);
+  var na = 1;
+  if (la) na = valWord(a, 1);
+  var nb = 1;
+  if (lb) nb = valWord(b, 1);
+  if (na == 0 || nb == 0) return -1;
+  var n = na;
+  if (na != nb) n = divU(na, gcdOf(na, nb)) * nb;
+  let m = begin();
+  var i = 0;
+  while (i < n) {
+    var ia = a;
+    if (la) ia = valWord(a, 2 + modN(i, na));
+    var ib = b;
+    if (lb) ib = valWord(b, 2 + modN(i, nb));
+    let r = combineItem(op, ia, ib, t);
+    if (r < 0) {
+      stackCut(m);
+      return -1;
+    }
+    add(r);
+    i = i + 1;
+  }
+  return end(m, 1);
+}

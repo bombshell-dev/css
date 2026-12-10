@@ -31,3 +31,5 @@ stroke-dasharray dasharray # repeatable list of <length-percentage> and numbers 
 -webkit-user-select discrete # legacy; Compat Standard gives no type
 all none # a shorthand in effect (it sets every longhand), though the table keeps it as a longhand
 animation-delay none # the animation-* properties are not animatable (CSS Animations 1); webref reads a shorthand form
+fill-image image # a repeatable list of <paint>, which Fill and Stroke 3 extends with <image>: each pair cross-fades or interpolates gradients (Images 4 §7), per engine/anim-type-image.zena
+stroke-image image # as fill-image

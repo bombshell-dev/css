@@ -254,7 +254,15 @@ function offsetOf(k: i32, o: i32, near: String, far: String): i32 {
   return -1;
 }
 
-function positionList(x: i32, y: i32): i32 {
+// Reads <position> pos into out[0] and out[1] as readPosition does, for the image module's gradient centers.
+export function positionOf(pos: i32, out: FixedArray<i32>): boolean {
+  if (!readPosition(pos)) return false;
+  out[0] = gx;
+  out[1] = gy;
+  return true;
+}
+
+export function positionList(x: i32, y: i32): i32 {
   let m = begin();
   add(x);
   add(y);

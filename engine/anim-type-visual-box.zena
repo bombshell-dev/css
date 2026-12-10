@@ -5,7 +5,7 @@
 // holds both parts, box first.
 import { V_LIST, valKind, valWord } from './values-core.zena';
 import { combineValue } from './anim-values.zena';
-import { kw, kwIs, begin, add, end, px } from './anim-type-build.zena';
+import { kw, kwIs, begin, add, end, px, nonNegative } from './anim-type-build.zena';
 
 let CONTENT: i32 = 0;
 let PADDING: i32 = 1;
@@ -60,6 +60,6 @@ export function combineVisualBox(p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
   } else {
     add(kw('padding-box'));
   }
-  add(len);
+  add(nonNegative(len));
   return end(m, 0);
 }

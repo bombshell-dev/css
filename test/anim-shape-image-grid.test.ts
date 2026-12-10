@@ -1,3 +1,4 @@
+/* oxlint-disable bombshell-dev/max-params -- the helpers keep the probe's positional (prop, a, b, t) shape. */
 // Combining shapes, images, track lists, fit-content(), visual boxes and corner shapes (engine/anim-type-*.zena),
 // through the probe's animCombineProbe. Expected values are the ones the WPT interpolation files give, ported
 // per rule; where the engine's computed form differs from a browser's serialization (calc() term order, zero terms
@@ -19,8 +20,12 @@ function setup() {
 	// The regions are placed by the first inbuf.
 	input(x, ' ');
 	for (let p = 0; p < x.probePropCount(); p++) ids.set(atomText(x, x.probePropName(p)), p);
+	// fill-image and stroke-image take an <image> in Fill and Stroke 3, which the engine's <paint> grammar doesn't yet:
+	// their values are parsed as background-image's, which is the same <image>#.
+	const parsedAs = (prop: string) =>
+		prop === 'fill-image' || prop === 'stroke-image' ? 'background-image' : prop;
 	const value = (prop: string, text: string) => {
-		const r = x.probeValue(input(x, `${prop}: ${text}`));
+		const r = x.probeValue(input(x, `${parsedAs(prop)}: ${text}`));
 		if (r < 0) throw new ProbeError(`probeValue(${prop}: ${text})`, r);
 		return r;
 	};
@@ -36,7 +41,8 @@ function setup() {
 		return r < 0 ? null : css(decode(x, r));
 	};
 	/** at(prop, from, to) gives f(t): the interpolation at t as CSS text, null when the pair doesn't combine. */
-	const interp = (prop: string, a: string, b: string) => (t: number) => run(prop, 'interp', a, b, t);
+	const interp = (prop: string, a: string, b: string) => (t: number) =>
+		run(prop, 'interp', a, b, t);
 	/** Asserts each [t, expected text] of the interpolation, expected as the engine compiles it. */
 	const expectAt = (prop: string, a: string, b: string, rows: [number, string][]) => {
 		const f = interp(prop, a, b);
@@ -44,7 +50,8 @@ function setup() {
 	};
 	/** Asserts the pair doesn't combine at any t. */
 	const expectDiscrete = (prop: string, a: string, b: string) => {
-		for (const t of [-0.5, 0, 0.3, 0.5, 0.7, 1, 1.5]) expect([t, run(prop, 'interp', a, b, t)]).toEqual([t, null]);
+		for (const t of [-0.5, 0, 0.3, 0.5, 0.7, 1, 1.5])
+			expect([t, run(prop, 'interp', a, b, t)]).toEqual([t, null]);
 	};
 	const expectAdd = (prop: string, a: string, b: string, want: string | null, t = 1) =>
 		expect(run(prop, 'add', a, b, t)).toEqual(want === null ? null : norm(prop, want));
@@ -72,21 +79,34 @@ describe('corner-shape', () => {
 			1.91, 1, 0, -0.18, -1, -2.95,
 		]);
 		expect([-0.3, 0, 0.6, 1, 1.5].map((t) => k(p, 'bevel', 'squircle', t))).toEqual([
-			-0.45, 0, 0.98, 2, 'infinity',
+			-0.45,
+			0,
+			0.98,
+			2,
+			'infinity',
 		]);
 	});
 
 	it('reaches the infinite shapes and clamps there', () => {
 		const p = 'corner-top-right-shape';
 		expect([-0.3, 0, 0.6, 1, 1.5].map((t) => k(p, 'bevel', 'square', t))).toEqual([
-			-0.69, 0, 1.64, 'infinity', 'infinity',
+			-0.69,
+			0,
+			1.64,
+			'infinity',
+			'infinity',
 		]);
 		expect([-0.3, 0, 0.5, 0.8, 1, 1.5].map((t) => k(p, 'notch', 'square', t))).toEqual([
-			'-infinity', '-infinity', 0, 1.64, 'infinity', 'infinity',
+			'-infinity',
+			'-infinity',
+			0,
+			1.64,
+			'infinity',
+			'infinity',
 		]);
-		expect([-0.3, 0, 0.5, 0.8, 1, 1.1].map((t) => k(p, 'superellipse(3)', 'superellipse(-2)', t))).toEqual([
-			'infinity', 3, 0.16, -0.9, -2, -2.99,
-		]);
+		expect(
+			[-0.3, 0, 0.5, 0.8, 1, 1.1].map((t) => k(p, 'superellipse(3)', 'superellipse(-2)', t)),
+		).toEqual(['infinity', 3, 0.16, -0.9, -2, -2.99]);
 	});
 
 	it('takes the second value for addition and accumulation', () => {
@@ -96,7 +116,8 @@ describe('corner-shape', () => {
 });
 
 describe('basic shapes', () => {
-	const clip = (a: string, b: string, rows: [number, string][]) => expectAt('clip-path', a, b, rows);
+	const clip = (a: string, b: string, rows: [number, string][]) =>
+		expectAt('clip-path', a, b, rows);
 	const none = (a: string, b: string) => expectDiscrete('clip-path', a, b);
 
 	// css-masking/animations/clip-path-interpolation-001.html
@@ -254,8 +275,18 @@ describe('basic shapes', () => {
 
 	// css-shapes/animation/shape-outside-composition.html and clip-path-composition.html
 	it('adds and accumulates componentwise', () => {
-		expectAdd('clip-path', 'circle(100px at 25px 25%)', 'circle(10px at 25px 75%)', 'circle(110px at 50px 100%)');
-		expectAdd('clip-path', 'circle(100px at 20px 20%)', 'circle(50px at 50px 50%)', 'circle(150px at 70px 70%)');
+		expectAdd(
+			'clip-path',
+			'circle(100px at 25px 25%)',
+			'circle(10px at 25px 75%)',
+			'circle(110px at 50px 100%)',
+		);
+		expectAdd(
+			'clip-path',
+			'circle(100px at 20px 20%)',
+			'circle(50px at 50px 50%)',
+			'circle(150px at 70px 70%)',
+		);
 		expectAdd(
 			'clip-path',
 			'ellipse(10px 20px at 30px 40px)',
@@ -276,13 +307,19 @@ describe('basic shapes', () => {
 			'polygon(20px 40%, 60px 80%)',
 		);
 		// A keyword radius doesn't add, so the second value stays.
-		expectAdd('clip-path', 'circle(farthest-side at 25px 75%)', 'circle(farthest-side at 25px 75%)', null);
+		expectAdd(
+			'clip-path',
+			'circle(farthest-side at 25px 75%)',
+			'circle(farthest-side at 25px 75%)',
+			null,
+		);
 		expectAdd('clip-path', 'ellipse(25px 75%)', 'ellipse()', null);
 	});
 });
 
 describe('shape() and path()', () => {
-	const clip = (a: string, b: string, rows: [number, string][]) => expectAt('clip-path', a, b, rows);
+	const clip = (a: string, b: string, rows: [number, string][]) =>
+		expectAt('clip-path', a, b, rows);
 	const none = (a: string, b: string) => expectDiscrete('clip-path', a, b);
 
 	// css-masking/animations/clip-path-interpolation-shape.html
@@ -352,7 +389,10 @@ describe('shape() and path()', () => {
 		none('shape(from 10px 10px, move to 10% 10%)', 'shape(from 10px 10px, close)');
 		none('shape(from 10px 10px, line to 1px 1px)', 'shape(from 10px 10px, line by 1px 1px)');
 		none('shape(from 10px 10px, line to 1px 1px)', 'shape(from 10px 10px, move to 1px 1px)');
-		none('shape(from 0px 0px, curve to 1px 1px with 2px 2px)', 'shape(from 0px 0px, curve to 1px 1px with 2px 2px / 3px 3px)');
+		none(
+			'shape(from 0px 0px, curve to 1px 1px with 2px 2px)',
+			'shape(from 0px 0px, curve to 1px 1px with 2px 2px / 3px 3px)',
+		);
 		none('shape(nonzero from 10px 10px, move to 10% 10%)', 'path(evenodd, "M0 0 M20 20")');
 		none('shape(evenodd from 10px 10px, close)', 'shape(from 10px 10px, close)');
 		none('shape(from 10px 10px, move to 10% 10%)', 'path("M10 10 z")');
@@ -382,7 +422,8 @@ describe('shape() and path()', () => {
 
 	// css-shapes/animation/shape-outside-path-interpolation.html and clip-path-interpolation-shape.html
 	it('combines path() with path() into path() data', () => {
-		const so = (a: string, b: string, rows: [number, string][]) => expectAt('shape-outside', a, b, rows);
+		const so = (a: string, b: string, rows: [number, string][]) =>
+			expectAt('shape-outside', a, b, rows);
 		so('path("M 10 10 L 20 20 Z")', 'path("M 50 50 L 60 60 Z")', [
 			[-0.3, 'path("M -2 -2 L 8 8 Z")'],
 			[0.5, 'path("M 30 30 L 40 40 Z")'],
@@ -409,9 +450,13 @@ describe('shape() and path()', () => {
 		so('path("M 50 60 H 70") padding-box', 'path("M 10 140 H 270") padding-box', [
 			[0.5, 'path("M 30 100 H 170") padding-box'],
 		]);
-		so('path("M 50 60 H 70")', 'path("M 10 140 H 270") margin-box', [[0.5, 'path("M 30 100 H 170") margin-box']]);
+		so('path("M 50 60 H 70")', 'path("M 10 140 H 270") margin-box', [
+			[0.5, 'path("M 30 100 H 170") margin-box'],
+		]);
 		// Compact data: signs and dots separate numbers, flags need no separator, "5." is a number.
-		so('path("M5,5l10-5.5.5.5")', 'path("M5,5l20-5.5 .5.5")', [[0.5, 'path("M 5 5 l 15 -5.5 l 0.5 0.5")']]);
+		so('path("M5,5l10-5.5.5.5")', 'path("M5,5l20-5.5 .5.5")', [
+			[0.5, 'path("M 5 5 l 15 -5.5 l 0.5 0.5")'],
+		]);
 		so('path("M0 0 A1 1 0 1010 10")', 'path("M0 0 A3 3 0 1010 10")', [
 			[0.5, 'path("M 0 0 A 2 2 0 1 0 10 10")'],
 		]);
@@ -426,14 +471,20 @@ describe('shape() and path()', () => {
 	});
 
 	it('combines path() with shape() into shape()', () => {
-		clip('shape(from 5px 5px, hline to 5px, vline to -5px, close)', 'path("M 15 15 H 25 V -15 Z")', [
-			[-0.3, 'shape(from 2px 2px, hline to -1px, vline to -2px, close)'],
-			[0.5, 'shape(from 10px 10px, hline to 15px, vline to -10px, close)'],
-			[1.5, 'shape(from 20px 20px, hline to 35px, vline to -20px, close)'],
-		]);
-		clip('path("M 5 5 s 0 80 10 10 t 30 20")', 'shape(from 15px 15px, smooth by 20px 0px with 10px 60px, smooth by 20px 30px)', [
-			[0.5, 'shape(from 10px 10px, smooth by 15px 5px with 5px 70px, smooth by 25px 25px)'],
-		]);
+		clip(
+			'shape(from 5px 5px, hline to 5px, vline to -5px, close)',
+			'path("M 15 15 H 25 V -15 Z")',
+			[
+				[-0.3, 'shape(from 2px 2px, hline to -1px, vline to -2px, close)'],
+				[0.5, 'shape(from 10px 10px, hline to 15px, vline to -10px, close)'],
+				[1.5, 'shape(from 20px 20px, hline to 35px, vline to -20px, close)'],
+			],
+		);
+		clip(
+			'path("M 5 5 s 0 80 10 10 t 30 20")',
+			'shape(from 15px 15px, smooth by 20px 0px with 10px 60px, smooth by 20px 30px)',
+			[[0.5, 'shape(from 10px 10px, smooth by 15px 5px with 5px 70px, smooth by 25px 25px)']],
+		);
 		clip(
 			'shape(from 5px 5px, arc to 15px -15px of 10px 20px, arc by 15px -5px of 30px cw rotate 30deg large, arc to 25px 20px of 10px 5px small)',
 			'path("M 15 15 A 20,30 0 0,0 5,-25 a 20,20 270 0,1 25,-15 A 10,5 0 0,0 25 20")',
@@ -465,7 +516,10 @@ describe('grid track lists', () => {
 		none('1fr repeat(2, 2fr 30px) 1fr', '2fr repeat(3, 3fr 40px) 2fr');
 		none('repeat(2, 2fr 30px)', 'repeat(4, 40px)');
 		// An auto repeat has to be identical: how many tracks it makes depends on the size of the grid.
-		none('10px repeat(auto-fill, minmax(25px, 1fr)) 10px', '20px 20px repeat(auto-fill, minmax(30px, 1fr))');
+		none(
+			'10px repeat(auto-fill, minmax(25px, 1fr)) 10px',
+			'20px 20px repeat(auto-fill, minmax(30px, 1fr))',
+		);
 		none(
 			'10px repeat(auto-fill, minmax(25px, 1fr)) 10px',
 			'20px repeat(auto-fit, minmax(30px, 1fr)) 20px',
@@ -577,5 +631,139 @@ describe('grid track lists', () => {
 		add('1fr', 'repeat(2, 3fr)', null);
 		add('repeat(2, 2fr 30px)', 'repeat(3, 3fr 50px)', null);
 		add('repeat(2, 2fr 30px)', 'repeat(2, 3fr)', null);
+	});
+});
+
+describe('images', () => {
+	const P = 'fill-image';
+	const at = (a: string, b: string, rows: [number, string][]) => expectAt(P, a, b, rows);
+	const none = (a: string, b: string) => expectDiscrete(P, a, b);
+
+	it('interpolates linear gradients stop by stop', () => {
+		at(
+			'linear-gradient(90deg, rgb(0 0 0) 0%, rgb(255 0 0) 100%)',
+			'linear-gradient(270deg, rgb(0 0 0) 20%, rgb(0 0 255) 100%)',
+			[
+				[0, 'linear-gradient(90deg, rgb(0 0 0) 0%, rgb(255 0 0) 100%)'],
+				[0.5, 'linear-gradient(180deg, rgb(0 0 0) 10%, rgb(128 0 128) 100%)'],
+				[1, 'linear-gradient(270deg, rgb(0 0 0) 20%, rgb(0 0 255) 100%)'],
+			],
+		);
+		// The default direction is `to bottom`, and a side is its angle.
+		at('linear-gradient(red, blue)', 'linear-gradient(to top, blue, red)', [
+			[0.5, 'linear-gradient(90deg, rgb(128 0 128), rgb(128 0 128))'],
+		]);
+		at(
+			'repeating-linear-gradient(0deg, red 0px, blue 10px)',
+			'repeating-linear-gradient(90deg, red 0px, blue 30px)',
+			[[0.5, 'repeating-linear-gradient(45deg, rgb(255 0 0) 0px, rgb(0 0 255) 20px)']],
+		);
+		// A hint is a number between two stops.
+		at('linear-gradient(0deg, red, 20%, blue)', 'linear-gradient(0deg, red, 60%, blue)', [
+			[0.5, 'linear-gradient(0deg, rgb(255 0 0), 40%, rgb(0 0 255))'],
+		]);
+		// A stop with two positions keeps both.
+		at('linear-gradient(0deg, red 10% 20%, blue)', 'linear-gradient(0deg, red 30% 40%, blue)', [
+			[0.5, 'linear-gradient(0deg, rgb(255 0 0) 20% 30%, rgb(0 0 255))'],
+		]);
+	});
+
+	it('interpolates radial and conic gradients', () => {
+		at(
+			'radial-gradient(circle 10px at 10px 20px, red, blue)',
+			'radial-gradient(circle 30px at 30px 40px, red, blue)',
+			[[0.5, 'radial-gradient(circle 20px at 20px 30px, rgb(255 0 0), rgb(0 0 255))']],
+		);
+		at(
+			'radial-gradient(10px 20px at left top, red, blue)',
+			'radial-gradient(30px 40px at right bottom, red, blue)',
+			[[0.5, 'radial-gradient(ellipse 20px 30px at 50% 50%, rgb(255 0 0), rgb(0 0 255))']],
+		);
+		at(
+			'conic-gradient(from 0deg at 0% 0%, red, blue)',
+			'conic-gradient(from 90deg at 100% 100%, red, blue)',
+			[[0.5, 'conic-gradient(from 45deg at 50% 50%, rgb(255 0 0), rgb(0 0 255))']],
+		);
+		at('conic-gradient(red, blue)', 'conic-gradient(from 90deg at center, red, blue)', [
+			[0.5, 'conic-gradient(from 45deg at 50% 50%, rgb(255 0 0), rgb(0 0 255))'],
+		]);
+	});
+
+	it('cross-fades what it can not combine as gradients', () => {
+		at('url(a.png)', 'url(b.png)', [
+			[-1, 'url(a.png)'],
+			[0.25, 'cross-fade(url(a.png) 75%, url(b.png) 25%)'],
+			[2, 'url(b.png)'],
+		]);
+		at('url(a.png)', 'linear-gradient(red, blue)', [
+			[0.5, 'cross-fade(url(a.png) 50%, linear-gradient(red, blue) 50%)'],
+		]);
+		// Different geometry or stops that don't line up.
+		at('linear-gradient(red, blue)', 'linear-gradient(red, green, blue)', [
+			[0.5, 'cross-fade(linear-gradient(red, blue) 50%, linear-gradient(red, green, blue) 50%)'],
+		]);
+		at('linear-gradient(to top left, red, blue)', 'linear-gradient(to top right, red, blue)', [
+			[
+				0.5,
+				'cross-fade(linear-gradient(to top left, red, blue) 50%, linear-gradient(to top right, red, blue) 50%)',
+			],
+		]);
+		at('linear-gradient(red, blue)', 'radial-gradient(circle 10px, red, blue)', [
+			[
+				0.5,
+				'cross-fade(linear-gradient(red, blue) 50%, radial-gradient(circle 10px, red, blue) 50%)',
+			],
+		]);
+		at('linear-gradient(in oklch, red, blue)', 'linear-gradient(in srgb, red, blue)', [
+			[
+				0.5,
+				'cross-fade(linear-gradient(in oklch, red, blue) 50%, linear-gradient(in srgb, red, blue) 50%)',
+			],
+		]);
+	});
+
+	it('keeps a value that is the same, and flips none', () => {
+		at('url(a.png)', 'url(a.png)', [[0.5, 'url(a.png)']]);
+		none('none', 'url(a.png)');
+		none('url(a.png)', 'none');
+	});
+
+	it('combines lists item by item, repeated to the same length', () => {
+		at('url(a.png), url(b.png)', 'url(a.png), url(c.png)', [
+			[0.5, 'url(a.png), cross-fade(url(b.png) 50%, url(c.png) 50%)'],
+		]);
+		at('url(a.png)', 'url(a.png), url(b.png)', [
+			[0.5, 'url(a.png), cross-fade(url(a.png) 50%, url(b.png) 50%)'],
+		]);
+		none('url(a.png), none', 'url(a.png), url(b.png)');
+	});
+
+	it('does not add or accumulate images', () => {
+		expectAdd(P, 'linear-gradient(red, blue)', 'linear-gradient(red, blue)', null);
+		expectAdd(P, 'url(a.png)', 'url(b.png)', null);
+	});
+});
+
+describe('visual-box', () => {
+	const P = 'overflow-clip-margin-top';
+	// The box has to match, and the length combines.
+	it('combines the length of matching boxes', () => {
+		expectAt(P, 'content-box 10px', 'content-box 30px', [
+			[-1, 'content-box 0px'],
+			[0.5, 'content-box 20px'],
+			[2, 'content-box 50px'],
+		]);
+		expectAt(P, 'padding-box 10px', 'padding-box 30px', [[0.5, 'padding-box 20px']]);
+		expectAt(P, '10px', '30px', [[0.5, 'padding-box 20px']]);
+	});
+
+	it('does not combine different boxes', () => {
+		expectDiscrete(P, 'content-box 10px', 'padding-box 30px');
+		expectDiscrete(P, 'border-box 10px', 'content-box 10px');
+	});
+
+	it('adds and accumulates the length', () => {
+		expectAdd(P, 'content-box 10px', 'content-box 30px', 'content-box 40px');
+		expectAdd(P, 'content-box 10px', 'padding-box 30px', null);
 	});
 });
