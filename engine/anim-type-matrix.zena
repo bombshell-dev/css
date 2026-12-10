@@ -1,0 +1,391 @@
+// 4x4 matrices and their decomposition for animating transforms (CSS Transforms 1 §"Matrix Decomposition for
+// Animation", CSS Transforms 2 §"Interpolation of 3D matrices", "Decomposing a 3D matrix" and "Recomposing to a 3D
+// matrix"). engine/anim-type-transform.zena builds on it.
+//
+// A matrix is a FixedArray<f64> of 16 entries in column-major order, as matrix3d() lists them: column c, row r is
+// m[c * 4 + r]. mMul(a, b) is a · b, so b applies first, as in a transform list read left to right.
+//
+// A 3D decomposition is a FixedArray<f64> of D3 entries:
+//
+//   0..2   translation              3..5   scale              6..8   skew: xy, xz, yz (as the spec lists them)
+//   9..12  quaternion x, y, z, w    13..16 perspective (the matrix's last row, with the translation folded out)
+//
+// and recomposes as perspective · translate · rotate · skew · scale. A 2D one holds D2 entries: translation, scale,
+// the angle in degrees, then the 2 x 2 matrix that is left (m11, m12, m21, m22; the spec's "matrix").
+import { sqrt, abs, sin, cos, atan2, acos, PI } from './values-color-math.zena';
+
+export let D3: i32 = 17;
+export let D2: i32 = 9;
+
+export function mIdentity(): FixedArray<f64> {
+  let m = new FixedArray<f64>(16, 0.0);
+  m[0] = 1.0;
+  m[5] = 1.0;
+  m[10] = 1.0;
+  m[15] = 1.0;
+  return m;
+}
+
+// a · b.
+export function mMul(a: FixedArray<f64>, b: FixedArray<f64>): FixedArray<f64> {
+  let r = new FixedArray<f64>(16, 0.0);
+  var c = 0;
+  while (c < 4) {
+    var row = 0;
+    while (row < 4) {
+      var s = 0.0;
+      var k = 0;
+      while (k < 4) {
+        s = s + a[k * 4 + row] * b[c * 4 + k];
+        k = k + 1;
+      }
+      r[c * 4 + row] = s;
+      row = row + 1;
+    }
+    c = c + 1;
+  }
+  return r;
+}
+
+// Whether m is what matrix() can say: nothing in z, no perspective.
+export function mIs2D(m: FixedArray<f64>): boolean {
+  return m[2] == 0.0 && m[3] == 0.0 && m[6] == 0.0 && m[7] == 0.0 && m[8] == 0.0 && m[9] == 0.0 && m[10] == 1.0 &&
+    m[11] == 0.0 && m[14] == 0.0 && m[15] == 1.0;
+}
+
+function dot3(a: FixedArray<f64>, ao: i32, b: FixedArray<f64>, bo: i32): f64 {
+  return a[ao] * b[bo] + a[ao + 1] * b[bo + 1] + a[ao + 2] * b[bo + 2];
+}
+
+// out (3 entries at oo) = a × b, the vectors at ao and bo.
+function cross3(a: FixedArray<f64>, ao: i32, b: FixedArray<f64>, bo: i32, out: FixedArray<f64>, oo: i32): void {
+  let x = a[ao + 1] * b[bo + 2] - a[ao + 2] * b[bo + 1];
+  let y = a[ao + 2] * b[bo] - a[ao] * b[bo + 2];
+  let z = a[ao] * b[bo + 1] - a[ao + 1] * b[bo];
+  out[oo] = x;
+  out[oo + 1] = y;
+  out[oo + 2] = z;
+}
+
+// ---- 3D ----
+
+// Decomposes m into d (D3 entries). False when it doesn't decompose: its [3][3] is 0, or its linear part is singular,
+// and the animation is then discrete (CSS Transforms 2: "if the matrix can't be decomposed").
+export function decompose3(m: FixedArray<f64>, d: FixedArray<f64>): boolean {
+  if (m[15] == 0.0) return false;
+  let k = 1.0 / m[15];
+  // The columns of the linear part (0, 3, 6 hold column 0, 1, 2), the translation, the last row.
+  let col = new FixedArray<f64>(12, 0.0);
+  var c = 0;
+  while (c < 3) {
+    var r = 0;
+    while (r < 3) {
+      col[c * 3 + r] = m[c * 4 + r] * k;
+      r = r + 1;
+    }
+    c = c + 1;
+  }
+  let tx = m[12] * k;
+  let ty = m[13] * k;
+  let tz = m[14] * k;
+  let r0 = m[3] * k;
+  let r1 = m[7] * k;
+  let r2 = m[11] * k;
+  let cr = new FixedArray<f64>(9, 0.0);
+  cross3(col, 3, col, 6, cr, 0);
+  cross3(col, 6, col, 0, cr, 3);
+  cross3(col, 0, col, 3, cr, 6);
+  let det = dot3(col, 0, cr, 0);
+  if (det == 0.0 || det != det) return false;
+  // The perspective p solves p · column c = last row c, and the fourth term takes what the translation adds.
+  let px = (r0 * cr[0] + r1 * cr[3] + r2 * cr[6]) / det;
+  let py = (r0 * cr[1] + r1 * cr[4] + r2 * cr[7]) / det;
+  let pz = (r0 * cr[2] + r1 * cr[5] + r2 * cr[8]) / det;
+  let pw = 1.0 - (px * tx + py * ty + pz * tz);
+  d[0] = tx;
+  d[1] = ty;
+  d[2] = tz;
+  d[13] = px;
+  d[14] = py;
+  d[15] = pz;
+  d[16] = pw;
+  // Gram-Schmidt on the columns: scale, then the skews.
+  var sx = sqrt(dot3(col, 0, col, 0));
+  if (sx == 0.0) return false;
+  col[0] = col[0] / sx;
+  col[1] = col[1] / sx;
+  col[2] = col[2] / sx;
+  var xy = dot3(col, 0, col, 3);
+  col[3] = col[3] - xy * col[0];
+  col[4] = col[4] - xy * col[1];
+  col[5] = col[5] - xy * col[2];
+  var sy = sqrt(dot3(col, 3, col, 3));
+  if (sy == 0.0) return false;
+  col[3] = col[3] / sy;
+  col[4] = col[4] / sy;
+  col[5] = col[5] / sy;
+  xy = xy / sy;
+  var xz = dot3(col, 0, col, 6);
+  col[6] = col[6] - xz * col[0];
+  col[7] = col[7] - xz * col[1];
+  col[8] = col[8] - xz * col[2];
+  var yz = dot3(col, 3, col, 6);
+  col[6] = col[6] - yz * col[3];
+  col[7] = col[7] - yz * col[4];
+  col[8] = col[8] - yz * col[5];
+  var sz = sqrt(dot3(col, 6, col, 6));
+  if (sz == 0.0) return false;
+  col[6] = col[6] / sz;
+  col[7] = col[7] / sz;
+  col[8] = col[8] / sz;
+  xz = xz / sz;
+  yz = yz / sz;
+  // A left-handed basis had an axis flipped: negate the scales and the columns.
+  let fl = new FixedArray<f64>(3, 0.0);
+  cross3(col, 3, col, 6, fl, 0);
+  if (dot3(col, 0, fl, 0) < 0.0) {
+    sx = -sx;
+    sy = -sy;
+    sz = -sz;
+    var i = 0;
+    while (i < 9) {
+      col[i] = -col[i];
+      i = i + 1;
+    }
+  }
+  d[3] = sx;
+  d[4] = sy;
+  d[5] = sz;
+  d[6] = xy;
+  d[7] = xz;
+  d[8] = yz;
+  // The quaternion of the rotation whose columns are col 0, 3, 6.
+  var qx = 0.5 * sqrt(max0(1.0 + col[0] - col[4] - col[8]));
+  var qy = 0.5 * sqrt(max0(1.0 - col[0] + col[4] - col[8]));
+  var qz = 0.5 * sqrt(max0(1.0 - col[0] - col[4] + col[8]));
+  let qw = 0.5 * sqrt(max0(1.0 + col[0] + col[4] + col[8]));
+  if (col[7] > col[5]) qx = -qx;
+  if (col[2] > col[6]) qy = -qy;
+  if (col[3] > col[1]) qz = -qz;
+  d[9] = qx;
+  d[10] = qy;
+  d[11] = qz;
+  d[12] = qw;
+  return true;
+}
+
+function max0(x: f64): f64 {
+  if (x > 0.0) return x;
+  return 0.0;
+}
+
+// The rotation matrix of quaternion (x, y, z, w) into m's linear part.
+function quatToMatrix(x: f64, y: f64, z: f64, w: f64): FixedArray<f64> {
+  let r = mIdentity();
+  r[0] = 1.0 - 2.0 * (y * y + z * z);
+  r[1] = 2.0 * (x * y + z * w);
+  r[2] = 2.0 * (x * z - y * w);
+  r[4] = 2.0 * (x * y - z * w);
+  r[5] = 1.0 - 2.0 * (x * x + z * z);
+  r[6] = 2.0 * (y * z + x * w);
+  r[8] = 2.0 * (x * z + y * w);
+  r[9] = 2.0 * (y * z - x * w);
+  r[10] = 1.0 - 2.0 * (x * x + y * y);
+  return r;
+}
+
+// d (D3 entries) as a matrix: perspective · translate · rotate · skew · scale.
+export function recompose3(d: FixedArray<f64>): FixedArray<f64> {
+  let rot = quatToMatrix(d[9], d[10], d[11], d[12]);
+  // Skew then scale: columns (s0, 0, 0), (xy s1, s1, 0), (xz s2, yz s2, s2).
+  let ks = new FixedArray<f64>(16, 0.0);
+  ks[0] = d[3];
+  ks[4] = d[6] * d[4];
+  ks[5] = d[4];
+  ks[8] = d[7] * d[5];
+  ks[9] = d[8] * d[5];
+  ks[10] = d[5];
+  ks[15] = 1.0;
+  let lin = mMul(rot, ks);
+  // The linear part, the translation, then the perspective row: p · linear, and p · t + p3.
+  lin[12] = d[0];
+  lin[13] = d[1];
+  lin[14] = d[2];
+  let m = lin;
+  m[3] = d[13] * m[0] + d[14] * m[1] + d[15] * m[2];
+  m[7] = d[13] * m[4] + d[14] * m[5] + d[15] * m[6];
+  m[11] = d[13] * m[8] + d[14] * m[9] + d[15] * m[10];
+  m[15] = d[13] * d[0] + d[14] * d[1] + d[15] * d[2] + d[16];
+  return m;
+}
+
+// Spherical interpolation of the quaternions at a and b of x (CSS Transforms 2's slerp, for any real t, so it
+// extrapolates), into out at oo.
+export function slerp(x: FixedArray<f64>, a: i32, b: i32, t: f64, out: FixedArray<f64>, oo: i32): void {
+  var product = x[a] * x[b] + x[a + 1] * x[b + 1] + x[a + 2] * x[b + 2] + x[a + 3] * x[b + 3];
+  if (product > 1.0) product = 1.0;
+  if (product < -1.0) product = -1.0;
+  var k1 = 1.0;
+  var k2 = 0.0;
+  if (product < 1.0) {
+    let theta = acos(product);
+    let w = sin(t * theta) / sqrt(1.0 - product * product);
+    k1 = cos(t * theta) - product * w;
+    k2 = w;
+  }
+  var i = 0;
+  while (i < 4) {
+    out[oo + i] = x[a + i] * k1 + x[b + i] * k2;
+    i = i + 1;
+  }
+}
+
+// The decomposition of a mixed with b at t (OP_INTERP): every part linear, the rotation spherical.
+export function interpDec3(a: FixedArray<f64>, b: FixedArray<f64>, t: f64): FixedArray<f64> {
+  let r = new FixedArray<f64>(D3, 0.0);
+  let both = new FixedArray<f64>(8, 0.0);
+  var i = 0;
+  while (i < 4) {
+    both[i] = a[9 + i];
+    both[4 + i] = b[9 + i];
+    i = i + 1;
+  }
+  slerp(both, 0, 4, t, r, 9);
+  i = 0;
+  while (i < D3) {
+    if (i < 9 || i > 12) r[i] = a[i] * (1.0 - t) + b[i] * t;
+    i = i + 1;
+  }
+  return r;
+}
+
+// a accumulated with b scaled by t (OP_ACCUM): translations and skews add, scales and the perspective's fourth term
+// add around their identity 1, the rotations compose (a first), b's rotation turned t times.
+export function accumDec3(a: FixedArray<f64>, b: FixedArray<f64>, t: f64): FixedArray<f64> {
+  let r = new FixedArray<f64>(D3, 0.0);
+  var i = 0;
+  while (i < D3) {
+    r[i] = a[i] + b[i] * t;
+    i = i + 1;
+  }
+  r[3] = a[3] + (b[3] - 1.0) * t;
+  r[4] = a[4] + (b[4] - 1.0) * t;
+  r[5] = a[5] + (b[5] - 1.0) * t;
+  r[16] = a[16] + (b[16] - 1.0) * t;
+  // b's rotation scaled by t: slerp from the identity.
+  let q = new FixedArray<f64>(12, 0.0);
+  q[3] = 1.0;
+  q[4] = b[9];
+  q[5] = b[10];
+  q[6] = b[11];
+  q[7] = b[12];
+  slerp(q, 0, 4, t, q, 8);
+  quatMul(a[9], a[10], a[11], a[12], q[8], q[9], q[10], q[11], r, 9);
+  return r;
+}
+
+// The Hamilton product of quaternions (x1, y1, z1, w1) and (x2, y2, z2, w2) into out at oo: the rotation of the
+// second, then the first, as the matrix product does.
+export function quatMul(
+  x1: f64, y1: f64, z1: f64, w1: f64, x2: f64, y2: f64, z2: f64, w2: f64, out: FixedArray<f64>, oo: i32,
+): void {
+  out[oo] = w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2;
+  out[oo + 1] = w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2;
+  out[oo + 2] = w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2;
+  out[oo + 3] = w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2;
+}
+
+// ---- 2D ----
+
+// Decomposes the 2D matrix m into d (D2 entries): translation, scale, rotation in degrees, and the 2 x 2 matrix left.
+export function decompose2(m: FixedArray<f64>, d: FixedArray<f64>): boolean {
+  var r0x = m[0];
+  var r0y = m[1];
+  var r1x = m[4];
+  var r1y = m[5];
+  var sx = sqrt(r0x * r0x + r0y * r0y);
+  var sy = sqrt(r1x * r1x + r1y * r1y);
+  if (sx == 0.0 || sy == 0.0) return false;
+  // A flipped axis: the one with the smaller unit vector component along its own axis takes the sign.
+  if (r0x * r1y - r0y * r1x < 0.0) {
+    if (r0x < r1y) {
+      sx = -sx;
+    } else {
+      sy = -sy;
+    }
+  }
+  r0x = r0x / sx;
+  r0y = r0y / sx;
+  r1x = r1x / sy;
+  r1y = r1y / sy;
+  let angle = atan2(r0y, r0x);
+  // Rotating by -angle leaves the first axis on x: the second becomes the 2 x 2 matrix's second column.
+  let cs = r0x;
+  let sn = r0y;
+  d[0] = m[12];
+  d[1] = m[13];
+  d[2] = sx;
+  d[3] = sy;
+  d[4] = angle * 180.0 / PI;
+  d[5] = cs * r0x + sn * r0y;
+  d[6] = -sn * r0x + cs * r0y;
+  d[7] = cs * r1x + sn * r1y;
+  d[8] = -sn * r1x + cs * r1y;
+  return true;
+}
+
+// d (D2 entries) as a 2D matrix: translate · rotate · the 2 x 2 matrix · scale.
+export function recompose2(d: FixedArray<f64>): FixedArray<f64> {
+  let a = d[4] * PI / 180.0;
+  let cs = cos(a);
+  let sn = sin(a);
+  let m = mIdentity();
+  // Columns of rotate · matrix: R applied to (m11, m12) and (m21, m22), then scaled by sx and sy.
+  m[0] = (cs * d[5] - sn * d[6]) * d[2];
+  m[1] = (sn * d[5] + cs * d[6]) * d[2];
+  m[4] = (cs * d[7] - sn * d[8]) * d[3];
+  m[5] = (sn * d[7] + cs * d[8]) * d[3];
+  m[12] = d[0];
+  m[13] = d[1];
+  return m;
+}
+
+// a mixed with b at t, 2D (CSS Transforms 1 "Interpolation of decomposed 2D matrix values").
+export function interpDec2(a: FixedArray<f64>, b: FixedArray<f64>, t: f64): FixedArray<f64> {
+  var sax = a[2];
+  var say = a[3];
+  var aa = a[4];
+  var ab = b[4];
+  // One axis flipped in a and the other in b: turn a into the unflipped rotation instead.
+  if ((sax < 0.0 && b[3] < 0.0) || (say < 0.0 && b[2] < 0.0)) {
+    sax = -sax;
+    say = -say;
+    if (aa < 0.0) {
+      aa = aa + 180.0;
+    } else {
+      aa = aa - 180.0;
+    }
+  }
+  // Don't rotate the long way around.
+  if (aa == 0.0) aa = 360.0;
+  if (ab == 0.0) ab = 360.0;
+  if (abs(aa - ab) > 180.0) {
+    if (aa > ab) {
+      aa = aa - 360.0;
+    } else {
+      ab = ab - 360.0;
+    }
+  }
+  let r = new FixedArray<f64>(D2, 0.0);
+  r[0] = a[0] * (1.0 - t) + b[0] * t;
+  r[1] = a[1] * (1.0 - t) + b[1] * t;
+  r[2] = sax * (1.0 - t) + b[2] * t;
+  r[3] = say * (1.0 - t) + b[3] * t;
+  r[4] = aa * (1.0 - t) + ab * t;
+  var i = 5;
+  while (i < D2) {
+    r[i] = a[i] * (1.0 - t) + b[i] * t;
+    i = i + 1;
+  }
+  return r;
+}

@@ -1,0 +1,1088 @@
+// Combining transforms: `transform` and the `rotate`, `scale` and `translate` properties (CSS Transforms 1
+// §"Interpolation of Transforms", CSS Transforms 2 §"Interpolation of primitives and derived transform functions",
+// §"Interpolation of 3D matrices" and §"Addition/Accumulation"): docs/contracts.md#combining-values.
+//
+// A computed `transform` is `none` or a function list. Addition is concatenation. Interpolation and accumulation pair
+// the lists' functions, through the primitive each belongs to (translate, translate3d, scale, scale3d, rotate,
+// rotate3d, skewX, skewY, skew, matrix, matrix3d, perspective): the longest prefix of matching pairs combines pair by
+// pair, and the shorter list, when it ended inside that prefix, is padded with identity functions. What is left of
+// both lists when a pair stops matching is multiplied into one matrix on each side, and the two matrices are
+// decomposed, combined and recomposed (anim-type-matrix.zena), as a `matrix()` or a `matrix3d()`. `none` is the empty
+// list. A pair that doesn't combine (a matrix that can't be decomposed, a percentage a matrix would need a reference
+// box for, an angle or a number that is still math) is discrete: -1.
+//
+// `rotate`, `scale` and `translate` combine as the function they stand for, and their addition is that function's
+// concatenation as one value: translations add, scales multiply, rotations compose.
+import { getU8, setU8, setI32 } from './mem.zena';
+import { IN_BASE } from './layout.zena';
+import {
+  V_NUM, V_KEYWORD, V_LIST, V_FUNC, V_MATH, U_NONE, U_PERCENT, U_PX, U_DEG, U_GRAD, U_RAD, U_TURN, valNew, valAddr,
+  header, valKind, valSub, valWord, valF64, putWord,
+} from './values-core.zena';
+import { atomLen, atomAddr, atomLower } from './atoms.zena';
+import { mkNum } from './values-math-simplify.zena';
+import { sqrt, abs, sin, cos, tan, atan2, PI } from './values-color-math.zena';
+import { OP_INTERP, OP_ADD, OP_ACCUM, combineValue } from './anim-values.zena';
+import {
+  D3, D2, mIdentity, mMul, mIs2D, decompose3, recompose3, interpDec3, accumDec3, decompose2, recompose2, interpDec2,
+  slerp, quatMul,
+} from './anim-type-matrix.zena';
+
+// The exception for a pair that doesn't combine. One instance, so throwing allocates nothing.
+class NoCombine extends Error {
+  new() : super('') {}
+}
+let NO = new NoCombine();
+
+// Axes and quaternion lengths closer than this are the same.
+let EPS: f64 = 0.000000000001;
+
+function no(): void {
+  throw NO;
+}
+
+function recover(e: Error): i32 {
+  if (e is NoCombine) return -1;
+  throw e;
+}
+
+// ---- Function kinds ----
+
+let K_TRANSLATE: i32 = 0;
+let K_TRANSLATEX: i32 = 1;
+let K_TRANSLATEY: i32 = 2;
+let K_TRANSLATEZ: i32 = 3;
+let K_TRANSLATE3D: i32 = 4;
+let K_SCALE: i32 = 5;
+let K_SCALEX: i32 = 6;
+let K_SCALEY: i32 = 7;
+let K_SCALEZ: i32 = 8;
+let K_SCALE3D: i32 = 9;
+let K_ROTATE: i32 = 10;
+let K_ROTATEX: i32 = 11;
+let K_ROTATEY: i32 = 12;
+let K_ROTATEZ: i32 = 13;
+let K_ROTATE3D: i32 = 14;
+let K_SKEW: i32 = 15;
+let K_SKEWX: i32 = 16;
+let K_SKEWY: i32 = 17;
+let K_MATRIX: i32 = 18;
+let K_MATRIX3D: i32 = 19;
+let K_PERSPECTIVE: i32 = 20;
+let K_COUNT: i32 = 21;
+
+function kindName(k: i32): String {
+  if (k == K_TRANSLATE) return 'translate';
+  if (k == K_TRANSLATEX) return 'translatex';
+  if (k == K_TRANSLATEY) return 'translatey';
+  if (k == K_TRANSLATEZ) return 'translatez';
+  if (k == K_TRANSLATE3D) return 'translate3d';
+  if (k == K_SCALE) return 'scale';
+  if (k == K_SCALEX) return 'scalex';
+  if (k == K_SCALEY) return 'scaley';
+  if (k == K_SCALEZ) return 'scalez';
+  if (k == K_SCALE3D) return 'scale3d';
+  if (k == K_ROTATE) return 'rotate';
+  if (k == K_ROTATEX) return 'rotatex';
+  if (k == K_ROTATEY) return 'rotatey';
+  if (k == K_ROTATEZ) return 'rotatez';
+  if (k == K_ROTATE3D) return 'rotate3d';
+  if (k == K_SKEW) return 'skew';
+  if (k == K_SKEWX) return 'skewx';
+  if (k == K_SKEWY) return 'skewy';
+  if (k == K_MATRIX) return 'matrix';
+  if (k == K_MATRIX3D) return 'matrix3d';
+  return 'perspective';
+}
+
+// The primitive a function derives from: two functions match when they share one (CSS Transforms 2: translate,
+// translateX and translateY are translate; translateZ and translate3d are translate3d, and a 2D primitive and its 3D
+// one match as 3D; likewise scale and rotate; skewX, skewY and skew are their own; matrix and matrix3d match as 3D).
+function family(k: i32): i32 {
+  if (k <= K_TRANSLATE3D) return 0;
+  if (k <= K_SCALE3D) return 1;
+  if (k <= K_ROTATE3D) return 2;
+  if (k == K_SKEW) return 3;
+  if (k == K_SKEWX) return 4;
+  if (k == K_SKEWY) return 5;
+  if (k == K_MATRIX || k == K_MATRIX3D) return 6;
+  return 7;
+}
+
+// Whether kind k is the 3D primitive of its family.
+function is3D(k: i32): boolean {
+  return k == K_TRANSLATEZ || k == K_TRANSLATE3D || k == K_SCALEZ || k == K_SCALE3D || k == K_ROTATEX ||
+    k == K_ROTATEY || k == K_ROTATE3D || k == K_MATRIX3D;
+}
+
+// ---- Decoded functions ----
+
+// A function in a form every pair combines in. By kind: translate: lp holds the x, y and z records (-1 when the
+// function leaves one out); scale: v is the three factors; rotate: v is the unit axis then the angle in degrees;
+// skew: the two angles; perspective: v[0] is the reciprocal of the distance (0 for none; CSS Transforms 2 clamps a
+// distance under 1px to 1px); matrix: the 16 entries.
+class Fn {
+  var k: i32 = 0;
+  var lp: FixedArray<i32> = new FixedArray<i32>(3, -1);
+  var v: FixedArray<f64> = new FixedArray<f64>(16, 0.0);
+  new() {}
+}
+
+function mkFn(k: i32): Fn {
+  let f = new Fn();
+  f.k = k;
+  if (family(k) == 1) {
+    f.v[0] = 1.0;
+    f.v[1] = 1.0;
+    f.v[2] = 1.0;
+  }
+  if (family(k) == 2) f.v[2] = 1.0;
+  if (family(k) == 6) f.v = mIdentity();
+  return f;
+}
+
+// ---- Reading records ----
+
+function nameIs(a: i32, s: String): boolean {
+  if (atomLen(a) != s.length) return false;
+  let p = atomAddr(a);
+  var i = 0;
+  while (i < s.length) {
+    if (getU8(p + i) != s.getByteAt(i)) return false;
+    i = i + 1;
+  }
+  return true;
+}
+
+function kindOf(a: i32): i32 {
+  var k = 0;
+  while (k < K_COUNT) {
+    if (nameIs(a, kindName(k))) return k;
+    k = k + 1;
+  }
+  return -1;
+}
+
+function isNone(v: i32): boolean {
+  return valKind(v) == V_KEYWORD && nameIs(valWord(v, 1), 'none');
+}
+
+function numeric(r: i32): boolean {
+  return r >= 0 && (valKind(r) == V_NUM || valKind(r) == V_MATH);
+}
+
+// A <number> (or a percentage, as the number it stands for).
+function numOf(r: i32): f64 {
+  if (r >= 0 && valKind(r) == V_NUM) {
+    if (valSub(r) == U_NONE) return valF64(r, 8);
+    if (valSub(r) == U_PERCENT) return valF64(r, 8) / 100.0;
+  }
+  no();
+  return 0.0;
+}
+
+// The degrees of an <angle>; a bare 0 is allowed where a transform function takes one.
+function degOf(r: i32): f64 {
+  if (r >= 0 && valKind(r) == V_NUM) {
+    let u = valSub(r);
+    let x = valF64(r, 8);
+    if (u == U_DEG) return x;
+    if (u == U_GRAD) return x * 0.9;
+    if (u == U_RAD) return x * 180.0 / PI;
+    if (u == U_TURN) return x * 360.0;
+    if (u == U_NONE && x == 0.0) return 0.0;
+  }
+  no();
+  return 0.0;
+}
+
+// A function's arguments, each a record.
+function argsOf(f: i32): FixedArray<i32> {
+  let a = valWord(f, 2);
+  if (a < 0) return new FixedArray<i32>(0, -1);
+  if (valKind(a) == V_LIST && valSub(a) == 1) {
+    let n = valWord(a, 1);
+    let out = new FixedArray<i32>(n, -1);
+    var i = 0;
+    while (i < n) {
+      out[i] = valWord(a, 2 + i);
+      i = i + 1;
+    }
+    return out;
+  }
+  let one = new FixedArray<i32>(1, -1);
+  one[0] = a;
+  return one;
+}
+
+function need(args: FixedArray<i32>, lo: i32, hi: i32): void {
+  if (args.length < lo || args.length > hi) no();
+}
+
+function lengthArg(r: i32): i32 {
+  if (!numeric(r)) no();
+  return r;
+}
+
+function setAxis(f: Fn, x: f64, y: f64, z: f64, deg: f64): void {
+  let n = sqrt(x * x + y * y + z * z);
+  if (n == 0.0 || deg == 0.0) {
+    f.v[0] = 0.0;
+    f.v[1] = 0.0;
+    f.v[2] = 1.0;
+    f.v[3] = 0.0;
+    if (n != 0.0) {
+      f.v[0] = x / n;
+      f.v[1] = y / n;
+      f.v[2] = z / n;
+    }
+    return;
+  }
+  f.v[0] = x / n;
+  f.v[1] = y / n;
+  f.v[2] = z / n;
+  f.v[3] = deg;
+}
+
+function decodeFn(r: i32): Fn {
+  if (r < 0 || valKind(r) != V_FUNC || valSub(r) != 0) no();
+  let k = kindOf(valWord(r, 1));
+  if (k < 0) no();
+  let f = mkFn(k);
+  let a = argsOf(r);
+  if (k == K_TRANSLATE) {
+    need(a, 1, 2);
+    f.lp[0] = lengthArg(a[0]);
+    if (a.length == 2) f.lp[1] = lengthArg(a[1]);
+  } else if (k == K_TRANSLATEX) {
+    need(a, 1, 1);
+    f.lp[0] = lengthArg(a[0]);
+  } else if (k == K_TRANSLATEY) {
+    need(a, 1, 1);
+    f.lp[1] = lengthArg(a[0]);
+  } else if (k == K_TRANSLATEZ) {
+    need(a, 1, 1);
+    f.lp[2] = lengthArg(a[0]);
+  } else if (k == K_TRANSLATE3D) {
+    need(a, 3, 3);
+    f.lp[0] = lengthArg(a[0]);
+    f.lp[1] = lengthArg(a[1]);
+    f.lp[2] = lengthArg(a[2]);
+  } else if (k == K_SCALE) {
+    need(a, 1, 2);
+    f.v[0] = numOf(a[0]);
+    f.v[1] = f.v[0];
+    if (a.length == 2) f.v[1] = numOf(a[1]);
+  } else if (k == K_SCALEX) {
+    need(a, 1, 1);
+    f.v[0] = numOf(a[0]);
+  } else if (k == K_SCALEY) {
+    need(a, 1, 1);
+    f.v[1] = numOf(a[0]);
+  } else if (k == K_SCALEZ) {
+    need(a, 1, 1);
+    f.v[2] = numOf(a[0]);
+  } else if (k == K_SCALE3D) {
+    need(a, 3, 3);
+    f.v[0] = numOf(a[0]);
+    f.v[1] = numOf(a[1]);
+    f.v[2] = numOf(a[2]);
+  } else if (k == K_ROTATE || k == K_ROTATEZ) {
+    need(a, 1, 1);
+    setAxis(f, 0.0, 0.0, 1.0, degOf(a[0]));
+  } else if (k == K_ROTATEX) {
+    need(a, 1, 1);
+    setAxis(f, 1.0, 0.0, 0.0, degOf(a[0]));
+  } else if (k == K_ROTATEY) {
+    need(a, 1, 1);
+    setAxis(f, 0.0, 1.0, 0.0, degOf(a[0]));
+  } else if (k == K_ROTATE3D) {
+    need(a, 4, 4);
+    setAxis(f, numOf(a[0]), numOf(a[1]), numOf(a[2]), degOf(a[3]));
+  } else if (k == K_SKEW) {
+    need(a, 1, 2);
+    f.v[0] = degOf(a[0]);
+    if (a.length == 2) f.v[1] = degOf(a[1]);
+  } else if (k == K_SKEWX) {
+    need(a, 1, 1);
+    f.v[0] = degOf(a[0]);
+  } else if (k == K_SKEWY) {
+    need(a, 1, 1);
+    f.v[1] = degOf(a[0]);
+  } else if (k == K_MATRIX) {
+    need(a, 6, 6);
+    f.v[0] = numOf(a[0]);
+    f.v[1] = numOf(a[1]);
+    f.v[4] = numOf(a[2]);
+    f.v[5] = numOf(a[3]);
+    f.v[12] = numOf(a[4]);
+    f.v[13] = numOf(a[5]);
+  } else if (k == K_MATRIX3D) {
+    need(a, 16, 16);
+    var i = 0;
+    while (i < 16) {
+      f.v[i] = numOf(a[i]);
+      i = i + 1;
+    }
+  } else {
+    need(a, 1, 1);
+    f.v[0] = reciprocal(a[0]);
+  }
+  return f;
+}
+
+// perspective()'s 1 / d: none is 0, and a distance under 1px is 1px.
+function reciprocal(r: i32): f64 {
+  if (r >= 0 && valKind(r) == V_KEYWORD && nameIs(valWord(r, 1), 'none')) return 0.0;
+  if (r >= 0 && valKind(r) == V_NUM && (valSub(r) == U_PX || (valSub(r) == U_NONE && valF64(r, 8) == 0.0))) {
+    let d = valF64(r, 8);
+    if (d < 1.0) return 1.0;
+    return 1.0 / d;
+  }
+  no();
+  return 0.0;
+}
+
+// A transform list's functions, none the empty list.
+function decodeList(v: i32): FixedArray<Fn> {
+  if (v < 0) no();
+  if (isNone(v)) return new FixedArray<Fn>(0, new Fn());
+  if (valKind(v) == V_FUNC) {
+    let one = new FixedArray<Fn>(1, new Fn());
+    one[0] = decodeFn(v);
+    return one;
+  }
+  if (valKind(v) != V_LIST || valSub(v) != 0) no();
+  let n = valWord(v, 1);
+  let out = new FixedArray<Fn>(n, new Fn());
+  var i = 0;
+  while (i < n) {
+    out[i] = decodeFn(valWord(v, 2 + i));
+    i = i + 1;
+  }
+  return out;
+}
+
+// ---- Writing records ----
+
+function internName(s: String): i32 {
+  let n = s.length;
+  // The input's start is scratch here: put back what it held.
+  let saved = new FixedArray<i32>(n, 0);
+  var i = 0;
+  while (i < n) {
+    saved[i] = getU8(IN_BASE + i);
+    setU8(IN_BASE + i, s.getByteAt(i));
+    i = i + 1;
+  }
+  let a = atomLower(IN_BASE, n);
+  i = 0;
+  while (i < n) {
+    setU8(IN_BASE + i, saved[i]);
+    i = i + 1;
+  }
+  return a;
+}
+
+function px(x: f64): i32 {
+  return mkNum(U_PX, 0, x);
+}
+
+function deg(x: f64): i32 {
+  return mkNum(U_DEG, 0, x);
+}
+
+function num(x: f64): i32 {
+  return mkNum(U_NONE, 0, x);
+}
+
+// A list of the n records in items, a single one as itself.
+function listOf(items: FixedArray<i32>, n: i32, sep: i32): i32 {
+  if (n == 1 && sep == 0) return items[0];
+  let off = valNew(8 + n * 4);
+  setI32(valAddr(off), header(V_LIST, sep, 0));
+  setI32(valAddr(off) + 4, n);
+  var i = 0;
+  while (i < n) {
+    setI32(valAddr(off) + 8 + i * 4, items[i]);
+    i = i + 1;
+  }
+  return off;
+}
+
+function funcOf(k: i32, args: FixedArray<i32>, n: i32): i32 {
+  var argList = args[0];
+  if (n != 1) argList = listOf(args, n, 1);
+  let off = valNew(12);
+  setI32(valAddr(off), header(V_FUNC, 0, 0));
+  setI32(valAddr(off) + 4, internName(kindName(k)));
+  setI32(valAddr(off) + 8, argList);
+  return off;
+}
+
+// A length-percentage argument: the record, or 0px when the function left it out.
+function lpOr0(r: i32): i32 {
+  if (r < 0) return px(0.0);
+  return r;
+}
+
+function encodeFn(f: Fn): i32 {
+  let k = f.k;
+  let a = new FixedArray<i32>(16, -1);
+  var n = 0;
+  if (k == K_TRANSLATE) {
+    a[0] = lpOr0(f.lp[0]);
+    n = 1;
+    if (f.lp[1] >= 0) {
+      a[1] = f.lp[1];
+      n = 2;
+    }
+  } else if (k == K_TRANSLATEX) {
+    a[0] = lpOr0(f.lp[0]);
+    n = 1;
+  } else if (k == K_TRANSLATEY) {
+    a[0] = lpOr0(f.lp[1]);
+    n = 1;
+  } else if (k == K_TRANSLATEZ) {
+    a[0] = lpOr0(f.lp[2]);
+    n = 1;
+  } else if (k == K_TRANSLATE3D) {
+    a[0] = lpOr0(f.lp[0]);
+    a[1] = lpOr0(f.lp[1]);
+    a[2] = lpOr0(f.lp[2]);
+    n = 3;
+  } else if (k == K_SCALE) {
+    a[0] = num(f.v[0]);
+    n = 1;
+    if (f.v[1] != f.v[0]) {
+      a[1] = num(f.v[1]);
+      n = 2;
+    }
+  } else if (k == K_SCALEX) {
+    a[0] = num(f.v[0]);
+    n = 1;
+  } else if (k == K_SCALEY) {
+    a[0] = num(f.v[1]);
+    n = 1;
+  } else if (k == K_SCALEZ) {
+    a[0] = num(f.v[2]);
+    n = 1;
+  } else if (k == K_SCALE3D) {
+    a[0] = num(f.v[0]);
+    a[1] = num(f.v[1]);
+    a[2] = num(f.v[2]);
+    n = 3;
+  } else if (k == K_ROTATE3D) {
+    a[0] = num(f.v[0]);
+    a[1] = num(f.v[1]);
+    a[2] = num(f.v[2]);
+    a[3] = deg(f.v[3]);
+    n = 4;
+  } else if (family(k) == 2) {
+    a[0] = deg(f.v[3]);
+    n = 1;
+  } else if (k == K_SKEW) {
+    a[0] = deg(f.v[0]);
+    n = 1;
+    if (f.v[1] != 0.0) {
+      a[1] = deg(f.v[1]);
+      n = 2;
+    }
+  } else if (k == K_SKEWX) {
+    a[0] = deg(f.v[0]);
+    n = 1;
+  } else if (k == K_SKEWY) {
+    a[0] = deg(f.v[1]);
+    n = 1;
+  } else if (k == K_MATRIX) {
+    a[0] = num(f.v[0]);
+    a[1] = num(f.v[1]);
+    a[2] = num(f.v[4]);
+    a[3] = num(f.v[5]);
+    a[4] = num(f.v[12]);
+    a[5] = num(f.v[13]);
+    n = 6;
+  } else if (k == K_MATRIX3D) {
+    var i = 0;
+    while (i < 16) {
+      a[i] = num(f.v[i]);
+      i = i + 1;
+    }
+    n = 16;
+  } else {
+    if (f.v[0] <= 0.0) {
+      a[0] = putWord(V_KEYWORD, 0, internName('none'));
+    } else {
+      a[0] = px(1.0 / f.v[0]);
+    }
+    n = 1;
+  }
+  return funcOf(k, a, n);
+}
+
+function encodeList(items: FixedArray<Fn>, n: i32): i32 {
+  if (n == 0) return putWord(V_KEYWORD, 0, internName('none'));
+  let recs = new FixedArray<i32>(n, -1);
+  var i = 0;
+  while (i < n) {
+    recs[i] = encodeFn(items[i]);
+    i = i + 1;
+  }
+  return listOf(recs, n, 0);
+}
+
+// ---- Matrices of functions ----
+
+// A length resolved without a reference box: only px, or a zero that needs none.
+function lpPx(r: i32): f64 {
+  if (r < 0) return 0.0;
+  if (valKind(r) == V_NUM) {
+    let x = valF64(r, 8);
+    if (valSub(r) == U_PX || x == 0.0) return x;
+  }
+  no();
+  return 0.0;
+}
+
+function fnMatrix(f: Fn): FixedArray<f64> {
+  let m = mIdentity();
+  let k = f.k;
+  let fam = family(k);
+  if (fam == 0) {
+    m[12] = lpPx(f.lp[0]);
+    m[13] = lpPx(f.lp[1]);
+    m[14] = lpPx(f.lp[2]);
+  } else if (fam == 1) {
+    m[0] = f.v[0];
+    m[5] = f.v[1];
+    m[10] = f.v[2];
+  } else if (fam == 2) {
+    let h = f.v[3] * PI / 360.0;
+    let sc = sin(h) * cos(h);
+    let sq = sin(h) * sin(h);
+    let x = f.v[0];
+    let y = f.v[1];
+    let z = f.v[2];
+    m[0] = 1.0 - 2.0 * (y * y + z * z) * sq;
+    m[1] = 2.0 * (x * y * sq + z * sc);
+    m[2] = 2.0 * (x * z * sq - y * sc);
+    m[4] = 2.0 * (x * y * sq - z * sc);
+    m[5] = 1.0 - 2.0 * (x * x + z * z) * sq;
+    m[6] = 2.0 * (y * z * sq + x * sc);
+    m[8] = 2.0 * (x * z * sq + y * sc);
+    m[9] = 2.0 * (y * z * sq - x * sc);
+    m[10] = 1.0 - 2.0 * (x * x + y * y) * sq;
+  } else if (fam == 3 || fam == 4 || fam == 5) {
+    m[4] = tan(f.v[0] * PI / 180.0);
+    m[1] = tan(f.v[1] * PI / 180.0);
+  } else if (fam == 6) {
+    return f.v;
+  } else {
+    m[11] = -f.v[0];
+  }
+  return m;
+}
+
+// The product of items[from..n).
+function matrixOf(items: FixedArray<Fn>, from: i32): FixedArray<f64> {
+  var m = mIdentity();
+  var i = from;
+  while (i < items.length) {
+    m = mMul(m, fnMatrix(items[i]));
+    i = i + 1;
+  }
+  return m;
+}
+
+// Matrices ma and mb combined by decomposition: op is OP_INTERP or OP_ACCUM.
+function combineMatrices(op: i32, ma: FixedArray<f64>, mb: FixedArray<f64>, t: f64): Fn {
+  let flat = mIs2D(ma) && mIs2D(mb);
+  var m = mIdentity();
+  if (flat && op == OP_INTERP) {
+    let da = new FixedArray<f64>(D2, 0.0);
+    let db = new FixedArray<f64>(D2, 0.0);
+    if (!decompose2(ma, da) || !decompose2(mb, db)) no();
+    m = recompose2(interpDec2(da, db, t));
+  } else {
+    let da = new FixedArray<f64>(D3, 0.0);
+    let db = new FixedArray<f64>(D3, 0.0);
+    if (!decompose3(ma, da) || !decompose3(mb, db)) no();
+    if (op == OP_INTERP) {
+      m = recompose3(interpDec3(da, db, t));
+    } else {
+      m = recompose3(accumDec3(da, db, t));
+    }
+  }
+  if (flat) {
+    let out = mkFn(K_MATRIX);
+    out.v[0] = m[0];
+    out.v[1] = m[1];
+    out.v[4] = m[4];
+    out.v[5] = m[5];
+    out.v[12] = m[12];
+    out.v[13] = m[13];
+    return out;
+  }
+  let out = mkFn(K_MATRIX3D);
+  out.v = m;
+  return out;
+}
+
+// ---- Combining a pair of functions ----
+
+// The record of a combined with b by op at t, or -1 when both are missing.
+function lpCombine(op: i32, a: i32, b: i32, t: f64): i32 {
+  if (a < 0 && b < 0) return -1;
+  let r = combineValue(op, lpOr0(a), lpOr0(b), t);
+  if (r < 0) no();
+  return r;
+}
+
+function mixed(op: i32, a: f64, b: f64, t: f64): f64 {
+  if (op == OP_INTERP) return a * (1.0 - t) + b * t;
+  return a + b * t;
+}
+
+// The identity function of f's kind, with f's axis for a rotation.
+function identityLike(f: Fn): Fn {
+  let out = mkFn(f.k);
+  if (family(f.k) == 2) {
+    out.v[0] = f.v[0];
+    out.v[1] = f.v[1];
+    out.v[2] = f.v[2];
+  }
+  return out;
+}
+
+function sameAxis(a: Fn, b: Fn): boolean {
+  return abs(a.v[0] - b.v[0]) < EPS && abs(a.v[1] - b.v[1]) < EPS && abs(a.v[2] - b.v[2]) < EPS;
+}
+
+// The quaternion (x, y, z, w) of rotating f.v[3] degrees about its axis, turned s times, with w not negative.
+function quatOf(f: Fn, s: f64, out: FixedArray<f64>, oo: i32): void {
+  let h = f.v[3] * s * PI / 360.0;
+  let sn = sin(h);
+  out[oo] = f.v[0] * sn;
+  out[oo + 1] = f.v[1] * sn;
+  out[oo + 2] = f.v[2] * sn;
+  out[oo + 3] = cos(h);
+  if (out[oo + 3] < 0.0) {
+    var i = 0;
+    while (i < 4) {
+      out[oo + i] = -out[oo + i];
+      i = i + 1;
+    }
+  }
+}
+
+// Sets rotation out to the quaternion at q (x, y, z, w).
+function fromQuat(out: Fn, q: FixedArray<f64>, qo: i32): void {
+  let vl = sqrt(q[qo] * q[qo] + q[qo + 1] * q[qo + 1] + q[qo + 2] * q[qo + 2]);
+  out.v[3] = 2.0 * atan2(vl, q[qo + 3]) * 180.0 / PI;
+  if (vl < EPS) {
+    out.v[0] = 0.0;
+    out.v[1] = 0.0;
+    out.v[2] = 1.0;
+  } else {
+    out.v[0] = q[qo] / vl;
+    out.v[1] = q[qo + 1] / vl;
+    out.v[2] = q[qo + 2] / vl;
+  }
+}
+
+// The kind of a combined pair of rotations whose result has the axis and angle in r: the kind both share when the
+// axis is its own, rotate for two 2D ones, else rotate3d.
+function rotateKind(a: Fn, b: Fn, r: Fn): i32 {
+  let kind = K_ROTATE3D;
+  let flat = (a.k == K_ROTATE || a.k == K_ROTATEZ) && (b.k == K_ROTATE || b.k == K_ROTATEZ);
+  if (flat && abs(r.v[2] - 1.0) < EPS) {
+    if (a.k == b.k) return a.k;
+    return K_ROTATE;
+  }
+  if (a.k == b.k) {
+    if (a.k == K_ROTATEX && abs(r.v[0] - 1.0) < EPS) return K_ROTATEX;
+    if (a.k == K_ROTATEY && abs(r.v[1] - 1.0) < EPS) return K_ROTATEY;
+  }
+  return kind;
+}
+
+// a rotated with b, by op: interpolation (the angles when the axes agree or an angle is 0, else spherical) or
+// accumulation (the angles add, or b's rotation turned t times composes after a's).
+function combineRotation(op: i32, a: Fn, b: Fn, t: f64): Fn {
+  let r = new Fn();
+  let aa = a.v[3];
+  let ab = b.v[3];
+  var common = true;
+  if (aa == 0.0 && ab == 0.0) {
+    r.v[0] = 0.0;
+    r.v[1] = 0.0;
+    r.v[2] = 1.0;
+  } else if (aa == 0.0) {
+    r.v[0] = b.v[0];
+    r.v[1] = b.v[1];
+    r.v[2] = b.v[2];
+  } else if (ab == 0.0 || sameAxis(a, b)) {
+    r.v[0] = a.v[0];
+    r.v[1] = a.v[1];
+    r.v[2] = a.v[2];
+  } else {
+    common = false;
+  }
+  if (common) {
+    r.v[3] = mixed(op, aa, ab, t);
+  } else if (op == OP_INTERP) {
+    let q = new FixedArray<f64>(12, 0.0);
+    quatOf(a, 1.0, q, 0);
+    quatOf(b, 1.0, q, 4);
+    slerp(q, 0, 4, t, q, 8);
+    fromQuat(r, q, 8);
+  } else {
+    let q = new FixedArray<f64>(12, 0.0);
+    quatOf(a, 1.0, q, 0);
+    quatOf(b, t, q, 4);
+    quatMul(q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], q, 8);
+    fromQuat(r, q, 8);
+  }
+  r.k = rotateKind(a, b, r);
+  return r;
+}
+
+// Matching functions a and b combined by op at t.
+function combineFn(op: i32, a: Fn, b: Fn, t: f64): Fn {
+  let fam = family(a.k);
+  let r = new Fn();
+  if (fam == 0) {
+    var i = 0;
+    while (i < 3) {
+      r.lp[i] = lpCombine(op, a.lp[i], b.lp[i], t);
+      i = i + 1;
+    }
+    r.k = a.k;
+    if (a.k != b.k) {
+      r.k = K_TRANSLATE;
+      if (is3D(a.k) || is3D(b.k)) r.k = K_TRANSLATE3D;
+    }
+    return r;
+  }
+  if (fam == 1) {
+    var i = 0;
+    while (i < 3) {
+      if (op == OP_INTERP) {
+        r.v[i] = mixed(op, a.v[i], b.v[i], t);
+      } else {
+        r.v[i] = a.v[i] + (b.v[i] - 1.0) * t;
+      }
+      i = i + 1;
+    }
+    r.k = a.k;
+    if (a.k != b.k) {
+      r.k = K_SCALE;
+      if (is3D(a.k) || is3D(b.k)) r.k = K_SCALE3D;
+    }
+    return r;
+  }
+  if (fam == 2) return combineRotation(op, a, b, t);
+  if (fam == 3 || fam == 4 || fam == 5) {
+    r.k = a.k;
+    r.v[0] = mixed(op, a.v[0], b.v[0], t);
+    r.v[1] = mixed(op, a.v[1], b.v[1], t);
+    return r;
+  }
+  if (fam == 6) return combineMatrices(op, fnMatrix(a), fnMatrix(b), t);
+  // perspective: the reciprocals combine, and a result that isn't positive is none.
+  r.k = K_PERSPECTIVE;
+  var x = mixed(op, a.v[0], b.v[0], t);
+  if (x < 0.0) x = 0.0;
+  if (x > 1.0) x = 1.0;
+  r.v[0] = x;
+  return r;
+}
+
+// ---- Combining lists ----
+
+function matching(a: Fn, b: Fn): boolean {
+  return family(a.k) == family(b.k);
+}
+
+// The lists a and b combined by op (OP_INTERP or OP_ACCUM) at t.
+function combineLists(op: i32, a: FixedArray<Fn>, b: FixedArray<Fn>, t: f64): FixedArray<Fn> {
+  let la = a.length;
+  let lb = b.length;
+  var n = la;
+  if (lb < n) n = lb;
+  var p = 0;
+  while (p < n && matching(a[p], b[p])) p = p + 1;
+  var total = la;
+  if (lb > total) total = lb;
+  // Past the common prefix: the shorter list's identities when it ended inside it, else one matrix for each side.
+  var count = total;
+  if (p < n) count = p + 1;
+  let out = new FixedArray<Fn>(count, new Fn());
+  var i = 0;
+  while (i < p) {
+    out[i] = combineFn(op, a[i], b[i], t);
+    i = i + 1;
+  }
+  if (p < n) {
+    out[p] = combineMatrices(op, matrixOf(a, p), matrixOf(b, p), t);
+    return out;
+  }
+  while (i < total) {
+    if (i >= la) {
+      out[i] = combineFn(op, identityLike(b[i]), b[i], t);
+    } else if (i >= lb) {
+      out[i] = combineFn(op, a[i], identityLike(a[i]), t);
+    } else {
+      out[i] = combineFn(op, a[i], b[i], t);
+    }
+    i = i + 1;
+  }
+  return out;
+}
+
+// The records of list v's functions.
+function itemsOfList(v: i32): FixedArray<i32> {
+  if (isNone(v)) return new FixedArray<i32>(0, -1);
+  if (valKind(v) != V_LIST) {
+    let one = new FixedArray<i32>(1, -1);
+    one[0] = v;
+    return one;
+  }
+  let n = valWord(v, 1);
+  let out = new FixedArray<i32>(n, -1);
+  var i = 0;
+  while (i < n) {
+    out[i] = valWord(v, 2 + i);
+    i = i + 1;
+  }
+  return out;
+}
+
+function run(op: i32, a: i32, b: i32, t: f64): i32 {
+  if (isNone(a) && isNone(b)) return a;
+  if (op == OP_ADD) {
+    // Concatenation.
+    if (isNone(a)) return b;
+    if (isNone(b)) return a;
+    let ia = itemsOfList(a);
+    let ib = itemsOfList(b);
+    let all = new FixedArray<i32>(ia.length + ib.length, -1);
+    var i = 0;
+    while (i < ia.length) {
+      all[i] = ia[i];
+      i = i + 1;
+    }
+    var j = 0;
+    while (j < ib.length) {
+      all[i + j] = ib[j];
+      j = j + 1;
+    }
+    return listOf(all, all.length, 0);
+  }
+  let la = decodeList(a);
+  let lb = decodeList(b);
+  let r = combineLists(op, la, lb, t);
+  return encodeList(r, r.length);
+}
+
+// transform: a and b are `none` or function lists. -1 when the pair doesn't combine.
+export function combineTransform(p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
+  return try {
+    run(op, a, b, t)
+  } catch (e) {
+    recover(e)
+  };
+}
+
+// ---- rotate, scale and translate ----
+
+// rotate: `none`, an angle, an axis keyword and an angle, or three numbers and an angle, as a rotate3d function.
+function decodeRotate(v: i32): Fn {
+  let f = mkFn(K_ROTATE3D);
+  if (isNone(v)) return f;
+  var items = new FixedArray<i32>(1, v);
+  if (valKind(v) == V_LIST) items = itemsOfList(v);
+  var ai = -1;
+  var i = 0;
+  while (i < items.length) {
+    let r = items[i];
+    if (valKind(r) == V_NUM && valSub(r) != U_NONE) ai = i;
+    i = i + 1;
+  }
+  if (ai < 0) {
+    // A bare zero is the one unitless angle.
+    if (items.length != 1) no();
+    ai = 0;
+  }
+  let angle = degOf(items[ai]);
+  if (items.length == 1) {
+    setAxis(f, 0.0, 0.0, 1.0, angle);
+  } else if (items.length == 2) {
+    let kw = items[1 - ai];
+    if (valKind(kw) != V_KEYWORD) no();
+    let ax = valWord(kw, 1);
+    if (nameIs(ax, 'x')) {
+      setAxis(f, 1.0, 0.0, 0.0, angle);
+    } else if (nameIs(ax, 'y')) {
+      setAxis(f, 0.0, 1.0, 0.0, angle);
+    } else if (nameIs(ax, 'z')) {
+      setAxis(f, 0.0, 0.0, 1.0, angle);
+    } else {
+      no();
+    }
+  } else if (items.length == 4) {
+    let o = new FixedArray<f64>(3, 0.0);
+    var j = 0;
+    var n = 0;
+    while (j < 4) {
+      if (j != ai) {
+        o[n] = numOf(items[j]);
+        n = n + 1;
+      }
+      j = j + 1;
+    }
+    setAxis(f, o[0], o[1], o[2], angle);
+  } else {
+    no();
+  }
+  return f;
+}
+
+function encodeRotate(f: Fn): i32 {
+  if (abs(f.v[2] - 1.0) < EPS && f.v[0] == 0.0 && f.v[1] == 0.0) return deg(f.v[3]);
+  let a = new FixedArray<i32>(4, -1);
+  a[0] = num(f.v[0]);
+  a[1] = num(f.v[1]);
+  a[2] = num(f.v[2]);
+  a[3] = deg(f.v[3]);
+  return listOf(a, 4, 0);
+}
+
+// The composition of rotation b after a, as a rotation.
+function composeRotation(a: Fn, b: Fn): Fn {
+  return combineRotation(OP_ACCUM, a, b, 1.0);
+}
+
+export function combineRotate(p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
+  return try {
+    runRotate(op, a, b, t)
+  } catch (e) {
+    recover(e)
+  };
+}
+
+function runRotate(op: i32, a: i32, b: i32, t: f64): i32 {
+  if (isNone(a) && isNone(b)) return a;
+  let fa = decodeRotate(a);
+  let fb = decodeRotate(b);
+  var r = fa;
+  if (op == OP_ADD) {
+    r = composeRotation(fa, fb);
+  } else {
+    r = combineRotation(op, fa, fb, t);
+  }
+  return encodeRotate(r);
+}
+
+// scale: `none` is 1; one, two or three numbers (a percentage is the number it stands for).
+function decodeScale(v: i32): Fn {
+  let f = mkFn(K_SCALE3D);
+  if (isNone(v)) return f;
+  var items = new FixedArray<i32>(1, v);
+  if (valKind(v) == V_LIST) items = itemsOfList(v);
+  if (items.length < 1 || items.length > 3) no();
+  f.v[0] = numOf(items[0]);
+  f.v[1] = f.v[0];
+  if (items.length > 1) f.v[1] = numOf(items[1]);
+  if (items.length > 2) f.v[2] = numOf(items[2]);
+  return f;
+}
+
+function encodeScale(f: Fn): i32 {
+  let a = new FixedArray<i32>(3, -1);
+  a[0] = num(f.v[0]);
+  var n = 1;
+  if (f.v[1] != f.v[0] || f.v[2] != 1.0) {
+    a[1] = num(f.v[1]);
+    n = 2;
+  }
+  if (f.v[2] != 1.0) {
+    a[2] = num(f.v[2]);
+    n = 3;
+  }
+  return listOf(a, n, 0);
+}
+
+export function combineScale(p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
+  return try {
+    runScale(op, a, b, t)
+  } catch (e) {
+    recover(e)
+  };
+}
+
+function runScale(op: i32, a: i32, b: i32, t: f64): i32 {
+  if (isNone(a) && isNone(b)) return a;
+  let fa = decodeScale(a);
+  let fb = decodeScale(b);
+  let r = mkFn(K_SCALE3D);
+  var i = 0;
+  while (i < 3) {
+    if (op == OP_ADD) {
+      // scale(a) scale(b) is scale(a · b).
+      r.v[i] = fa.v[i] * fb.v[i];
+    } else if (op == OP_INTERP) {
+      r.v[i] = mixed(op, fa.v[i], fb.v[i], t);
+    } else {
+      r.v[i] = fa.v[i] + (fb.v[i] - 1.0) * t;
+    }
+    i = i + 1;
+  }
+  return encodeScale(r);
+}
+
+// translate: `none` is 0; one, two or three lengths (the third with no percentage).
+function decodeTranslate(v: i32): Fn {
+  let f = mkFn(K_TRANSLATE3D);
+  if (isNone(v)) return f;
+  var items = new FixedArray<i32>(1, v);
+  if (valKind(v) == V_LIST) items = itemsOfList(v);
+  if (items.length < 1 || items.length > 3) no();
+  var i = 0;
+  while (i < items.length) {
+    f.lp[i] = lengthArg(items[i]);
+    i = i + 1;
+  }
+  return f;
+}
+
+export function combineTranslate(p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
+  return try {
+    runTranslate(op, a, b, t)
+  } catch (e) {
+    recover(e)
+  };
+}
+
+function runTranslate(op: i32, a: i32, b: i32, t: f64): i32 {
+  if (isNone(a) && isNone(b)) return a;
+  let fa = decodeTranslate(a);
+  let fb = decodeTranslate(b);
+  var o = op;
+  var s = t;
+  if (op == OP_ADD) {
+    o = OP_ACCUM;
+    s = 1.0;
+  }
+  let out = new FixedArray<i32>(3, -1);
+  var n = 2;
+  if (fa.lp[2] >= 0 || fb.lp[2] >= 0) n = 3;
+  var i = 0;
+  while (i < n) {
+    let r = combineValue(o, lpOr0(fa.lp[i]), lpOr0(fb.lp[i]), s);
+    if (r < 0) no();
+    out[i] = r;
+    i = i + 1;
+  }
+  return listOf(out, n, 0);
+}
