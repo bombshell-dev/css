@@ -33,10 +33,11 @@ import { tDirected, FILL_NONE, FILL_FORWARDS, FILL_BACKWARDS, FILL_BOTH, DIR_NOR
   DIR_ALTERNATE_REVERSE } from './anim-timing.zena';
 import {
   effectNew, effectSetTarget, effectSetTiming, effectSetComposite, effectTimingAt, keyframesClear, keyframeAddRaw,
-  keyframeDecl, keyframeDecls, keyframesSort, keyframeAt, kfEasing, computeOffsets, animNew,
+  keyframeDecl, keyframeDecls, keyframesSort, keyframeAt, kfEasing, kfSetEasingBlob, effectSetKfEasing, computeOffsets, animNew,
   animLive, animKind, animOwner, animName, animEffect, animOverride, animSetCss, animSetIndex, animPlay, animPause,
   animCancel, animPlayState, animCount, blobStore, blobLoad, logAdd, setCompositionProp,
-  AK_CSS_ANIMATION, AK_CSS_TRANSITION, KC_REPLACE, KC_ADD, KC_ACCUMULATE, KC_AUTO, OV_TIMING, OV_PLAY_STATE, OV_EFFECT,
+  AK_CSS_ANIMATION, AK_CSS_TRANSITION, KC_REPLACE, KC_ADD, KC_ACCUMULATE, KC_AUTO, OV_DELAY, OV_DURATION, OV_ITERATIONS, OV_FILL, OV_DIRECTION, OV_PLAY_STATE, OV_EFFECT,
+  effectDelay, effectEndDelay, effectIterStart, effectIterations, effectRawFill, effectRawDuration, effectDirection,
   PS_FINISHED, PS_IDLE, AL_CREATED, AL_CANCELLED,
 } from './anim-store.zena';
 import { animated } from './cascade-anim.zena';
@@ -311,19 +312,31 @@ function compOf(v: i32): i32 {
   return KC_REPLACE;
 }
 
+// Effect e's timing from the animation-* properties at index i of el's style rec, except the members script set.
+function updateTiming(e: i32, el: i32, rec: i32, i: i32, ov: i32): void {
+  var delay = effectDelay(e);
+  var dur = effectRawDuration(e);
+  var iters = effectIterations(e);
+  var fill = effectRawFill(e);
+  var dir = effectDirection(e);
+  if ((ov & OV_DELAY) == 0) delay = timeMs(item(computedOn(el, rec, P_DELAY), i));
+  if ((ov & OV_DURATION) == 0) dur = timeMs(item(computedOn(el, rec, P_DURATION), i));
+  if ((ov & OV_ITERATIONS) == 0) {
+    iters = numOf(item(computedOn(el, rec, P_ITERATIONS), i));
+    if (kwIs(item(computedOn(el, rec, P_ITERATIONS), i), 'infinite')) iters = INF;
+  }
+  if ((ov & OV_FILL) == 0) fill = fillOf(item(computedOn(el, rec, P_FILL), i));
+  if ((ov & OV_DIRECTION) == 0) dir = dirOf(item(computedOn(el, rec, P_DIRECTION), i));
+  effectSetTiming(e, delay, effectEndDelay(e), effectIterStart(e), iters, dur, fill, dir);
+}
+
 function updateCss(a: i32, el: i32, rec: i32, i: i32, kf: i32): void {
   side(a);
   animSetIndex(a, i);
   let e = animEffect(a);
   if (e < 0) return;
   let ov = animOverride(a);
-  if ((ov & OV_TIMING) == 0) {
-    var iters = numOf(item(computedOn(el, rec, P_ITERATIONS), i));
-    if (kwIs(item(computedOn(el, rec, P_ITERATIONS), i), 'infinite')) iters = INF;
-    effectSetTiming(e, timeMs(item(computedOn(el, rec, P_DELAY), i)), 0.0, 0.0, iters,
-      timeMs(item(computedOn(el, rec, P_DURATION), i)), fillOf(item(computedOn(el, rec, P_FILL), i)),
-      dirOf(item(computedOn(el, rec, P_DIRECTION), i)));
-  }
+  if ((ov & OV_EFFECT) == 0) updateTiming(e, el, rec, i, ov);
   if ((ov & OV_EFFECT) == 0) {
     effectSetComposite(e, compOf(item(computedOn(el, rec, P_COMPOSITION), i)), KC_REPLACE);
     let tf = item(computedOn(el, rec, P_TIMING), i);
@@ -331,7 +344,7 @@ function updateCss(a: i32, el: i32, rec: i32, i: i32, kf: i32): void {
     if (cGen[a] != kgen || !valSame(blobLoad(cTf[a]), tf)) {
       cGen[a] = kgen;
       cTf[a] = blobStore(tf);
-      buildKeyframes(e, kf, easingCompile(tf));
+      buildKeyframes(e, kf, easingCompile(tf), cTf[a]);
     }
   }
   let paused = kwIs(item(computedOn(el, rec, P_PLAY_STATE), i), 'paused');
@@ -353,9 +366,11 @@ function updateCss(a: i32, el: i32, rec: i32, i: i32, kf: i32): void {
   if (paused) cPaused[a] = 1;
 }
 
-// Rebuilds effect e's keyframes from @keyframes record kf (-1: none), with easing as their default easing.
-function buildKeyframes(e: i32, kf: i32, easing: i32): void {
+// Rebuilds effect e's keyframes from @keyframes record kf (-1: none), with easing (and easingBlob, its animation-
+// timing-function value's blob) as their default easing.
+function buildKeyframes(e: i32, kf: i32, easing: i32, easingBlob: i32): void {
   keyframesClear(e);
+  effectSetKfEasing(e, easingBlob);
   if (kf < 0) return;
   let text = keyframesField(kf, KF_TEXT);
   if (text < 0) return;
@@ -365,7 +380,7 @@ function buildKeyframes(e: i32, kf: i32, easing: i32): void {
   parseStylesheet();
   var r = nodeWord(0, NODE_CHILD);
   while (r >= 0) {
-    if ((nodeWord(r, NODE_KIND) & 0xff) == NK_QUALIFIED) keyframeRule(e, r, easing);
+    if ((nodeWord(r, NODE_KIND) & 0xff) == NK_QUALIFIED) keyframeRule(e, r, easing, easingBlob);
     r = nodeWord(r, NODE_NEXT);
   }
   keyframesSort(e);
@@ -376,7 +391,7 @@ function nodeWord(n: i32, f: i32): i32 {
 }
 
 // A keyframe rule: one keyframe per selector in its prelude, which must all be valid (CSS Animations 1 §4).
-function keyframeRule(e: i32, r: i32, easing: i32): void {
+function keyframeRule(e: i32, r: i32, easing: i32, easingBlob: i32): void {
   let first = nodeWord(r, NODE_FIRST);
   let end = nodeWord(r, NODE_END);
   var offs = new FixedArray<f64>(8, 0.0);
@@ -414,6 +429,7 @@ function keyframeRule(e: i32, r: i32, easing: i32): void {
   var j = 0;
   while (j < n) {
     let kr = keyframeAddRaw(e, offs[j], easing, KC_AUTO);
+    kfSetEasingBlob(kr, easingBlob);
     keyframeDecls(kr, r, P_TIMING);
     j = j + 1;
   }

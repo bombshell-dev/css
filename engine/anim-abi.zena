@@ -24,7 +24,11 @@ import {
   animPlayState, animPending, animPendingTask, animReplaceState, animKind, animEffect, animOwner, animName,
   animIndex, animOrder, animTimeline, animRelevant, animCount, animSetTime, animRunning, animSetOverride,
   logCount, logAnim, logKind, logClear, effectRawFill, effectRawDuration, AK_SCRIPT, ST_ANIM_STATE,
+  effectAnimation, effectKfEasing, kfSpecifiedOffset, kfComposite, kfEasingBlob, kfDeclCount, kfDeclProp, kfDeclName,
+  kfDeclBlob, blobLoad, BLOB_INITIAL,
 } from './anim-store.zena';
+import { animRemoveReplaced, committedCount, committedProp, committedName, committedBlob } from './cascade-anim.zena';
+import { cascadeCommit, cascadeBaseValue } from './cascade.zena';
 
 let ST_INPUT: i32 = 2;
 
@@ -40,6 +44,14 @@ function live(a: i32): boolean {
 
 export function animTimeImpl(): i32 {
   animSetTime(f(0));
+  animRemoveReplaced();
+  return 0;
+}
+
+// "Remove replaced animations" on its own, for a host that has just brought style up to date: a flow-relative
+// longhand maps to the physical one by the writing mode style last computed.
+export function animReplaceImpl(): i32 {
+  animRemoveReplaced();
   return 0;
 }
 
@@ -136,6 +148,42 @@ export function animKeyframeOffsetImpl(e: i32, k: i32): i32 {
   return 0;
 }
 
+// Writes keyframe k's f64 specified offset (NaN for none) at 0 and computed offset at 8, i32 composite (KC_*) at 16
+// and declaration count at 20.
+export function animKeyframeReadImpl(e: i32, k: i32): i32 {
+  if (!effectLive(e) || k < 0 || k >= keyframeCount(e)) return -ST_INPUT;
+  let r = keyframeAt(e, k);
+  setF64(IN_BASE, kfSpecifiedOffset(r));
+  setF64(IN_BASE + 8, kfOffset(r));
+  setI32(IN_BASE + 16, kfComposite(r));
+  setI32(IN_BASE + 20, kfDeclCount(r));
+  return 0;
+}
+
+// Declaration i of keyframe k: its value as an R_VAL offset (-1 for the initial marker of a shorthand's omitted
+// longhand), with the i32 longhand id at IN_BASE and the custom property's name atom at +4. The value is as the
+// keyframe holds it: specified for a CSS animation's, computed for a CSS transition's.
+export function animKeyframeDeclReadImpl(e: i32, k: i32, i: i32): i32 {
+  if (!effectLive(e) || k < 0 || k >= keyframeCount(e)) return -ST_INPUT;
+  let r = keyframeAt(e, k);
+  if (i < 0 || i >= kfDeclCount(r)) return -ST_INPUT;
+  setI32(IN_BASE, kfDeclProp(r, i));
+  setI32(IN_BASE + 4, kfDeclName(r, i));
+  let b = kfDeclBlob(r, i);
+  if (b == BLOB_INITIAL || b < 0) return -1;
+  return blobLoad(b);
+}
+
+// Keyframe k's own <easing-function> as an R_VAL offset, -1 when it has none (k = -1: the effect's default for its
+// keyframes, a CSS animation's animation-timing-function).
+export function animKeyframeEasingImpl(e: i32, k: i32): i32 {
+  if (!effectLive(e) || k < -1 || k >= keyframeCount(e)) return -ST_INPUT;
+  var b = effectKfEasing(e);
+  if (k >= 0) b = kfEasingBlob(keyframeAt(e, k));
+  if (b < 0) return -1;
+  return blobLoad(b);
+}
+
 // Writes f64 local time, active duration, end time, transformed progress, current iteration, active time, simple
 // iteration progress, directed progress at 0..56, and i32 phase at 64.
 export function animEffectComputedImpl(e: i32): i32 {
@@ -154,7 +202,8 @@ export function animEffectComputedImpl(e: i32): i32 {
 }
 
 // Writes f64 delay, end delay, iteration start, iterations, duration (NaN: auto) at 0..32, and i32 fill (raw, 4:
-// auto), direction, composite, iteration composite, target, pseudo-element, keyframe count at 40..64.
+// auto), direction, composite, iteration composite, target, pseudo-element, keyframe count, owning animation (-1 for
+// none) at 40..68.
 export function animEffectReadImpl(e: i32): i32 {
   if (!effectLive(e)) return -ST_INPUT;
   setF64(IN_BASE, effectDelay(e));
@@ -169,6 +218,7 @@ export function animEffectReadImpl(e: i32): i32 {
   setI32(IN_BASE + 56, effectTarget(e));
   setI32(IN_BASE + 60, effectPseudo(e));
   setI32(IN_BASE + 64, keyframeCount(e));
+  setI32(IN_BASE + 68, effectAnimation(e));
   return 0;
 }
 
@@ -282,6 +332,41 @@ export function animReadImpl(a: i32): i32 {
   setI32(IN_BASE + 72, animOrder(a));
   setI32(IN_BASE + 76, animTimeline(a));
   return 0;
+}
+
+// ---- Committing styles and base values ----
+
+// Web Animations 1 §6.4.6: evaluates the effect stack of animation a's target up to and including a, over the base
+// style (removed animations count), and writes (longhand id, custom property name atom, value R_VAL offset) i32
+// triples to R_MOUT for every property a's effect animates, flow-relative longhands as physical ones. The values
+// live until the next call. Returns the count.
+export function animCommitImpl(a: i32): i32 {
+  if (!live(a)) return -ST_INPUT;
+  let e = animEffect(a);
+  if (e < 0 || !effectLive(e)) return 0;
+  let el = effectTarget(e);
+  if (el < 0 || !isLive(el)) return 0;
+  cascadeCommit(el, a);
+  let n = committedCount();
+  regClear(R_MOUT);
+  var i = 0;
+  while (i < n) {
+    let p = regPush(R_MOUT, 12);
+    setI32(p, committedProp(i));
+    setI32(p + 4, committedName(i));
+    setI32(p + 8, blobLoad(committedBlob(i)));
+    i = i + 1;
+  }
+  return n;
+}
+
+// Longhand p's (custom property name atom's) computed value on element node's base style, without animations, as an
+// R_VAL offset; -1 when it has none.
+export function animBaseValueImpl(node: i32, p: i32, name: i32): i32 {
+  if (node < 0 || !isLive(node)) return -ST_INPUT;
+  let b = cascadeBaseValue(node, p, name);
+  if (b < 0) return -1;
+  return blobLoad(b);
 }
 
 // ---- Lists ----

@@ -37,7 +37,7 @@ import { propertyRegisterInput } from './cascade-property.zena';
 import { customsEnvSetInput } from './cascade-var.zena';
 import { packRecord } from './pack.zena';
 import {
-  animAnimatableImpl, animTimeImpl, animRunningImpl, animEffectNewImpl, animEffectFreeImpl, animEffectTargetImpl, animEffectTimingImpl, animEffectCompositeImpl, animKeyframesClearImpl, animKeyframeAddImpl, animKeyframeOffsetImpl, animEffectComputedImpl, animEffectReadImpl, animNewImpl, animFreeImpl, animSetEffectImpl, animSetTimelineImpl, animPlayImpl, animPauseImpl, animFinishImpl, animCancelImpl, animReverseImpl, animPersistImpl, animUpdateRateImpl, animSetRateImpl, animSetCurrentTimeImpl, animSetStartTimeImpl, animOverrideImpl, animReadImpl, animLogImpl, animListImpl,
+  animAnimatableImpl, animTimeImpl, animRunningImpl, animEffectNewImpl, animEffectFreeImpl, animEffectTargetImpl, animEffectTimingImpl, animEffectCompositeImpl, animKeyframesClearImpl, animKeyframeAddImpl, animKeyframeOffsetImpl, animKeyframeReadImpl, animKeyframeDeclReadImpl, animKeyframeEasingImpl, animReplaceImpl, animCommitImpl, animBaseValueImpl, animEffectComputedImpl, animEffectReadImpl, animNewImpl, animFreeImpl, animSetEffectImpl, animSetTimelineImpl, animPlayImpl, animPauseImpl, animFinishImpl, animCancelImpl, animReverseImpl, animPersistImpl, animUpdateRateImpl, animSetRateImpl, animSetCurrentTimeImpl, animSetStartTimeImpl, animOverrideImpl, animReadImpl, animLogImpl, animListImpl,
 } from './anim-abi.zena';
 
 let ST_SELECTOR: i32 = 4;
@@ -985,6 +985,54 @@ export function animPersist(a: i32): i32 {
     animPersistImpl(a)
   } catch (e) {
     -statusOf(e)
+  };
+}
+
+export function animKeyframeRead(e: i32, k: i32): i32 {
+  return try {
+    animKeyframeReadImpl(e, k)
+  } catch (err) {
+    -statusOf(err)
+  };
+}
+
+export function animKeyframeDeclRead(e: i32, k: i32, i: i32): i32 {
+  return try {
+    animKeyframeDeclReadImpl(e, k, i)
+  } catch (err) {
+    -statusOf(err)
+  };
+}
+
+export function animKeyframeEasing(e: i32, k: i32): i32 {
+  return try {
+    animKeyframeEasingImpl(e, k)
+  } catch (err) {
+    -statusOf(err)
+  };
+}
+
+export function animReplace(): i32 {
+  return try {
+    animReplaceImpl()
+  } catch (err) {
+    -statusOf(err)
+  };
+}
+
+export function animCommit(a: i32): i32 {
+  return try {
+    animCommitImpl(a)
+  } catch (err) {
+    -statusOf(err)
+  };
+}
+
+export function animBaseValue(node: i32, p: i32, name: i32): i32 {
+  return try {
+    animBaseValueImpl(node, p, name)
+  } catch (err) {
+    -statusOf(err)
   };
 }
 

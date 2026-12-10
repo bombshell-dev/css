@@ -649,6 +649,20 @@ dispatches from it.
 | `AL_FINISHED` | the finish notification steps ran: resolve `finished`, queue `finish` |
 | `AL_REMOVED` | the animation was removed as replaced (§5.5 "Replacing animations"): queue `remove` |
 
+**Replacing.** After `animSetTime` (and on `animReplace`, which a host calls once style is current, since a
+flow-relative property maps to a physical one by the writing mode style last computed) the engine runs "remove
+replaced animations" (Web Animations 1 §5.5): a script animation, or a CSS one no longer tied to its owner, that is
+finished, on a timeline, active and in effect with a target, is removed (`RS_REMOVED`, `AL_REMOVED`) when every
+property of its effect is named by a later such animation on the same target and pseudo-element. A removed animation
+stops applying and is no longer relevant, until `animPersist`.
+
+**Committing and reading keyframes.** `animCommit(a)` runs the effect stack of a's target up to and including a over
+the base style (removed animations count; at the exact boundary of its active interval a's own effect counts as
+filling) and gives each property of a's effect, with flow-relative longhands as physical ones, its value in the stack
+or else its underlying one. `animKeyframeRead`, `animKeyframeDeclRead` and `animKeyframeEasing` read an effect's
+keyframes, with a CSS animation's `animation-timing-function` kept as the easing record of each keyframe, and
+`animBaseValue` a base computed value: what `getKeyframes()` of a CSS animation or transition is made of.
+
 CSS animation and transition events (`animationstart`, `transitionrun` and the rest) are computed by JavaScript from
 each animation's phase and current iteration before and after a frame, which the engine reports per animation (CSS
 Animations 2 and CSS Transitions 2 define the events by phase).

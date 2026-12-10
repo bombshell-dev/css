@@ -18,7 +18,7 @@ import { regBase } from './region.zena';
 import { R_VAL, R_RULE, IN_BASE, NODE_SIZE, NODE_KIND, NODE_CHILD, NODE_NEXT, NODE_NAME, NODE_FIRST, NODE_END,
   NK_DECL, NF_IMPORTANT } from './layout.zena';
 import { animatable } from './anim-types.zena';
-import { valNew, valAddr, valMark, valReset, V_LIST } from './values-core.zena';
+import { valNew, valAddr, valMark, valReset, V_LIST, V_UNPARSED } from './values-core.zena';
 import { atomAddr, atomLen } from './atoms.zena';
 import { getU8 } from './mem.zena';
 import { flatSize } from './anim-values.zena';
@@ -29,8 +29,8 @@ import { propertyId, compileValue, P_CUSTOM } from './values.zena';
 import { expandDecl, cdCount, cdTruncate, cdProp, cdValue, cdName, CDV_INITIAL } from './cascade-expand.zena';
 import { easingCompile, EASE_LINEAR } from './anim-easing.zena';
 import {
-  timingAt, timingEndTime, tPhase, tActive, tIteration, PH_IDLE, PH_BEFORE, PH_ACTIVE, PH_AFTER, FILL_NONE,
-  FILL_AUTO, DIR_NORMAL,
+  timingAt, timingEndTime, timingActiveDuration, tPhase, tActive, tIteration, PH_IDLE, PH_BEFORE, PH_ACTIVE, PH_AFTER,
+  FILL_NONE, FILL_BOTH, FILL_AUTO, DIR_NORMAL,
 } from './anim-timing.zena';
 import { isLive, markDirty, D_STYLE } from './source.zena';
 
@@ -280,12 +280,16 @@ var eComp: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var eIterComp: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var eKfFirst: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var eKfCount: FixedArray<i32> = new FixedArray<i32>(16, 0);
+// The easing blob a CSS animation's keyframes default to (its animation-timing-function), -1 for none.
+var eKfEasing: FixedArray<i32> = new FixedArray<i32>(16, -1);
 var nEffects: i32 = 0;
 
 // Keyframes.
 var kOffset: FixedArray<f64> = new FixedArray<f64>(64, NAN);
 var kComputed: FixedArray<f64> = new FixedArray<f64>(64, NAN);
 var kEasing: FixedArray<i32> = new FixedArray<i32>(64, 0);
+// The keyframe's easing as a blob of its <easing-function> record (-1: none given, linear), for getKeyframes().
+var kEasingBlob: FixedArray<i32> = new FixedArray<i32>(64, -1);
 var kComp: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var kDeclFirst: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var kDeclCount: FixedArray<i32> = new FixedArray<i32>(64, 0);
@@ -322,6 +326,7 @@ function growEffects(n: i32): void {
   eIterComp = growI(eIterComp, n, 0);
   eKfFirst = growI(eKfFirst, n, 0);
   eKfCount = growI(eKfCount, n, 0);
+  eKfEasing = growI(eKfEasing, n, -1);
 }
 
 export function effectNew(): i32 {
@@ -347,6 +352,7 @@ export function effectNew(): i32 {
   eIterComp[e] = KC_REPLACE;
   eKfFirst[e] = 0;
   eKfCount[e] = 0;
+  eKfEasing[e] = -1;
   return e;
 }
 
@@ -486,6 +492,29 @@ export function kfComposite(r: i32): i32 {
   return kComp[r];
 }
 
+// The offset as given (NaN for none); kfOffset is the computed one.
+export function kfSpecifiedOffset(r: i32): f64 {
+  return kOffset[r];
+}
+
+// The blob of keyframe r's <easing-function> record, -1 when it has none of its own.
+export function kfEasingBlob(r: i32): i32 {
+  return kEasingBlob[r];
+}
+
+export function kfSetEasingBlob(r: i32, blob: i32): void {
+  kEasingBlob[r] = blob;
+}
+
+// Effect e's default keyframe easing blob (a CSS animation's animation-timing-function), -1 for none.
+export function effectKfEasing(e: i32): i32 {
+  return eKfEasing[e];
+}
+
+export function effectSetKfEasing(e: i32, blob: i32): void {
+  eKfEasing[e] = blob;
+}
+
 export function kfDeclCount(r: i32): i32 {
   return kDeclCount[r];
 }
@@ -514,6 +543,7 @@ export function keyframeAdd(e: i32, offset: f64, comp: i32, at: i32, easingLen: 
   i32 {
   keyframesLast(e);
   var easing = EASE_LINEAR;
+  var easingBlob = -1;
   let mark = valMark();
   if (easingLen > 0) {
     memMove(IN_BASE, IN_BASE + at, easingLen);
@@ -524,6 +554,7 @@ export function keyframeAdd(e: i32, offset: f64, comp: i32, at: i32, easingLen: 
       return -ST_ANIM_TYPE;
     }
     easing = easingCompile(v);
+    easingBlob = blobStore(v);
   }
   let k = nKeyframes;
   growKeyframes(k);
@@ -531,6 +562,7 @@ export function keyframeAdd(e: i32, offset: f64, comp: i32, at: i32, easingLen: 
   kOffset[k] = offset;
   kComputed[k] = offset;
   kEasing[k] = easing;
+  kEasingBlob[k] = easingBlob;
   kComp[k] = comp;
   kDeclFirst[k] = nDecls;
   kDeclCount[k] = 0;
@@ -551,6 +583,7 @@ function growKeyframes(k: i32): void {
   kOffset = growF(kOffset, k);
   kComputed = growF(kComputed, k);
   kEasing = growI(kEasing, k, 0);
+  kEasingBlob = growI(kEasingBlob, k, -1);
   kComp = growI(kComp, k, 0);
   kDeclFirst = growI(kDeclFirst, k, 0);
   kDeclCount = growI(kDeclCount, k, 0);
@@ -563,6 +596,7 @@ function copyKeyframe(src: i32): void {
   kOffset[k] = kOffset[src];
   kComputed[k] = kComputed[src];
   kEasing[k] = kEasing[src];
+  kEasingBlob[k] = kEasingBlob[src];
   kComp[k] = kComp[src];
   kDeclFirst[k] = kDeclFirst[src];
   kDeclCount[k] = kDeclCount[src];
@@ -605,7 +639,12 @@ export function keyframeDecls(k: i32, n: i32, easingProp: i32): void {
         if (prop == P_CUSTOM) a = atomTok(nameTok);
         let v = compileValue(prop, nodeWord(d, NODE_FIRST), nodeWord(d, NODE_END));
         if (v >= 0 && prop == easingProp && easingProp >= 0) {
-          if ((getI32(valAddr(v)) & 0xff) != V_LIST) kEasing[k] = easingCompile(v);
+          // A list, or a var() that can't resolve here, leaves the keyframe the animation's easing.
+          let vk = getI32(valAddr(v)) & 0xff;
+          if (vk != V_LIST && vk != V_UNPARSED) {
+            kEasing[k] = easingCompile(v);
+            kEasingBlob[k] = blobStore(v);
+          }
         } else if (v >= 0 && prop == compositionProp && compositionProp >= 0) {
           kComp[k] = compositionOf(v);
         } else if (v >= 0) {
@@ -666,6 +705,7 @@ export function keyframeAddRaw(e: i32, offset: f64, easing: i32, comp: i32): i32
   kOffset[k] = offset;
   kComputed[k] = offset;
   kEasing[k] = easing;
+  kEasingBlob[k] = -1;
   kComp[k] = comp;
   kDeclFirst[k] = nDecls;
   kDeclCount[k] = 0;
@@ -723,6 +763,9 @@ function swapKeyframes(a: i32, b: i32): void {
   let y = kComp[a];
   kComp[a] = kComp[b];
   kComp[b] = y;
+  let z = kEasingBlob[a];
+  kEasingBlob[a] = kEasingBlob[b];
+  kEasingBlob[b] = z;
   let f = kDeclFirst[a];
   kDeclFirst[a] = kDeclFirst[b];
   kDeclFirst[b] = f;
@@ -766,8 +809,13 @@ export function computeOffsets(e: i32): void {
 
 
 export let OV_PLAY_STATE: i32 = 1;
-export let OV_TIMING: i32 = 2;
 export let OV_EFFECT: i32 = 4;
+// A timing member script set through updateTiming(), which animation-delay and the like then leave alone.
+export let OV_DELAY: i32 = 8;
+export let OV_DURATION: i32 = 16;
+export let OV_ITERATIONS: i32 = 32;
+export let OV_FILL: i32 = 64;
+export let OV_DIRECTION: i32 = 128;
 
 export function animCount(): i32 {
   return nAnims;
@@ -892,6 +940,14 @@ export function animPersist(a: i32): void {
     if (e >= 0) touch(e);
   }
   aReplace[a] = RS_PERSISTED;
+}
+
+// §5.5 "Remove replaced animations", for one animation: its replace state is removed, and it stops contributing to
+// style; JavaScript queues its remove event from the log.
+export function animRemove(a: i32): void {
+  aReplace[a] = RS_REMOVED;
+  logAdd(a, AL_REMOVED);
+  effectTouch(a);
 }
 
 export function animPending(a: i32): boolean {
@@ -1272,6 +1328,7 @@ function commit(a: i32, t: f64): void {
 // Whether animation a's effect is current or in effect (§4.? "relevant"): what getAnimations() lists, and what a
 // frame restyles.
 export function animRelevant(a: i32): boolean {
+  if (aReplace[a] == RS_REMOVED) return false;
   let e = aEffect[a];
   if (e < 0 || !effectLive(e)) return false;
   effectTimingAt(e);
@@ -1291,13 +1348,35 @@ export function effectLocalTime(e: i32): f64 {
   return animCurrentTime(a);
 }
 
+// The effect whose timing a commit evaluates (Web Animations 1 §6.4.6): at the exact boundary of its active interval
+// it counts as filling, so an animation that finished, or ran back to its start, commits the value it ended on.
+var boundaryFill: i32 = -1;
+
+export function effectSetBoundaryFill(e: i32): void {
+  boundaryFill = e;
+}
+
 // Runs the timing model for effect e at its local time (anim-timing.zena's t* hold the results).
 export function effectTimingAt(e: i32): void {
   let a = eAnim[e];
   var backwards = false;
   if (a >= 0 && animLive(a)) backwards = aRate[a] < 0.0;
-  timingAt(effectLocalTime(e), eDelay[e], eEndDelay[e], effectFill(e), eIterStart[e], eIters[e], effectDuration(e),
-    eDir[e], eEasing[e], backwards);
+  let local = effectLocalTime(e);
+  timingAt(local, eDelay[e], eEndDelay[e], effectFill(e), eIterStart[e], eIters[e], effectDuration(e), eDir[e],
+    eEasing[e], backwards);
+  if (e == boundaryFill && isNaN(tActive) && !isNaN(local)) {
+    let end = effectEndTime(e);
+    var before = eDelay[e];
+    if (before > end) before = end;
+    if (before < 0.0) before = 0.0;
+    var after = eDelay[e] + timingActiveDuration(effectDuration(e), eIters[e]);
+    if (after > end) after = end;
+    if (after < 0.0) after = 0.0;
+    if (local == before || local == after) {
+      timingAt(local, eDelay[e], eEndDelay[e], FILL_BOTH, eIterStart[e], eIters[e], effectDuration(e), eDir[e],
+        eEasing[e], backwards);
+    }
+  }
 }
 
 // The frame step (docs/contracts.md#time-comes-from-the-host): the timeline's time, pending tasks, finished states,

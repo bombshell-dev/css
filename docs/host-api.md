@@ -326,13 +326,19 @@ the style IR is meant to cross into tty's module, and that crossing is the case 
     easing's bytes; status 2 for an invalid easing), `animEffectComposite(e, composite, iterationComposite)`,
     `animKeyframesClear(e)`, `animKeyframeAdd(e)` (f64 offset with NaN for none; i32 composite, easing length,
     declarations length; the easing's bytes, then the declaration list's), `animKeyframeOffset(e, k)` (the computed
-    offset), `animEffectComputed(e)` (f64 local time, active duration, end time, progress, current iteration; i32
-    phase)
+    offset), `animKeyframeRead(e, k)` (f64 specified and computed offset; i32 composite, declaration count),
+    `animKeyframeDeclRead(e, k, i)` (the R_VAL offset of declaration i's value, -1 for a shorthand's omitted longhand;
+    i32 longhand id and custom property name atom at `inbuf`), `animKeyframeEasing(e, k)` (the R_VAL offset of the
+    keyframe's `<easing-function>`, -1 for none; k = -1 the effect's default for its keyframes),
+    `animEffectComputed(e)` (f64 local time, active duration, end time, progress, current iteration; i32 phase)
   - animations: `animNew(e, timeline)`, `animFree`, `animSetEffect`, `animSetTimeline`, `animPlay(a, autoRewind)`,
     `animPause`, `animFinish`, `animCancel`, `animReverse`, `animPersist`, `animUpdateRate` (f64), `animSetRate`
     (f64), `animSetCurrentTime` (f64), `animSetStartTime` (f64), `animRead(a)` (f64 current time, start time,
     playback rate; i32 play state, pending, replace state, kind, effect, owner, name atom or property, phase,
-    current iteration)
+    current iteration); `animReplace` ("remove replaced animations", which `animTime` also runs)
+  - style: `animCommit(a)` (commitStyles: the effect stack of a's target up to and including a, over its base style,
+    as (longhand id, custom property name atom, R_VAL offset) i32 triples in `results()`, flow-relative longhands as
+    physical ones), `animBaseValue(node, p, name)` (the R_VAL offset of a base computed value)
   - lists: `animLog` (pairs of animation id and `AL_*` to `results()`, then cleared), `animList(node, subtree)` (the
     relevant animations targeting node, or its subtree, or every one for node 0, in composite order)
 

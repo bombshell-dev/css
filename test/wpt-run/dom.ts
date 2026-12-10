@@ -4048,7 +4048,18 @@ function animationEnv(doc: Document): AnimationEnv {
 			return na !== null && nb !== null && (na.compareDocumentPosition(nb) & 4) !== 0;
 		},
 		wake: () => scheduleFrame(doc),
-		keyframes: () => null,
+		rendered: (id) => {
+			const node = doc._node(id);
+			if (!(node instanceof Element) || !node.isConnected) return false;
+			for (let e: Element | null = node; e; e = e.parentElement) {
+				if (doc._computedNoFlush(e._id).getPropertyValue('display') === 'none') return false;
+			}
+			return true;
+		},
+		styleOf: (id) => {
+			const node = doc._node(id);
+			return node instanceof HTMLElement || node instanceof SVGElement ? node.style : null;
+		},
 	};
 }
 

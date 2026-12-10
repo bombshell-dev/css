@@ -17,16 +17,19 @@ import { combine, combineCustom, customComputed } from './anim-interp.zena';
 import { OP_INTERP, OP_ADD, OP_ACCUM, combineSetContext, computedOn, flatParent, valImport } from './anim-values.zena';
 import { recCustomFind, recCustomValue, recBody } from './cascade-record.zena';
 import { easingAt } from './anim-easing.zena';
-import { tProgress, tIteration, PH_BEFORE } from './anim-timing.zena';
+import { tProgress, tIteration, tActive, PH_BEFORE } from './anim-timing.zena';
+import { physicalOf } from './cascade-logical.zena';
+import { isLive } from './source.zena';
 import {
   effectCount, effectLive, effectTarget, effectPseudo, effectAnimation, effectComposite, effectIterComposite,
   effectTimingAt, keyframeCount, keyframeAt, kfOffset, kfEasing, kfComposite, kfDeclCount, kfDeclProp, kfDeclName,
-  kfDeclBlob, blobLoad, animLive, animKind, animOrder, animIndex, animOwner, animReplaceState, AK_CSS_ANIMATION,
-  AK_CSS_TRANSITION, KC_REPLACE, KC_ADD, KC_ACCUMULATE, KC_AUTO, RS_REMOVED,
+  kfDeclBlob, blobLoad, blobStore, effectSetBoundaryFill, animLive, animKind, animOrder, animIndex, animOwner, animReplaceState, animCount,
+  animTimeline, animPlayState, animEffect, animRemove, AK_CSS_ANIMATION, AK_CSS_TRANSITION, AK_SCRIPT, KC_REPLACE,
+  KC_ADD, KC_ACCUMULATE, KC_AUTO, RS_REMOVED, RS_ACTIVE, PS_FINISHED,
 } from './anim-store.zena';
-import { R_CNODE, R_CREC, CN_SIZE, CN_REC } from './layout.zena';
+import { R_CNODE, R_CREC, CN_SIZE, CN_REC, CN_WM } from './layout.zena';
 import { getI32 } from './mem.zena';
-import { regBase } from './region.zena';
+import { regBase, regLen } from './region.zena';
 
 // ---- The element's font context, for keyframe values ----
 
@@ -401,4 +404,248 @@ function keyframeValue(p: i32, name: i32, blob: i32): i32 {
   }
   if (p == P_FONT_WEIGHT) return mkNum(U_NONE, 0, fontWeightOf(v, pFw));
   return computedValue(p, v);
+}
+
+// ---- Replacing animations (Web Animations 1 §5.5 "Replacing animations") ----
+
+var rList: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var rGone: FixedArray<i32> = new FixedArray<i32>(16, 0);
+
+// Element el's writing mode key (engine/cascade-logical.zena's), as its last style pass left it: what maps a
+// flow-relative longhand onto the physical one it shares a value with.
+function wmKeyOf(el: i32): i32 {
+  if (el < 0 || (el + 1) * CN_SIZE > regLen(R_CNODE)) return 0;
+  return getI32(regBase(R_CNODE) + el * CN_SIZE + CN_WM);
+}
+
+// Whether animation a is replaceable: a script animation, or a CSS one no longer tied to its owner (a CSS
+// animation or transition tied to markup is never replaced), with an active replace state, finished, on a timeline,
+// and an effect that is in effect and has a target.
+function replaceable(a: i32): boolean {
+  if (!animLive(a) || animReplaceState(a) != RS_ACTIVE) return false;
+  if (animKind(a) != AK_SCRIPT && animOwner(a) >= 0) return false;
+  if (animTimeline(a) < 0 || animPlayState(a) != PS_FINISHED) return false;
+  let e = animEffect(a);
+  if (e < 0 || !effectLive(e)) return false;
+  let t = effectTarget(e);
+  if (t < 0 || !isLive(t)) return false;
+  effectTimingAt(e);
+  return tActive == tActive;
+}
+
+// Whether effect e names the property p (custom property name), through writing mode wm.
+function names(e: i32, p: i32, name: i32, wm: i32): boolean {
+  let n = keyframeCount(e);
+  var k = 0;
+  while (k < n) {
+    let r = keyframeAt(e, k);
+    var d = 0;
+    while (d < kfDeclCount(r)) {
+      let q = kfDeclProp(r, d);
+      if (q == p && (p != P_CUSTOM || kfDeclName(r, d) == name)) return true;
+      if (p != P_CUSTOM && q != P_CUSTOM && physicalOf(q, wm) == p) return true;
+      d = d + 1;
+    }
+    k = k + 1;
+  }
+  return false;
+}
+
+// Whether a later replaceable animation (index j of rList onward by creation order) with the same target and
+// pseudo-element names p.
+function replacedProp(i: i32, n: i32, p: i32, name: i32): boolean {
+  let a = rList[i];
+  let ea = animEffect(a);
+  let wm = wmKeyOf(effectTarget(ea));
+  var pp = p;
+  if (p != P_CUSTOM) pp = physicalOf(p, wm);
+  var j = 0;
+  while (j < n) {
+    let b = rList[j];
+    let eb = animEffect(b);
+    if (animOrder(b) > animOrder(a) && effectTarget(eb) == effectTarget(ea) && effectPseudo(eb) == effectPseudo(ea) &&
+      names(eb, pp, name, wm)) {
+      return true;
+    }
+    j = j + 1;
+  }
+  return false;
+}
+
+// Whether every property effect of rList[i] names is replaced.
+function allReplaced(i: i32, n: i32): boolean {
+  let e = animEffect(rList[i]);
+  let count = keyframeCount(e);
+  var k = 0;
+  while (k < count) {
+    let r = keyframeAt(e, k);
+    var d = 0;
+    while (d < kfDeclCount(r)) {
+      if (!replacedProp(i, n, kfDeclProp(r, d), kfDeclName(r, d))) return false;
+      d = d + 1;
+    }
+    k = k + 1;
+  }
+  return true;
+}
+
+// "Remove replaced animations": a replaceable animation is removed when every property of its effect is named by the
+// effect of a later replaceable animation on the same target and pseudo-element (later in composite order, which
+// for these is creation order). Logs AL_REMOVED for each.
+export function animRemoveReplaced(): void {
+  var n = 0;
+  var a = 0;
+  let total = animCount();
+  while (a < total) {
+    if (replaceable(a)) {
+      rList = grown(rList, n);
+      rGone = grown(rGone, n);
+      rList[n] = a;
+      rGone[n] = 0;
+      n = n + 1;
+    }
+    a = a + 1;
+  }
+  var i = 0;
+  while (i < n) {
+    if (allReplaced(i, n)) rGone[i] = 1;
+    i = i + 1;
+  }
+  i = 0;
+  while (i < n) {
+    if (rGone[i] == 1) animRemove(rList[i]);
+    i = i + 1;
+  }
+}
+
+// ---- Committing styles (Web Animations 1 §6.4.6) and reading base values ----
+
+var cProp: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var cName: FixedArray<i32> = new FixedArray<i32>(16, -1);
+var cBlob: FixedArray<i32> = new FixedArray<i32>(16, -1);
+var nC: i32 = 0;
+
+// The properties the last animCommitSample produced: count, and each one's physical longhand, custom property name
+// and value blob (anim-store.zena's blobLoad).
+export function committedCount(): i32 {
+  return nC;
+}
+
+export function committedProp(i: i32): i32 {
+  return cProp[i];
+}
+
+export function committedName(i: i32): i32 {
+  return cName[i];
+}
+
+export function committedBlob(i: i32): i32 {
+  return cBlob[i];
+}
+
+// The composite order key of animation a among every animation of an element: transitions, then CSS animations by
+// animation-name position, then the rest by creation (CSS Animations 2 §4.2, Web Animations 1 §5.4.1).
+function stackKey(a: i32): i32 {
+  if (animKind(a) == AK_CSS_TRANSITION && animOwner(a) >= 0) return animOrder(a);
+  if (animKind(a) == AK_CSS_ANIMATION && animOwner(a) >= 0) return 0x10000000 + animIndex(a);
+  return 0x20000000 + animOrder(a);
+}
+
+// Whether effect e belongs to the effect stack of el's pseudo-element pe: any animation's, removed ones included.
+function inStack(e: i32, el: i32, pe: i32): boolean {
+  if (!effectLive(e) || effectTarget(e) != el || effectPseudo(e) != pe) return false;
+  return animLive(effectAnimation(e));
+}
+
+// Runs the effect stack of el up to and including animation last's effect, over rec as the base style, and
+// records last's properties' values (the stack's result, or the underlying value for one that nothing in the stack
+// produced) as blobs: flow-relative longhands as the physical ones they map to. Returns how many.
+export function animCommitSample(el: i32, rec: i32, last: i32): i32 {
+  nS = 0;
+  nC = 0;
+  curEl = el;
+  curRec = rec;
+  let le = animEffect(last);
+  let pe = effectPseudo(le);
+  combineSetContext(el, pe, rec);
+  let stop = stackKey(last);
+  effectSetBoundaryFill(le);
+  var done = -1;
+  var doneKey = -1;
+  while (true) {
+    var best = -1;
+    var bestKey = 0;
+    var e = 0;
+    let n = effectCount();
+    while (e < n) {
+      if (inStack(e, el, pe)) {
+        let k = stackKey(effectAnimation(e));
+        if (k <= stop && (k > doneKey || (k == doneKey && e > done))) {
+          if (best < 0 || k < bestKey || (k == bestKey && e < best)) {
+            best = e;
+            bestKey = k;
+          }
+        }
+      }
+      e = e + 1;
+    }
+    if (best < 0) break;
+    sampleEffect(best);
+    done = best;
+    doneKey = bestKey;
+    if (best == le) break;
+  }
+  effectSetBoundaryFill(-1);
+  collectCommitted(le, el);
+  combineSetContext(-1, -1, -1);
+  return nC;
+}
+
+function collectCommitted(le: i32, el: i32): void {
+  let wm = wmKeyOf(el);
+  let n = keyframeCount(le);
+  var k = 0;
+  while (k < n) {
+    let r = keyframeAt(le, k);
+    var d = 0;
+    while (d < kfDeclCount(r)) {
+      let p = kfDeclProp(r, d);
+      let name = kfDeclName(r, d);
+      if (!seenBefore(le, k, d, p, name)) commitProperty(p, name, wm);
+      d = d + 1;
+    }
+    k = k + 1;
+  }
+}
+
+function commitProperty(p: i32, name: i32, wm: i32): void {
+  let v = underlying(p, name);
+  if (v < 0) return;
+  var q = p;
+  if (p != P_CUSTOM) q = physicalOf(p, wm);
+  var i = 0;
+  while (i < nC) {
+    if (cProp[i] == q && (q != P_CUSTOM || cName[i] == name)) return;
+    i = i + 1;
+  }
+  cProp = grown(cProp, nC);
+  cName = grown(cName, nC);
+  cBlob = grown(cBlob, nC);
+  cProp[nC] = q;
+  cName[nC] = name;
+  cBlob[nC] = blobStore(v);
+  nC = nC + 1;
+}
+
+// Longhand p's (custom property name's) computed value on el's base style rec, as a blob; -1 when it has none.
+export function animBaseBlob(el: i32, rec: i32, p: i32, name: i32): i32 {
+  nS = 0;
+  curEl = el;
+  curRec = rec;
+  combineSetContext(el, -1, rec);
+  let v = underlying(p, name);
+  var b = -1;
+  if (v >= 0) b = blobStore(v);
+  combineSetContext(-1, -1, -1);
+  return b;
 }

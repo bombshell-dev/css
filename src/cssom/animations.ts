@@ -4,9 +4,12 @@
 // procedures, sampling, CSS animations and transitions). This file owns what JavaScript owns: object identity,
 // promises, events, argument processing and the frame loop. A JavaScript object holds an engine id and caches no
 // engine state, except what it passed in (keyframes and easing, for `getKeyframes()` and `getTiming()`).
+import { specifiedText } from './compile.ts';
 import { CSSStyleProperties } from './declaration.ts';
 import type { Engine, EngineExports } from './engine.ts';
 import { IN_BASE, R_MOUT } from './engine.ts';
+import { decodeValue } from './values.ts';
+import type { Value } from './values.ts';
 
 // ---- Engine ABI ----
 
@@ -23,6 +26,12 @@ interface AnimExports extends EngineExports {
 	animKeyframesClear(e: number): number;
 	animKeyframeAdd(e: number): number;
 	animKeyframeOffset(e: number, k: number): number;
+	animKeyframeRead(e: number, k: number): number;
+	animKeyframeDeclRead(e: number, k: number, i: number): number;
+	animKeyframeEasing(e: number, k: number): number;
+	animReplace(): number;
+	animCommit(a: number): number;
+	animBaseValue(node: number, p: number, name: number): number;
 	animEffectComputed(e: number): number;
 	animEffectRead(e: number): number;
 	animNew(e: number, timeline: number): number;
@@ -74,7 +83,11 @@ const PH_ACTIVE = 2;
 const PH_AFTER = 3;
 
 const OV_PLAY_STATE = 1;
-const OV_TIMING = 2;
+const OV_DELAY = 8;
+const OV_DURATION = 16;
+const OV_ITERATIONS = 32;
+const OV_FILL = 64;
+const OV_DIRECTION = 128;
 
 const FILLS = ['none', 'forwards', 'backwards', 'both', 'auto'] as const;
 const DIRECTIONS = ['normal', 'reverse', 'alternate', 'alternate-reverse'] as const;
@@ -103,8 +116,10 @@ export interface AnimationEnv {
 	before(a: number, b: number): boolean;
 	/** Asks for a frame: the host's next call of `frame()`. */
 	wake(): void;
-	/** The @keyframes rule a CSS animation named name uses, as keyframe lists, or null. */
-	keyframes(name: string): ProcessedKeyframe[] | null;
+	/** Whether the element is being rendered: connected, with no `display: none` on it or an ancestor. */
+	rendered(id: number): boolean;
+	/** The element's inline style declaration, null for one that can't have a style attribute. */
+	styleOf(id: number): CSSStyleProperties | null;
 }
 
 /** What the DOM binds this file to: the animation host of an element, and of the current document. */
@@ -520,6 +535,36 @@ function processKeyframes(engine: Engine, input: unknown): ProcessedKeyframe[] {
 
 // ---- The host ----
 
+/** A keyframe as the engine holds it (for a CSS animation or transition). */
+interface EngineKeyframe {
+	offset: number | null;
+	computedOffset: number;
+	composite: Composite | 'auto';
+	easing: string | null;
+	props: [string, string | null][];
+}
+
+/** A frame `getKeyframes()` returns, before it is an object. */
+interface FrameGroup {
+	offset: number;
+	easing: string;
+	composite: Composite | 'auto';
+	props: Map<string, string>;
+	/** Whether a declaration of an animatable property was in a keyframe that has this easing and composite. */
+	declared: boolean;
+}
+
+/** A transition's frames: its two keyframes, whose easing is linear (the transition's own is on its effect). */
+function transitionGroups(frames: EngineKeyframe[]): FrameGroup[] {
+	return frames.map((f) => ({
+		offset: f.computedOffset,
+		easing: 'linear',
+		composite: f.composite,
+		props: new Map(f.props.filter((p): p is [string, string] => p[1] !== null)),
+		declared: true,
+	}));
+}
+
 interface Deferred {
 	promise: Promise<unknown>;
 	resolve(v: unknown): void;
@@ -616,6 +661,7 @@ interface EffectState {
 	target: number;
 	pseudo: number;
 	keyframes: number;
+	animation: number;
 }
 
 let adopting: { host: AnimationHost; id: number } | null = null;
@@ -761,6 +807,7 @@ export class AnimationHost {
 			target: v.getInt32(56, true),
 			pseudo: v.getInt32(60, true),
 			keyframes: v.getInt32(64, true),
+			animation: v.getInt32(68, true),
 		};
 	}
 
@@ -832,6 +879,171 @@ export class AnimationHost {
 	computedOffset(e: number, k: number): number {
 		this.x.animKeyframeOffset(e, k);
 		return this.result().getFloat64(0, true);
+	}
+
+	// ---- Reading keyframes and values the engine holds ----
+
+	/** The CSS name of longhand p, or of the custom property whose name is atom. */
+	cssName(p: number, atom: number): string {
+		return p === 0 ? this.atomText(atom) : (this.engine.propNames[p] ?? '');
+	}
+
+	/** The text of the R_VAL value at off, as a declaration of property name keeps it. */
+	valueText(name: string, off: number): string {
+		return specifiedText(name, decodeValue(this.engine, off));
+	}
+
+	/** Keyframe k's own easing as text, or with k = -1 the effect's default for its keyframes; null when it has none. */
+	easingText(e: number, k: number): string | null {
+		const off = this.x.animKeyframeEasing(e, k);
+		if (off < 0) return null;
+		const text = this.valueText('animation-timing-function', off);
+		return canonicalEasing(text) ?? text;
+	}
+
+	/** Effect e's keyframes as the engine holds them: values as text, null for a shorthand's omitted longhand. */
+	readKeyframes(e: number): EngineKeyframe[] {
+		const out: EngineKeyframe[] = [];
+		const count = this.readEffect(e).keyframes;
+		for (let k = 0; k < count; k++) {
+			this.x.animKeyframeRead(e, k);
+			const v = this.result();
+			const offset = v.getFloat64(0, true);
+			const computedOffset = v.getFloat64(8, true);
+			const composite = v.getInt32(16, true);
+			const declarations = v.getInt32(20, true);
+			const decoded: { name: string; value: Value | null }[] = [];
+			for (let i = 0; i < declarations; i++) {
+				const off = this.x.animKeyframeDeclRead(e, k, i);
+				const r = this.result();
+				const name = this.cssName(r.getInt32(0, true), r.getInt32(4, true));
+				decoded.push({ name, value: off < 0 ? null : decodeValue(this.engine, off) });
+			}
+			out.push({
+				offset: nanToNull(offset),
+				computedOffset,
+				composite: composite === 3 ? 'auto' : (COMPOSITES[composite] ?? 'replace'),
+				easing: this.easingText(e, k),
+				props: decoded.map(({ name, value }) => [
+					name,
+					value === null ? null : specifiedText(name, value),
+				]),
+			});
+		}
+		return out;
+	}
+
+	/** Longhand name's computed value on element node without animations, as text; null when it has none. */
+	baseText(node: number, name: string): string | null {
+		const p = this.engine.propId(name);
+		if (node < 0 || p <= 0) return null;
+		const off = this.x.animBaseValue(node, p, -1);
+		return off < 0 ? null : this.valueText(name, off);
+	}
+
+	/** `getKeyframes()` of the effect e of a CSS animation or transition (CSS Animations 2, CSS Transitions 2). */
+	cssKeyframes(e: number): Record<string, unknown>[] {
+		this.env.flushStyle();
+		const s = this.readEffect(e);
+		if (s.animation < 0) return [];
+		const transition = this.readAnimation(s.animation).kind === AK_CSS_TRANSITION;
+		const frames = this.readKeyframes(e);
+		const groups = transition
+			? transitionGroups(frames)
+			: this.animationGroups(e, s.target, frames);
+		return groups.map((g) => {
+			const out: Record<string, unknown> = {
+				offset: g.offset,
+				computedOffset: g.offset,
+				easing: g.easing,
+				composite: g.composite,
+			};
+			for (const [name, value] of g.props) out[cssToAttribute(name)] = value;
+			return out;
+		});
+	}
+
+	/**
+	 * A CSS animation's frames: for each offset, the last declaration of each property wins, and the properties that
+	 * share an easing and composite operation share a frame; a property that has no value at 0% or 100% takes the
+	 * element's computed value there, in a frame of the animation's own easing (CSS Animations 2 §4.2, Web Animations 1).
+	 */
+	private animationGroups(e: number, target: number, frames: EngineKeyframe[]): FrameGroup[] {
+		const fallback = this.easingText(e, -1) ?? 'ease';
+		const winner = new Map<string, number>();
+		frames.forEach((f, i) => {
+			for (const [name] of f.props)
+				if (!name.startsWith('--')) winner.set(`${f.computedOffset}|${name}`, i);
+		});
+		const groups: FrameGroup[] = [];
+		frames.forEach((f, i) => {
+			const easing = f.easing ?? fallback;
+			let g = groups.find(
+				(x) => x.offset === f.computedOffset && x.easing === easing && x.composite === f.composite,
+			);
+			if (!g) {
+				g = {
+					offset: f.computedOffset,
+					easing,
+					composite: f.composite,
+					props: new Map(),
+					declared: false,
+				};
+				groups.push(g);
+			}
+			for (const [name, text] of f.props) {
+				if (name.startsWith('--') || text === null) continue;
+				g.declared = true;
+				if (winner.get(`${f.computedOffset}|${name}`) === i) g.props.set(name, text);
+			}
+		});
+		const kept = groups.filter((g) => g.props.size > 0 || !g.declared);
+		const names = new Set(kept.flatMap((g) => [...g.props.keys()]));
+		if (names.size === 0) return [];
+		for (const offset of [0, 1])
+			this.fillImplicit(kept, { offset, target, names, easing: fallback });
+		return kept;
+	}
+
+	/** Gives the properties with no value at offset their computed value, in a frame of the animation's easing. */
+	private fillImplicit(
+		groups: FrameGroup[],
+		at: { offset: number; target: number; names: Set<string>; easing: string },
+	): void {
+		const { offset, target, names, easing } = at;
+		const values: [string, string][] = [];
+		for (const name of names) {
+			if (groups.some((g) => g.offset === offset && g.props.has(name))) continue;
+			const text = this.baseText(target, name);
+			if (text !== null) values.push([name, text]);
+		}
+		if (values.length === 0) return;
+		let g = groups.find((x) => x.offset === offset && x.easing === easing);
+		if (!g) {
+			g = { offset, easing, composite: 'replace', props: new Map(), declared: false };
+			let index = 0;
+			groups.forEach((x, i) => {
+				if (x.offset <= offset) index = i + 1;
+			});
+			groups.splice(index, 0, g);
+		}
+		for (const [name, text] of values) g.props.set(name, text);
+	}
+
+	/**
+	 * Commits what animation a's effect stack gives its target's properties to the element's style attribute (Web
+	 * Animations 1 §6.4.6 "Commit computed styles").
+	 */
+	commit(a: number, style: CSSStyleProperties): void {
+		const n = this.x.animCommit(a);
+		if (n <= 0) return;
+		const words = Array.from(new Int32Array(this.x.memory.buffer, this.x.region(R_MOUT), n * 3));
+		const decoded: { name: string; value: Value }[] = [];
+		for (let i = 0; i < n; i++) {
+			const name = this.cssName(words[i * 3]!, words[i * 3 + 1]!);
+			decoded.push({ name, value: decodeValue(this.engine, words[i * 3 + 2]!) });
+		}
+		for (const { name, value } of decoded) style.setProperty(name, specifiedText(name, value));
 	}
 
 	// ---- The log ----
@@ -917,6 +1129,8 @@ export class AnimationHost {
 		this.time = Math.max(now, this.time);
 		this.writeTime(this.time);
 		this.env.flushStyle();
+		// Replacement again, now that the style a flow-relative property maps through is current.
+		this.x.animReplace();
 		this.drain(true);
 		this.cssEvents();
 		this.dispatchEvents();
@@ -1253,6 +1467,8 @@ export class KeyframeEffect extends AnimationEffect {
 	#pseudo: string | null = null;
 	#frames: ProcessedKeyframe[] = [];
 	#easing = 'linear';
+	/** Whether the engine made this effect (a CSS animation's or transition's), and script hasn't replaced its keyframes. */
+	#adopted = false;
 	/** @internal */
 	_animation: Animation | null = null;
 
@@ -1262,6 +1478,7 @@ export class KeyframeEffect extends AnimationEffect {
 		if (adopted && adopting === adopted && target === undefined && arguments.length === 0) {
 			this._host = adopted.host;
 			this._id = adopted.id;
+			this.#adopted = true;
 			return;
 		}
 		if (target instanceof KeyframeEffect) {
@@ -1368,6 +1585,7 @@ export class KeyframeEffect extends AnimationEffect {
 	#setFrames(frames: ProcessedKeyframe[]): void {
 		this._host.writeKeyframes(this._id, frames);
 		this.#frames = frames;
+		this.#adopted = false;
 		this._host.env.wake();
 	}
 
@@ -1416,7 +1634,7 @@ export class KeyframeEffect extends AnimationEffect {
 		this.#validate(next);
 		this.#applyTiming(input);
 		const owner = this._animation;
-		if (owner) owner.timingChanged();
+		if (owner) owner.timingChanged(input);
 	}
 
 	#validate(t: Timing): void {
@@ -1468,8 +1686,8 @@ export class KeyframeEffect extends AnimationEffect {
 	}
 
 	getKeyframes(): Record<string, unknown>[] {
-		const frames = this.#framesNow();
-		return frames.map((f, i) => {
+		if (this.#adopted) return this._host.cssKeyframes(this._id);
+		return this.#frames.map((f, i) => {
 			const out: Record<string, unknown> = {
 				offset: f.offset,
 				computedOffset: this.#computedOffset(i, f),
@@ -1479,11 +1697,6 @@ export class KeyframeEffect extends AnimationEffect {
 			for (const [name, value] of f.props) out[cssToAttribute(name)] = value;
 			return out;
 		});
-	}
-
-	#framesNow(): ProcessedKeyframe[] {
-		const css = this._animation?.cssKeyframes();
-		return css ?? this.#frames;
 	}
 
 	#computedOffset(i: number, f: ProcessedKeyframe): number {
@@ -1571,7 +1784,13 @@ export class Animation extends EventTarget {
 	// ---- Reading ----
 
 	#state() {
-		return this.#host.readAnimation(this.#id);
+		const host = this.#host;
+		const s = host.readAnimation(this.#id);
+		if (s.kind === AK_SCRIPT) return s;
+		// A CSS animation or transition is what style makes it: pending style changes apply before it is read.
+		host.env.flushStyle();
+		host.afterStyle();
+		return host.readAnimation(this.#id);
 	}
 
 	get id(): string {
@@ -1585,7 +1804,9 @@ export class Animation extends EventTarget {
 	get effect(): KeyframeEffect | null {
 		const s = this.#state();
 		if (s.kind !== AK_SCRIPT) {
-			return s.effect < 0 ? null : this.#host.effectFor(s.effect);
+			const fx = s.effect < 0 ? null : this.#host.effectFor(s.effect);
+			if (fx && fx._animation === null) fx._animation = this;
+			return fx;
 		}
 		return this.#effect;
 	}
@@ -1786,6 +2007,8 @@ export class Animation extends EventTarget {
 		const before = this.#state();
 		const active = before.kind === AK_SCRIPT ? 0 : this.#host.activeTimeOf(before);
 		this.#host.x.animCancel(this.#id);
+		// Canceled from script, a CSS animation stays idle whatever animation-play-state does after.
+		this.#overrideCss(OV_PLAY_STATE);
 		if (before.playState !== PS_IDLE) this.cancelled();
 		if (before.kind !== AK_SCRIPT) this.#host.cssCancel(this.#id, active);
 		this.#host.drain(false);
@@ -1813,19 +2036,42 @@ export class Animation extends EventTarget {
 		this.#host.x.animPersist(this.#id);
 	}
 
+	/** Web Animations 1 §6.4.6: writes the values the effect stack gives the target, up to this animation, to its style. */
 	commitStyles(): void {
-		throw new DOMException('commitStyles is not supported', 'NotSupportedError');
+		const host = this.#host;
+		const effect = this.effect;
+		if (!effect) return;
+		const target = effect.target;
+		const node = target === null ? -1 : host.env.nodeOf(target);
+		const style = node < 0 || effect.pseudoElement !== null ? null : host.env.styleOf(node);
+		if (!style)
+			throw new DOMException(
+				'The target of the animation cannot have a style attribute',
+				'NoModificationAllowedError',
+			);
+		host.env.flushStyle();
+		if (!host.env.rendered(node))
+			throw stateError('The target of the animation is not being rendered');
+		host.commit(this.#id, style);
 	}
 
+	/** Marks what script set on a CSS animation, before style can read it again. */
 	#overrideCss(bits: number): void {
-		if (this.#state().kind !== AK_SCRIPT) this.#host.x.animOverride(this.#id, bits);
+		if (this.#host.readAnimation(this.#id).kind !== AK_SCRIPT)
+			this.#host.x.animOverride(this.#id, bits);
 	}
 
 	// ---- What the host calls ----
 
-	/** @internal A timing change on the effect of a CSS animation: CSS stops changing it. */
-	timingChanged(): void {
-		if (this.#state().kind !== AK_SCRIPT) this.#host.x.animOverride(this.#id, OV_TIMING);
+	/** @internal A timing change on the effect of a CSS animation: the members that map to animation-* stop following CSS. */
+	timingChanged(input: TimingInput): void {
+		let bits = 0;
+		if (input.delay !== undefined) bits |= OV_DELAY;
+		if (input.duration !== undefined) bits |= OV_DURATION;
+		if (input.iterations !== undefined) bits |= OV_ITERATIONS;
+		if (input.fill !== undefined) bits |= OV_FILL;
+		if (input.direction !== undefined) bits |= OV_DIRECTION;
+		if (bits !== 0) this.#overrideCss(bits);
 		this.#sync();
 	}
 
@@ -1873,11 +2119,6 @@ export class Animation extends EventTarget {
 		host.queue(this, event, host.time);
 	}
 
-	/** @internal The keyframes of a CSS animation's @keyframes rule; the base class has none. */
-	cssKeyframes(): ProcessedKeyframe[] | null {
-		return null;
-	}
-
 	/** @internal */
 	_host(): AnimationHost {
 		return this.#host;
@@ -1898,10 +2139,6 @@ export class CSSAnimation extends Animation {
 	get animationName(): string {
 		const s = this._state();
 		return this._host().atomText(s.name);
-	}
-
-	override cssKeyframes(): ProcessedKeyframe[] | null {
-		return this._host().env.keyframes(this.animationName);
 	}
 }
 
@@ -1971,7 +2208,7 @@ export {
 	RS_ACTIVE,
 	RS_REMOVED,
 };
-export { PS_PAUSED, PS_RUNNING, OV_PLAY_STATE, OV_TIMING };
+export { PS_PAUSED, PS_RUNNING, OV_PLAY_STATE };
 
 for (const [cls, name] of [
 	[Animation, 'Animation'],

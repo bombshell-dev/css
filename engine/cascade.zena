@@ -81,7 +81,7 @@ import {
   orderMatch, orderCollect, orderCandidate, orderSort, listCount, listEntry, listKey, listOrigin, listRule,
   KEY_ANIMATION, KEY_TRANSITION,
 } from './cascade-order.zena';
-import { animSample, animMetrics } from './cascade-anim.zena';
+import { animSample, animMetrics, animCommitSample, animBaseBlob } from './cascade-anim.zena';
 import { cssAnimationsUpdate, transitionsUpdate, cssReset } from './anim-css.zena';
 import { effectsAny, ownsAny, animReset, AK_CSS_ANIMATION, AK_CSS_TRANSITION } from './anim-store.zena';
 import { easingReset } from './anim-easing.zena';
@@ -1321,6 +1321,42 @@ export function cascadeComputePseudo(el: i32, pe: i32): i32 {
   pseudoTarget = -1;
   pseudoRec = made;
   return made;
+}
+
+// Runs element el's effect stack up to and including animation a over its base style (Web Animations 1 §6.4.6
+// "commitStyles"): the properties of a's effect, with their values, are cascade-anim.zena's committed*. Returns how
+// many. The element's style is brought up to date first, and nothing it computes here is kept.
+export function cascadeCommit(el: i32, a: i32): i32 {
+  if (cascadeCompute(el) < 0) return 0;
+  return onBase(el, a, -1, -1);
+}
+
+// Element el's base style's value of longhand p (custom property name's), as an animation blob, -1 for none.
+export function cascadeBaseValue(el: i32, p: i32, name: i32): i32 {
+  if (cascadeCompute(el) < 0) return -1;
+  return onBase(el, -1, p, name);
+}
+
+// Computes el's style without animations and hands it to the commit sampler (when a >= 0) or the base value
+// reader.
+function onBase(el: i32, a: i32, p: i32, name: i32): i32 {
+  pseudoTarget = -1;
+  candACount = 0;
+  candTCount = 0;
+  let vmark = valMark();
+  let cmark = cdCount();
+  let base = computePass(el, styleParent(el));
+  passMetrics();
+  var r = -1;
+  if (a >= 0) {
+    r = animCommitSample(el, base, a);
+  } else {
+    r = animBaseBlob(el, base, p, name);
+  }
+  recRelease(base);
+  cdTruncate(cmark);
+  valReset(vmark);
+  return r;
 }
 
 // Whether any condition in the live sheets reads the viewport, so a viewport resize may restyle.

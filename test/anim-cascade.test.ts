@@ -5,6 +5,7 @@ import { R_MOUT } from '../src/cssom/engine.ts';
 import { CascadeEngine } from './cascade.ts';
 import { doc, el } from './match.ts';
 import type { RefElement } from './reference-match.ts';
+import { css, decode } from './values.ts';
 
 interface AnimProbe {
 	memory: WebAssembly.Memory;
@@ -26,6 +27,13 @@ interface AnimProbe {
 	animRead(a: number): number;
 	animLog(): number;
 	animList(node: number, subtree: number): number;
+	animPersist(a: number): number;
+	animReplace(): number;
+	animCommit(a: number): number;
+	animBaseValue(node: number, p: number, name: number): number;
+	animKeyframeRead(e: number, k: number): number;
+	animKeyframeDeclRead(e: number, k: number, i: number): number;
+	animKeyframeEasing(e: number, k: number): number;
 	region(r: number): number;
 }
 
@@ -388,5 +396,114 @@ describe('custom properties', () => {
 
 	it('flips an unregistered property at the midpoint', () => {
 		expect(run(false)).toBe('0px');
+	});
+});
+
+describe('replacing animations', () => {
+	const run = (frames: [string, string]) => {
+		const s = setup();
+		s.time(0);
+		const timing = { duration: 10, fill: FILL_FORWARDS };
+		const a = s.animate({ node: s.id.get(s.p)!, frames: [{ decls: frames[0] }], timing });
+		const b = s.animate({ node: s.id.get(s.p)!, frames: [{ decls: frames[1] }], timing });
+		s.time(0);
+		s.time(5);
+		s.log();
+		s.time(20);
+		const state = (n: number) => {
+			s.check('animRead', s.x.animRead(n));
+			return new DataView(s.x.memory.buffer, s.x.inbuf(80)).getInt32(48, true);
+		};
+		return { ...s, a, b, state };
+	};
+
+	it('removes a finished animation whose properties a later one covers, and logs it', () => {
+		const { a, b, state, log } = run(['opacity: 0.5', 'opacity: 0.8']);
+		expect(state(a)).toBe(1);
+		expect(state(b)).toBe(0);
+		expect(log()).toContainEqual([a, 5]);
+	});
+
+	it('keeps an animation with a property nothing later covers', () => {
+		const { a, b, state } = run(['opacity: 0.5; margin-left: 4px', 'opacity: 0.8']);
+		expect(state(a)).toBe(0);
+		expect(state(b)).toBe(0);
+	});
+
+	it('stops a removed animation contributing, and lets persist() bring it back', () => {
+		const { x, a, state, text, p } = run(['opacity: 0.5', 'opacity: 0.8']);
+		expect(state(a)).toBe(1);
+		expect(text(p, 'opacity')).toBe('0.8');
+		x.animPersist(a);
+		expect(state(a)).toBe(2);
+	});
+
+	it('maps flow-relative properties onto physical ones', () => {
+		const { a, state } = run(['margin-left: 1px', 'margin-inline-start: 2px']);
+		expect(state(a)).toBe(1);
+	});
+});
+
+describe('committing styles and reading keyframes', () => {
+	const value = (x: AnimProbe, off: number) => css(decode(x as never, off));
+
+	it('evaluates the stack up to an animation over the base style', () => {
+		const { x, e, p, id, time, animate, check } = setup('p { opacity: 0.1 }');
+		time(0);
+		const timing = { duration: 1000 };
+		const a = animate({
+			node: id.get(p)!,
+			frames: [{ decls: 'opacity: 0.2' }, { decls: 'opacity: 0.7' }],
+			timing,
+		});
+		const b = animate({ node: id.get(p)!, frames: [{ decls: 'opacity: 0.9' }], timing });
+		time(0);
+		time(500);
+		expect(check('animCommit', x.animCommit(a))).toBe(1);
+		const v = new Int32Array(x.memory.buffer, x.region(R_MOUT), 3);
+		expect([v[0], v[1]]).toEqual([e.id('opacity'), -1]);
+		expect(value(x, v[2]!)).toBe('0.45');
+		expect(check('animCommit', x.animCommit(b))).toBe(1);
+		const w = new Int32Array(x.memory.buffer, x.region(R_MOUT), 3);
+		expect(Number(value(x, w[2]!))).toBeCloseTo(0.675, 3);
+	});
+
+	it('gives a property nothing in the stack animates its underlying value', () => {
+		const { x, p, id, time, animate, check } = setup('p { opacity: 0.1 }');
+		time(0);
+		const a = animate({
+			node: id.get(p)!,
+			frames: [{ decls: 'opacity: 0.9' }],
+			timing: { duration: 100, delay: 1000 },
+		});
+		time(0);
+		time(10);
+		expect(check('animCommit', x.animCommit(a))).toBe(1);
+		const v = new Int32Array(x.memory.buffer, x.region(R_MOUT), 3);
+		expect(value(x, v[2]!)).toBe('0.1');
+	});
+
+	it('reads a CSS animation keyframes, with each keyframe easing and the default one', () => {
+		const { x, e, p, id, time, check } = setup(
+			'@keyframes k { from { opacity: 0.2 } to { opacity: 0.7; animation-timing-function: step-end } } p { animation: k 100ms }',
+		);
+		time(0);
+		e.update();
+		expect(x.animList(id.get(p)!, 0)).toBe(1);
+		const a = new Int32Array(x.memory.buffer, x.region(R_MOUT), 1)[0]!;
+		check('animRead', x.animRead(a));
+		const fx = new DataView(x.memory.buffer, x.inbuf(80)).getInt32(56, true);
+		check('animKeyframeRead', x.animKeyframeRead(fx, 1));
+		const read = new DataView(x.memory.buffer, x.inbuf(32));
+		expect([read.getFloat64(0, true), read.getFloat64(8, true)]).toEqual([1, 1]);
+		expect([read.getInt32(16, true), read.getInt32(20, true)]).toEqual([3, 1]);
+		const off = check('animKeyframeDeclRead', x.animKeyframeDeclRead(fx, 1, 0));
+		const at = new DataView(x.memory.buffer, x.inbuf(8));
+		expect(at.getInt32(0, true)).toBe(e.id('opacity'));
+		expect(value(x, off)).toBe('0.7');
+		expect(value(x, check('animKeyframeEasing', x.animKeyframeEasing(fx, 1)))).toBe('step-end');
+		expect(value(x, check('animKeyframeEasing', x.animKeyframeEasing(fx, 0)))).toBe('ease');
+		expect(value(x, check('animKeyframeEasing', x.animKeyframeEasing(fx, -1)))).toBe('ease');
+		expect(x.animKeyframeRead(fx, 2)).toBeLessThan(0);
 	});
 });
