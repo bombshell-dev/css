@@ -78,5 +78,23 @@ export function combineCornerShape(p: i32, op: i32, a: i32, b: i32, t: f64): i32
   var x = mix(OP_INTERP, halfCorner(ka), halfCorner(kb), t);
   if (x < 0.0) x = 0.0;
   if (x > 1.0) x = 1.0;
-  return shapeOf(parameterOf(x));
+  let k = parameterOf(x);
+  // Between two of bevel, scoop, notch and square, a result that is an end's own parameter is that end as written, which
+  // is what WPT writes there.
+  // (Anything else it writes as superellipse(K), `round` and `squircle` included.)
+  if (keepsKeyword(a) && keepsKeyword(b)) {
+    if (sameParam(k, ka)) return a;
+    if (sameParam(k, kb)) return b;
+  }
+  return shapeOf(k);
+}
+
+function keepsKeyword(v: i32): boolean {
+  return kwIs(v, 'bevel') || kwIs(v, 'scoop') || kwIs(v, 'notch') || kwIs(v, 'square');
+}
+
+function sameParam(x: f64, y: f64): boolean {
+  if (x == y) return true;
+  let d = x - y;
+  return d > -0.000000001 && d < 0.000000001;
 }

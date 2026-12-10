@@ -46,7 +46,18 @@ const FONTS_SUBSET =
 /** Files outside the suites that test at-rule interfaces this repository implements. */
 const EXTRA_FILES = [
 	'css/css-anchor-position/at-position-try-cssom.html',
+	'css/css-borders/corner-shape/corner-shape-interpolation.html',
+	'css/css-overflow/overflow-no-interpolation.html',
 	'css/css-view-transitions/navigation/at-rule-cssom.html',
+];
+/** Other specs' animation tests (interpolation and composition of their properties), each walked as a suite. */
+const ANIMATION_DIRS = [
+	'css/css-masking/animations',
+	'css/css-shapes/animation',
+	'css/css-grid/animation',
+	'css/css-masking/clip-path/animations',
+	'css/motion/animation',
+	'css/css-images/animation',
 ];
 const SKIP_DIRS = new Set(['support', 'resources', 'reference', 'tools', 'crashtests']);
 
@@ -116,6 +127,7 @@ function select(wpt: URL): string[] {
 		}
 	};
 	for (const s of SUITES) walk(s);
+	for (const s of ANIMATION_DIRS) if (existsSync(new URL(`${s}/`, wpt))) walk(s);
 	// Every other spec's per-property parsing tests (valid, invalid, computed and shorthand values).
 	for (const dir of propertySuites(wpt)) walk(dir);
 	for (const f of EXTRA_FILES) if (existsSync(new URL(f, wpt))) out.push(f);

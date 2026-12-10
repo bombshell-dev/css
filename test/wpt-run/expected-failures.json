@@ -30,6 +30,9 @@
 		"e.style['background'] = \"none\" should not set unrelated longhands",
 		"e.style['background'] = \"url(\\\"https://example.com/\\\") 1px 2px / 3px 4px space round local padding-box content-box, rgb(5, 6, 7) url(\\\"https://example.com/\\\") 1px 2px / 3px 4px space round local padding-box content-box\" should not set unrelated longhands"
 	],
+	"css/css-borders/corner-shape/corner-shape-interpolation.html": [
+		"WPT harness completion"
+	],
 	"css/css-box/parsing/margin-computed.html": [
 		"Property margin value '30%'"
 	],
@@ -1001,6 +1004,21 @@
 		"Property row-rule-color value 'repeat(auto, rgb(from lime r g b))'",
 		"Property rule-color value 'repeat(auto, rgb(from lime r g b))'"
 	],
+	"css/css-grid/animation/grid-no-interpolation.html": [
+		"WPT harness completion"
+	],
+	"css/css-grid/animation/grid-template-columns-composition.html": [
+		"WPT harness completion"
+	],
+	"css/css-grid/animation/grid-template-columns-interpolation.html": [
+		"WPT harness completion"
+	],
+	"css/css-grid/animation/grid-template-rows-composition.html": [
+		"WPT harness completion"
+	],
+	"css/css-grid/animation/grid-template-rows-interpolation.html": [
+		"WPT harness completion"
+	],
 	"css/css-grid/parsing/grid-area-computed.html": [
 		"Property grid-row-start value 'span calc(-1)'",
 		"Property grid-row-start value 'span calc(sibling-index() - 2)'"
@@ -1640,6 +1658,49 @@
 		"Property padding-inline-end value 'calc(10% + 40px)'",
 		"Property padding-inline-start value 'calc(10% - 40px)'"
 	],
+	"css/css-masking/animations/clip-path-composition.html": [
+		"WPT harness completion"
+	],
+	"css/css-masking/animations/clip-path-geometry-box-interpolation.html": [
+		"WPT harness completion"
+	],
+	"css/css-masking/animations/clip-path-interpolation-001.html": [
+		"CSS Animations: property <clip-path> from neutral to [circle(40% at 20% 20%)] at (-0.3) should be [circle(66% at 7% 33%)]",
+		"CSS Animations: property <clip-path> from neutral to [circle(40% at 20% 20%)] at (0) should be [circle(60% at 10% 30%)]",
+		"CSS Animations: property <clip-path> from neutral to [circle(40% at 20% 20%)] at (0.3) should be [circle(54% at 13% 27%)]",
+		"CSS Animations: property <clip-path> from neutral to [circle(40% at 20% 20%)] at (0.6) should be [circle(48% at 16% 24%)]",
+		"CSS Animations: property <clip-path> from neutral to [circle(40% at 20% 20%)] at (1) should be [circle(40% at 20% 20%)]",
+		"CSS Animations: property <clip-path> from neutral to [circle(40% at 20% 20%)] at (1.5) should be [circle(30% at 25% 15%)]",
+		"WPT harness completion"
+	],
+	"css/css-masking/animations/clip-path-interpolation-002.html": [
+		"CSS Animations: property <clip-path> from neutral to [inset(20px)] at (-0.3) should be [inset(7px)]",
+		"CSS Animations: property <clip-path> from neutral to [inset(20px)] at (0) should be [inset(10px)]",
+		"CSS Animations: property <clip-path> from neutral to [inset(20px)] at (0.3) should be [inset(13px)]",
+		"CSS Animations: property <clip-path> from neutral to [inset(20px)] at (0.6) should be [inset(16px)]",
+		"CSS Animations: property <clip-path> from neutral to [inset(20px)] at (1) should be [inset(20px)]",
+		"CSS Animations: property <clip-path> from neutral to [inset(20px)] at (1.5) should be [inset(25px)]",
+		"WPT harness completion"
+	],
+	"css/css-masking/animations/clip-path-interpolation-shape-control-points.html": [
+		"CSS Transitions with transition: all: property <clip-path> from [shape(from top left, curve by 100% 50% with 20px 30px / 40px 50px from start)] to [shape(from top left, curve by 100% 50% with 20px 30px / 40px 150px)] at (0) should be [shape(from top left, curve by 100% 50% with 20px 30px / 40px 50px)]",
+		"CSS Transitions with transition: all: property <clip-path> from [shape(from top left, curve by 100% 50% with 20px 30px / 40px 50px from start)] to [shape(from top left, curve by 100% 50% with 20px 30px / 40px 150px)] at (0.5) should be [shape(from top left, curve by 100% 50% with 20px 30px / 40px 100px)]",
+		"CSS Transitions: property <clip-path> from [shape(from top left, curve by 100% 50% with 20px 30px / 40px 50px from start)] to [shape(from top left, curve by 100% 50% with 20px 30px / 40px 150px)] at (0) should be [shape(from top left, curve by 100% 50% with 20px 30px / 40px 50px)]",
+		"CSS Transitions: property <clip-path> from [shape(from top left, curve by 100% 50% with 20px 30px / 40px 50px from start)] to [shape(from top left, curve by 100% 50% with 20px 30px / 40px 150px)] at (0.5) should be [shape(from top left, curve by 100% 50% with 20px 30px / 40px 100px)]",
+		"WPT harness completion"
+	],
+	"css/css-masking/animations/clip-path-interpolation-shape.html": [
+		"WPT harness completion"
+	],
+	"css/css-masking/animations/clip-path-interpolation-xywh-rect.html": [
+		"WPT harness completion"
+	],
+	"css/css-masking/clip-path/animations/clip-path-interpolation-discrete.html": [
+		"WPT harness completion"
+	],
+	"css/css-masking/clip-path/animations/clip-path-shape-hittest.html": [
+		"clip-path: shape() hit-test takes zoom into account"
+	],
 	"css/css-masking/parsing/mask-invalid.html": [
 		"e.style['mask'] = \"margin-box\" should not set the property value"
 	],
@@ -1915,6 +1976,9 @@
 		"Inner rule starting with an ident",
 		"Inserting a CSSNestedDeclaration rule into nested group rule",
 		"Inserting a CSSNestedDeclaration rule into style rule"
+	],
+	"css/css-overflow/overflow-no-interpolation.html": [
+		"WPT harness completion"
 	],
 	"css/css-overflow/parsing/getComputedStyle-scroll-button.html": [
 		"Writing-mode vertical-rl LTR correctly maps logical directions to physical directions",
@@ -2790,6 +2854,22 @@
 	],
 	"css/css-shadow/stylesheet-title-002.html": [
 		"Title attribute in stylesheets not in the document tree is ignored"
+	],
+	"css/css-shapes/animation/shape-outside-composition.html": [
+		"WPT harness completion"
+	],
+	"css/css-shapes/animation/shape-outside-interpolation.html": [
+		"WPT harness completion"
+	],
+	"css/css-shapes/animation/shape-outside-path-interpolation.html": [
+		"CSS Animations: property <shape-outside> from neutral to [path(\"M 50 50 L 60 60 Z\")] at (-0.3) should be [path(\"M -2 -2 L 8 8 Z\")]",
+		"CSS Animations: property <shape-outside> from neutral to [path(\"M 50 50 L 60 60 Z\")] at (0) should be [path(\"M 10 10 L 20 20 Z\")]",
+		"CSS Animations: property <shape-outside> from neutral to [path(\"M 50 50 L 60 60 Z\")] at (1) should be [path(\"M 50 50 L 60 60 Z\")]",
+		"CSS Animations: property <shape-outside> from neutral to [path(\"M 50 50 L 60 60 Z\")] at (1.5) should be [path(\"M 70 70 L 80 80 Z\")]",
+		"WPT harness completion"
+	],
+	"css/css-shapes/animation/shape-outside-shape-interpolation.html": [
+		"WPT harness completion"
 	],
 	"css/css-size-adjust/parsing/text-size-adjust-computed.html": [
 		"Property text-size-adjust value 'none'"
@@ -7034,6 +7114,41 @@
 		"ic unit in media queries should match initial font"
 	],
 	"css/mediaqueries/test_media_queries.html": [
+		"WPT harness completion"
+	],
+	"css/motion/animation/offset-path-composition.html": [
+		"WPT harness completion"
+	],
+	"css/motion/animation/offset-path-coord-box-interpolation.html": [
+		"WPT harness completion"
+	],
+	"css/motion/animation/offset-path-interpolation-001.html": [
+		"WPT harness completion"
+	],
+	"css/motion/animation/offset-path-interpolation-002.html": [
+		"WPT harness completion"
+	],
+	"css/motion/animation/offset-path-interpolation-003.html": [
+		"WPT harness completion"
+	],
+	"css/motion/animation/offset-path-interpolation-004.html": [
+		"WPT harness completion"
+	],
+	"css/motion/animation/offset-path-interpolation-005.html": [
+		"WPT harness completion"
+	],
+	"css/motion/animation/offset-path-interpolation-006.html": [
+		"WPT harness completion"
+	],
+	"css/motion/animation/offset-path-interpolation-007.html": [
+		"WPT harness completion"
+	],
+	"css/motion/animation/offset-path-interpolation-008.html": [
+		"CSS Animations: property <offset-path> from neutral to [shape(from -5px 5px, line to 20px 20%)] at (-0.3) should be [shape(from 8px 5px, line to 7px 7%)]",
+		"CSS Animations: property <offset-path> from neutral to [shape(from -5px 5px, line to 20px 20%)] at (0) should be [shape(from 5px 5px, line to 10px 10%)]",
+		"CSS Animations: property <offset-path> from neutral to [shape(from -5px 5px, line to 20px 20%)] at (0.6) should be [shape(from -1px 5px, line to 16px 16%)]",
+		"CSS Animations: property <offset-path> from neutral to [shape(from -5px 5px, line to 20px 20%)] at (1) should be [shape(from -5px 5px, line to 20px 20%)]",
+		"CSS Animations: property <offset-path> from neutral to [shape(from -5px 5px, line to 20px 20%)] at (1.5) should be [shape(from -10px 5px, line to 25px 25%)]",
 		"WPT harness completion"
 	],
 	"css/motion/parsing/offset-path-parsing-invalid.html": [

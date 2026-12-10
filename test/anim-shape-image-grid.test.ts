@@ -65,7 +65,16 @@ describe('corner-shape', () => {
 	const k = (prop: string, a: string, b: string, t: number) => {
 		const text = run(prop, 'interp', a, b, t);
 		expect(text).not.toBeNull();
-		const m = /^superellipse\((.*)\)$/.exec(text!);
+		// An end's own value stays as written: the keywords are their K.
+		const KEYWORD: Record<string, string> = {
+			bevel: 'superellipse(0)',
+			round: 'superellipse(1)',
+			scoop: 'superellipse(-1)',
+			squircle: 'superellipse(2)',
+			square: 'superellipse(infinity)',
+			notch: 'superellipse(-infinity)',
+		};
+		const m = /^superellipse\((.*)\)$/.exec(KEYWORD[text!] ?? text!);
 		expect(m).not.toBeNull();
 		return m![1] === 'infinity' || m![1] === '-infinity' ? m![1] : Number(Number(m![1]).toFixed(2));
 	};
@@ -262,13 +271,13 @@ describe('basic shapes', () => {
 		none('circle(10px) border-box', 'circle(30px) content-box');
 		none('circle(20px)', 'circle(20px) padding-box');
 		clip('circle(10px) margin-box', 'circle(30px) margin-box', [
-			[-0.1, 'circle(8px at 50% 50%) margin-box'],
-			[0.4, 'circle(18px at 50% 50%) margin-box'],
+			[-0.1, 'circle(8px) margin-box'],
+			[0.4, 'circle(18px) margin-box'],
 		]);
 		// An omitted box is the default: border-box for clip-path, margin-box for shape-outside.
-		clip('circle(10px)', 'circle(30px) border-box', [[0.5, 'circle(20px at 50% 50%) border-box']]);
+		clip('circle(10px)', 'circle(30px) border-box', [[0.5, 'circle(20px) border-box']]);
 		expectAt('shape-outside', 'circle(10px)', 'circle(30px) margin-box', [
-			[0.5, 'circle(20px at 50% 50%) margin-box'],
+			[0.5, 'circle(20px) margin-box'],
 		]);
 		expectDiscrete('shape-outside', 'circle(10px)', 'circle(30px) border-box');
 	});
@@ -491,7 +500,7 @@ describe('shape() and path()', () => {
 			[
 				[
 					0.5,
-					'shape(from 10px 10px, arc to 10px -20px of 15px 25px, arc by 20px -10px of 25px cw large rotate 150deg, arc to 25px 20px of 10px 5px)',
+					'shape(from 10px 10px, arc to 10px -20px of 15px 25px, arc by 20px -10px of 25px 25px cw large rotate 150deg, arc to 25px 20px of 10px 5px)',
 				],
 			],
 		);
