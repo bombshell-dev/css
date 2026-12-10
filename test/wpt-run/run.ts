@@ -36,6 +36,7 @@ const SUITES = [
 	'css/css-animations',
 	'css/css-transitions',
 	'css/css-easing',
+	'css/css-transforms/animation',
 	'web-animations',
 ];
 const CSSOM_SUBSET =

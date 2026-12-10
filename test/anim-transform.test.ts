@@ -1083,6 +1083,7 @@ describe('rotate, scale and translate', () => {
 			norm('translate', 'calc(480% - 480px) calc(320% - 400px) -320px'),
 		);
 		expect(trimmed(tr('none', 'none', 0.5))).toBe('none');
+		expect(trimmed(tr('none', '8px 80% 800px', 0))).toBe('0px 0%');
 		expect(tr('none', '8px 80% 800px', 2)).toBe(norm('translate', '16px 160% 1600px'));
 		expect(trimmed(tr('none', '20px', 0.25))).toBe('5px');
 		expect(trimmed(tr('200px 100px 400px', 'none', 1))).toBe('0px');
