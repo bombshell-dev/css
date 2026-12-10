@@ -12,7 +12,8 @@
 //
 // Omitted arguments compute to their default (grayscale(), invert(), sepia() to 1, blur() to 0px, ...), so a result
 // lists every argument. Amounts are numbers (a percentage becomes a number), hue-rotate() an angle in degrees, and
-// each is clamped to its range: no negative values, and at most 1 for grayscale, invert, opacity and sepia.
+// an interpolation clamps each to its range: no negative values, and at most 1 for grayscale, invert, opacity and
+// sepia. Accumulation doesn't, since an effect's endpoints are accumulated before they interpolate.
 import { getI32, setI32 } from './mem.zena';
 import {
   V_NUM, V_FUNC, V_LIST, V_KEYWORD, U_NONE, U_PERCENT, U_PX, U_DEG, U_GRAD, U_RAD, U_TURN, valNew, valAddr,
@@ -99,6 +100,14 @@ function argOf(f: i32): i32 {
   return valWord(args, 2);
 }
 
+// grayscale(), invert(), opacity() and sepia() take amounts above 1 as 1 (Filter Effects 1 §6.2): the value they
+// compute to, so an accumulation caps its endpoints before it adds; an interpolation takes the accumulated
+// endpoints as they are.
+function cappedAt1(k: i32, v: f64): f64 {
+  if ((k == F_GRAYSCALE || k == F_INVERT || k == F_OPACITY || k == F_SEPIA) && v > 1.0) return 1.0;
+  return v;
+}
+
 // A function record named like template, with argument arg.
 function mkFn(template: i32, arg: i32): i32 {
   var one = new FixedArray<i32>(1, arg);
@@ -131,15 +140,19 @@ function combineFn(op: i32, k: i32, fa: i32, fb: i32, t: f64): i32 {
     if (fb >= 0 && argOf(fb) >= 0) lb = argOf(fb);
     var r = combineValue(op, la, lb, t);
     if (r < 0) return -1;
-    if (valKind(r) == V_NUM && valF64(r, 8) < 0.0) r = mkNum(valSub(r), valWord(r, 1), 0.0);
+    if (op == OP_INTERP && valKind(r) == V_NUM && valF64(r, 8) < 0.0) r = mkNum(valSub(r), valWord(r, 1), 0.0);
     return mkFn(template, r);
   }
-  let va = amount(k, fa);
-  let vb = amount(k, fb);
+  var va = amount(k, fa);
+  var vb = amount(k, fb);
+  if (op != OP_INTERP) {
+    va = cappedAt1(k, va);
+    vb = cappedAt1(k, vb);
+  }
   if (va != va || vb != vb) return -1;
   var v = mix(op, va, vb, t);
   if (op != OP_INTERP) v = va + (vb - initial(k)) * t;
-  v = clampAmount(k, v);
+  if (op == OP_INTERP) v = clampAmount(k, v);
   var unit = U_NONE;
   if (k == F_HUE_ROTATE) unit = U_DEG;
   return mkFn(template, mkNum(unit, 0, v));

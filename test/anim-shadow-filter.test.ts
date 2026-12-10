@@ -232,6 +232,9 @@ describe('text-shadow', () => {
 		expect(interp('text-shadow', 'none', 'green 20px 20px 20px', 0.3)).toBe(
 			'rgba(0, 128, 0, 0.3) 6px 6px 6px',
 		);
+		expect(interp('text-shadow', 'none', 'green 20px 20px 20px', 1.5)).toBe(
+			'rgb(0, 192, 0) 30px 30px 30px',
+		);
 		expect(interp('text-shadow', '10px 30px 10px', 'green 20px 20px 20px', 0)).toBe(
 			'rgb(0, 128, 0) 10px 30px 10px',
 		);
@@ -341,7 +344,11 @@ describe('filter', () => {
 		expect(combine('filter', 'accum', 'grayscale(0.1)', 'grayscale(0.55)', 1)).toBe(
 			'grayscale(0.65)',
 		);
-		expect(combine('filter', 'accum', 'invert(0.1)', 'invert(0.9)', 1.5)).toBe('invert(1)');
+		expect(combine('filter', 'accum', 'invert(0.1)', 'invert(0.9)', 1.5)).toBe('invert(1.45)');
+		expect(combine('filter', 'accum', 'grayscale(0.25)', 'grayscale(1.5)', 1)).toBe(
+			'grayscale(1.25)',
+		);
+		expect(combine('filter', 'accum', 'opacity(0.25)', 'opacity(1.5)', 1)).toBe('opacity(0.25)');
 		expect(
 			combine('filter', 'accum', 'blur(2px) hue-rotate(10deg)', 'blur(3px) hue-rotate(20deg)', 1),
 		).toBe('blur(5px) hue-rotate(30deg)');

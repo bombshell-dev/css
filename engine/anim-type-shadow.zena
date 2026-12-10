@@ -11,7 +11,8 @@
 // - Accumulation: like interpolation, with the components added (a + b · t) instead of mixed.
 //
 // A result always lists every length (three for text-shadow and drop-shadow(), four for box-shadow, which has a
-// spread), its color first and `inset` last. The blur radius can't be negative: it clamps to 0.
+// spread), its color first and `inset` last. The blur radius can't be negative: an interpolation clamps it to 0.
+// Addition and accumulation don't, since an effect's endpoints are combined before they interpolate.
 import { getU8, getI32, setI32, setU8 } from './mem.zena';
 import { regBase, regLen, regPush, regTruncate } from './region.zena';
 import { R_TOK } from './layout.zena';
@@ -20,7 +21,8 @@ import { mkNum } from './values-math-simplify.zena';
 import { putColor, COLORF_LEGACY, CS_SRGB } from './values-color.zena';
 import { atomAddr, atomLen, atomLower } from './atoms.zena';
 import { propName } from './values.zena';
-import { OP_INTERP, OP_ADD, combineValue, combineColor, isColor } from './anim-values.zena';
+import { OP_INTERP, OP_ADD, combineValue, combineColor, combineComputed, isColor } from './anim-values.zena';
+import { P_COLOR } from './cascade-expand.zena';
 
 // The atom of s, with its bytes staged where atomLower requires them (values-image.zena does the same).
 export function atomOfText(s: String): i32 {
@@ -70,12 +72,21 @@ export function mkList(sep: i32, items: FixedArray<i32>, n: i32): i32 {
 
 var currentColorAtom: i32 = -1;
 
+// The color currentcolor stands for: the sampled element's computed color, or outside sampling the keyword, which
+// resolves against the color context.
 function currentColor(): i32 {
+  let v = combineComputed(P_COLOR);
+  if (v >= 0) return v;
   if (currentColorAtom < 0) currentColorAtom = atomOfText('currentcolor');
   let off = valNew(8);
   setI32(valAddr(off), header(V_KEYWORD, 0, 0));
   setI32(valAddr(off) + 4, currentColorAtom);
   return off;
+}
+
+function withCurrent(c: i32): i32 {
+  if (keywordIs(c, 'currentcolor')) return currentColor();
+  return c;
 }
 
 function transparent(): i32 {
@@ -164,6 +175,8 @@ function pairColor(op: i32, sa: i32, sb: i32, t: f64): i32 {
       cb = currentColor();
     }
   }
+  ca = withCurrent(ca);
+  cb = withCurrent(cb);
   if (!isColor(ca) || !isColor(cb)) return -1;
   return combineColor(op, ca, cb, t);
 }
@@ -198,7 +211,7 @@ export function combineShadowItem(op: i32, sa: i32, sb: i32, t: f64, spread: boo
     if (lb < 0) lb = zeroPx();
     var r = combineValue(op, la, lb, t);
     if (r < 0) return -1;
-    if (i == 2) r = clampBlur(r);
+    if (i == 2 && op == OP_INTERP) r = clampBlur(r);
     out[count] = r;
     count = count + 1;
     i = i + 1;
