@@ -446,3 +446,136 @@ describe('shape() and path()', () => {
 		);
 	});
 });
+
+describe('grid track lists', () => {
+	const cols = (a: string, b: string, rows: [number, string][]) =>
+		expectAt('grid-template-columns', a, b, rows);
+	const none = (a: string, b: string) => expectDiscrete('grid-template-columns', a, b);
+	const add = (a: string, b: string, want: string | null) =>
+		expectAdd('grid-template-columns', a, b, want);
+
+	// css-grid/animation/grid-template-columns-interpolation.html
+	it('does not combine lists of different length, or none', () => {
+		none('1fr 1fr 1fr', '2fr 2fr');
+		none('10px 20px 30px', '20px 30px');
+		none('1fr 1fr 1fr', 'none');
+		none('none', '20px 30px');
+		none('subgrid [a]', '20px');
+		none('1fr repeat(2, 2fr 30px) 1fr', '2fr repeat(2, 3fr 40px 50px) 2fr');
+		none('1fr repeat(2, 2fr 30px) 1fr', '2fr repeat(3, 3fr 40px) 2fr');
+		none('repeat(2, 2fr 30px)', 'repeat(4, 40px)');
+		// An auto repeat has to be identical: how many tracks it makes depends on the size of the grid.
+		none('10px repeat(auto-fill, minmax(25px, 1fr)) 10px', '20px 20px repeat(auto-fill, minmax(30px, 1fr))');
+		none(
+			'10px repeat(auto-fill, minmax(25px, 1fr)) 10px',
+			'20px repeat(auto-fit, minmax(30px, 1fr)) 20px',
+		);
+		none(
+			'10px repeat(auto-fill, minmax(25px, 1fr)) 10px',
+			'20px repeat(auto-fill, minmax(35px, auto)) 20px',
+		);
+	});
+
+	it('combines tracks one by one', () => {
+		cols('10px 20px 30px', '20px 30px 40px', [
+			[-1, '0px 10px 20px'],
+			[0.4, '14px 24px 34px'],
+			[2, '30px 40px 50px'],
+		]);
+		cols('10px 20px 30px', '20% 30% 40px', [
+			[-1, 'calc(20px + -20%) calc(40px + -30%) 20px'],
+			[0.4, 'calc(6px + 8%) calc(12px + 12%) 34px'],
+			[2, 'calc(-10px + 40%) calc(-20px + 60%) 50px'],
+		]);
+		cols('1fr 1fr 1fr', '2fr auto 2fr', [
+			[-1, '0fr 1fr 0fr'],
+			[0.4, '1.4fr 1fr 1.4fr'],
+			[0.6, '1.6fr auto 1.6fr'],
+			[2, '3fr auto 3fr'],
+		]);
+		cols('fit-content(10px) fit-content(20px)', 'fit-content(20px) max-content', [
+			[-1, 'fit-content(0px) fit-content(20px)'],
+			[0.4, 'fit-content(14px) fit-content(20px)'],
+			[0.6, 'fit-content(16px) max-content'],
+			[2, 'fit-content(30px) max-content'],
+		]);
+		cols('minmax(10px, 1fr) minmax(20px, 2fr)', 'minmax(20px, 2fr) minmax(30px, auto)', [
+			[-1, 'minmax(0px, 0fr) minmax(10px, 2fr)'],
+			[0.4, 'minmax(14px, 1.4fr) minmax(24px, 2fr)'],
+			[0.6, 'minmax(16px, 1.6fr) minmax(26px, auto)'],
+			[2, 'minmax(30px, 3fr) minmax(40px, auto)'],
+		]);
+	});
+
+	it('flips a track of another kind, as a whole', () => {
+		cols('10px 10px 10px', '1fr fit-content(20px) minmax(20px, 2fr)', [
+			[0.4, '10px 10px 10px'],
+			[0.6, '1fr fit-content(20px) minmax(20px, 2fr)'],
+		]);
+		cols('1fr 1fr 1fr', '20px fit-content(20px) minmax(20px, 2fr)', [
+			[0.4, '1fr 1fr 1fr'],
+			[0.6, '20px fit-content(20px) minmax(20px, 2fr)'],
+		]);
+		cols('fit-content(10px)', 'minmax(20px, 2fr)', [
+			[0.4, 'fit-content(10px)'],
+			[0.6, 'minmax(20px, 2fr)'],
+		]);
+	});
+
+	it('flips line names, and combines the tracks between them', () => {
+		cols('1fr [a b] 1fr [d] 1fr', '2fr [c] auto 2fr', [
+			[-1, '0fr [a b] 1fr [d] 0fr'],
+			[0.4, '1.4fr [a b] 1fr [d] 1.4fr'],
+			[0.6, '1.6fr [c] auto 1.6fr'],
+			[2, '3fr [c] auto 3fr'],
+		]);
+	});
+
+	it('combines repeat() of the same count and inner length', () => {
+		cols('1fr repeat(2, 2fr auto 30px) 1fr', '2fr repeat(2, 3fr 30px 40px) 2fr', [
+			[-1, '0fr repeat(2, 1fr auto 20px) 0fr'],
+			[0.4, '1.4fr repeat(2, 2.4fr auto 34px) 1.4fr'],
+			[0.6, '1.6fr repeat(2, 2.6fr 30px 36px) 1.6fr'],
+			[2, '3fr repeat(2, 4fr 30px 50px) 3fr'],
+		]);
+		cols('repeat(auto-fill, 10px) 10px', 'repeat(auto-fill, 10px) 30px', [
+			[0.5, 'repeat(auto-fill, 10px) 20px'],
+		]);
+	});
+
+	it('works on grid-auto-columns', () => {
+		expectAt('grid-auto-columns', '10px minmax(auto, 1fr)', '30px minmax(auto, 3fr)', [
+			[0.5, '20px minmax(auto, 2fr)'],
+		]);
+		expectAt('grid-auto-rows', '10px', '30px', [[0.5, '20px']]);
+	});
+
+	// css-grid/animation/grid-template-columns-composition.html
+	it('adds and accumulates track by track', () => {
+		add('50px 10%', '100px 100px', '150px calc(100px + 10%)');
+		add('1fr 1fr', '1fr 2fr', '2fr 3fr');
+		add('1fr 1fr', '1fr auto', '2fr auto');
+		add('1fr auto', '1fr 1fr', '2fr 1fr');
+		add(
+			'0fr repeat(2, 0fr 10px) 1fr',
+			'1fr repeat(2, 1fr 20px) 1fr',
+			'1fr repeat(2, 1fr 30px) 2fr',
+		);
+		add('1fr 1fr', '1fr [a b] 1fr [d]', '2fr [a b] 2fr [d]');
+		add(
+			'fit-content(5px) fit-content(20px)',
+			'fit-content(5px) fit-content(20px)',
+			'fit-content(10px) fit-content(40px)',
+		);
+		add(
+			'minmax(5px, 1fr) minmax(10px, 2fr)',
+			'minmax(15px, 3fr) minmax(30px, auto)',
+			'minmax(20px, 4fr) minmax(40px, auto)',
+		);
+		add('1fr 1fr', 'none', null);
+		add('1fr 1fr 1fr', '2fr 2fr', null);
+		add('1fr', 'repeat(2, 3fr)', null);
+		add('repeat(2, 2fr 30px)', 'repeat(3, 3fr 50px)', null);
+		add('repeat(2, 2fr 30px)', 'repeat(2, 3fr)', null);
+	});
+});
