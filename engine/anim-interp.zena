@@ -1,0 +1,76 @@
+// Combining computed values: the entry point (CSS Values 4 §3 "Combining Values: Interpolation, Addition, and
+// Accumulation"), docs/contracts.md#combining-values.
+//
+// combine(p, op, a, b, t) combines computed values a and b of longhand p, R_VAL records as
+// engine/cascade-compute.zena writes them, and returns a new R_VAL record, or -1 when the pair doesn't combine:
+// interpolation then flips at t = 0.5 (discrete), addition and accumulation take b. op is engine/anim-values.zena's
+// OP_INTERP, OP_ADD or OP_ACCUM.
+//
+// The property's animation type (engine/anim-types.zena) picks how: a discrete pair never combines, "by computed
+// value" and repeatable lists go to anim-values.zena, and every other type to its module through combineSpecial.
+// The result is then fitted to the property: numbers clamped to its range and, for an <integer>, rounded to the
+// nearest integer, halves towards positive infinity (CSS Values 4 §3.1 "Range Checking").
+import { setI32 } from './mem.zena';
+import { V_NUM, V_LIST, valKind, valSub, valWord, valAddr, valNew, header } from './values-core.zena';
+import { fitRange, computeInit, computedValue } from './cascade-compute.zena';
+import { animType, combineSpecial, AT_NONE, AT_DISCRETE, AT_COMPUTED, AT_REPEATABLE } from './anim-types.zena';
+import { combineValue, combineList, OP_INTERP } from './anim-values.zena';
+
+export function combine(p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
+  if (a < 0 || b < 0) return -1;
+  let at = animType(p);
+  if (at == AT_NONE || at == AT_DISCRETE) return -1;
+  var r = -1;
+  if (at == AT_COMPUTED) {
+    r = combineValue(op, a, b, t);
+  } else if (at == AT_REPEATABLE) {
+    let la = valKind(a) == V_LIST;
+    let lb = valKind(b) == V_LIST;
+    if (la && lb) {
+      r = combineList(op, a, b, t, true);
+    } else if (la) {
+      r = combineList(op, a, listOf(valSub(a), b), t, true);
+    } else if (lb) {
+      r = combineList(op, listOf(valSub(b), a), b, t, true);
+    } else {
+      r = combineValue(op, a, b, t);
+    }
+  } else {
+    r = combineSpecial(at, p, op, a, b, t);
+  }
+  if (r < 0) return -1;
+  return fit(p, r);
+}
+
+// What a pair that doesn't combine gives: interpolation flips from a to b at t = 0.5 (CSS Values 4 §3.1), addition
+// and accumulation take b.
+export function discrete(op: i32, a: i32, b: i32, t: f64): i32 {
+  if (op == OP_INTERP && t < 0.5) return a;
+  return b;
+}
+
+// A one-item list of separator sep holding v: a repeatable list's single value.
+function listOf(sep: i32, v: i32): i32 {
+  let off = valNew(12);
+  setI32(valAddr(off), header(V_LIST, sep, 0));
+  setI32(valAddr(off) + 4, 1);
+  setI32(valAddr(off) + 8, v);
+  return off;
+}
+
+// r fitted to property p's range: a number, or each number of a list.
+function fit(p: i32, r: i32): i32 {
+  computeInit();
+  let k = valKind(r);
+  // Computing the number again applies the property's own clamps (opacity's [0, 1]).
+  if (k == V_NUM) return computedValue(p, fitRange(p, r));
+  if (k != V_LIST) return r;
+  let n = valWord(r, 1);
+  var i = 0;
+  while (i < n) {
+    let c = valWord(r, 2 + i);
+    if (c >= 0 && valKind(c) == V_NUM) setI32(valAddr(r) + 8 + i * 4, fitRange(p, c));
+    i = i + 1;
+  }
+  return r;
+}

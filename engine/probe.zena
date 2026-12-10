@@ -40,6 +40,7 @@ import {
   aliasName, aliasTarget,
 } from './values.zena';
 import { flatten } from './flatten.zena';
+import { combine } from './anim-interp.zena';
 import { functionPrelude, fpName, fpReturn, fpCount, fpPName, fpPType, fpPDefault } from './flatten-function.zena';
 import {
   setCurrent, clearCurrent, setContext, resolveColor, outPart, convertOut,
@@ -1309,6 +1310,18 @@ export function probeFunctionPrelude(len: i32): i32 {
       }
     }
     r
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// ---- Animations (docs/contracts.md#animations-and-transitions) ----
+
+// Combines R_VAL records a and b of property prop by op (anim-values.zena's OP_*) at t, the f64 at the input's start.
+// Returns the result's record, -1 when the pair doesn't combine.
+export function animCombineProbe(prop: i32, op: i32, a: i32, b: i32): i32 {
+  return try {
+    combine(prop, op, a, b, getF64(IN_BASE))
   } catch (e) {
     -statusOf(e)
   };

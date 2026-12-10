@@ -592,7 +592,8 @@ its probe section. A per-type combine module (`engine/anim-type-<name>.zena`) be
 | `engine/anim-easing.zena` | easing functions: compiling an `<easing-function>` record and evaluating it (CSS Easing 2) |
 | `engine/anim-timing.zena` | the timing model (Web Animations 1 §4 "Timing model"): pure functions of a timing and a local time |
 | `engine/anim-store.zena` | the effect and animation tables, keyframes, the animation procedures, the log |
-| `engine/anim-interp.zena` | `combine`, and the core value types |
+| `engine/anim-interp.zena` | `combine`, the entry point |
+| `engine/anim-values.zena` | the core value types, which `combine` and per-type modules build on |
 | `engine/anim-types.zena` | animation type ids, `animType(p)`, the dispatch to per-type modules |
 | `engine/anim-types-data.zena` | the generated per-property animation type table |
 | `engine/cascade-anim.zena` | sampling effects, the effect stack, the two origins, CSS animations, CSS transitions |
@@ -718,9 +719,13 @@ case there**, calling its own module's
 export function combine<Name>(p: i32, op: i32, a: i32, b: i32, t: f64): i32
 ```
 
-with the same contract, and touches nothing else in the core. `combine` then fits the result to the property: a
+with the same contract, and touches nothing else in the core. A type without a case is discrete, except the ones
+whose rule is "by computed value" plus a special case (`AT_FIT_CONTENT`, `AT_VISUAL_BOX`, `AT_SCALE`,
+`AT_TRANSLATE`, `AT_FONT_STYLE`, `AT_DASHARRAY`), which combine by computed value until their module handles the
+special case. `combine` then fits the result to the property: a
 value outside its range is clamped (CSS Values 4 §3.1 "Range Checking"), and an `<integer>` rounds to the nearest
-integer, halves towards positive infinity. Per-type modules build on the core's pieces:
+integer, halves towards positive infinity. Per-type modules build on the core's pieces in `engine/anim-values.zena`
+(which also holds `OP_*`; import from it, not from `anim-interp.zena`, so modules don't import in a cycle):
 
 | Function | Combines |
 | --- | --- |

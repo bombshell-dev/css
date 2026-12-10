@@ -1,0 +1,69 @@
+// Animation types (CSS Values 4 §3 "Combining Values"; each property's "Animation type" line): docs/contracts.md
+// #animation-types.
+//
+// animType(p) is longhand p's type, from the generated table (engine/anim-types-data.zena, scripts/gen/anim-types.mjs).
+// AT_NONE, AT_DISCRETE, AT_COMPUTED and AT_REPEATABLE are engine/anim-interp.zena's own. Every other type is a rule of
+// its property's own, combined by a per-type module through combineSpecial below.
+//
+// ## Adding a type
+//
+// Write engine/anim-type-<name>.zena exporting
+//
+//   export function combine<Name>(p: i32, op: i32, a: i32, b: i32, t: f64): i32
+//
+// with combine's contract (engine/anim-interp.zena): computed values a and b (R_VAL records), OP_INTERP, OP_ADD or
+// OP_ACCUM at t, a new R_VAL record or -1 when the pair doesn't combine. Build on engine/anim-values.zena's pieces
+// (combineValue, combineNum, combineCalc, combineColor, combineList). Then add its case to combineSpecial. Nothing
+// else in the core changes; a type without a case is discrete.
+import { animTypeData } from './anim-types-data.zena';
+import { V_LIST, valKind } from './values-core.zena';
+import { combineValue, combineList } from './anim-values.zena';
+
+// scripts/gen/anim-types.mjs's TYPES, in order.
+export let AT_NONE: i32 = 0;
+export let AT_DISCRETE: i32 = 1;
+export let AT_COMPUTED: i32 = 2;
+export let AT_REPEATABLE: i32 = 3;
+export let AT_SHADOW: i32 = 4;
+export let AT_TRANSFORM: i32 = 5;
+export let AT_FILTER: i32 = 6;
+export let AT_SHAPE: i32 = 7;
+export let AT_IMAGE: i32 = 8;
+export let AT_GRID: i32 = 9;
+export let AT_FIT_CONTENT: i32 = 10;
+export let AT_VISUAL_BOX: i32 = 11;
+export let AT_CORNER_SHAPE: i32 = 12;
+export let AT_ROTATE: i32 = 13;
+export let AT_SCALE: i32 = 14;
+export let AT_TRANSLATE: i32 = 15;
+export let AT_FONT_STYLE: i32 = 16;
+export let AT_VISIBILITY: i32 = 17;
+export let AT_DISPLAY: i32 = 18;
+export let AT_CONTENT_VISIBILITY: i32 = 19;
+export let AT_CALC_SIZE: i32 = 20;
+export let AT_DASHARRAY: i32 = 21;
+export let AT_DYNAMIC_RANGE: i32 = 22;
+
+// Longhand p's animation type.
+export function animType(p: i32): i32 {
+  return animTypeData(p);
+}
+
+// Whether longhand p can be animated at all: keyframes and transitions ignore the rest.
+export function animatable(p: i32): boolean {
+  return animTypeData(p) != AT_NONE;
+}
+
+// Combines a and b of longhand p, whose type at is a per-property one. -1 when they don't combine. A type without a
+// module yet is discrete, except the ones whose rule is "by computed value" plus a special case (fit-content(),
+// a <visual-box>, `none`, `normal`): they combine by computed value, and the special case stays discrete.
+export function combineSpecial(at: i32, p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
+  if (
+    at == AT_FIT_CONTENT || at == AT_VISUAL_BOX || at == AT_SCALE || at == AT_TRANSLATE || at == AT_FONT_STYLE ||
+    at == AT_DASHARRAY
+  ) {
+    if (at == AT_DASHARRAY && valKind(a) == V_LIST && valKind(b) == V_LIST) return combineList(op, a, b, t, true);
+    return combineValue(op, a, b, t);
+  }
+  return -1;
+}
