@@ -24,6 +24,7 @@ import { combineDynamicRange } from './anim-type-dynamic-range.zena';
 import { combineShadow } from './anim-type-shadow.zena';
 import { combineFilter } from './anim-type-filter.zena';
 import { combineDasharray } from './anim-type-dasharray.zena';
+import { combineTransform, combineRotate, combineScale, combineTranslate } from './anim-type-transform.zena';
 
 // scripts/gen/anim-types.mjs's TYPES, in order.
 export let AT_NONE: i32 = 0;
@@ -70,6 +71,10 @@ export function combineSpecial(at: i32, p: i32, op: i32, a: i32, b: i32, t: f64)
   if (at == AT_CONTENT_VISIBILITY) return combineContentVisibility(p, op, a, b, t);
   if (at == AT_FONT_STYLE) return combineFontStyle(p, op, a, b, t);
   if (at == AT_DYNAMIC_RANGE) return combineDynamicRange(p, op, a, b, t);
+  if (at == AT_TRANSFORM) return combineTransform(p, op, a, b, t);
+  if (at == AT_ROTATE) return combineRotate(p, op, a, b, t);
+  if (at == AT_SCALE) return combineScale(p, op, a, b, t);
+  if (at == AT_TRANSLATE) return combineTranslate(p, op, a, b, t);
   if (
     at == AT_FIT_CONTENT || at == AT_VISUAL_BOX || at == AT_SCALE || at == AT_TRANSLATE || at == AT_FONT_STYLE
   ) {
