@@ -16,8 +16,10 @@
 // (combineValue, combineNum, combineCalc, combineColor, combineList). Then add its case to combineSpecial. Nothing
 // else in the core changes; a type without a case is discrete.
 import { animTypeData } from './anim-types-data.zena';
-import { V_LIST, valKind } from './values-core.zena';
-import { combineValue, combineList } from './anim-values.zena';
+import { combineValue } from './anim-values.zena';
+import { combineShadow } from './anim-type-shadow.zena';
+import { combineFilter } from './anim-type-filter.zena';
+import { combineDasharray } from './anim-type-dasharray.zena';
 
 // scripts/gen/anim-types.mjs's TYPES, in order.
 export let AT_NONE: i32 = 0;
@@ -59,11 +61,12 @@ export function animatable(p: i32): boolean {
 // a <visual-box>, `none`, `normal`): they combine by computed value, and the special case stays discrete.
 export function combineSpecial(at: i32, p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
   if (
-    at == AT_FIT_CONTENT || at == AT_VISUAL_BOX || at == AT_SCALE || at == AT_TRANSLATE || at == AT_FONT_STYLE ||
-    at == AT_DASHARRAY
+    at == AT_FIT_CONTENT || at == AT_VISUAL_BOX || at == AT_SCALE || at == AT_TRANSLATE || at == AT_FONT_STYLE
   ) {
-    if (at == AT_DASHARRAY && valKind(a) == V_LIST && valKind(b) == V_LIST) return combineList(op, a, b, t, true);
     return combineValue(op, a, b, t);
   }
+  if (at == AT_SHADOW) return combineShadow(p, op, a, b, t);
+  if (at == AT_FILTER) return combineFilter(p, op, a, b, t);
+  if (at == AT_DASHARRAY) return combineDasharray(p, op, a, b, t);
   return -1;
 }
