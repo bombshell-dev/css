@@ -162,9 +162,11 @@ The rule index keeps a dependency summary of every selector added to it: the att
 `type`, the form pseudo-classes as the attributes they read), the state bits per pseudo-class, and the structural
 features (`:nth-*`, `:first`/`:last`/`:only`, `:empty`, the `+` and `~` combinators, and `:has()`). Pseudo-classes
 that read other elements (`:lang()`, `:dir()`, the form ones) add `DEP_TREE`, those that read text or a value
-`DEP_TEXT`, and those that read attributes the summary can't name (`:heading()`, `::part()`) `DEP_ATTRS`. `riDeps()` returns the flags; `riDependsOnAttr(name)` answers for one
-name without interning it. That supports ui's first policy: a state, attribute or tree change marks the whole document
-`Style` dirty when any selector depends on that feature. The policy itself belongs to the cascade or the host.
+`DEP_TEXT`, and those that read attributes the summary can't name (`:heading()`, `::part()`) `DEP_ATTRS`. `riDeps()`
+returns the flags; `riAttrReach(name)` answers for one name without interning it, with how far a change can reach (the
+element, its descendants, its parent's descendants, or anywhere). The cascade's policy: an attribute change marks what
+it can reach, from the element the change log names; a state or tree change marks the whole document `Style` dirty
+when any selector depends on that feature.
 `test/match-mutation.test.ts` checks the bits against it through random mutations: every element whose match result
 changes is either marked by the store or covered by the summary.
 
@@ -178,9 +180,9 @@ module: html's addresses are compile-time constants from its `scripts/gen/layout
 
 ## Open questions
 
-- **Keyed invalidation sets.** The summary answers "does any selector read this feature". The next step is sets keyed
-  by class, attribute, id and pseudo-class, so a change marks only the elements a selector can reach (descendants for
-  a descendant combinator, later siblings for `~`). Measure each step against the whole-document policy.
+- **Keyed invalidation sets.** Attribute changes are scoped by how far selectors reading the attribute reach. The
+  next steps are keying by class value (only the classes that changed) and scoping state changes (`:hover`, `:focus`)
+  the same way. Measure each step with `scripts/frame.ts`.
 - **Cost per call across the JS↔wasm boundary, and batching.** Each DOM mutation is one call plus string encoding. A
   host that mutates in bursts may want a command buffer that wasm replays, like the op log.
 - **Releasing nodes JavaScript has dropped.** `release` is explicit. A `FinalizationRegistry` on ui's node wrappers

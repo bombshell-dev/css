@@ -35,7 +35,7 @@ import {
   effectNew, effectSetNeutralEasing, effectSetTarget, effectSetTiming, effectSetComposite, effectTimingAt, keyframesClear, keyframeAddRaw,
   keyframeDecl, keyframeDecls, keyframesSort, keyframeAt, kfEasing, kfSetEasingBlob, effectSetKfEasing, computeOffsets, animNew,
   animLive, animKind, animOwner, animName, animEffect, animOverride, animSetCss, animSetIndex, animPlay, animPause,
-  animCancel, animPlayState, animCount, blobStore, blobLoad, logAdd, setCompositionProp,
+  animCancel, animPlayState, animsOwned, animNextOwned, blobStore, blobLoad, logAdd, setCompositionProp,
   AK_CSS_ANIMATION, AK_CSS_TRANSITION, KC_REPLACE, KC_ADD, KC_ACCUMULATE, KC_AUTO, OV_DELAY, OV_DURATION, OV_ITERATIONS, OV_FILL, OV_DIRECTION, OV_PLAY_STATE, OV_EFFECT,
   effectDelay, effectEndDelay, effectIterStart, effectIterations, effectRawFill, effectRawDuration, effectDirection,
   PS_FINISHED, PS_IDLE, AL_CREATED, AL_CANCELLED,
@@ -229,12 +229,11 @@ export function cssAnimationsUpdate(el: i32, rec: i32): void {
   var n = count(names);
   // An element with display: none has no animations (CSS Animations 1 §3).
   if (kwIs(computedOn(el, rec, P_DISPLAY), KW_NONE)) n = 0;
-  let total = animCount();
-  matched = grow(matched, total, 0);
-  var a = 0;
-  while (a < total) {
+  var a = animsOwned(el);
+  while (a >= 0) {
+    matched = grow(matched, a, 0);
     matched[a] = 0;
-    a = a + 1;
+    a = animNextOwned(a);
   }
   var i = 0;
   while (i < n) {
@@ -242,12 +241,24 @@ export function cssAnimationsUpdate(el: i32, rec: i32): void {
     if (name >= 0) matchName(el, rec, name, i);
     i = i + 1;
   }
-  a = 0;
-  while (a < total) {
+  a = ownedAfter(el, -1);
+  while (a >= 0) {
     if (matched[a] == 0 && isCssAnimationOf(a, el)) cancelCss(a);
-    a = a + 1;
+    a = ownedAfter(el, a);
   }
   valReset(mark);
+}
+
+// The animation el owns with the lowest number above after (-1 for the first), -1 when none: cancellations walk el's
+// animations in this order, so their events keep it.
+function ownedAfter(el: i32, after: i32): i32 {
+  var best = -1;
+  var a = animsOwned(el);
+  while (a >= 0) {
+    if (a > after && (best < 0 || a < best)) best = a;
+    a = animNextOwned(a);
+  }
+  return best;
 }
 
 function isCssAnimationOf(a: i32, el: i32): boolean {
@@ -255,12 +266,17 @@ function isCssAnimationOf(a: i32, el: i32): boolean {
 }
 
 function matchName(el: i32, rec: i32, name: i32, i: i32): void {
-  var a = 0;
+  // The lowest-numbered unmatched one of that name: the oldest.
   var found = -1;
-  let total = animCount();
-  while (a < total && found < 0) {
-    if (isCssAnimationOf(a, el) && animName(a) == name && (a >= matched.length || matched[a] == 0)) found = a;
-    a = a + 1;
+  var a = animsOwned(el);
+  while (a >= 0) {
+    if (
+      (found < 0 || a < found) && isCssAnimationOf(a, el) && animName(a) == name &&
+      (a >= matched.length || matched[a] == 0)
+    ) {
+      found = a;
+    }
+    a = animNextOwned(a);
   }
   let kf = keyframesLookup(name);
   if (found < 0) {
@@ -460,11 +476,10 @@ export function transitionsUpdate(el: i32, before: i32, after: i32): void {
   let props = computedOn(el, after, P_T_PROPERTY);
   // Transitions of properties no longer listed are canceled, completed ones forgotten. (An element becoming
   // display: none keeps them: with transition-behavior: allow-discrete, display itself transitions to none.)
-  let total = animCount();
-  var a = 0;
-  while (a < total) {
+  var a = ownedAfter(el, -1);
+  while (a >= 0) {
     if (isTransitionOf(a, el) && listedIndex(props, animName(a)) < 0) endTransition(a);
-    a = a + 1;
+    a = ownedAfter(el, a);
   }
   // An element that was display: none has no before-change style (CSS Transitions 2 §3), so starts none.
   if (kwIs(computedOn(el, before, P_DISPLAY), KW_NONE)) {
@@ -563,13 +578,13 @@ function isTransitionOf(a: i32, el: i32): boolean {
 }
 
 function runningFor(el: i32, p: i32): i32 {
-  var a = 0;
-  let total = animCount();
-  while (a < total) {
-    if (isTransitionOf(a, el) && animName(a) == p) return a;
-    a = a + 1;
+  var found = -1;
+  var a = animsOwned(el);
+  while (a >= 0) {
+    if ((found < 0 || a < found) && isTransitionOf(a, el) && animName(a) == p) found = a;
+    a = animNextOwned(a);
   }
-  return -1;
+  return found;
 }
 
 // Cancels running transition a, or forgets it when completed.

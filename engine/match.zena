@@ -59,7 +59,7 @@ import {
   parentOf, firstChild, prevSibling, nextSibling, kindOf, qOf, stateOf, nameAddr, nameLen, dataLen, nsUriOf,
   attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen, quirksMode, xmlMode, hostOf, shadowRootOf, attrUri,
   ST_PLAYING, ST_PAUSED, ST_SEEKING, ST_BUFFERING, ST_STALLED, ST_MUTED, ST_VOLUME_LOCKED, ST_AUTOFILL,
-  ST_PICTURE_IN_PICTURE, customStatesAddr, customStatesLen,
+  ST_PICTURE_IN_PICTURE, customStatesAddr, customStatesLen, lastChild, treeEpoch,
 } from './source.zena';
 import { nameFind, nameHasUpper, nameEnd, namesEpoch } from './source-names.zena';
 import { HA_CLASS, HA_ID, HA_CI, HA_SLOT } from './source-atoms.zena';
@@ -377,10 +377,55 @@ function nthOk(a: i32, b: i32, i: i32): boolean {
   return d == 0 || ((d > 0) == (x > 0));
 }
 
+// Element sibling indexes (1-based) by node id, each valid while its idxAt entry equals the tree epoch. Matching walks
+// siblings in order, so each index is the previous sibling's plus one.
+var idxPos: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var idxAt: FixedArray<i32> = new FixedArray<i32>(64, -1);
+
+function siblingIndex(el: i32): i32 {
+  let ep = treeEpoch();
+  if (el >= idxAt.length) {
+    var size = idxAt.length * 2;
+    while (size <= el) size = size * 2;
+    let pos = new FixedArray<i32>(size, 0);
+    let at = new FixedArray<i32>(size, -1);
+    var k = 0;
+    while (k < idxAt.length) {
+      pos[k] = idxPos[k];
+      at[k] = idxAt[k];
+      k = k + 1;
+    }
+    idxPos = pos;
+    idxAt = at;
+  }
+  if (idxAt[el] == ep) return idxPos[el];
+  var i = 1;
+  var s = prevElement(el);
+  while (s >= 0) {
+    if (idxAt[s] == ep) {
+      i = i + idxPos[s];
+      break;
+    }
+    i = i + 1;
+    s = prevElement(s);
+  }
+  idxPos[el] = i;
+  idxAt[el] = ep;
+  return i;
+}
+
 // el's 1-based position among its element siblings that pass (of-type: the same type; with list: matching it),
 // counted from the end when last. A parentless element is the only one.
 function position(el: i32, ofType: boolean, list: i32, last: boolean): i32 {
-  if (parentOf(el) < 0) return 1;
+  let parent = parentOf(el);
+  if (parent < 0) return 1;
+  if (!ofType && list < 0) {
+    let i = siblingIndex(el);
+    if (!last) return i;
+    var end = lastChild(parent);
+    if (end >= 0 && kindOf(end) != NK_ELEMENT) end = prevElement(end);
+    return siblingIndex(end) - i + 1;
+  }
   var i = 1;
   var s = el;
   while (true) {

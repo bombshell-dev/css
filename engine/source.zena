@@ -193,9 +193,12 @@ var attrRecs: i32 = 0;
 var attrWaste: i32 = 0;
 
 var changes: i32 = 0;
+// Bumped by every change to sibling order or node kinds, so caches of sibling positions know when they're stale.
+var epoch: i32 = 0;
 var stateChanges: i32 = 0;
 let LOG_CAP: i32 = 64;
 var changedAttrs: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var changedAttrEls: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var nChangedAttrs: i32 = 0;
 var freed: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var nFreed: i32 = 0;
@@ -390,7 +393,7 @@ function writeAttr(el: i32, q: i32, x: i32, off: i32, n: i32, replace: boolean):
     setI32(r + A_X, x);
     put(el, N_NATTR, count + 1);
   }
-  if (touch(el)) logAttr(q);
+  if (touch(el)) logAttr(el, q);
   return true;
 }
 
@@ -400,7 +403,7 @@ function dropAttr(el: i32, i: i32): void {
   strWaste = strWaste + getI32(attrRec(el, i) + A_VLEN);
   memMove(attrRec(el, i), attrRec(el, i + 1), (count - i - 1) * ATTR_SIZE);
   put(el, N_NATTR, count - 1);
-  if (touch(el)) logAttr(q);
+  if (touch(el)) logAttr(el, q);
 }
 
 // The name id for a writer's (id, input bytes) pair: id when it names a name, else the bytes interned.
@@ -465,11 +468,11 @@ function touch(id: i32): boolean {
   return true;
 }
 
-function logAttr(q: i32): void {
+function logAttr(el: i32, q: i32): void {
   let a = q & 0xffff;
   var i = 0;
   while (i < nChangedAttrs) {
-    if (changedAttrs[i] == a) return;
+    if (changedAttrs[i] == a && changedAttrEls[i] == el) return;
     i = i + 1;
   }
   if (nChangedAttrs == LOG_CAP) {
@@ -477,6 +480,7 @@ function logAttr(q: i32): void {
     return;
   }
   changedAttrs[nChangedAttrs] = a;
+  changedAttrEls[nChangedAttrs] = el;
   nChangedAttrs = nChangedAttrs + 1;
 }
 
@@ -587,6 +591,7 @@ function freeNode(id: i32): void {
   setI32(r + N_PREV, -1);
   setI32(r + N_NEXT, -1);
   setI32(r + N_KIND, NK_FREE);
+  epoch = epoch + 1;
   setI32(r + N_NATTR, 0);
   setI32(r + N_DIRTY, 0);
   setI32(r + N_SHADOW, -1);
@@ -626,6 +631,7 @@ function freeSubtree(root: i32): void {
 }
 
 function unlink(child: i32): void {
+  epoch = epoch + 1;
   let parent = get(child, N_PARENT);
   let prev = get(child, N_PREV);
   let next = get(child, N_NEXT);
@@ -673,6 +679,7 @@ export function storeReset(rootKind: i32): void {
   namesReset();
   nodes = 0;
   live = 0;
+  epoch = epoch + 1;
   freeHead = -1;
   strWaste = 0;
   attrRecs = 0;
@@ -818,6 +825,7 @@ export function insertAt(child: i32, parent: i32, ref: i32): void {
     c = up(c);
   }
   detach(child);
+  epoch = epoch + 1;
   var prev = get(parent, N_LAST);
   if (before >= 0) prev = get(before, N_PREV);
   put(child, N_PARENT, parent);
@@ -1063,6 +1071,11 @@ export function storeCompact(): void {
 
 // ---- The change log ----
 
+// The tree epoch: it changes whenever sibling order or a node's kind does.
+export function treeEpoch(): i32 {
+  return epoch;
+}
+
 // CHG_* flags since changesReset.
 export function changesOf(): i32 {
   return changes;
@@ -1073,14 +1086,18 @@ export function stateChangesOf(): i32 {
   return stateChanges;
 }
 
-// The name ids of the attributes set or removed on connected elements since changesReset (the local name for an
-// attribute in another namespace).
+// The attributes set or removed on connected elements since changesReset, as (element, name id) pairs: the local
+// name for an attribute in another namespace.
 export function changedAttrCount(): i32 {
   return nChangedAttrs;
 }
 
 export function changedAttr(i: i32): i32 {
   return changedAttrs[i];
+}
+
+export function changedAttrEl(i: i32): i32 {
+  return changedAttrEls[i];
 }
 
 // The ids released since changesReset.

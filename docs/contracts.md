@@ -371,8 +371,9 @@ flat tree.
 are numbered in insertion order), `riComplex(e)`, `riPayload(e)`, and `riCandidates(node)` / `riMatches(node, scope)`,
 which write entry indices to `R_MOUT` in insertion order. Each complex selector is bucketed by its subject compound:
 ID, else class, else type, else universal; keys are lowercased, and lookups from a node's attributes intern nothing.
-`riDeps()` and `riDependsOnAttr(p, n)` are the dependency summary for invalidation (`DEP_*` flags, and attribute
-names).
+`riDeps()` and `riAttrReach(p, n)` are the dependency summary for invalidation: `DEP_*` flags, and for each
+attribute name how far a change of it can reach (`REACH_SELF` the element, `REACH_DESC` its descendants, `REACH_SIB`
+its parent's descendants, `REACH_ALL` anywhere).
 
 **Slice B records:** `SK_TYPE`'s `SS_B` and `SK_ATTR`'s `SS_C` hold the name as written (`atom`), for elements outside
 the HTML namespace, which match names case-sensitively.
@@ -464,7 +465,8 @@ the root and recomputes Style elements, children of an element whose inheritable
 resolved properties), and children reading a changed parent through `inherit`. It clears Style and ChildStyle and sets
 Build, up the ancestors, on every element whose record changed. Everything is recomputed after a sheet change, an
 `ENV` change that flips a condition, a change to the resolved set, and a store change some selector depends on (the
-store's change log against `riDeps()` and `riDependsOnAttr`). `cascadeCompute(node)` brings one element and its
+store's change log against `riDeps()`). An attribute change instead restyles what `riAttrReach` says it can reach,
+from the element the change log names, unless that is `REACH_ALL`. `cascadeCompute(node)` brings one element and its
 ancestors up to date (getComputedStyle). `cascadeFull()` recomputes everything. `cascadeViewport()` says whether any
 rule's conditions read the viewport. Call `cascadeReset()` after `storeReset`.
 

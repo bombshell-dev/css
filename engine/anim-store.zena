@@ -144,6 +144,10 @@ var aOwner: FixedArray<i32> = new FixedArray<i32>(16, -1);
 var aName: FixedArray<i32> = new FixedArray<i32>(16, -1);
 var aIndex: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var aOverride: FixedArray<i32> = new FixedArray<i32>(16, 0);
+// The play state animSetTime last saw (-1: not yet): a paused or finished animation restyles its target once.
+var aSeen: FixedArray<i32> = new FixedArray<i32>(16, -1);
+// The next animation with the same owner (oHead).
+var aNextO: FixedArray<i32> = new FixedArray<i32>(16, -1);
 var nAnims: i32 = 0;
 var nextOrder: i32 = 0;
 
@@ -155,6 +159,8 @@ var eLive: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var eTarget: FixedArray<i32> = new FixedArray<i32>(16, -1);
 var ePseudo: FixedArray<i32> = new FixedArray<i32>(16, -1);
 var eAnim: FixedArray<i32> = new FixedArray<i32>(16, -1);
+// The next effect with the same target (tHead).
+var eNextT: FixedArray<i32> = new FixedArray<i32>(16, -1);
 var eDelay: FixedArray<f64> = new FixedArray<f64>(16, 0.0);
 var eEndDelay: FixedArray<f64> = new FixedArray<f64>(16, 0.0);
 var eFill: FixedArray<i32> = new FixedArray<i32>(16, 0);
@@ -201,6 +207,7 @@ export function effectLive(e: i32): boolean {
 function growEffects(n: i32): void {
   eLive = growI(eLive, n, 0);
   eTarget = growI(eTarget, n, -1);
+  eNextT = growI(eNextT, n, -1);
   ePseudo = growI(ePseudo, n, -1);
   eAnim = growI(eAnim, n, -1);
   eDelay = growF(eDelay, n);
@@ -219,6 +226,70 @@ function growEffects(n: i32): void {
   eKfEasing = growI(eKfEasing, n, -1);
 }
 
+// ---- Per-node indexes ----
+
+// Per node id: the first live effect targeting it and the first animation it owns, so a restyle visits only its own.
+var tHead: FixedArray<i32> = new FixedArray<i32>(16, -1);
+var oHead: FixedArray<i32> = new FixedArray<i32>(16, -1);
+
+function linkTarget(e: i32): void {
+  let t = eTarget[e];
+  if (t < 0) return;
+  tHead = growI(tHead, t, -1);
+  eNextT[e] = tHead[t];
+  tHead[t] = e;
+}
+
+function unlinkTarget(e: i32): void {
+  let t = eTarget[e];
+  if (t < 0 || t >= tHead.length) return;
+  if (tHead[t] == e) {
+    tHead[t] = eNextT[e];
+    return;
+  }
+  var x = tHead[t];
+  while (x >= 0 && eNextT[x] != e) x = eNextT[x];
+  if (x >= 0) eNextT[x] = eNextT[e];
+}
+
+function linkOwner(a: i32): void {
+  let o = aOwner[a];
+  if (o < 0) return;
+  oHead = growI(oHead, o, -1);
+  aNextO[a] = oHead[o];
+  oHead[o] = a;
+}
+
+function unlinkOwner(a: i32): void {
+  let o = aOwner[a];
+  if (o < 0 || o >= oHead.length) return;
+  if (oHead[o] == a) {
+    oHead[o] = aNextO[a];
+    return;
+  }
+  var x = oHead[o];
+  while (x >= 0 && aNextO[x] != a) x = aNextO[x];
+  if (x >= 0) aNextO[x] = aNextO[a];
+}
+
+// The first effect targeting node (any pseudo-element), -1 for none; effectNextOn walks the rest.
+export function effectsOn(node: i32): i32 {
+  return if (node >= 0 && node < tHead.length) tHead[node] else -1;
+}
+
+export function effectNextOn(e: i32): i32 {
+  return eNextT[e];
+}
+
+// The first animation node owns (a CSS animation or transition), -1 for none; animNextOwned walks the rest.
+export function animsOwned(node: i32): i32 {
+  return if (node >= 0 && node < oHead.length) oHead[node] else -1;
+}
+
+export function animNextOwned(a: i32): i32 {
+  return aNextO[a];
+}
+
 export function effectNew(): i32 {
   var e = 0;
   while (e < nEffects && eLive[e] != 0) e = e + 1;
@@ -228,6 +299,7 @@ export function effectNew(): i32 {
   }
   eLive[e] = 1;
   eTarget[e] = -1;
+  eNextT[e] = -1;
   ePseudo[e] = -1;
   eAnim[e] = -1;
   eDelay[e] = 0.0;
@@ -252,6 +324,7 @@ export function effectFree(e: i32): void {
   touch(e);
   let a = eAnim[e];
   if (a >= 0 && animLive(a) && aEffect[a] == e) aEffect[a] = -1;
+  unlinkTarget(e);
   eLive[e] = 0;
   eTarget[e] = -1;
 }
@@ -276,8 +349,10 @@ export function effectAnimation(e: i32): i32 {
 
 export function effectSetTarget(e: i32, node: i32, pe: i32): void {
   touch(e);
+  unlinkTarget(e);
   eTarget[e] = node;
   ePseudo[e] = pe;
+  linkTarget(e);
   touch(e);
 }
 
@@ -709,6 +784,8 @@ function growAnims(n: i32): void {
   aLive = growI(aLive, n, 0);
   aKind = growI(aKind, n, 0);
   aEffect = growI(aEffect, n, -1);
+  aSeen = growI(aSeen, n, -1);
+  aNextO = growI(aNextO, n, -1);
   aTimeline = growI(aTimeline, n, 0);
   aStart = growF(aStart, n);
   aHold = growF(aHold, n);
@@ -747,6 +824,8 @@ export function animNew(e: i32, timeline: i32, kind: i32): i32 {
   nextOrder = nextOrder + 1;
   aNotified[a] = 0;
   aOwner[a] = -1;
+  aNextO[a] = -1;
+  aSeen[a] = -1;
   aName[a] = -1;
   aIndex[a] = 0;
   aOverride[a] = 0;
@@ -761,6 +840,8 @@ export function animFree(a: i32): void {
     touch(e);
     eAnim[e] = -1;
   }
+  unlinkOwner(a);
+  aOwner[a] = -1;
   aLive[a] = 0;
 }
 
@@ -801,7 +882,11 @@ export function animSetOverride(a: i32, bits: i32): void {
 }
 
 export function animSetCss(a: i32, owner: i32, name: i32, index: i32): void {
-  aOwner[a] = owner;
+  if (aOwner[a] != owner) {
+    unlinkOwner(a);
+    aOwner[a] = owner;
+    linkOwner(a);
+  }
   aName[a] = name;
   aIndex[a] = index;
 }
@@ -949,8 +1034,13 @@ function applyPendingRate(a: i32): void {
   }
 }
 
-// §4.5.12 "Updating the finished state".
+// §4.5.12 "Updating the finished state". Marks the target for restyle.
 export function animUpdateFinished(a: i32, didSeek: boolean): void {
+  updateFinished(a, didSeek);
+  effectTouch(a);
+}
+
+function updateFinished(a: i32, didSeek: boolean): void {
   var uct = animCurrentTime(a);
   if (!didSeek && !isNaN(aHold[a])) {
     // The current time with an unresolved hold time.
@@ -992,7 +1082,6 @@ export function animUpdateFinished(a: i32, didSeek: boolean): void {
   } else if (!finished) {
     aNotified[a] = 0;
   }
-  effectTouch(a);
 }
 
 // §4.5.? "Silently setting the current time". Returns -ST_ANIM_TYPE for an unresolved time on a resolved animation.
@@ -1267,9 +1356,12 @@ export function animSetTime(t: f64): void {
   while (a < nAnims) {
     if (aLive[a] != 0 && aTimeline[a] >= 0) {
       if (aTask[a] != TASK_NONE && !isNaN(t)) commit(a, t);
-      animUpdateFinished(a, false);
+      updateFinished(a, false);
       let st = animPlayState(a);
-      if (st == PS_RUNNING || st == PS_FINISHED) effectTouch(a);
+      // A running animation's value moves with time. A paused or finished one's holds, so it restyles only when its
+      // play state changes.
+      if (st == PS_RUNNING || st != aSeen[a]) effectTouch(a);
+      aSeen[a] = st;
     }
     a = a + 1;
   }
@@ -1292,6 +1384,8 @@ export function animRunning(): boolean {
 export function animReset(): void {
   nEffects = 0;
   nAnims = 0;
+  tHead = new FixedArray<i32>(16, -1);
+  oHead = new FixedArray<i32>(16, -1);
   nKeyframes = 0;
   nDecls = 0;
   regClear(R_AVAL);
@@ -1301,21 +1395,12 @@ export function animReset(): void {
 }
 
 // Whether any effect could apply: the cascade's fast path skips sampling when none is.
-export function effectsAny(): boolean {
-  var e = 0;
-  while (e < nEffects) {
-    if (eLive[e] != 0 && eTarget[e] >= 0 && eAnim[e] >= 0) return true;
-    e = e + 1;
-  }
-  return false;
-}
-
 // Whether element el owns a live animation of kind (a CSS animation or transition it holds).
 export function ownsAny(el: i32, kind: i32): boolean {
-  var a = 0;
-  while (a < nAnims) {
-    if (aLive[a] != 0 && aKind[a] == kind && aOwner[a] == el) return true;
-    a = a + 1;
+  var a = animsOwned(el);
+  while (a >= 0) {
+    if (aLive[a] != 0 && aKind[a] == kind) return true;
+    a = aNextO[a];
   }
   return false;
 }

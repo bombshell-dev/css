@@ -21,7 +21,7 @@ import { tProgress, tIteration, tActive, PH_BEFORE } from './anim-timing.zena';
 import { physicalOf } from './cascade-logical.zena';
 import { isLive } from './source.zena';
 import {
-  effectCount, effectLive, effectTarget, effectPseudo, effectAnimation, effectComposite, effectIterComposite,
+  effectsOn, effectNextOn, effectLive, effectTarget, effectPseudo, effectAnimation, effectComposite, effectIterComposite,
   effectTimingAt, effectNeutralEasing, keyframeCount, keyframeAt, kfOffset, kfEasing, kfComposite, kfDeclCount, kfDeclProp, kfDeclName,
   kfDeclBlob, blobLoad, blobStore, effectSetBoundaryFill, animLive, animKind, animOrder, animIndex, animOwner, animReplaceState, animCount,
   animTimeline, animPlayState, animEffect, animRemove, AK_CSS_ANIMATION, AK_CSS_TRANSITION, AK_SCRIPT, KC_REPLACE,
@@ -120,9 +120,8 @@ export function animSample(el: i32, pe: i32, rec: i32, transitions: boolean): i3
   while (true) {
     var best = -1;
     var bestKey = 0;
-    var e = 0;
-    let n = effectCount();
-    while (e < n) {
+    var e = effectsOn(el);
+    while (e >= 0) {
       if (applies(e, el, pe, transitions)) {
         let k = orderKey(effectAnimation(e));
         if (k > lastKey || (k == lastKey && e > last)) {
@@ -132,7 +131,7 @@ export function animSample(el: i32, pe: i32, rec: i32, transitions: boolean): i3
           }
         }
       }
-      e = e + 1;
+      e = effectNextOn(e);
     }
     if (best < 0) break;
     sampleEffect(best);
@@ -575,9 +574,8 @@ export function animCommitSample(el: i32, rec: i32, last: i32): i32 {
   while (true) {
     var best = -1;
     var bestKey = 0;
-    var e = 0;
-    let n = effectCount();
-    while (e < n) {
+    var e = effectsOn(el);
+    while (e >= 0) {
       if (inStack(e, el, pe)) {
         let k = stackKey(effectAnimation(e));
         if (k <= stop && (k > doneKey || (k == doneKey && e > done))) {
@@ -587,7 +585,7 @@ export function animCommitSample(el: i32, rec: i32, last: i32): i32 {
           }
         }
       }
-      e = e + 1;
+      e = effectNextOn(e);
     }
     if (best < 0) break;
     sampleEffect(best);

@@ -23,8 +23,10 @@ under the working tree's src/), and `--json` for machines. Run them on Node 22.2
 
 Where the bytes are: `NAMES=1 ./scripts/build.sh` writes build/named/css.wasm, then `pnpm size --top 40` lists its
 largest functions (needs [twiggy](https://github.com/rustwasm/twiggy): `cargo install twiggy`). Where the time is:
-`pnpm bench:frame --base-wasm build/named/css.wasm --only select --runs 1 --cpu-prof` writes a profile to
-build/prof/ with engine function names. The named build has the same code as the shipping one.
+`pnpm bench:frame --base-wasm build/named/css.wasm --runs 1 --cpu-prof` writes a profile to build/prof/ with engine
+function names, and `node scripts/profile.ts build/prof` lists the functions with the most self and inclusive time.
+The named build has the same code as the shipping one. Profile the full scenario sequence as well as `--only`: state
+left by one scenario (such as finished transitions) can slow the next.
 
 Noise: the build is deterministic, so size is exact; brotli can still move 50 to 150 B for an unrelated edit, so watch
 the code section's trend as well. Frame times are medians over runs (`--runs`, default 3) of each scenario's p50, p95
@@ -42,34 +44,38 @@ returns, as a renderer would.
 | `select` | the selected row moves: two class changes, a transition starts on four cells | the rows touched, not the tree |
 | `hover` | the hovered row moves: two class changes | the rows touched, not the tree |
 | `progress` | one inline custom property changes | one element |
+| `widen` | the viewport grows by a column, crossing no media query | almost nothing |
 | `resize` | the viewport crosses a media query | a full restyle |
 
 `--rows` scales the table: a local change should cost the same at `--rows 800` as at 200.
 
 ## Current state
 
-`ac8bf62`, measured 2026-12-10 on an Apple Silicon Mac, Node 22.23.
+Measured 2026-12-10 on an Apple Silicon Mac, Node 22.23.
 
 | | Result |
 | --- | --- |
-| css.wasm | 427,752 B; gzip -9 159,324; brotli -11 134,555 |
-| code section | 319,966 B (109,414 brotli alone), 81% of brotli |
-| data section | 97,518 B (22,251 brotli alone), mostly the property table |
-| import, then build + first frame (1,029 elements) | ~40 ms, then ~50 ms |
+| css.wasm | 429,292 B; gzip -9 159,995; brotli -11 135,150 |
+| code section | about 320 KB raw, 81% of brotli |
+| data section | 97,518 B, mostly the property table |
+| import, then build + first frame (1,029 elements) | ~30 ms, then ~33 ms |
 
-Frame p50 by tree size (ms):
+Frame p50 in ms (p95 within 0.2 ms of p50 except `resize`):
 
-| Scenario | ~280 elements | ~1,030 elements | ~4,030 elements |
+| Scenario | 279 elements | 1,029 elements | 4,029 elements |
 | --- | --- | --- | --- |
-| `idle` | | 0.02 | |
-| `select` | 3.2 | 7.2 | 29 |
-| `progress` | 2.4 | 4.5 | 5.1 |
-| `resize` | 3.1 | 9.1 | 42 |
+| `idle` | 0.02 | 0.02 | 0.01 |
+| `select` | 0.22 | 0.23 | 0.22 |
+| `hover` | 0.07 | 0.07 | 0.09 |
+| `progress` | 0.07 | 0.08 | 0.08 |
+| `widen` | 0.03 | 0.03 | 0.04 |
+| `resize` | 1.0 | 3.3 | 13.7 |
 
-`select` and `resize` grow with the tree, though `select` changes about 16 elements. A profile of `select` at 4,030
-elements spends 36% in animation bookkeeping (`animSample`, `ownsAny`, `runningFor`) and 13% computing sibling
-positions for `:nth-child`. With both removed from the stylesheet, `select` still grows from 0.9 ms at 280 elements
-to 37.7 ms at 8,030.
+A local change costs the same at any tree size. Before restyle invalidation was scoped (`023c610`), `select` cost 2.8,
+6.6 and 27 ms and `hover` 2.4, 7.7 and 36 ms at these sizes: a class change restyled the whole document whenever any
+selector read `class`, every element's restyle scanned every animation in the document, and finished animations
+marked their targets for restyle on every frame. `resize` across a media query still restyles every element, at
+about 3.4 µs each.
 
 ## Baseline: the Rust/lexbor spike
 

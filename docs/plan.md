@@ -55,9 +55,10 @@ The rule index (G) reports which features any selector depends on.
 - H recomputes only `Style` elements, found by walking `ChildStyle` branches, and sets `Build` where a computed
   style changed. It can also compute one element and its ancestors on demand, for a synchronous `getComputedStyle()`.
   Inheritance spreads `Style` only for properties ui resolves; tty resolves inherited color itself.
-- The first policy is conservative. A stylesheet change dirties the whole document, and so does a state, attribute
-  or tree change that some selector depends on. Keyed invalidation sets (by class, attribute, id and pseudo-class)
-  come later, measured with benchmarks.
+- A stylesheet change dirties the whole document, and so does a state or tree change that some selector depends
+  on. An attribute change (class and id included) dirties only what selectors reading it can reach: the element, its
+  descendants, or its parent's. Keying by class value and by pseudo-class comes later, measured with
+  `scripts/frame.ts`.
 - A compiled stylesheet says whether any condition depends on the viewport, so a resize dirties nothing otherwise.
 
 ### Output: the style IR

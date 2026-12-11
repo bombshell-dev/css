@@ -18,6 +18,7 @@ import { atomAddr, atomLen, atomLower, atomFind } from './atoms.zena';
 import {
   SL_FIRST, SC_NEXT, SC_SUBJECT, SP_SIZE, SP_COUNT, SP_LEFT, SP_COMB, SS_SIZE, SS_A, SS_C, SK_TYPE, SK_CLASS, SK_ID,
   SK_ATTR, SK_PSEUDO, SK_PSEUDO_ELEMENT, SK_IS, SK_WHERE, SK_NOT, SK_HAS, SK_NTH, SK_NEST, NS_NONE, SF_PREFIX, COMB_NEXT,
+  COMB_DESC, COMB_CHILD,
   COMB_LATER, NTH_OF_TYPE, NTH_LAST_OF_TYPE, PS_HOVER, PS_ACTIVE, PS_FOCUS, PS_FOCUS_VISIBLE, PS_FOCUS_WITHIN,
   PS_ANY_LINK, PS_LINK, PS_CHECKED, PS_EMPTY, PS_FIRST_CHILD, PS_LAST_CHILD, PS_ONLY_CHILD, PS_FIRST_OF_TYPE,
   PS_LAST_OF_TYPE, PS_ONLY_OF_TYPE, PS_TARGET, PS_TARGET_WITHIN, PS_OPEN, PS_CLOSED, PS_MODAL, PS_FULLSCREEN,
@@ -57,6 +58,16 @@ let KEY_CLASS: i32 = 2;
 let KEY_TAG: i32 = 3;
 
 var entries: i32 = 0;
+// How far an attribute change on an element can reach, the widest over every selector that reads the attribute. A
+// class, ID or attribute selector in the subject compound reaches the element; one left of a descendant or child
+// combinator, its descendants; one left of a sibling combinator or in :nth-child(of S), its parent's descendants.
+// Inside :has() and the pseudo-classes that read other elements' attributes, anywhere.
+export let REACH_SELF: i32 = 1;
+export let REACH_DESC: i32 = 2;
+export let REACH_SIB: i32 = 3;
+export let REACH_ALL: i32 = 4;
+// The reach of the compound being summarized.
+var reach: i32 = REACH_ALL;
 // The DEP_* flags of the selectors added since riReset (the dependency summary, below).
 var deps: i32 = 0;
 // The ST_* bits they read.
@@ -211,7 +222,7 @@ function addEntry(c: i32, payload: i32): void {
 export function riAdd(list: i32, payload: i32): i32 {
   let first = entries;
   if (list < 0) return first;
-  depList(list);
+  depList(list, REACH_SELF);
   var c = w(list + SL_FIRST);
   while (c >= 0) {
     addEntry(c, payload);
@@ -338,8 +349,8 @@ export function riMatches(node: i32, scope: i32): i32 {
 //
 // What any indexed selector reads, for invalidation: a host that changes something no selector reads can skip it,
 // and one that changes something a selector reads escalates as its policy says (docs/tree-source.md). DEP_* flags
-// cover the structural features, riStateDeps the state bits (ST_*); attribute names are a bitmap over css's
-// lowercase atoms in R_RDEP. Class and ID selectors count as reading the `class` and `id` attributes, :any-link and
+// cover the structural features, riStateDeps the state bits (ST_*); R_RDEP holds one REACH_* byte per css lowercase
+// atom: how far a change of that attribute on an element can change what selectors match. Class and ID selectors count as reading the `class` and `id` attributes, :any-link and
 // :link `href`, and :checked `checked`, `selected` and `type`. The pseudo-classes the matcher derives from the tree
 // (:lang(), :dir(), the form ones, :heading()) read their attributes on other elements too, so they add DEP_TREE;
 // those that read a control's value or text add DEP_TEXT, and those that read attributes without an atom DEP_ATTRS.
@@ -364,23 +375,22 @@ export let DEP_ATTRS: i32 = 1 << 25;
 export let DEP_CUSTOM_STATE: i32 = 256;
 
 
-function depAttrAtom(a: i32): void {
-  let byte = a >> 3;
+function depAttrAtom(a: i32, at: i32): void {
   let have = regLen(R_RDEP);
-  if (byte >= have) {
-    let at = regPush(R_RDEP, byte + 1 - have);
+  if (a >= have) {
+    let at0 = regPush(R_RDEP, a + 1 - have);
     var i = 0;
-    while (i < byte + 1 - have) {
-      setU8(at + i, 0);
+    while (i < a + 1 - have) {
+      setU8(at0 + i, 0);
       i = i + 1;
     }
   }
-  let p = regBase(R_RDEP) + byte;
-  setU8(p, getU8(p) | (1 << (a & 7)));
+  let p = regBase(R_RDEP) + a;
+  if (getU8(p) < at) setU8(p, at);
 }
 
-function depName(htmlAtom: i32): void {
-  depAttrAtom(atomLower(nameAddrOf(htmlAtom), nameLenOf(htmlAtom)));
+function depName(htmlAtom: i32, at: i32): void {
+  depAttrAtom(atomLower(nameAddrOf(htmlAtom), nameLenOf(htmlAtom)), at);
 }
 
 function depPseudo(id: i32): void {
@@ -397,13 +407,13 @@ function depPseudo(id: i32): void {
     deps = deps | DEP_EDGE;
   }
   if (id == PS_ANY_LINK || id == PS_LINK) {
-    depName(HA_HREF);
-    depName(HA_XLINK_HREF);
+    depName(HA_HREF, REACH_ALL);
+    depName(HA_XLINK_HREF, REACH_ALL);
   }
   if (id == PS_CHECKED) {
-    depName(HA_CHECKED);
-    depName(HA_SELECTED);
-    depName(HA_TYPE);
+    depName(HA_CHECKED, REACH_ALL);
+    depName(HA_SELECTED, REACH_ALL);
+    depName(HA_TYPE, REACH_ALL);
     deps = deps | DEP_TREE;
     stateDeps = stateDeps | ST_CHECKED_SET | ST_CHECKED;
   }
@@ -423,17 +433,17 @@ function depPseudo(id: i32): void {
   if (id == PS_PICTURE_IN_PICTURE) stateDeps = stateDeps | ST_PICTURE_IN_PICTURE;
   if (id == PS_STATE) deps = deps | DEP_CUSTOM_STATE;
   if (id == PS_OPEN || id == PS_CLOSED) {
-    depName(HA_OPEN);
-    depName(HA_TYPE);
+    depName(HA_OPEN, REACH_ALL);
+    depName(HA_TYPE, REACH_ALL);
     stateDeps = stateDeps | ST_PICKER_OPEN;
   }
   if (id == PS_LANG) {
-    depName(HA_LANG);
+    depName(HA_LANG, REACH_ALL);
     deps = deps | DEP_TREE;
   }
   if (id == PS_DIR) {
-    depName(HA_DIR);
-    depName(HA_TYPE);
+    depName(HA_DIR, REACH_ALL);
+    depName(HA_TYPE, REACH_ALL);
     deps = deps | DEP_TREE | DEP_TEXT;
   }
   if (id == PS_HEADING || id == PS_HOST_CONTEXT || id == PS_PART || id == PS_HAS_SLOTTED || id == PS_SLOTTED) {
@@ -445,21 +455,21 @@ function depPseudo(id: i32): void {
     id == PS_BLANK || id == PS_VALID || id == PS_INVALID || id == PS_IN_RANGE || id == PS_OUT_OF_RANGE ||
     id == PS_USER_VALID || id == PS_USER_INVALID
   ) {
-    depName(HA_DISABLED);
-    depName(HA_READONLY);
-    depName(HA_REQUIRED);
-    depName(HA_PLACEHOLDER);
-    depName(HA_VALUE);
-    depName(HA_TYPE);
-    depName(HA_CONTENTEDITABLE);
-    depName(HA_MULTIPLE);
-    depName(HA_MIN);
-    depName(HA_MAX);
-    depName(HA_NAME);
-    depName(HA_CHECKED);
-    depName(HA_SELECTED);
-    depName(HA_FORM);
-    depName(HA_SLOT);
+    depName(HA_DISABLED, REACH_ALL);
+    depName(HA_READONLY, REACH_ALL);
+    depName(HA_REQUIRED, REACH_ALL);
+    depName(HA_PLACEHOLDER, REACH_ALL);
+    depName(HA_VALUE, REACH_ALL);
+    depName(HA_TYPE, REACH_ALL);
+    depName(HA_CONTENTEDITABLE, REACH_ALL);
+    depName(HA_MULTIPLE, REACH_ALL);
+    depName(HA_MIN, REACH_ALL);
+    depName(HA_MAX, REACH_ALL);
+    depName(HA_NAME, REACH_ALL);
+    depName(HA_CHECKED, REACH_ALL);
+    depName(HA_SELECTED, REACH_ALL);
+    depName(HA_FORM, REACH_ALL);
+    depName(HA_SLOT, REACH_ALL);
     deps = deps | DEP_TREE | DEP_TEXT;
     stateDeps = stateDeps | ST_CHECKED_SET | ST_CHECKED | ST_INDETERMINATE | ST_USER_INTERACTED | ST_VALIDITY_FAILED;
   }
@@ -473,44 +483,53 @@ function depCompound(p: i32): void {
     let kind = head & 255;
     if (kind == SK_CLASS) {
       deps = deps | DEP_CLASS;
-      depName(HA_CLASS);
+      depName(HA_CLASS, reach);
     } else if (kind == SK_ID) {
       deps = deps | DEP_ID;
-      depName(HA_ID);
+      depName(HA_ID, reach);
     } else if (kind == SK_ATTR) {
-      depAttrAtom(w(s + SS_A));
+      depAttrAtom(w(s + SS_A), reach);
     } else if (kind == SK_PSEUDO || kind == SK_PSEUDO_ELEMENT) {
       let id = (head >> 16) & 0xffff;
       depPseudo(id);
-      if (argIsList(id) && w(s + SS_B) >= 0) depList(w(s + SS_B));
+      if (argIsList(id) && w(s + SS_B) >= 0) depList(w(s + SS_B), REACH_ALL);
     } else if (kind == SK_IS || kind == SK_WHERE || kind == SK_NOT) {
-      depList(w(s + SS_A));
+      depList(w(s + SS_A), reach);
     } else if (kind == SK_HAS) {
       deps = deps | DEP_HAS;
-      depList(w(s + SS_A));
+      depList(w(s + SS_A), REACH_ALL);
     } else if (kind == SK_NTH) {
       deps = deps | DEP_NTH;
       let aux = (head >> 16) & 0xffff;
-      if (aux != NTH_OF_TYPE && aux != NTH_LAST_OF_TYPE && w(s + SS_C) >= 0) depList(w(s + SS_C));
+      if (aux != NTH_OF_TYPE && aux != NTH_LAST_OF_TYPE && w(s + SS_C) >= 0) {
+        depList(w(s + SS_C), if (reach > REACH_SIB) reach else REACH_SIB);
+      }
     } else if (kind == SK_NEST && w(s + SS_A) >= 0) {
-      depList(w(s + SS_A));
+      depList(w(s + SS_A), reach);
     }
     s = s + SS_SIZE;
   }
 }
 
-function depList(list: i32): void {
+// Summarizes list, whose subjects are at reach `at`. Each compound to the left reaches at least as far as the
+// combinator it sits behind.
+function depList(list: i32, at: i32): void {
+  let outer = reach;
   var c = w(list + SL_FIRST);
   while (c >= 0) {
     var p = w(c + SC_SUBJECT);
+    reach = at;
     while (p >= 0) {
       let comb = w(p + SP_COMB);
       if (comb == COMB_NEXT || comb == COMB_LATER) deps = deps | DEP_SIBLING;
       depCompound(p);
+      if ((comb == COMB_DESC || comb == COMB_CHILD) && reach < REACH_DESC) reach = REACH_DESC;
+      if ((comb == COMB_NEXT || comb == COMB_LATER) && reach < REACH_SIB) reach = REACH_SIB;
       p = w(p + SP_LEFT);
     }
     c = w(c + SC_NEXT);
   }
+  reach = outer;
 }
 
 // The DEP_* flags of every selector added since riReset.
@@ -526,7 +545,12 @@ export function riStateDeps(): i32 {
 // Whether any indexed selector reads the attribute named by the n bytes at p (compared ASCII case-insensitively).
 // Interns nothing.
 export function riDependsOnAttr(p: i32, n: i32): boolean {
+  return riAttrReach(p, n) > 0;
+}
+
+// How far a change of the attribute named by the n bytes at p can reach (REACH_*), 0 when no selector reads it.
+export function riAttrReach(p: i32, n: i32): i32 {
   let a = atomFind(p, n, true);
-  if (a < 0 || (a >> 3) >= regLen(R_RDEP)) return false;
-  return (getU8(regBase(R_RDEP) + (a >> 3)) & (1 << (a & 7))) != 0;
+  if (a < 0 || a >= regLen(R_RDEP)) return 0;
+  return getU8(regBase(R_RDEP) + a);
 }
