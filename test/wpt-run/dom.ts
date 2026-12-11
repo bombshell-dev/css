@@ -1990,15 +1990,10 @@ export class HTMLElement extends Element {
 	}
 
 	override _inserted(): void {
-		// Autofocus (HTML §6.6.3): the first connected element with the attribute takes focus when nothing has it.
+		// Autofocus (HTML §6.6.3): a candidate the next rendering update flushes.
 		if (this.hasAttribute('autofocus') && this.isConnected) {
-			const doc = this._doc;
-			setTimeout(() => {
-				if (doc._focused === null && this.isConnected && !doc._autofocused) {
-					doc._autofocused = true;
-					this._focusWith('script');
-				}
-			}, 0);
+			this._doc._autofocusCandidates.push(this);
+			scheduleFrame(this._doc);
 		}
 	}
 
@@ -3101,6 +3096,8 @@ export class Document extends Node {
 
 	/** @internal Whether autofocus has focused an element. */
 	_autofocused = false;
+	/** @internal Elements with autofocus inserted since the last rendering update. */
+	_autofocusCandidates: Element[] = [];
 	/** @internal How far scrollIntoView moved the viewport down. */
 	_scrollY = 0;
 	#sheetsDirty = true;
@@ -3226,6 +3223,14 @@ export class Document extends Node {
 		for (const list of Array.from(this._mediaLists)) list._check();
 		for (const list of this._containerLists) list._check();
 		for (const frame of Array.from(this._frames)) frame._frame?.document._updateRendering();
+		// Flush autofocus candidates, before the animation frame callbacks: the first one still connected takes the
+		// focus when nothing has it.
+		for (const el of this._autofocusCandidates.splice(0)) {
+			if (this._focused !== null || this._autofocused) break;
+			if (!el.isConnected || el._doc !== this) continue;
+			this._autofocused = true;
+			el._focusWith('script');
+		}
 	}
 
 	override _nodeName(): string {
