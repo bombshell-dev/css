@@ -8,7 +8,7 @@ import { fillTokens, tokCount } from './tokens.zena';
 import { regBase, regLen, regClear, regPush, regTruncate, statusOf, ST_INPUT } from './region.zena';
 import { ENV, IN_BASE, R_TOK, R_SEL, R_VAL, R_MOUT, R_CREC, R_CPACK } from './layout.zena';
 import { envDefaults } from './conditions.zena';
-import { setI32, getF64 } from './mem.zena';
+import { setI32, getF64, setF64 } from './mem.zena';
 import { loadChartable } from './chartable.zena';
 import { loadValueTables } from './values-data.zena';
 import { atomAddr as atomAddrImpl, atomLen as atomLenImpl, loadKeywords } from './atoms.zena';
@@ -37,7 +37,8 @@ import { recBody, recSize } from './cascade-record.zena';
 import { propertyRegisterInput } from './cascade-property.zena';
 import { customsEnvSetInput } from './cascade-var.zena';
 import { packRecord } from './pack.zena';
-import { setSystemColor as setSysColor } from './values-color-compute.zena';
+import { setSystemColor as setSysColor, evalLength } from './values-color-compute.zena';
+import { fitLength } from './cascade-compute.zena';
 import {
   animAnimatableImpl, animTimeImpl, animRunningImpl, animEffectNewImpl, animEffectFreeImpl, animEffectTargetImpl, animEffectTimingImpl, animEffectCompositeImpl, animKeyframesClearImpl, animKeyframeAddImpl, animKeyframeOffsetImpl, animKeyframeReadImpl, animKeyframeDeclReadImpl, animKeyframeEasingImpl, animReplaceImpl, animCommitImpl, animBaseValueImpl, animEffectComputedImpl, animEffectReadImpl, animNewImpl, animFreeImpl, animHoldImpl, animHoldNewImpl, animSetEffectImpl, animSetTimelineImpl, animPlayImpl, animPauseImpl, animFinishImpl, animCancelImpl, animReverseImpl, animPersistImpl, animUpdateRateImpl, animSetRateImpl, animSetCurrentTimeImpl, animSetStartTimeImpl, animOverrideImpl, animReadImpl, animLogImpl, animLogOnImpl, animListImpl,
 } from './anim-abi.zena';
@@ -735,6 +736,24 @@ export function recordAddr(rec: i32): i32 {
 
 export function recordSize(rec: i32): i32 {
   return recSize(rec);
+}
+
+// The used value in px of the computed <length-percentage> at offset off in the frame at address frame: a record
+// body (recordAddr), values() for an initial value, or a copy of either in the input. Percentages resolve against the
+// f64 basis at inbuf (NaN when unknown) and the result is clamped to longhand prop's range (-1: none). Writes the
+// f64 result to inbuf, NaN when the value can't be resolved (values-color-compute.zena's evalLength says when);
+// returns 1 when it resolved, else 0.
+export function usedLength(frame: i32, off: i32, prop: i32): i32 {
+  if (!inputFits(8)) return -ST_INPUT;
+  if (prop >= propCount()) return -ST_INPUT;
+  return try {
+    var v = evalLength(frame, off, getF64(IN_BASE));
+    if (prop >= 0 && v == v) v = fitLength(prop, v);
+    setF64(IN_BASE, v);
+    if (v == v) 1 else 0
+  } catch (e) {
+    -statusOf(e)
+  };
 }
 
 // ---- Properties (engine/values.zena) ----

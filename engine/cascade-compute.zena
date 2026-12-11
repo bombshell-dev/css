@@ -314,6 +314,17 @@ export function fitRange(p: i32, off: i32): i32 {
   return mkNum(u, valWord(off, 1), v);
 }
 
+// A used length v in px clamped to the range property p's grammar gives lengths (its lower bound: no property bounds
+// lengths above). Probing a property's range the first time overwrites the input.
+export function fitLength(p: i32, v: f64): f64 {
+  computeInit();
+  let bits = rangeOf(p, T_LENGTH);
+  if ((bits & R_ACCEPTS) == 0) return v;
+  if ((bits & R_LO0) != 0 && v < 0.0) return 0.0;
+  if ((bits & R_LO1) != 0 && v < 1.0) return 1.0;
+  return v;
+}
+
 // ---- Generic values ----
 
 // Value off with its numbers computed, for property p.

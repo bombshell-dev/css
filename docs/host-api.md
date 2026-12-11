@@ -224,6 +224,15 @@ Computed styles come in two forms:
   math simplified, percentages kept, colors as written except `color-mix()` and relative colors that resolve without
 the element (docs/contracts.md) (`1em` is `16px`). `serializeValue(value)` turns a `CssValue` into
   CSS text.
+- **As used lengths**: `usedLength(property, percentBasis)` on a `ComputedStyle` turns a computed `<length-percentage>`
+  into px once layout knows what its percentages are of: `height: calc(100% - 1px)` with a basis of `200` is `199`.
+  Every math function evaluates (`calc()`, `min()`, `max()`, `clamp()`, `round()` and the rest, and the CSS Values 5
+  functions a computed value keeps because it holds a percentage: `progress()`, `calc-mix()`, `random()` with its
+  `fixed` value, and `calc-size()` of a length or `any`), and the result is clamped to the longhand's range, so a
+  negative padding is `0`. Font-relative, viewport and container units are already px in a computed value, so the
+  basis is the only input. The result is NaN when the basis isn't enough: `auto` and other keywords, a percentage
+  when `percentBasis` is NaN (the default), `calc-size()` of an intrinsic size, a value that isn't a length or a
+  percentage, or an unknown property. Registered custom properties work by their `--name`.
 - **As packed tty bytes**: `packedStyle(element)` returns the bytes that follow the element id in tty's
   `OP_OPEN_ELEMENT` op (the property mask, then the color, layout, background and border groups). This is the style
   IR's seam: today ui's Build copies the bytes into its op stream, and later tty can take them directly
@@ -327,6 +336,10 @@ the style IR is meant to cross into tty's module, and that crossing is the case 
   state as bits), `containers` (the elements to measure, to `results()`)
 - registration: `registerProperty` (CSS.registerProperty)
 - lifecycle and records: `update`, `compute`, `recordOf`, `recordAddr`, `recordSize`
+- used lengths: `usedLength(frame, off, prop)`: the computed `<length-percentage>` at offset `off` from address
+  `frame` (a record body at `recordAddr`, `values()` for an initial value, or a copy of either in the input), with
+  percentages of the f64 basis at `inbuf` (NaN when unknown) and clamped to longhand `prop`'s range (-1: none). It
+  writes the f64 px to `inbuf`, NaN when it can't be resolved, and returns 1 when it resolved, else 0
 - properties and atoms: `propertyCount`, `propertyName`, `propertyInherited`, `propertyInitial`, `values`,
   `atomAddr`, `atomLen`
 - packing: `pack`, `packed`
@@ -366,7 +379,8 @@ count and write node ids to `results()`, so "none" never collides with a negativ
   host that swaps sheets often (hot reload) grows. The fix is a compaction step that reloads the live sheets, which
   `StyleDocument` can do itself because it can keep each sheet's text.
 - **Resolved values.** Records hold computed values. `getComputedStyle` in browsers also resolves percentages,
-  `auto` sizes and transforms against layout (the containing block), which the host doesn't have.
+  `auto` sizes and transforms against layout (the containing block), which the host doesn't have. A layout host
+  resolves a length's percentages itself with `usedLength`; `auto` and intrinsic sizes stay its own.
 - **One module with html.** If html and css share the store in one module, `StyleDocument` would take html's parse
   path as a method (`doc.parse(html)`), and the WIT question comes back for the merged module.
 - **Releasing nodes.** `tree.release` is explicit. A DOM wrapper with a `FinalizationRegistry` could call it.

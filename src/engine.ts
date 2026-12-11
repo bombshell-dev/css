@@ -45,6 +45,7 @@ export interface Exports extends Omit<StoreExports, 'storeResetProbe'> {
 	recordOf(node: number): number;
 	recordAddr(rec: number): number;
 	recordSize(rec: number): number;
+	usedLength(frame: number, off: number, prop: number): number;
 	propertyCount(): number;
 	propertyName(prop: number): number;
 	propertyInherited(prop: number): number;

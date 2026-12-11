@@ -1,6 +1,7 @@
 // Computed style records (engine/cascade-record.zena) read in JavaScript. A record's body is self-contained, so a
 // ComputedStyle holds copies of the bodies it needs and stays valid after the document changes.
 import type { Exports } from './engine.ts';
+import { InputSizeError, ResourceError } from './errors.ts';
 import { decodeValue, serializeValue, type CssValue, type ValueSource } from './values.ts';
 
 const decoder = new TextDecoder();
@@ -11,6 +12,7 @@ export class Properties {
 	readonly #atoms = new Map<number, string>();
 	readonly #ids = new Map<string, number>();
 	readonly #initial = new Map<number, CssValue | null>();
+	readonly #initialOffsets = new Map<number, number>();
 	readonly names: readonly string[];
 	readonly inherited: readonly boolean[];
 
@@ -22,6 +24,11 @@ export class Properties {
 			if (p > 0) this.#ids.set(name, p);
 		});
 		this.inherited = this.names.map((_, p) => x.propertyInherited(p) === 1);
+	}
+
+	/** The instance's exports. */
+	get exports(): Exports {
+		return this.#x;
 	}
 
 	/** An atom's text. Atoms live as long as the instance. */
@@ -45,7 +52,7 @@ export class Properties {
 		let v = this.#initial.get(p);
 		if (v === undefined) {
 			const x = this.#x;
-			const off = x.propertyInitial(p);
+			const off = this.initialOffset(p);
 			v =
 				off < 0
 					? null
@@ -56,6 +63,16 @@ export class Properties {
 			this.#initial.set(p, v);
 		}
 		return v;
+	}
+
+	/** The offset from `values()` of a longhand's initial value, compiled once; -1 for a shorthand. */
+	initialOffset(p: number): number {
+		let off = this.#initialOffsets.get(p);
+		if (off === undefined) {
+			off = this.#x.propertyInitial(p);
+			this.#initialOffsets.set(p, off);
+		}
+		return off;
 	}
 }
 
@@ -86,17 +103,29 @@ export class RecordBody implements ValueSource {
 
 	/** Longhand p's value, or undefined when the record leaves it out. */
 	value(p: number): CssValue | undefined {
+		const off = this.offset(p);
+		return off === undefined ? undefined : decodeValue(this, off);
+	}
+
+	/** The offset in the body of longhand p's value, or undefined when the record leaves it out. */
+	offset(p: number): number | undefined {
 		if (p < 0 || p >= this.#word(1)) return undefined;
 		const word = this.#word(4 + (p >> 5));
 		const bit = 1 << (p & 31);
 		if ((word & bit) === 0) return undefined;
 		let index = popcount(word & (bit - 1));
 		for (let w = 0; w < p >> 5; w++) index += popcount(this.#word(4 + w));
-		return decodeValue(this, this.#word(4 + this.#bitmapWords() + index));
+		return this.#word(4 + this.#bitmapWords() + index);
 	}
 
 	/** Custom property name's value, or undefined when the record has none. */
 	custom(name: string): CssValue | undefined {
+		const off = this.customOffset(name);
+		return off === undefined ? undefined : decodeValue(this, off);
+	}
+
+	/** The offset in the body of custom property name's value, or undefined when the record has none. */
+	customOffset(name: string): number | undefined {
 		if (this.#customs === undefined) {
 			this.#customs = new Map();
 			const base = 4 + this.#bitmapWords() + this.#word(2);
@@ -104,8 +133,7 @@ export class RecordBody implements ValueSource {
 				this.#customs.set(this.atom(this.#word(base + i * 2)), this.#word(base + i * 2 + 1));
 			}
 		}
-		const off = this.#customs.get(name);
-		return off === undefined ? undefined : decodeValue(this, off);
+		return this.#customs.get(name);
 	}
 }
 
@@ -152,5 +180,54 @@ export class ComputedStyle {
 	getPropertyValue(property: string): string {
 		const v = this.get(property);
 		return v === undefined ? '' : serializeValue(v);
+	}
+
+	/**
+	 * A length's used value in px, for layout: the computed `<length-percentage>` of a longhand or registered custom
+	 * property with its percentages taken of `percentBasis` px, math functions (`calc()`, `min()`, `clamp()`, ...)
+	 * evaluated, and the result clamped to the longhand's range (a negative padding is 0). NaN when it can't be
+	 * resolved from the basis alone: `auto` and other keywords, a percentage while `percentBasis` is NaN,
+	 * `calc-size()` of an intrinsic size, a value that isn't a length or percentage, an unknown property.
+	 */
+	usedLength(property: string, percentBasis = Number.NaN): number {
+		let body: RecordBody | undefined;
+		let off: number | undefined;
+		let p = -1;
+		if (property.startsWith('--')) {
+			body = this.#chain[0];
+			off = body?.customOffset(property);
+			if (off === undefined) return Number.NaN;
+		} else {
+			const id = this.#props.id(property);
+			if (id === undefined || this.#props.initialOffset(id) < 0) return Number.NaN;
+			p = id;
+			for (const b of this.#chain) {
+				off = b.offset(p);
+				if (off !== undefined) {
+					body = b;
+					break;
+				}
+				if (!this.#props.inherited[p]) break;
+			}
+		}
+		const x = this.#props.exports;
+		const size = body?.view.byteLength ?? 0;
+		const at = x.inbuf(8 + size);
+		if (at === 0) throw new InputSizeError(8 + size);
+		let frame: number;
+		if (body !== undefined) {
+			frame = at + 8;
+			new Uint8Array(x.memory.buffer, frame, size).set(
+				new Uint8Array(body.view.buffer, body.view.byteOffset, size),
+			);
+		} else {
+			// Taken after inbuf, which can move the regions.
+			frame = x.values();
+			off = this.#props.initialOffset(p);
+		}
+		new DataView(x.memory.buffer).setFloat64(at, percentBasis, true);
+		const r = x.usedLength(frame, off!, p);
+		if (r < 0) throw new ResourceError(`resolve ${property}`);
+		return new DataView(x.memory.buffer).getFloat64(at, true);
 	}
 }

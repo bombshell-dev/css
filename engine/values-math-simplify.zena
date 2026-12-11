@@ -1131,28 +1131,23 @@ function progress(from: i32, flags: i32): i32 {
   if (!isNum(v) || !isNum(s) || !isNum(e) || !sameUnit(v, s) || !sameUnit(s, e)) {
     return mathOf(M_PROGRESS, flags, from);
   }
-  let x = num(v);
-  let a = num(s);
-  let b = num(e);
-  let clamped = ((flags >> 8) & MF_NO_CLAMP) == 0;
-  var r = 0.0;
-  if (isNaN(x) || isNaN(a) || isNaN(b)) {
-    r = NAN;
-  } else if (a != b) {
-    r = (x - a) / (b - a);
-    if (clamped) {
-      if (r < 0.0) r = 0.0;
-      if (r > 1.0) r = 1.0;
-    }
-  } else if (clamped || x == a) {
-    r = 0.0;
-  } else if (x < a) {
-    r = -1.0 / 0.0;
-  } else {
-    r = 1.0 / 0.0;
-  }
+  let r = progressValue(num(v), num(s), num(e), ((flags >> 8) & MF_NO_CLAMP) == 0);
   nk = from;
   return mkNum(U_NONE, 0, r);
+}
+
+// progress()'s result for value x from start a to end b, in one unit.
+export function progressValue(x: f64, a: f64, b: f64, clamped: boolean): f64 {
+  if (isNaN(x) || isNaN(a) || isNaN(b)) return NAN;
+  if (a != b) {
+    let r = (x - a) / (b - a);
+    if (clamped && r < 0.0) return 0.0;
+    if (clamped && r > 1.0) return 1.0;
+    return r;
+  }
+  if (clamped || x == a) return 0.0;
+  if (x < a) return -1.0 / 0.0;
+  return 1.0 / 0.0;
 }
 
 // The unit an item of unknown value is taken to have (calc-mix()'s all-zero weights): its own, or its first
@@ -1228,21 +1223,7 @@ function calcMix(off: i32, flags: i32): i32 {
     }
     return mathOf(M_CALC_MIX, flags, from);
   }
-  if (given > 100.0) given = 100.0;
-  var total = 0.0;
-  i = 0;
-  while (i < n) {
-    if (wv[i] < 0.0) wv[i] = (100.0 - given) / (omitted as f64);
-    total = total + wv[i];
-    i = i + 1;
-  }
-  if (total > 100.0) {
-    i = 0;
-    while (i < n) {
-      wv[i] = wv[i] * 100.0 / total;
-      i = i + 1;
-    }
-  }
+  let total = mixWeights(wv, given, omitted);
   if (total == 0.0) {
     leafUnit = U_NONE;
     leafAux = 0;
@@ -1276,6 +1257,29 @@ function calcMix(off: i32, flags: i32): i32 {
     i = i + 1;
   }
   return mathOf(M_CALC_MIX, flags, from);
+}
+
+// calc-mix()'s weights normalized in place (CSS Values 5 §6.1), each a percentage or -1 when omitted: the omitted
+// ones share what the given ones (summing to given) leave of 100%, and a total past 100% scales down to it. Returns
+// the total before scaling.
+export function mixWeights(wv: FixedArray<f64>, given: f64, omitted: i32): f64 {
+  var left = 100.0 - given;
+  if (left < 0.0) left = 0.0;
+  var total = 0.0;
+  var i = 0;
+  while (i < wv.length) {
+    if (wv[i] < 0.0) wv[i] = left / (omitted as f64);
+    total = total + wv[i];
+    i = i + 1;
+  }
+  if (total > 100.0) {
+    i = 0;
+    while (i < wv.length) {
+      wv[i] = wv[i] * 100.0 / total;
+      i = i + 1;
+    }
+  }
+  return total;
 }
 
 // ---- random() (§9) ----
@@ -1363,7 +1367,7 @@ function baseOf(key: i32): f64 {
 }
 
 // random() of base r: min a, max b, step c (NaN when there is none).
-function randomValue(r: f64, a: f64, b: f64, c: f64, stepped: boolean): f64 {
+export function randomValue(r: f64, a: f64, b: f64, c: f64, stepped: boolean): f64 {
   if (isNaN(r) || isNaN(a) || isNaN(b) || (stepped && isNaN(c))) return NAN;
   if (isInf(a)) return a;
   var hi = b;

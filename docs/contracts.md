@@ -516,6 +516,18 @@ reference. In short:
   `compute(node)` is `ST_NODE` for a node that isn't a live element.
 - Records are read by the host from their body (`recordAddr`, `recordSize`), as `engine/cascade-record.zena`
   documents it.
+- `usedLength(frame, off, prop)` is a computed `<length-percentage>`'s used value in px for a layout host, which knows
+  the percentage basis (an f64 at `inbuf`) once it has the containing block. `engine/values-color-compute.zena`'s
+  `evalLength` evaluates the record in place, writing nothing: percentages of the basis, the same math function
+  evaluator colors use with absolute lengths in px, and the CSS Values 5 functions a computed value can keep
+  (`progress()`, `calc-mix()`, a `fixed` `random()`, `calc-size()` of a length or `any`) folded as
+  `engine/values-math-simplify.zena` folds them. The result is censored as a top-level calculation, then clamped to
+  `prop`'s length range (`cascade-compute.zena`'s `fitLength`). Font-relative, viewport and container units never
+  reach it: computed values hold them in px, and a viewport unit before the viewport is known stays as written and
+  makes the result NaN. NaN is "can't resolve": a keyword, a NaN basis under a percentage, `calc-size()` of an
+  intrinsic size, sibling-index() or an element-scoped random() not folded, a type other than length or percentage.
+  The frame is an address rather than a region, so the host can hand back a record body it copied
+  (`ComputedStyle.usedLength` copies its snapshot into the input).
 - `init()` calls `inbuf(0)`, so the regions are placed before any entry point runs. Before, an entry point called
   ahead of the first `inbuf` wrote at address 0.
 

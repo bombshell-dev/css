@@ -12,26 +12,31 @@
 // absolute (CSS Color 5 §2) or a system color the host set resolves, and anything else (currentcolor, light-dark(),
 // contrast-color(), a system color the host didn't set) fails, so the record keeps its function.
 //
-// The math function evaluator here also serves the parser (values-color.zena), for channels known at parse time.
+// The math function evaluator here also serves the parser (values-color.zena), for channels known at parse time, and
+// layout hosts (evalLength), for the used value of a computed <length-percentage>.
 import { getU8, getI32, getF64 } from './mem.zena';
 import { regBase } from './region.zena';
 import { atomAddr, atomLen } from './atoms.zena';
 import {
   V_NUM, V_KEYWORD, V_COLOR, V_MATH, V_MIX, V_LIGHT_DARK, V_CFN, V_CONTRAST, NUMF_CONST, U_NONE, U_PERCENT,
-  T_NUMBER, T_ANGLE, T_PERCENT, unitType, lower,
+  T_NUMBER, T_LENGTH, T_ANGLE, T_PERCENT, unitType, lower,
 } from './values-core.zena';
 import {
   M_CALC, M_SUM, M_NEGATE, M_PRODUCT, M_INVERT, M_MIN, M_MAX, M_CLAMP, M_ROUND, M_HYPOT, M_EXP, M_PROGRESS,
-  M_CALC_SIZE,
+  M_CALC_MIX, M_RANDOM, M_CALC_SIZE, M_SIZE, MF_NO_CLAMP,
 } from './values-math-ops.zena';
-import { simplify, toCanon, foldScalar } from './values-math-simplify.zena';
+import {
+  simplify, toCanon, foldScalar, progressValue, mixWeights, randomValue,
+} from './values-math-simplify.zena';
+import { RK_FIXED } from './values-math.zena';
+import { censor } from './cascade-compute-calc.zena';
 import { R_VAL } from './layout.zena';
 import { fsqrt as sqrt } from './cascade-compute-math.zena';
 import {
   Col, col, copyCol, convert, convertCarry, getC, setC, isPolar, hueIndex, normHue, CS_SRGB, CS_HSL, CS_HWB, CS_LAB,
   CS_LCH, CS_OKLAB, CS_OKLCH, CS_XYZ_D65,
 } from './values-color-space.zena';
-import { KW_CURRENTCOLOR } from './keywords.zena';
+import { KW_CURRENTCOLOR, KW_ANY } from './keywords.zena';
 
 // Col.none's bit for a legacy sRGB color, which serializes as rgb() (values-color.zena's COLORF_LEGACY).
 export let LEGACY: i32 = 16;
@@ -111,15 +116,18 @@ export function systemColorsDirty(): boolean {
 
 // ---- Reading records ----
 
-var rReg: i32 = 0;
-var rBase: i32 = 0;
+// The frame's address, which the record offsets are relative to, and whether it is R_VAL's base. Nothing that runs
+// while a record is read moves the frame: only values-math-simplify.zena's simplify writes, to R_VAL, and only for a
+// frame in R_VAL, which a push to R_VAL leaves in place.
+var rAddr: i32 = 0;
+var rVal: boolean = false;
 
 function rw(off: i32, i: i32): i32 {
-  return getI32(regBase(rReg) + rBase + off + i * 4);
+  return getI32(rAddr + off + i * 4);
 }
 
 function rf(off: i32, byte: i32): f64 {
-  return getF64(regBase(rReg) + rBase + off + byte);
+  return getF64(rAddr + off + byte);
 }
 
 function kindOf(off: i32): i32 {
@@ -187,14 +195,64 @@ export function evalFailed(): boolean {
 // The value of numeric record off in frame (reg, base): percentages as their number, angles in degrees, lengths in
 // px. evalFailed() says whether it couldn't be resolved.
 export function evalRecord(reg: i32, base: i32, off: i32): f64 {
-  let sr = rReg;
-  let sb = rBase;
-  rReg = reg;
-  rBase = base;
+  let sa = rAddr;
+  let sv = rVal;
+  rAddr = regBase(reg) + base;
+  rVal = reg == R_VAL && base == 0;
   bad = false;
   let v = ev(off);
-  rReg = sr;
-  rBase = sb;
+  rAddr = sa;
+  rVal = sv;
+  return v;
+}
+
+// While evalLength runs: percentages resolve against pctBasis px (NaN: unknown) instead of being their number.
+var lengths: boolean = false;
+var pctBasis: f64 = 0.0;
+// calc-size()'s size while its calculation is evaluated, NaN outside one.
+var sizeVal: f64 = 0.0 / 0.0;
+
+// The used value in px of the computed <length-percentage> record off in the frame at address frame (a record body,
+// R_VAL's base, or a copy of either): percentages of basis px, math functions evaluated, and the result censored as
+// a top-level calculation (NaN is 0, an infinity f32's largest value). NaN when it can't be resolved: a percentage
+// with a NaN basis, a keyword such as auto, a unit computed values leave as written (an unknown one, or a viewport
+// unit before the viewport is known), sibling-index() or an element-scoped random() not folded yet, calc-size() of
+// an intrinsic size, or a record that isn't a length or percentage.
+export function evalLength(frame: i32, off: i32, basis: f64): f64 {
+  let sa = rAddr;
+  let sv = rVal;
+  rAddr = frame;
+  rVal = false;
+  var ok = false;
+  let k = kindOf(off);
+  if (k == V_NUM) {
+    let u = subOf(off);
+    ok = u == U_PERCENT || unitType(u) == T_LENGTH;
+  } else if (k == V_MATH) {
+    let t = flagsOf(off) & 0xff;
+    ok = (t & 7) == T_LENGTH || t == T_PERCENT;
+  }
+  var v = 0.0 / 0.0;
+  if (ok) {
+    let se = emPx;
+    let sr = remPx;
+    emPx = 0.0 / 0.0;
+    remPx = 0.0 / 0.0;
+    lengths = true;
+    pctBasis = basis;
+    bad = false;
+    v = ev(off);
+    lengths = false;
+    emPx = se;
+    remPx = sr;
+    if (bad) {
+      v = 0.0 / 0.0;
+    } else {
+      v = censor(v);
+    }
+  }
+  rAddr = sa;
+  rVal = sv;
   return v;
 }
 
@@ -215,7 +273,7 @@ var absoluteOnly: boolean = false;
 // progress(), calc-mix(), random(), sibling-index() and sibling-count() (CSS Values 5): values-math-simplify.zena
 // folds them against the element's context, at computed-value time and for a record in R_VAL only.
 function valuesFive(off: i32): f64 {
-  if (!computing || rReg != R_VAL || rBase != 0) {
+  if (!computing || !rVal) {
     bad = true;
     return 0.0;
   }
@@ -232,6 +290,10 @@ function ev(off: i32): f64 {
   if (k == V_NUM) {
     let u = subOf(off);
     let v = rf(off, 8);
+    if (u == U_PERCENT && lengths) {
+      if (pctBasis != pctBasis) bad = true;
+      return v * pctBasis / 100.0;
+    }
     if ((flagsOf(off) & NUMF_CONST) != 0 || u == U_NONE || u == U_PERCENT) return v;
     // Angles in degrees; lengths in px, the absolute ones (values-core.zena's U_PX to U_PC) and em and rem against
     // the context's font sizes.
@@ -256,7 +318,15 @@ function ev(off: i32): f64 {
   }
   let op = subOf(off);
   let n = rw(off, 1);
-  if (op >= M_PROGRESS && op < M_CALC_SIZE) return valuesFive(off);
+  if (op >= M_PROGRESS && op < M_CALC_SIZE) {
+    if (lengths) return fiveLength(op, off, n);
+    return valuesFive(off);
+  }
+  if (op == M_CALC_SIZE) return calcSize(off);
+  if (op == M_SIZE) {
+    if (sizeVal != sizeVal) bad = true;
+    return sizeVal;
+  }
   if (op == M_CALC) return ev(kid(off, 0));
   if (op == M_NEGATE) return -ev(kid(off, 0));
   if (op == M_INVERT) return 1.0 / ev(kid(off, 0));
@@ -314,6 +384,83 @@ function ev(off: i32): f64 {
   var b = 0.0;
   if (n > 1) b = ev(kid(off, 1));
   return foldScalar(op, (flagsOf(off) >> 8) & 3, n, a, b, typeAt(kid(off, 0)) == T_ANGLE);
+}
+
+// The CSS Values 5 functions computed values keep because they hold a percentage: progress(), calc-mix() and a
+// random() whose key computed to `fixed` (values-math-simplify.zena folds each one the same way). sibling-index(),
+// sibling-count() and an element-scoped random() fold at computed-value time when they can at all.
+function fiveLength(op: i32, off: i32, n: i32): f64 {
+  if (op == M_PROGRESS) {
+    let clamped = ((flagsOf(off) >> 8) & MF_NO_CLAMP) == 0;
+    return progressValue(ev(kid(off, 0)), ev(kid(off, 1)), ev(kid(off, 2)), clamped);
+  }
+  if (op == M_CALC_MIX) return calcMix(off, n >> 1);
+  if (op == M_RANDOM) {
+    let key = kid(off, 0);
+    if ((flagsOf(key) & RK_FIXED) == 0) {
+      bad = true;
+      return 0.0;
+    }
+    var r = ev(kid(key, 3));
+    if (r < 0.0) r = 0.0;
+    if (r >= 1.0) r = 0.9999999999999999;
+    var c = 0.0 / 0.0;
+    if (n > 3) c = ev(kid(off, 3));
+    return randomValue(r, ev(kid(off, 1)), ev(kid(off, 2)), c, n > 3);
+  }
+  bad = true;
+  return 0.0;
+}
+
+// calc-mix() of n (value, weight) pairs: the values mixed by their normalized weights, a weight a percentage of the
+// mix (never of the length's basis).
+function calcMix(off: i32, n: i32): f64 {
+  var wv = new FixedArray<f64>(n, -1.0);
+  var given = 0.0;
+  var omitted = 0;
+  var i = 0;
+  while (i < n) {
+    let w = kid(off, i * 2 + 1);
+    if (w < 0) {
+      omitted = omitted + 1;
+    } else {
+      lengths = false;
+      var x = ev(w);
+      lengths = true;
+      if (x != x || x < 0.0) x = 0.0;
+      if (x > 100.0) x = 100.0;
+      wv[i] = x;
+      given = given + x;
+    }
+    i = i + 1;
+  }
+  mixWeights(wv, given, omitted);
+  var acc = 0.0;
+  i = 0;
+  while (i < n) {
+    if (wv[i] > 0.0) acc = acc + ev(kid(off, i * 2)) * wv[i] / 100.0;
+    i = i + 1;
+  }
+  return acc;
+}
+
+// calc-size() (CSS Box Sizing 4 §7.1): its calculation with size standing for the basis's value. An intrinsic
+// keyword basis needs the box's content and can't be evaluated; `any` leaves no size to stand for.
+function calcSize(off: i32): f64 {
+  let basis = kid(off, 0);
+  let saved = sizeVal;
+  if (kindOf(basis) == V_KEYWORD) {
+    if (!keywordIs(basis, KW_ANY)) {
+      bad = true;
+      return 0.0;
+    }
+    sizeVal = 0.0 / 0.0;
+  } else {
+    sizeVal = ev(basis);
+  }
+  let v = ev(kid(off, 1));
+  sizeVal = saved;
+  return v;
 }
 
 // ---- Resolving ----
@@ -685,17 +832,17 @@ export var outCol: Col = new Col();
 // nothing missing become sRGB (legacy ones clamped, serialized as rgb(); the rest as color(srgb)). False when it
 // can't be resolved.
 export function resolveColor(reg: i32, base: i32, off: i32): boolean {
-  let sr = rReg;
-  let sb = rBase;
+  let sa = rAddr;
+  let sv = rVal;
   let sc = computing;
-  rReg = reg;
-  rBase = base;
+  rAddr = regBase(reg) + base;
+  rVal = reg == R_VAL && base == 0;
   computing = true;
   failed = false;
   bound = false;
   var c = resolve(off);
-  rReg = sr;
-  rBase = sb;
+  rAddr = sa;
+  rVal = sv;
   computing = sc;
   if (failed) return false;
   if ((c.space == CS_HSL || c.space == CS_HWB) && (c.none & 15) == 0) {
