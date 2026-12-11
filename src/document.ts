@@ -8,11 +8,41 @@ import {
 	ResourceError,
 	SelectorError,
 	StyleSheetError,
+	SystemColorError,
 } from './errors.ts';
 import { StoreError, Tree } from './tree-source.ts';
 
 /** A style sheet's cascade origin. */
 export type Origin = 'user-agent' | 'user' | 'author';
+
+/**
+ * The system colors a host can set, in the engine's order (engine/values-color-compute.zena's SYSTEM). The deprecated
+ * ones (CSS Color 4 Appendix A) are aliases of these and follow them.
+ */
+export const SYSTEM_COLORS = [
+	'canvas',
+	'canvastext',
+	'linktext',
+	'visitedtext',
+	'activetext',
+	'buttonface',
+	'buttontext',
+	'buttonborder',
+	'field',
+	'fieldtext',
+	'highlight',
+	'highlighttext',
+	'selecteditem',
+	'selecteditemtext',
+	'mark',
+	'marktext',
+	'graytext',
+	'accentcolor',
+	'accentcolortext',
+] as const;
+
+/** A system color keyword, lowercase. */
+export type SystemColor = (typeof SYSTEM_COLORS)[number];
 
 /** What media queries and inheritance read from outside the tree. */
 export interface Environment {
@@ -42,6 +72,12 @@ export interface Environment {
 	 * of records for the renderer to inherit, as `@bomb.sh/tty` does for `color`. Defaults to none.
 	 */
 	readonly inherited: readonly string[];
+	/**
+	 * System colors the host knows, as 0xRRGGBB: a terminal's Canvas and CanvasText from its OSC 11 and OSC 10
+	 * replies. A set color holds in both color schemes. Each one left out takes the engine's own light or dark value.
+	 * Defaults to none.
+	 */
+	readonly systemColors: Readonly<Partial<Record<SystemColor, number>>>;
 }
 
 type Side = 'top' | 'right' | 'bottom' | 'left';
@@ -88,6 +124,7 @@ const DEFAULT_ENVIRONMENT: Environment = {
 	forcedColors: 'none',
 	media: 'screen',
 	inherited: [],
+	systemColors: {},
 };
 
 const ORIGIN: Record<Origin, number> = { 'user-agent': 0, user: 1, author: 2 };
@@ -212,6 +249,7 @@ export class StyleDocument {
 		// A field given as undefined keeps its value, as one left out does.
 		const given = Object.entries(changes).filter(([, v]) => v !== undefined);
 		const env: Environment = { ...this.#env, ...Object.fromEntries(given) };
+		if (changes.systemColors) this.#setSystemColors(changes.systemColors);
 		if (changes.inherited) this.#resolve(changes.inherited);
 		const v = new DataView(this.#x.memory.buffer, this.#x.env(), 36);
 		v.setFloat64(0, env.width, true);
@@ -225,7 +263,18 @@ export class StyleDocument {
 		prefs.setInt32(4, env.reducedTransparency === 'reduce' ? 1 : 0, true);
 		prefs.setInt32(8, env.reducedData === 'reduce' ? 1 : 0, true);
 		prefs.setInt32(12, env.forcedColors === 'active' ? 1 : 0, true);
-		this.#env = { ...env, inherited: [...env.inherited] };
+		this.#env = { ...env, inherited: [...env.inherited], systemColors: { ...env.systemColors } };
+	}
+
+	#setSystemColors(colors: Environment['systemColors']): void {
+		for (const [name, rgb] of Object.entries(colors)) {
+			if (!(SYSTEM_COLORS as readonly string[]).includes(name))
+				throw new SystemColorError(name, 'is not a system color a host can set');
+			if (rgb !== undefined && !(Number.isInteger(rgb) && rgb >= 0 && rgb <= 0xffffff))
+				throw new SystemColorError(name, `must be an integer 0xRRGGBB, not ${rgb}`);
+		}
+		const map: Partial<Record<string, number>> = colors;
+		SYSTEM_COLORS.forEach((name, i) => this.#x.setSystemColor(i, map[name] ?? -1));
 	}
 
 	// ---- Query containers ----

@@ -8,6 +8,10 @@
 // A color that still can't be resolved (currentcolor with no color set, tty's `-ansi-*` palette keywords, a unit
 // with no context) fails.
 //
+// computeColor resolves at computed-value time instead, with no element context: only a color whose every input is
+// absolute (CSS Color 5 §2) or a system color the host set resolves, and anything else (currentcolor, light-dark(),
+// contrast-color(), a system color the host didn't set) fails, so the record keeps its function.
+//
 // The math function evaluator here also serves the parser (values-color.zena), for channels known at parse time.
 import { getU8, getI32, getF64 } from './mem.zena';
 import { regBase } from './region.zena';
@@ -74,6 +78,36 @@ let SYS_DARK: FixedArray<i32> = [
   0x121212, 0xffffff, 0x9e9eff, 0xd0adf0, 0xff9e9e, 0x6b6b6b, 0xffffff, 0x6b6b6b, 0x3b3b3b, 0xffffff, 0x1f5fbf,
   0xffffff, 0x1f5fbf, 0xffffff, 0xffff00, 0x000000, 0x8e8e8e, 0x3b82f6, 0xffffff,
 ];
+
+// System colors the host set (setSystemColor), 0xRRGGBB by SYSTEM index, -1 when not set. A set one is that color
+// in both color schemes: a terminal has one foreground and background whatever scheme an element uses.
+let SYSTEM_COUNT: i32 = 19;
+var sysSet: FixedArray<i32> = new FixedArray<i32>(SYSTEM_COUNT, -1);
+// Whether a set system color changed since systemColorsDirty last said so, and whether a computed value read a
+// system color since then.
+var sysChanged: boolean = false;
+var sysRead: boolean = false;
+
+// Sets system color i (0 canvas, 1 canvastext, ... in SYSTEM's order) to rgb, 0xRRGGBB; rgb < 0 clears it. False
+// for an index past the 19 system colors.
+export function setSystemColor(i: i32, rgb: i32): boolean {
+  if (i < 0 || i >= SYSTEM_COUNT) return false;
+  var v = rgb & 0xffffff;
+  if (rgb < 0) v = -1;
+  if (sysSet[i] != v) {
+    sysSet[i] = v;
+    sysChanged = true;
+  }
+  return true;
+}
+
+// Whether a set system color changed that a computed value read: everything restyles then. Clears both.
+export function systemColorsDirty(): boolean {
+  let d = sysChanged && sysRead;
+  sysChanged = false;
+  if (d) sysRead = false;
+  return d;
+}
 
 // ---- Reading records ----
 
@@ -175,6 +209,8 @@ function kid(off: i32, i: i32): i32 {
 
 // Whether resolveColor is running (the element's context is set), not the parser.
 var computing: boolean = false;
+// Whether computeColor is running: only absolute colors and set system colors resolve.
+var absoluteOnly: boolean = false;
 
 // progress(), calc-mix(), random(), sibling-index() and sibling-count() (CSS Values 5): values-math-simplify.zena
 // folds them against the element's context, at computed-value time and for a record in R_VAL only.
@@ -296,13 +332,16 @@ function srgbBytes(v: i32): Col {
 
 function keywordCol(off: i32): Col {
   if (keywordIs(off, KW_CURRENTCOLOR)) {
-    if (!hasCurrent) return failCol();
+    if (!hasCurrent || absoluteOnly) return failCol();
     return copyCol(current);
   }
   let a = rw(off, 1);
   var s = strIndex(SYSTEM, atomAddr(a), atomLen(a));
   if (s < 0) return failCol();
-  if (s >= 19) s = DEPRECATED[s - 19];
+  if (s >= SYSTEM_COUNT) s = DEPRECATED[s - SYSTEM_COUNT];
+  if (absoluteOnly) sysRead = true;
+  if (sysSet[s] >= 0) return srgbBytes(sysSet[s]);
+  if (absoluteOnly) return failCol();
   if (scheme == 1) return srgbBytes(SYS_DARK[s]);
   return srgbBytes(SYS_LIGHT[s]);
 }
@@ -318,6 +357,7 @@ function resolve(off: i32): Col {
     return col(subOf(off), rf(off, 8), rf(off, 16), rf(off, 24), rf(off, 32), none);
   }
   if (k == V_KEYWORD) return keywordCol(off);
+  if (absoluteOnly && (k == V_LIGHT_DARK || k == V_CONTRAST)) return failCol();
   if (k == V_LIGHT_DARK) return resolve(kid(off, scheme & 1));
   if (k == V_CONTRAST) return contrast(resolve(kid(off, 0)));
   if (k == V_MIX) return mix(off);
@@ -670,6 +710,15 @@ export function resolveColor(reg: i32, base: i32, off: i32): boolean {
   }
   outCol = c;
   return true;
+}
+
+// Resolves the color record at off in R_VAL into outCol at computed-value time (CSS Color 5 §10.1, §10.2): false
+// unless every input is absolute or a system color the host set.
+export function computeColor(off: i32): boolean {
+  absoluteOnly = true;
+  let ok = resolveColor(R_VAL, 0, off);
+  absoluteOnly = false;
+  return ok;
 }
 
 // Part i of the result: 0 to 2 the components, 3 alpha, 4 the space, 5 the missing components' bits (LEGACY for a

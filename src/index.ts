@@ -2,7 +2,9 @@ export { tokenize } from './engine.ts';
 export type * from './token.ts';
 export {
 	StyleDocument,
+	SYSTEM_COLORS,
 	type Environment,
+	type SystemColor,
 	type Origin,
 	type ScrollState,
 	type StyleDocumentOptions,
@@ -28,6 +30,7 @@ export {
 	InputSizeError,
 	PropertyError,
 	RecordError,
+	SystemColorError,
 	ResourceError,
 	SelectorError,
 	StyleSheetError,

@@ -452,7 +452,20 @@ against the element's font size, line height and the root's (each node keeps the
 (`ENV`), math simplified by CSS Values 4 §10.10 with percentages kept, integers rounded and values clamped to the
 property's range, `random()` keyed per CSS Values 5 §9.4 and `sibling-index()` read from the tree, `<position>` as a
 horizontal and vertical pair, font-size, line-height, font-weight, border widths and spacing keywords computed. A record that
-reads a viewport unit makes the next viewport change restyle everything. Colors are as written.
+reads a viewport unit makes the next viewport change restyle everything. Colors are as written, except `color-mix()`
+and relative colors whose every input is an absolute color or a system color the host set: those compute to the
+color they resolve to (CSS Color 5 §10.1 and §10.2), in the mixing or relative color space. A function with
+`currentcolor`, `light-dark()`, `contrast-color()` or a system color the host didn't set in it stays as written:
+currentcolor waits on the element's color, the others on its color scheme, which engine elements don't have.
+
+**System colors** (`setSystemColor(i, rgb)`, `engine/values-color-compute.zena`): the host sets system color `i`, in
+`SYSTEM`'s order (0 `canvas`, 1 `canvastext`, up to 18 `accentcolortext`), to `rgb` (0xRRGGBB); `rgb < 0` clears it.
+A set color replaces the light and dark tables in both color schemes, since a terminal has one foreground and
+background, and the deprecated system colors that alias it follow it. Every resolution reads it: computed mixes and
+relative colors, and transitions and animations as they combine. A change restyles everything on
+the next update when a computed value read a system color since the last such restyle (`systemColorsDirty()` in
+`escalate()`, as an `ENV` change that flips a condition does); otherwise it restyles nothing. Running transitions and
+animations need no restyle: every frame restyles them and reads the new color.
 
 **Records** (`engine/cascade-record.zena` documents the layout): one per element, shared by every element whose record
 has the same bytes. The body is self-contained: a header (size, property count, longhands present, custom count), a
@@ -475,8 +488,10 @@ rule's conditions read the viewport. Call `cascadeReset()` after `storeReset`.
 `@bomb.sh/tty`'s encoding (mask, then color, layout, bg and border groups) to `R_CPACK`, mapped as `@bomb.sh/ui`'s
 `ttyContainerOptions` does; `cursor` maps to tty's pointer shapes. Corner radius, clip, floating and transition have no
 CSS mapping and are never written from records; `packSet*` and `packGroups` write any group. Absolute colors in any
-space are converted to sRGB; relative colors, color-mix(), light-dark(), contrast-color() and system colors other than
-`canvas`, `canvastext` and `-ansi-*` are left out.
+space are converted to sRGB, and so are the computed `color-mix()` and relative colors above. `canvas` and `canvastext`
+pack as tty's symbolic default colors even when the host set them, so tty draws the terminal's own. What a record
+keeps unresolved is left out: `light-dark()`, `contrast-color()`, system colors other than `canvas`, `canvastext` and
+`-ansi-*`, and a function with one of those, `currentcolor` or an unset system color in it.
 
 **Test oracle:** `test/reference-cascade.ts`, written from the specs without reading the engine, compared in a
 differential fuzz (`test/cascade-differential.test.ts`); an invalidation fuzz (`test/cascade-invalidation.test.ts`);

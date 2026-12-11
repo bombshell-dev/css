@@ -126,6 +126,7 @@ compiles its selector and frees it, so queries leave nothing behind in the engin
 | `forcedColors` | `'none'` | `forced-colors` (`'active'`) |
 | `media` | `'screen'` | the media type (`'screen'` or `'print'`) |
 | `inherited` | `[]` | inheritance (below) |
+| `systemColors` | `{}` | system colors (below) |
 
 An environment change costs nothing until the next `update()`, which restyles only if some media query's result
 flipped. `doc.viewportDependent` says whether any live sheet reads the viewport, as of the last update, so a host can
@@ -135,6 +136,15 @@ skip scheduling a frame on resize.
 value it inherits, and a parent's change restyles its children. Every other inherited property is left out of records
 for the renderer to inherit, because tty resolves inherited `color` itself. This is the RFC's "inheritance spreads
 Style only for properties ui resolves". A name that isn't an inherited property throws `PropertyError`.
+
+**`systemColors`** sets the system colors the host knows, as 0xRRGGBB numbers by lowercase name (`SYSTEM_COLORS` lists
+the 19 a host can set). A terminal host sets `canvas` and `canvastext` from its OSC 11 and OSC 10 replies, so that
+`color-mix(in srgb, canvastext 20%, transparent)` packs as a real color and a transition from `CanvasText` starts at the
+terminal's foreground. A set color holds in both color schemes; one left out takes the engine's light or dark value.
+Each `setEnvironment` that gives `systemColors` replaces the whole set, so `{}` clears them. A change restyles
+everything on the next `update()` when some computed value read a system color, and nothing otherwise. A bare
+`canvas` or `canvastext` still packs as tty's symbolic default color. A name that isn't one of the 19 or a value that
+isn't an integer from 0 to 0xffffff throws `SystemColorError`.
 
 The engine's environment record has a field for every other Media Queries 5 feature too (`pointer`, `hover`,
 `color`, `grid`, `update`, `overflow-block`, `display-mode` and the rest; docs/contracts.md lists them). They keep
@@ -211,7 +221,8 @@ Computed styles come in two forms:
   records it reads, so it stays valid after the document changes. A longhand the record leaves out takes its default
   in the snapshot (an inherited property its parent's value, any other its initial value), so every longhand has a
   value. Custom properties are read by their `--name`. Shorthands have none. Values are computed values: lengths in px,
-  math simplified, percentages kept, colors as written (`1em` is `16px`). `serializeValue(value)` turns a `CssValue` into
+  math simplified, percentages kept, colors as written except `color-mix()` and relative colors that resolve without
+the element (docs/contracts.md) (`1em` is `16px`). `serializeValue(value)` turns a `CssValue` into
   CSS text.
 - **As packed tty bytes**: `packedStyle(element)` returns the bytes that follow the element id in tty's
   `OP_OPEN_ELEMENT` op (the property mask, then the color, layout, background and border groups). This is the style
@@ -230,6 +241,7 @@ Every error is a class of its own, so hosts tell them apart with `instanceof`:
 | `SelectorError` | a selector didn't parse (`selector` holds its text) |
 | `StyleSheetError` | a removed or foreign style sheet handle |
 | `PropertyError` | an unknown or non-inherited name in `inherited` |
+| `SystemColorError` | a name in `systemColors` that isn't a system color a host can set, or a value that isn't 0xRRGGBB (`color` holds the name) |
 | `RecordError` | the engine wrote a value the decoder doesn't know, which is a bug in css |
 
 ## Why this shape

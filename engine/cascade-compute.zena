@@ -17,7 +17,10 @@
 //   them), text-orientation (sideways-right is sideways) and text-combine-upright (`digits` is `digits 2`; a math
 //   function in it rounds to an integer clamped to [2, 4], CSS Values 4 §10.9).
 //
-// Colors are left as they are: their computed values are another worker's.
+// Colors are left as written, except color-mix() and relative colors whose inputs are all absolute colors or system
+// colors the host set (values-color-compute.zena's computeColor): CSS Color 5 §10.1 and §10.2 compute those to the
+// color they resolve to. The rest wait on the element: currentcolor on its color, light-dark() and the other system
+// colors on its color scheme, which no engine element has (getComputedStyle resolves them, src/cssom/computed.ts).
 //
 // A property's range and whether it takes an integer are read from its grammar (D's): probed once per property and
 // type by compiling sample values, such as `-1px` and `2.5`, against it.
@@ -30,12 +33,14 @@ import { atomAddr, atomLen, atomLower } from './atoms.zena';
 import { propCount, propInherited, initialValue, compileValue } from './values.zena';
 import { propAddr, propLen } from './values-grammar.zena';
 import {
-  V_NUM, V_KEYWORD, V_LIST, V_FUNC, V_MATH, U_NONE, U_PERCENT, U_PX, U_DEG, T_NUMBER, T_LENGTH, T_ANGLE, T_TIME,
+  V_NUM, V_KEYWORD, V_LIST, V_FUNC, V_MATH, V_MIX, V_CFN, U_NONE, U_PERCENT, U_PX, U_DEG, T_NUMBER, T_LENGTH, T_ANGLE, T_TIME,
   T_FREQ, T_RES, T_FLEX, T_PERCENT, valKind, valSub, valWord, valF64, valMark, valReset, valNew, valAddr, header,
   putWord, unitType,
 } from './values-core.zena';
 import { setFontContext, setPercent, canon, mkNum, readViewport, clearViewportUse } from './values-math-simplify.zena';
 import { computeMath } from './cascade-compute-calc.zena';
+import { computeColor, outCol } from './values-color-compute.zena';
+import { putColor } from './values-color.zena';
 import { ffloor, isNaN } from './cascade-compute-math.zena';
 import {
   PID_BORDER_BLOCK_END_STYLE, PID_BORDER_BLOCK_END_WIDTH, PID_BORDER_BLOCK_START_STYLE, PID_BORDER_BLOCK_START_WIDTH,
@@ -319,6 +324,10 @@ function walk(p: i32, off: i32): i32 {
     let r = computeMath(off);
     if (valKind(r) == V_NUM) return fitRange(p, r);
     return r;
+  }
+  if (k == V_MIX || k == V_CFN) {
+    if (!computeColor(off)) return off;
+    return putColor(outCol.space, outCol.none, -1, outCol.c0, outCol.c1, outCol.c2, outCol.alpha);
   }
   if (k == V_LIST) {
     let n = valWord(off, 1);

@@ -53,6 +53,17 @@ export class PropertyError extends Error {
 	}
 }
 
+/** A system color a host can't set (`Environment.systemColors`): a name that isn't one, or a value that isn't 0xRRGGBB. */
+export class SystemColorError extends Error {
+	/** The system color's name, as given. */
+	readonly color: string;
+	constructor(color: string, reason: string) {
+		super(`css: system color ${JSON.stringify(color)} ${reason}`);
+		this.name = 'SystemColorError';
+		this.color = color;
+	}
+}
+
 /** A value record the decoder doesn't know: the engine and this package disagree, which is a bug in css. */
 export class RecordError extends Error {
 	/** The record's kind byte and its offset. */

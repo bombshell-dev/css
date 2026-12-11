@@ -37,6 +37,7 @@ import { recBody, recSize } from './cascade-record.zena';
 import { propertyRegisterInput } from './cascade-property.zena';
 import { customsEnvSetInput } from './cascade-var.zena';
 import { packRecord } from './pack.zena';
+import { setSystemColor as setSysColor } from './values-color-compute.zena';
 import {
   animAnimatableImpl, animTimeImpl, animRunningImpl, animEffectNewImpl, animEffectFreeImpl, animEffectTargetImpl, animEffectTimingImpl, animEffectCompositeImpl, animKeyframesClearImpl, animKeyframeAddImpl, animKeyframeOffsetImpl, animKeyframeReadImpl, animKeyframeDeclReadImpl, animKeyframeEasingImpl, animReplaceImpl, animCommitImpl, animBaseValueImpl, animEffectComputedImpl, animEffectReadImpl, animNewImpl, animFreeImpl, animHoldImpl, animHoldNewImpl, animSetEffectImpl, animSetTimelineImpl, animPlayImpl, animPauseImpl, animFinishImpl, animCancelImpl, animReverseImpl, animPersistImpl, animUpdateRateImpl, animSetRateImpl, animSetCurrentTimeImpl, animSetStartTimeImpl, animOverrideImpl, animReadImpl, animLogImpl, animLogOnImpl, animListImpl,
 } from './anim-abi.zena';
@@ -611,6 +612,13 @@ export function viewportDependent(): i32 {
 export function resolveInherited(prop: i32, on: i32): i32 {
   cascadeResolve(prop, on);
   return 0;
+}
+
+// Sets system color i (0 canvas, 1 canvastext, then values-color-compute.zena's SYSTEM order up to 18
+// accentcolortext) to rgb, 0xRRGGBB, in both color schemes; rgb < 0 clears it. The next update restyles everything
+// when a computed value read a system color. -ST_INPUT for an index past 18.
+export function setSystemColor(i: i32, rgb: i32): i32 {
+  return if (setSysColor(i, rgb)) 0 else -ST_INPUT;
 }
 
 // ---- Query containers (engine/cascade-container.zena) ----

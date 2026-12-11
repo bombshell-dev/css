@@ -113,6 +113,7 @@ import {
   PID_ANIMATION_NAME, PID_TEXT_ALIGN_ALL, PID_TRANSITION_DELAY, PID_TRANSITION_DURATION,
 } from './values-data.zena';
 import { KW_CURRENTCOLOR } from './keywords.zena';
+import { systemColorsDirty } from './values-color-compute.zena';
 
 // Node table flags (layout.zena's CN_*): the element reads a non-inherited property from its parent; it read an
 // ancestor beyond (a container query or container query units).
@@ -1017,6 +1018,7 @@ function escalate(): void {
   if (sheetsRebuild()) allPending = true;
   if (sheetsEnvRefresh()) allPending = true;
   if (customsEnvChanged()) allPending = true;
+  if (systemColorsDirty()) allPending = true;
   let w = getF64(ENV + ENV_WIDTH);
   let h = getF64(ENV + ENV_HEIGHT);
   if (vpUsed && (!sameF(w, lastW) || !sameF(h, lastH))) allPending = true;

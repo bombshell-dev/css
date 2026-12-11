@@ -35,8 +35,10 @@
 // - bg: background-color when present and not fully transparent (the renderer spec's element background).
 // - cursor: `cursor` when present and one of tty's pointer shapes (the CSS cursor keywords tty supports).
 // Corner radius, clip, floating and transition have no CSS mapping in ui or tty's specs, so packRecord never writes
-// them. Colors tty can't take (lab(), oklch(), color(), color-mix(), light-dark(), system colors other than canvas,
-// canvastext and `-ansi-*`) leave a color or bg group out, and a border side falls back to currentcolor.
+// them. Absolute colors in any space convert to sRGB; color-mix() and relative colors are absolute colors in a record
+// once every input is (cascade-compute.zena). Colors still unresolved (a function with currentcolor, light-dark(),
+// contrast-color() or a system color the host didn't set in it, and system colors other than canvas, canvastext and
+// `-ansi-*`) leave a color or bg group out, and a border side falls back to currentcolor.
 import { getU8, getI32, setI32, getF64 } from './mem.zena';
 import { regBase, regLen, regClear, regPush } from './region.zena';
 import { R_CREC, R_CPACK } from './layout.zena';

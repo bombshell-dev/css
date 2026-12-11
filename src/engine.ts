@@ -35,6 +35,8 @@ export interface Exports extends Omit<StoreExports, 'storeResetProbe'> {
 	env(): number;
 	viewportDependent(): number;
 	resolveInherited(prop: number, on: number): number;
+	/** Sets system color i (`SYSTEM_COLORS`' order) to 0xRRGGBB, or clears it (rgb < 0). */
+	setSystemColor(i: number, rgb: number): number;
 	containerSize(node: number): number;
 	containerScroll(node: number, bits: number): number;
 	containers(): number;
