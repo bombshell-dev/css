@@ -335,7 +335,8 @@ the style IR is meant to cross into tty's module, and that crossing is the case 
     `animPause`, `animFinish`, `animCancel`, `animReverse`, `animPersist`, `animUpdateRate` (f64), `animSetRate`
     (f64), `animSetCurrentTime` (f64), `animSetStartTime` (f64), `animRead(a)` (f64 current time, start time,
     playback rate; i32 play state, pending, replace state, kind, effect, owner, name atom or property, phase,
-    current iteration); `animReplace` ("remove replaced animations", which `animTime` also runs)
+    current iteration); `animReplace` ("remove replaced animations", which `animTime` also runs); `animHold(a,
+    delta)` and `animHoldNew(on)` (the host's holds on CSS animations: docs/contracts.md#lifetime-of-css-animations)
   - style: `animCommit(a)` (commitStyles: the effect stack of a's target up to and including a, over its base style,
     as (longhand id, custom property name atom, R_VAL offset) i32 triples in `results()`, flow-relative longhands as
     physical ones), `animBaseValue(node, p, name)` (the R_VAL offset of a base computed value)

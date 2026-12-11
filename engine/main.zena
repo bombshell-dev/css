@@ -38,7 +38,7 @@ import { propertyRegisterInput } from './cascade-property.zena';
 import { customsEnvSetInput } from './cascade-var.zena';
 import { packRecord } from './pack.zena';
 import {
-  animAnimatableImpl, animTimeImpl, animRunningImpl, animEffectNewImpl, animEffectFreeImpl, animEffectTargetImpl, animEffectTimingImpl, animEffectCompositeImpl, animKeyframesClearImpl, animKeyframeAddImpl, animKeyframeOffsetImpl, animKeyframeReadImpl, animKeyframeDeclReadImpl, animKeyframeEasingImpl, animReplaceImpl, animCommitImpl, animBaseValueImpl, animEffectComputedImpl, animEffectReadImpl, animNewImpl, animFreeImpl, animSetEffectImpl, animSetTimelineImpl, animPlayImpl, animPauseImpl, animFinishImpl, animCancelImpl, animReverseImpl, animPersistImpl, animUpdateRateImpl, animSetRateImpl, animSetCurrentTimeImpl, animSetStartTimeImpl, animOverrideImpl, animReadImpl, animLogImpl, animListImpl,
+  animAnimatableImpl, animTimeImpl, animRunningImpl, animEffectNewImpl, animEffectFreeImpl, animEffectTargetImpl, animEffectTimingImpl, animEffectCompositeImpl, animKeyframesClearImpl, animKeyframeAddImpl, animKeyframeOffsetImpl, animKeyframeReadImpl, animKeyframeDeclReadImpl, animKeyframeEasingImpl, animReplaceImpl, animCommitImpl, animBaseValueImpl, animEffectComputedImpl, animEffectReadImpl, animNewImpl, animFreeImpl, animHoldImpl, animHoldNewImpl, animSetEffectImpl, animSetTimelineImpl, animPlayImpl, animPauseImpl, animFinishImpl, animCancelImpl, animReverseImpl, animPersistImpl, animUpdateRateImpl, animSetRateImpl, animSetCurrentTimeImpl, animSetStartTimeImpl, animOverrideImpl, animReadImpl, animLogImpl, animListImpl,
 } from './anim-abi.zena';
 
 let ST_SELECTOR: i32 = 4;
@@ -908,6 +908,22 @@ export function animNew(e: i32, timeline: i32): i32 {
 export function animFree(a: i32): i32 {
   return try {
     animFreeImpl(a)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function animHold(a: i32, delta: i32): i32 {
+  return try {
+    animHoldImpl(a, delta)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function animHoldNew(on: i32): i32 {
+  return try {
+    animHoldNewImpl(on)
   } catch (e) {
     -statusOf(e)
   };

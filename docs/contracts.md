@@ -671,6 +671,45 @@ CSS animation and transition events (`animationstart`, `transitionrun` and the r
 each animation's phase and current iteration before and after a frame, which the engine reports per animation (CSS
 Animations 2 and CSS Transitions 2 define the events by phase).
 
+### Lifetime of CSS animations
+
+Style creates CSS animations and transitions, so the engine frees them too. It frees one, with its effect, when all of
+these hold:
+
+- style has let go of it: a transition ended or was replaced, or an animation's name went away (no owning element);
+- nothing outside the engine holds its id (`animHold`);
+- it has no value now or later: idle, or finished, with no pending task and no active time.
+
+The engine checks when style lets go of the animation and when its last hold is released. A freed id is reused by the
+next animation or effect created, so freeing must wait until nothing outside the engine can still name the id.
+
+Holds are counts. With `animHoldNew(1)` each CSS animation created from then on starts with one hold, for the host's
+use. `animHold(a, delta)` adds to the count or takes from it.
+
+- `StyleDocument` (tty) holds nothing. Each animation is freed as soon as style lets go of it, so an element that
+  toggles a transitioned class keeps at most one transition per property.
+- The CSSOM layer (`src/cssom/animations.ts`) calls `animHoldNew(1)`. The starting hold covers the track it keeps for
+  CSS animation and transition events. It releases that hold when the track ends: once the animation has no owning
+  element, is not pending, and is idle or past its end, because no event can follow. Each wrapper it makes
+  (`CSSAnimation`, `CSSTransition`, `Animation`) adds a hold that is never released. The wrapper tables are strong
+  maps, so a wrapper lives as long as the host.
+- An effect has no holds of its own. Script reaches an effect only through an animation it holds, so freeing an
+  unheld animation's effect can't alias a `KeyframeEffect`.
+
+Decision (2026-12-10). The alternatives were a `FinalizationRegistry` on the wrappers and generation-tagged ids.
+
+- Generation tags would only turn aliasing into an error. A disowned CSS animation is still a working `Animation`
+  for script: CSS Transitions 2 lets script play a cancelled transition again. So the engine must not free an id
+  while a wrapper exists, tagged or not.
+- A `FinalizationRegistry` only helps a host that has wrappers, and tty has none. In the CSSOM layer it would make the
+  bound depend on when the GC runs. It would also need a strong reference for as long as an animation can still send
+  events or settle promises, because script can drop the object and keep its `onfinish`. It can still come later,
+  to release a wrapper's hold.
+
+Limit: the CSSOM layer makes a wrapper for each CSS animation it sends an event for (`event.animation`). That wrapper
+holds the id, so under that layer such ids stay, as they did before this rule. To release them, the wrapper table
+would need weak references plus the strong reference above.
+
 ### Keyframes
 
 A script effect's keyframes are what JavaScript processed (Web Animations 1 §6.6.3 "Processing a keyframes

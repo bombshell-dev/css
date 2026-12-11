@@ -148,6 +148,10 @@ var aOverride: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var aSeen: FixedArray<i32> = new FixedArray<i32>(16, -1);
 // The next animation with the same owner (oHead).
 var aNextO: FixedArray<i32> = new FixedArray<i32>(16, -1);
+// Holds on the id from outside the engine (animHold): a CSS animation style let go of is freed once none is left.
+var aHolds: FixedArray<i32> = new FixedArray<i32>(16, 0);
+// Whether each CSS animation starts with one hold, the host's (animSetHoldNew).
+var holdNew: boolean = false;
 var nAnims: i32 = 0;
 var nextOrder: i32 = 0;
 
@@ -786,6 +790,7 @@ function growAnims(n: i32): void {
   aEffect = growI(aEffect, n, -1);
   aSeen = growI(aSeen, n, -1);
   aNextO = growI(aNextO, n, -1);
+  aHolds = growI(aHolds, n, 0);
   aTimeline = growI(aTimeline, n, 0);
   aStart = growF(aStart, n);
   aHold = growF(aHold, n);
@@ -829,6 +834,7 @@ export function animNew(e: i32, timeline: i32, kind: i32): i32 {
   aName[a] = -1;
   aIndex[a] = 0;
   aOverride[a] = 0;
+  aHolds[a] = if (holdNew && kind != AK_SCRIPT) 1 else 0;
   animSetEffect(a, e);
   return a;
 }
@@ -842,6 +848,42 @@ export function animFree(a: i32): void {
   }
   unlinkOwner(a);
   aOwner[a] = -1;
+  aLive[a] = 0;
+}
+
+// ---- Lifetime (docs/contracts.md#lifetime-of-css-animations) ----
+
+// With on, each CSS animation or transition style creates from now on starts with one hold: the host's, which keeps
+// the id while it derives events from the log, and releases with animHold(a, -1).
+export function animSetHoldNew(on: boolean): void {
+  holdNew = on;
+}
+
+// Adds delta to the holds on animation a, then frees it if nothing can reach it any more.
+export function animHold(a: i32, delta: i32): void {
+  if (!animLive(a)) return;
+  aHolds[a] = aHolds[a] + delta;
+  if (aHolds[a] < 0) aHolds[a] = 0;
+  animCollect(a);
+}
+
+// Frees CSS animation a, with its effect, when style has let go of it (no owner), nothing holds it, and it has no
+// value now or later: idle or finished, with no pending task and no active time. Nothing marks its target, since it
+// contributed nothing. Its effect goes with it: script reaches an effect only through an animation it holds.
+export function animCollect(a: i32): void {
+  if (!animLive(a) || aKind[a] == AK_SCRIPT || aOwner[a] >= 0 || aHolds[a] > 0 || aTask[a] != TASK_NONE) return;
+  let st = animPlayState(a);
+  if (st != PS_IDLE && st != PS_FINISHED) return;
+  let e = aEffect[a];
+  if (e >= 0 && effectLive(e)) {
+    effectTimingAt(e);
+    if (!isNaN(tActive)) return;
+    unlinkTarget(e);
+    eLive[e] = 0;
+    eTarget[e] = -1;
+    eAnim[e] = -1;
+  }
+  aEffect[a] = -1;
   aLive[a] = 0;
 }
 

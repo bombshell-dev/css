@@ -27,6 +27,8 @@ interface AnimProbe {
 	animRead(a: number): number;
 	animLog(): number;
 	animList(node: number, subtree: number): number;
+	animHold(a: number, delta: number): number;
+	animStoreProbe(node: number): number;
 	animPersist(a: number): number;
 	animReplace(): number;
 	animCommit(a: number): number;
@@ -396,6 +398,80 @@ describe('CSS Transitions', () => {
 		expect(text(p, 'opacity')).toBe('0');
 		e.sheet('author', 'p { opacity: 1 }');
 		expect(text(p, 'opacity')).toBe('1');
+	});
+});
+
+describe('lifetime of CSS animations', () => {
+	/** Effects and animations the store keeps for node, and its table sizes. */
+	const kept = (x: AnimProbe, node: number) => {
+		x.animStoreProbe(node);
+		const [effects, animations, effectSlots, animationSlots] = new Int32Array(
+			x.memory.buffer,
+			x.inbuf(16),
+			4,
+		);
+		return { effects, animations, effectSlots, animationSlots };
+	};
+
+	/** Toggles `on` (a declaration list for p) 1,000 times: half mid-transition, half after it finished. */
+	const toggle = (sheet: string, on: string) => {
+		const s = setup(sheet);
+		const node = s.id.get(s.p)!;
+		const rule = s.e.sheet('author', 'p {}');
+		let now = 0;
+		s.time(now);
+		s.e.update();
+		for (let i = 0; i < 1000; i++) {
+			s.e.replace(rule, i % 2 ? 'p {}' : `p { ${on} }`);
+			now += i < 500 ? 30 : 250;
+			s.time(now);
+			s.e.update();
+		}
+		return { ...s, node, now, rule };
+	};
+
+	it('frees transitions as they end, so 1,000 toggles keep a bounded store', () => {
+		const { x, node } = toggle(
+			'p { transition: margin-left 100ms linear, opacity 100ms; margin-left: 0px }',
+			'margin-left: 100px; opacity: 0.5',
+		);
+		const k = kept(x, node);
+		expect(k.effects).toBeLessThanOrEqual(2);
+		expect(k.animations).toBeLessThanOrEqual(2);
+		expect(k.effectSlots).toBeLessThanOrEqual(4);
+		expect(k.animationSlots).toBeLessThanOrEqual(4);
+	});
+
+	it('frees CSS animations as their name goes away', () => {
+		const { x, node } = toggle(
+			'@keyframes k { to { margin-left: 100px } } p { margin-left: 0px }',
+			'animation: k 100ms',
+		);
+		const k = kept(x, node);
+		expect(k.effects).toBeLessThanOrEqual(1);
+		expect(k.animations).toBeLessThanOrEqual(1);
+		expect(k.animationSlots).toBeLessThanOrEqual(2);
+	});
+
+	it('keeps an animation the host holds until it lets go', () => {
+		const { e, x, p, node, rule, now, time, read, check, text } = toggle(
+			'p { transition: margin-left 100ms linear; margin-left: 0px }',
+			'margin-left: 100px',
+		);
+		e.replace(rule, 'p { margin-left: 100px }');
+		time(now + 16);
+		expect(text(p, 'margin-left')).not.toBe('100px');
+		expect(x.animList(node, 0)).toBe(1);
+		const a = new Int32Array(x.memory.buffer, x.region(R_MOUT), 1)[0]!;
+		check('animHold', x.animHold(a, 1));
+		e.replace(rule, 'p {}');
+		time(now + 32);
+		e.update();
+		// Cancelled and disowned, but held: the id still names it, and no new animation took its slot.
+		expect(read(a).kind).toBe(2);
+		expect(read(a).playState).toBe(0);
+		check('animHold', x.animHold(a, -1));
+		expect(x.animRead(a)).toBeLessThan(0);
 	});
 });
 

@@ -36,6 +36,8 @@ interface AnimExports extends EngineExports {
 	animEffectRead(e: number): number;
 	animNew(e: number, timeline: number): number;
 	animFree(a: number): number;
+	animHold(a: number, delta: number): number;
+	animHoldNew(on: number): number;
 	animSetEffect(a: number, e: number): number;
 	animSetTimeline(a: number, t: number): number;
 	animPlay(a: number, autoRewind: number): number;
@@ -694,6 +696,9 @@ export class AnimationHost {
 		this.env = env;
 		this.engine = env.engine;
 		this.x = env.engine.x as unknown as AnimExports;
+		// The engine frees a CSS animation style let go of only once this host lets go of its id (docs/contracts.md
+		// #lifetime-of-css-animations): each one starts held for its track, and every wrapper holds its id.
+		this.x.animHoldNew(1);
 		this.time = now;
 		this.writeTime(now);
 		this.timeline = adopt(this, 0, () => new DocumentTimeline());
@@ -745,6 +750,7 @@ export class AnimationHost {
 			return new Animation();
 		});
 		this.#animations.set(id, a);
+		this.x.animHold(id, 1);
 		return a;
 	}
 
@@ -1144,7 +1150,10 @@ export class AnimationHost {
 				this.#tracks.delete(id);
 				continue;
 			}
-			this.cssStep(id, track);
+			if (this.cssStep(id, track)) {
+				this.#tracks.delete(id);
+				this.x.animHold(id, -1);
+			}
 		}
 	}
 
@@ -1155,8 +1164,20 @@ export class AnimationHost {
 		return Number.isNaN(t) ? 0 : t;
 	}
 
-	private cssStep(id: number, track: Track): void {
+	/** Queues CSS animation or transition id's events since the last frame; true once none can follow. */
+	private cssStep(id: number, track: Track): boolean {
 		const s = this.readAnimation(id);
+		this.cssPhaseEvents(id, track, s);
+		// Without an owning element no events are sent (CSS Animations 2 §4.2, CSS Transitions 2 §6), so the track ends
+		// once the last one, an end or a cancel, is queued.
+		return (
+			s.owner < 0 &&
+			s.pending === TASK_NONE &&
+			(track.phase === PH_IDLE || track.phase === PH_AFTER)
+		);
+	}
+
+	private cssPhaseEvents(id: number, track: Track, s: AnimState): void {
 		if (s.kind === AK_SCRIPT) return;
 		let phase = PH_IDLE;
 		let c: EffectComputed | null = null;

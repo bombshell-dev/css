@@ -48,6 +48,7 @@ returns, as a renderer would.
 | `progress` | one inline custom property changes | one element |
 | `widen` | the viewport grows by a column, crossing no media query | almost nothing |
 | `resize` | the viewport crosses a media query | a full restyle |
+| `toggle` | one row's selection toggles each frame for 1,000 frames: a transition starts or is cancelled on four cells | the row, flat over the run |
 
 `--rows` scales the table: a local change should cost the same at `--rows 800` as at 200.
 
@@ -74,13 +75,16 @@ Frame p50 in ms (p95 within 0.2 ms of p50 except `resize`):
 | `progress` | 0.07 | 0.08 | 0.08 |
 | `widen` | 0.03 | 0.03 | 0.04 |
 | `resize` | 1.0 | 3.3 | 13.7 |
+| `toggle` | not run | 0.10 | 0.12 |
 
 A local change costs the same at any tree size. Before restyle invalidation was scoped (`023c610`), `select` cost 2.8,
 6.6 and 27 ms and `hover` 2.4, 7.7 and 36 ms at these sizes: a class change restyled the whole document whenever any
 selector read `class`, every element's restyle scanned every animation in the document, and finished animations
 marked their targets for restyle on every frame. Until `:hover` and `:focus` changes were scoped the same way,
 `pointer` and `focus` cost 3.3 and 14 ms at the larger sizes: a state change any selector read restyled everything.
-`resize` across a media query still restyles every element, at
+`toggle` cost 2.4 ms p50 and 8.5 ms p95 at 1,029 elements before CSS animations were freed: each cancelled
+transition stayed on its cell, so every restyle of the row walked all of them
+(docs/contracts.md#lifetime-of-css-animations). `resize` across a media query still restyles every element, at
 about 3.4 µs each.
 
 ## Baseline: the Rust/lexbor spike

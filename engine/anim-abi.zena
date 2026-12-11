@@ -25,7 +25,7 @@ import {
   animIndex, animOrder, animTimeline, animRelevant, animCount, animSetTime, animRunning, animSetOverride,
   logCount, logAnim, logKind, logClear, effectRawFill, effectRawDuration, AK_SCRIPT, ST_ANIM_STATE,
   effectAnimation, effectKfEasing, kfSpecifiedOffset, kfComposite, kfEasingBlob, kfDeclCount, kfDeclProp, kfDeclName,
-  kfDeclBlob, blobLoad, BLOB_INITIAL,
+  kfDeclBlob, blobLoad, BLOB_INITIAL, animHold, animSetHoldNew,
 } from './anim-store.zena';
 import { animRemoveReplaced, committedCount, committedProp, committedName, committedBlob } from './cascade-anim.zena';
 import { cascadeCommit, cascadeBaseValue } from './cascade.zena';
@@ -232,6 +232,19 @@ export function animNewImpl(e: i32, timeline: i32): i32 {
 
 export function animFreeImpl(a: i32): i32 {
   animFree(a);
+  return 0;
+}
+
+// Adds delta to the host's holds on animation a: a CSS animation style let go of is freed once none is left.
+export function animHoldImpl(a: i32, delta: i32): i32 {
+  if (!live(a)) return -ST_INPUT;
+  animHold(a, delta);
+  return 0;
+}
+
+// With on = 1, each CSS animation style creates from now on starts with one hold, the host's.
+export function animHoldNewImpl(on: i32): i32 {
+  animSetHoldNew(on != 0);
   return 0;
 }
 

@@ -183,6 +183,12 @@ async function worker(dir: string): Promise<Result> {
 	run('widen', { frames: 30, step: (i) => doc.setEnvironment({ width: 120 + (i % 2) }) });
 	// The terminal resizes across a media query: every element restyles.
 	run('resize', { frames: 30, step: (i) => doc.setEnvironment({ width: i % 2 ? 50 : 120 }) });
+	// One row's selection toggles every frame for 1,000 frames: each toggle starts or cancels a transition on four
+	// cells. Last, so the transitions it ends can't slow another scenario.
+	run('toggle', {
+		frames: 1000,
+		step: (i) => doc.tree.setAttribute(rows[0]!, attr('class', i % 2 ? 'row' : 'row selected')),
+	});
 	return { elements, importMs, coldMs, scenarios };
 }
 

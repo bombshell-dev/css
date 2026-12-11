@@ -42,6 +42,8 @@ import {
 } from './values.zena';
 import { flatten } from './flatten.zena';
 import { combine } from './anim-interp.zena';
+import { effectsOn, effectNextOn, effectCount, effectLive, effectTarget, animCount, animLive, animEffect } from
+  './anim-store.zena';
 import { functionPrelude, fpName, fpReturn, fpCount, fpPName, fpPType, fpPDefault } from './flatten-function.zena';
 import {
   setCurrent, clearCurrent, setContext, resolveColor, outPart, convertOut,
@@ -64,7 +66,7 @@ import {
   packSetBorderSide, packSetClip, packSetFloating, packSetTransition, packSetCursor, packGroups,
 } from './pack.zena';
 import {
-  animAnimatableImpl, animTimeImpl, animRunningImpl, animEffectNewImpl, animEffectFreeImpl, animEffectTargetImpl, animEffectTimingImpl, animEffectCompositeImpl, animKeyframesClearImpl, animKeyframeAddImpl, animKeyframeOffsetImpl, animKeyframeReadImpl, animKeyframeDeclReadImpl, animKeyframeEasingImpl, animReplaceImpl, animCommitImpl, animBaseValueImpl, animEffectComputedImpl, animEffectReadImpl, animNewImpl, animFreeImpl, animSetEffectImpl, animSetTimelineImpl, animPlayImpl, animPauseImpl, animFinishImpl, animCancelImpl, animReverseImpl, animPersistImpl, animUpdateRateImpl, animSetRateImpl, animSetCurrentTimeImpl, animSetStartTimeImpl, animOverrideImpl, animReadImpl, animLogImpl, animListImpl,
+  animAnimatableImpl, animTimeImpl, animRunningImpl, animEffectNewImpl, animEffectFreeImpl, animEffectTargetImpl, animEffectTimingImpl, animEffectCompositeImpl, animKeyframesClearImpl, animKeyframeAddImpl, animKeyframeOffsetImpl, animKeyframeReadImpl, animKeyframeDeclReadImpl, animKeyframeEasingImpl, animReplaceImpl, animCommitImpl, animBaseValueImpl, animEffectComputedImpl, animEffectReadImpl, animNewImpl, animFreeImpl, animHoldImpl, animHoldNewImpl, animSetEffectImpl, animSetTimelineImpl, animPlayImpl, animPauseImpl, animFinishImpl, animCancelImpl, animReverseImpl, animPersistImpl, animUpdateRateImpl, animSetRateImpl, animSetCurrentTimeImpl, animSetStartTimeImpl, animOverrideImpl, animReadImpl, animLogImpl, animListImpl,
 } from './anim-abi.zena';
 
 // ---- Shared ----
@@ -1333,6 +1335,31 @@ export function animCombineProbe(prop: i32, op: i32, a: i32, b: i32): i32 {
   };
 }
 
+// What the store keeps for node, as four i32 at the input's start: the live effects targeting it, the live animations
+// whose effect targets it, and the effect and animation tables' sizes (their high-water marks, which reuse bounds).
+export function animStoreProbe(node: i32): i32 {
+  var effects = 0;
+  var e = effectsOn(node);
+  while (e >= 0) {
+    effects = effects + 1;
+    e = effectNextOn(e);
+  }
+  var anims = 0;
+  var a = 0;
+  while (a < animCount()) {
+    if (animLive(a)) {
+      let x = animEffect(a);
+      if (x >= 0 && effectLive(x) && effectTarget(x) == node) anims = anims + 1;
+    }
+    a = a + 1;
+  }
+  setI32(IN_BASE, effects);
+  setI32(IN_BASE + 4, anims);
+  setI32(IN_BASE + 8, effectCount());
+  setI32(IN_BASE + 12, animCount());
+  return 0;
+}
+
 // ---- Animations and transitions (engine/anim-abi.zena) ----
 
 export function animTime(): i32 {
@@ -1442,6 +1469,22 @@ export function animNew(e: i32, timeline: i32): i32 {
 export function animFree(a: i32): i32 {
   return try {
     animFreeImpl(a)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function animHold(a: i32, delta: i32): i32 {
+  return try {
+    animHoldImpl(a, delta)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function animHoldNew(on: i32): i32 {
+  return try {
+    animHoldNewImpl(on)
   } catch (e) {
     -statusOf(e)
   };

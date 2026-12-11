@@ -35,7 +35,7 @@ import {
   effectNew, effectSetNeutralEasing, effectSetTarget, effectSetTiming, effectSetComposite, effectTimingAt, keyframesClear, keyframeAddRaw,
   keyframeDecl, keyframeDecls, keyframesSort, keyframeAt, kfEasing, kfSetEasingBlob, effectSetKfEasing, computeOffsets, animNew,
   animLive, animKind, animOwner, animName, animEffect, animOverride, animSetCss, animSetIndex, animPlay, animPause,
-  animCancel, animPlayState, animsOwned, animNextOwned, blobStore, blobLoad, logAdd, setCompositionProp,
+  animCancel, animCollect, animPlayState, animsOwned, animNextOwned, blobStore, blobLoad, logAdd, setCompositionProp,
   AK_CSS_ANIMATION, AK_CSS_TRANSITION, KC_REPLACE, KC_ADD, KC_ACCUMULATE, KC_AUTO, OV_DELAY, OV_DURATION, OV_ITERATIONS, OV_FILL, OV_DIRECTION, OV_PLAY_STATE, OV_EFFECT,
   effectDelay, effectEndDelay, effectIterStart, effectIterations, effectRawFill, effectRawDuration, effectDirection,
   PS_FINISHED, PS_IDLE, AL_CREATED, AL_CANCELLED,
@@ -305,6 +305,7 @@ function cancelCss(a: i32): void {
   if (animPlayState(a) != PS_IDLE) logAdd(a, AL_CANCELLED);
   animCancel(a);
   animSetCss(a, -1, animName(a), 0);
+  animCollect(a);
 }
 
 function fillOf(v: i32): i32 {
@@ -594,6 +595,7 @@ function endTransition(a: i32): void {
     animCancel(a);
   }
   animSetCss(a, -1, animName(a), 0);
+  animCollect(a);
 }
 
 function transitionable(p: i32, a: i32, b: i32, discrete: boolean): boolean {
