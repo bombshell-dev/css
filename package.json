@@ -46,6 +46,8 @@
 		"test": "./scripts/build.sh && vitest run test/",
 		"test:wpt": "./scripts/build.sh && node test/wpt-run/run.ts",
 		"bench": "node scripts/bench.ts",
+		"bench:frame": "node scripts/frame.ts",
+		"size": "node scripts/size.ts",
 		"format": "bsh format",
 		"format:check": "bsh format --check",
 		"lint": "bsh lint ."
