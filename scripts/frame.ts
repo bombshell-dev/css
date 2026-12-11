@@ -156,6 +156,8 @@ async function worker(dir: string): Promise<Result> {
 	run('progress', {
 		step: (i) => doc.tree.setAttribute(progress, attr('style', `--p: ${i % 100}`)),
 	});
+	// The terminal resizes by a column, crossing no media query.
+	run('widen', { frames: 30, step: (i) => doc.setEnvironment({ width: 120 + (i % 2) }) });
 	// The terminal resizes across a media query: every element restyles.
 	run('resize', { frames: 30, step: (i) => doc.setEnvironment({ width: i % 2 ? 50 : 120 }) });
 	return { elements, importMs, coldMs, scenarios };
