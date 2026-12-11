@@ -16,12 +16,16 @@
 // sepia. Accumulation doesn't, since an effect's endpoints are accumulated before they interpolate.
 import { getI32, setI32 } from './mem.zena';
 import {
-  V_NUM, V_FUNC, V_LIST, V_KEYWORD, U_NONE, U_PERCENT, U_PX, U_DEG, U_GRAD, U_RAD, U_TURN, valNew, valAddr,
+  V_NUM, V_FUNC, V_LIST, V_KEYWORD, U_NONE, U_PERCENT, U_PX, U_DEG, valNew, valAddr,
   valKind, valSub, valWord, valF64,
 } from './values-core.zena';
-import { mkNum } from './values-math-simplify.zena';
+import { mkNum, toCanon, canonUnit } from './values-math-simplify.zena';
 import { OP_INTERP, OP_ADD, combineValue, mix } from './anim-values.zena';
-import { atomIs, mkList, combineShadowItem } from './anim-type-shadow.zena';
+import { mkList, combineShadowItem } from './anim-type-shadow.zena';
+import {
+  KW_BLUR, KW_BRIGHTNESS, KW_CONTRAST, KW_DROP_SHADOW, KW_GRAYSCALE, KW_HUE_ROTATE, KW_INVERT, KW_NONE, KW_OPACITY,
+  KW_SATURATE, KW_SEPIA,
+} from './keywords.zena';
 
 let F_BLUR: i32 = 0;
 let F_BRIGHTNESS: i32 = 1;
@@ -38,16 +42,16 @@ let F_SEPIA: i32 = 9;
 function fnKind(f: i32): i32 {
   if (valKind(f) != V_FUNC) return -1;
   let a = valWord(f, 1);
-  if (atomIs(a, 'blur')) return F_BLUR;
-  if (atomIs(a, 'brightness')) return F_BRIGHTNESS;
-  if (atomIs(a, 'contrast')) return F_CONTRAST;
-  if (atomIs(a, 'drop-shadow')) return F_DROP_SHADOW;
-  if (atomIs(a, 'grayscale')) return F_GRAYSCALE;
-  if (atomIs(a, 'hue-rotate')) return F_HUE_ROTATE;
-  if (atomIs(a, 'invert')) return F_INVERT;
-  if (atomIs(a, 'opacity')) return F_OPACITY;
-  if (atomIs(a, 'saturate')) return F_SATURATE;
-  if (atomIs(a, 'sepia')) return F_SEPIA;
+  if (a == KW_BLUR) return F_BLUR;
+  if (a == KW_BRIGHTNESS) return F_BRIGHTNESS;
+  if (a == KW_CONTRAST) return F_CONTRAST;
+  if (a == KW_DROP_SHADOW) return F_DROP_SHADOW;
+  if (a == KW_GRAYSCALE) return F_GRAYSCALE;
+  if (a == KW_HUE_ROTATE) return F_HUE_ROTATE;
+  if (a == KW_INVERT) return F_INVERT;
+  if (a == KW_OPACITY) return F_OPACITY;
+  if (a == KW_SATURATE) return F_SATURATE;
+  if (a == KW_SEPIA) return F_SEPIA;
   return -1;
 }
 
@@ -66,11 +70,10 @@ function omitted(k: i32): f64 {
 function degrees(arg: i32): f64 {
   let u = valSub(arg);
   let v = valF64(arg, 8);
-  if (u == U_DEG || u == U_NONE) return v;
-  if (u == U_GRAD) return v * 0.9;
-  if (u == U_RAD) return v * 180.0 / 3.141592653589793;
-  if (u == U_TURN) return v * 360.0;
-  return 0.0 / 0.0;
+  if (u == U_NONE) return v;
+  let d = toCanon(u, v);
+  if (canonUnit != U_DEG) return 0.0 / 0.0;
+  return d;
 }
 
 // Amount function f's number: NaN when it isn't a plain number or percentage.
@@ -165,7 +168,7 @@ function zeroPx(): i32 {
 // ---- Lists ----
 
 function isNone(v: i32): boolean {
-  return valKind(v) == V_KEYWORD && atomIs(valWord(v, 1), 'none');
+  return valKind(v) == V_KEYWORD && valWord(v, 1) == KW_NONE;
 }
 
 function listCount(v: i32): i32 {

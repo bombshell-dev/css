@@ -54,8 +54,9 @@ export let R_CHASH: i32 = 25; // persistent: the record hash table
 export let R_CSCR: i32 = 26; // scratch: var() substitution output (engine/cascade-var.zena)
 export let R_CMEMO: i32 = 27; // scratch: an element's computed custom property values
 export let R_CPACK: i32 = 28; // scratch: a record packed as tty property groups (engine/pack.zena)
-export let R_CBUILD: i32 = 29; // scratch: the record being built, last so building moves nothing it reads
-export let R_LAST: i32 = 29;
+export let R_AVAL: i32 = 29; // persistent: animation values, kept across sheet changes (engine/anim-store.zena)
+export let R_CBUILD: i32 = 30; // scratch: the record being built, last so building moves nothing it reads
+export let R_LAST: i32 = 30;
 
 // A token record in R_TOK, 24 bytes: kind | flags << 8, then byte offsets from IN_BASE. A value at or past the input's
 // length lives in the arena. engine/tokenizer.zena's K_* and F_* name the kinds and flags.

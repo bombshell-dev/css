@@ -80,11 +80,30 @@ import { getU8, getI32, setI32 } from './mem.zena';
 import { regBase, regLen, regPush } from './region.zena';
 import { IN_BASE, R_SEL } from './layout.zena';
 import { tokKind, tokFlags, tokStart, tokEnd, tokValAddr, tokValLen, tokNumAddr, tokNumLen } from './tokens.zena';
-import { atom, atomTok, atomTokLower } from './atoms.zena';
+import { atom, atomTok, atomTokLower, spellsWordCi } from './atoms.zena';
 import {
   K_WHITESPACE, K_IDENT, K_FUNCTION, K_HASH, K_STRING, K_BAD_STRING, K_URL, K_BAD_URL, K_DELIM, K_NUMBER, K_DIMENSION,
   K_COLON, K_COMMA, K_LBRACKET, K_RBRACKET, K_LPAREN, K_RPAREN, K_LBRACE, K_RBRACE, F_ID, F_NUMBER,
 } from './tokenizer.zena';
+import { tokIs } from './values-core.zena';
+import {
+  KW_ACTIVE, KW_ACTIVE_VIEW_TRANSITION, KW_ACTIVE_VIEW_TRANSITION_TYPE, KW_AFTER, KW_ANY_LINK, KW_AUTOFILL, KW_BACKDROP,
+  KW_BEFORE, KW_BLANK, KW_BLOCK_END, KW_BLOCK_START, KW_BUFFERING, KW_CHECKED, KW_CHECKMARK, KW_CLOSED, KW_CUE,
+  KW_CURRENT, KW_DEFAULT, KW_DEFINED, KW_DETAILS_CONTENT, KW_DIR, KW_DISABLED, KW_DOWN, KW_EMPTY, KW_ENABLED, KW_EVEN,
+  KW_FILE_SELECTOR_BUTTON, KW_FIRST_CHILD, KW_FIRST_LETTER, KW_FIRST_LINE, KW_FIRST_OF_TYPE, KW_FOCUS, KW_FOCUS_VISIBLE,
+  KW_FOCUS_WITHIN, KW_FULLSCREEN, KW_FUTURE, KW_GRAMMAR_ERROR, KW_HAS, KW_HAS_SLOTTED, KW_HEADING, KW_HIGHLIGHT,
+  KW_HOST, KW_HOST_CONTEXT, KW_HOVER, KW_I, KW_INDETERMINATE, KW_INHERIT, KW_INITIAL, KW_INLINE_END, KW_INLINE_START,
+  KW_INVALID, KW_IN_RANGE, KW_IS, KW_LANG, KW_LAST_CHILD, KW_LAST_OF_TYPE, KW_LEFT, KW_LINK, KW_LOCAL_LINK, KW_MARKER,
+  KW_MODAL, KW_MUTED, KW_NOT, KW_NTH_CHILD, KW_NTH_LAST_CHILD, KW_NTH_LAST_OF_TYPE, KW_NTH_OF_TYPE, KW_ODD, KW_OF,
+  KW_ONLY_CHILD, KW_ONLY_OF_TYPE, KW_OPEN, KW_OPTIONAL, KW_OUT_OF_RANGE, KW_PART, KW_PAST, KW_PAUSED, KW_PICKER,
+  KW_PICKER_ICON, KW_PICTURE_IN_PICTURE, KW_PLACEHOLDER, KW_PLACEHOLDER_SHOWN, KW_PLAYING, KW_POPOVER_OPEN,
+  KW_READ_ONLY, KW_READ_WRITE, KW_REQUIRED, KW_REVERT, KW_REVERT_LAYER, KW_REVERT_RULE, KW_RIGHT, KW_ROOT, KW_S,
+  KW_SCOPE, KW_SCROLL_BUTTON, KW_SCROLL_MARKER, KW_SCROLL_MARKER_GROUP, KW_SEARCH_TEXT, KW_SEEKING, KW_SELECT,
+  KW_SELECTION, KW_SLOTTED, KW_SPELLING_ERROR, KW_STALLED, KW_STATE, KW_TARGET, KW_TARGET_CURRENT, KW_TARGET_TEXT,
+  KW_TARGET_WITHIN, KW_UNSET, KW_UP, KW_URL, KW_USER_INVALID, KW_USER_VALID, KW_VALID, KW_VIEW_TRANSITION,
+  KW_VIEW_TRANSITION_GROUP, KW_VIEW_TRANSITION_IMAGE_PAIR, KW_VIEW_TRANSITION_NEW, KW_VIEW_TRANSITION_OLD, KW_VISITED,
+  KW_VOLUME_LOCKED, KW_WHERE, KW__WEBKIT_,
+} from './keywords.zena';
 
 // ---- Record layout ----
 
@@ -306,20 +325,20 @@ let PEB: i32 = 10; // NI_PE | NI_BARE
 let PEF: i32 = 18; // NI_PE | NI_FUNC
 
 let NAMES = [
-  'not', 'is', 'where', 'has', 'nth-child', 'nth-last-child', 'nth-of-type', 'nth-last-of-type',
-  'hover', 'active', 'focus', 'focus-visible', 'focus-within', 'any-link', 'link', 'visited', 'local-link',
-  'target', 'target-within', 'scope', 'current', 'past', 'future', 'playing', 'paused', 'seeking', 'buffering',
-  'stalled', 'muted', 'volume-locked', 'open', 'closed', 'modal', 'fullscreen', 'picture-in-picture',
-  'popover-open', 'enabled', 'disabled', 'read-only', 'read-write', 'placeholder-shown', 'autofill', 'default',
-  'checked', 'indeterminate', 'blank', 'valid', 'invalid', 'in-range', 'out-of-range', 'required', 'optional',
-  'user-valid', 'user-invalid', 'root', 'empty', 'first-child', 'last-child', 'only-child', 'first-of-type',
-  'last-of-type', 'only-of-type', 'defined', 'host', 'host-context', 'heading', 'lang', 'dir', 'state',
-  'before', 'after', 'first-line', 'first-letter', 'marker', 'placeholder', 'selection', 'backdrop',
-  'file-selector-button', 'grammar-error', 'spelling-error', 'target-text', 'view-transition', 'details-content',
-  'checkmark', 'picker-icon', 'scroll-marker', 'scroll-marker-group', 'cue', 'part', 'slotted', 'highlight',
-  'view-transition-group', 'view-transition-image-pair', 'view-transition-old', 'view-transition-new', 'picker',
-  'search-text', 'scroll-button', 'has-slotted', 'active-view-transition', 'active-view-transition-type',
-  'target-current', '-webkit-',
+  KW_NOT, KW_IS, KW_WHERE, KW_HAS, KW_NTH_CHILD, KW_NTH_LAST_CHILD, KW_NTH_OF_TYPE, KW_NTH_LAST_OF_TYPE, KW_HOVER,
+  KW_ACTIVE, KW_FOCUS, KW_FOCUS_VISIBLE, KW_FOCUS_WITHIN, KW_ANY_LINK, KW_LINK, KW_VISITED, KW_LOCAL_LINK, KW_TARGET,
+  KW_TARGET_WITHIN, KW_SCOPE, KW_CURRENT, KW_PAST, KW_FUTURE, KW_PLAYING, KW_PAUSED, KW_SEEKING, KW_BUFFERING,
+  KW_STALLED, KW_MUTED, KW_VOLUME_LOCKED, KW_OPEN, KW_CLOSED, KW_MODAL, KW_FULLSCREEN, KW_PICTURE_IN_PICTURE,
+  KW_POPOVER_OPEN, KW_ENABLED, KW_DISABLED, KW_READ_ONLY, KW_READ_WRITE, KW_PLACEHOLDER_SHOWN, KW_AUTOFILL, KW_DEFAULT,
+  KW_CHECKED, KW_INDETERMINATE, KW_BLANK, KW_VALID, KW_INVALID, KW_IN_RANGE, KW_OUT_OF_RANGE, KW_REQUIRED, KW_OPTIONAL,
+  KW_USER_VALID, KW_USER_INVALID, KW_ROOT, KW_EMPTY, KW_FIRST_CHILD, KW_LAST_CHILD, KW_ONLY_CHILD, KW_FIRST_OF_TYPE,
+  KW_LAST_OF_TYPE, KW_ONLY_OF_TYPE, KW_DEFINED, KW_HOST, KW_HOST_CONTEXT, KW_HEADING, KW_LANG, KW_DIR, KW_STATE,
+  KW_BEFORE, KW_AFTER, KW_FIRST_LINE, KW_FIRST_LETTER, KW_MARKER, KW_PLACEHOLDER, KW_SELECTION, KW_BACKDROP,
+  KW_FILE_SELECTOR_BUTTON, KW_GRAMMAR_ERROR, KW_SPELLING_ERROR, KW_TARGET_TEXT, KW_VIEW_TRANSITION, KW_DETAILS_CONTENT,
+  KW_CHECKMARK, KW_PICKER_ICON, KW_SCROLL_MARKER, KW_SCROLL_MARKER_GROUP, KW_CUE, KW_PART, KW_SLOTTED, KW_HIGHLIGHT,
+  KW_VIEW_TRANSITION_GROUP, KW_VIEW_TRANSITION_IMAGE_PAIR, KW_VIEW_TRANSITION_OLD, KW_VIEW_TRANSITION_NEW, KW_PICKER,
+  KW_SEARCH_TEXT, KW_SCROLL_BUTTON, KW_HAS_SLOTTED, KW_ACTIVE_VIEW_TRANSITION, KW_ACTIVE_VIEW_TRANSITION_TYPE,
+  KW_TARGET_CURRENT, KW__WEBKIT_,
 ];
 
 let INFO = [
@@ -401,7 +420,7 @@ export function selNamespaceRule(first: i32, end: i32): boolean {
   if (k == K_STRING || k == K_URL) {
     uri = atom(tokValAddr(i), tokValLen(i));
     i = i + 1;
-  } else if (k == K_FUNCTION && valueIs(i, 'url')) {
+  } else if (k == K_FUNCTION && tokIs(i, KW_URL)) {
     let j = skipWS(i + 1, end);
     if (j >= end || tokKind(j) != K_STRING) return false;
     uri = atom(tokValAddr(j), tokValLen(j));
@@ -518,19 +537,6 @@ function lower(c: i32): i32 {
   return c;
 }
 
-// Whether token i's value is s, ASCII case-insensitively (s is lowercase).
-function valueIs(i: i32, s: String): boolean {
-  let n = tokValLen(i);
-  if (n != s.length) return false;
-  let p = tokValAddr(i);
-  var k = 0;
-  while (k < n) {
-    if (lower(getU8(p + k)) != s.getByteAt(k)) return false;
-    k = k + 1;
-  }
-  return true;
-}
-
 function isOpener(k: i32): boolean {
   return k == K_FUNCTION || k == K_LPAREN || k == K_LBRACKET || k == K_LBRACE;
 }
@@ -627,17 +633,11 @@ function signed(i: i32): boolean {
 function nameId(i: i32): i32 {
   var id = 0;
   while (id < PS_WEBKIT) {
-    if (valueIs(i, NAMES[id])) return id;
+    if (tokIs(i, NAMES[id])) return id;
     id = id + 1;
   }
   if (tokKind(i) != K_IDENT || tokValLen(i) < 8) return -1;
-  let p = tokValAddr(i);
-  let w = NAMES[PS_WEBKIT];
-  var k = 0;
-  while (k < 8) {
-    if (lower(getU8(p + k)) != w.getByteAt(k)) return -1;
-    k = k + 1;
-  }
+  if (!spellsWordCi(tokValAddr(i), 8, NAMES[PS_WEBKIT])) return -1;
   return PS_WEBKIT;
 }
 
@@ -748,12 +748,12 @@ function anPlusB(i: i32, end: i32): i32 {
   let p = tokValAddr(u);
   let n = tokValLen(u);
   if (u == t) {
-    if (valueIs(u, 'odd')) {
+    if (tokIs(u, KW_ODD)) {
       nthA = 2;
       nthB = 1;
       return u + 1;
     }
-    if (valueIs(u, 'even')) {
+    if (tokIs(u, KW_EVEN)) {
       nthA = 2;
       return u + 1;
     }
@@ -886,9 +886,9 @@ function attribute(): void {
     i = skipWS(i + 1, end);
     if (i < end) {
       if (tokKind(i) != K_IDENT) bad();
-      if (valueIs(i, 'i')) {
+      if (tokIs(i, KW_I)) {
         flags = flags | AF_I;
-      } else if (valueIs(i, 's')) {
+      } else if (tokIs(i, KW_S)) {
         flags = flags | AF_S;
       } else {
         bad();
@@ -1019,7 +1019,7 @@ function pseudo(pe: i32, cx: i32): i32 {
     next = skipWS(next, close);
     var ofList = -1;
     if (next < close) {
-      if (id > ID_NTH_LAST_CHILD || tokKind(next) != K_IDENT || !valueIs(next, 'of')) bad();
+      if (id > ID_NTH_LAST_CHILD || tokKind(next) != K_IDENT || !tokIs(next, KW_OF)) bad();
       ofList = next + 1;
       if (skipWS(ofList, close) >= close) bad();
     }
@@ -1102,16 +1102,7 @@ function hasAmp(a: i32, b: i32): boolean {
 
 // Whether token i is the identifier `scope`, ASCII case-insensitively.
 function isScopeIdent(i: i32): boolean {
-  if (tokKind(i) != K_IDENT || tokValLen(i) != 5) return false;
-  let p = tokValAddr(i);
-  var k = 0;
-  while (k < 5) {
-    var c = getU8(p + k);
-    if (c >= 65 && c <= 90) c = c + 32;
-    if (c != 'scope'.getByteAt(k)) return false;
-    k = k + 1;
-  }
-  return true;
+  return tokKind(i) == K_IDENT && tokIs(i, KW_SCOPE);
 }
 
 // compileArg, with the default namespace applying inside :host() and :host-context(): they match their argument
@@ -1290,8 +1281,8 @@ function delimAt(i: i32, b: i32, c: i32): boolean {
 
 // Whether ident token i is excluded from <custom-ident>: a CSS-wide keyword or `default` (CSS Values 4 §4.2).
 function notCustomIdent(i: i32): boolean {
-  return valueIs(i, 'initial') || valueIs(i, 'inherit') || valueIs(i, 'unset') || valueIs(i, 'revert') ||
-    valueIs(i, 'revert-layer') || valueIs(i, 'revert-rule') || valueIs(i, 'default');
+  return tokIs(i, KW_INITIAL) || tokIs(i, KW_INHERIT) || tokIs(i, KW_UNSET) || tokIs(i, KW_REVERT) ||
+    tokIs(i, KW_REVERT_LAYER) || tokIs(i, KW_REVERT_RULE) || tokIs(i, KW_DEFAULT);
 }
 
 // A view transition pseudo-element's argument (CSS View Transitions 2 §3.3): `*` or a <custom-ident>, then
@@ -1332,9 +1323,9 @@ function scrollDir(a: i32, b: i32): i32 {
   var v = -1;
   if (tokKind(i) == K_IDENT) {
     if (
-      !valueIs(i, 'up') && !valueIs(i, 'down') && !valueIs(i, 'left') && !valueIs(i, 'right') &&
-      !valueIs(i, 'block-start') && !valueIs(i, 'block-end') && !valueIs(i, 'inline-start') &&
-      !valueIs(i, 'inline-end')
+      !tokIs(i, KW_UP) && !tokIs(i, KW_DOWN) && !tokIs(i, KW_LEFT) && !tokIs(i, KW_RIGHT) &&
+      !tokIs(i, KW_BLOCK_START) && !tokIs(i, KW_BLOCK_END) && !tokIs(i, KW_INLINE_START) &&
+      !tokIs(i, KW_INLINE_END)
     ) {
       bad();
     }
@@ -1381,7 +1372,7 @@ function compileArg(id: i32, a: i32, b: i32, cx: i32): i32 {
     } else if (k == K_IDENT) {
       if (kind == A_FORM_IDENTS) {
         // CSS Forms 1's <form-control-identifier> is `select`; keywords match ASCII case-insensitively.
-        if (!valueIs(i, 'select')) bad();
+        if (!tokIs(i, KW_SELECT)) bad();
         v = atomTokLower(i);
       } else if (kind == A_IDENT_LOWER) {
         v = atomTokLower(i);

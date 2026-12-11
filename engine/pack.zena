@@ -37,14 +37,24 @@
 // Corner radius, clip, floating and transition have no CSS mapping in ui or tty's specs, so packRecord never writes
 // them. Colors tty can't take (lab(), oklch(), color(), color-mix(), light-dark(), system colors other than canvas,
 // canvastext and `-ansi-*`) leave a color or bg group out, and a border side falls back to currentcolor.
-import { getU8, setU8, getI32, setI32, getF64 } from './mem.zena';
+import { getU8, getI32, setI32, getF64 } from './mem.zena';
 import { regBase, regLen, regClear, regPush } from './region.zena';
 import { R_CREC, R_CPACK } from './layout.zena';
 import { atomAddr, atomLen } from './atoms.zena';
 import { V_NUM, V_KEYWORD, V_COLOR, U_NONE, U_PX } from './values-core.zena';
 import { CS_SRGB, col, convert } from './values-color-space.zena';
+import { ANSI_NAMES } from './values-color.zena';
+import { strIndex } from './values-color-compute.zena';
 import { recBody, recValue } from './cascade-record.zena';
-import { pidOf, expandInit } from './cascade-expand.zena';
+import { expandInit } from './cascade-expand.zena';
+import {
+  PID_BACKGROUND_COLOR, PID_BORDER_BOTTOM_COLOR, PID_BORDER_BOTTOM_STYLE, PID_BORDER_BOTTOM_WIDTH,
+  PID_BORDER_LEFT_COLOR, PID_BORDER_LEFT_STYLE, PID_BORDER_LEFT_WIDTH, PID_BORDER_RIGHT_COLOR, PID_BORDER_RIGHT_STYLE,
+  PID_BORDER_RIGHT_WIDTH, PID_BORDER_TOP_COLOR, PID_BORDER_TOP_STYLE, PID_BORDER_TOP_WIDTH, PID_COLOR, PID_COLUMN_GAP,
+  PID_CURSOR, PID_FLEX_DIRECTION, PID_PADDING_BOTTOM, PID_PADDING_LEFT, PID_PADDING_RIGHT, PID_PADDING_TOP,
+  PID_ROW_GAP,
+} from './values-data.zena';
+import { KW_CANVAS, KW_CANVASTEXT, KW_COLUMN, KW_CURRENTCOLOR, KW_SOLID } from './keywords.zena';
 
 // f64 to f32, rounding to nearest (wasm's f32.demote_f64).
 function demote(x: f64): f32 {
@@ -241,28 +251,28 @@ function idsInit(): void {
   if (ids.length > 0) return;
   expandInit();
   ids = new FixedArray<i32>(22, -1);
-  ids[I_COLOR] = pidOf('color');
-  ids[I_FLEX_DIR] = pidOf('flex-direction');
-  ids[I_ROW_GAP] = pidOf('row-gap');
-  ids[I_COL_GAP] = pidOf('column-gap');
-  ids[I_PAD] = pidOf('padding-top');
-  ids[I_PAD + 1] = pidOf('padding-right');
-  ids[I_PAD + 2] = pidOf('padding-bottom');
-  ids[I_PAD + 3] = pidOf('padding-left');
-  ids[I_BSTYLE] = pidOf('border-top-style');
-  ids[I_BSTYLE + 1] = pidOf('border-right-style');
-  ids[I_BSTYLE + 2] = pidOf('border-bottom-style');
-  ids[I_BSTYLE + 3] = pidOf('border-left-style');
-  ids[I_BWIDTH] = pidOf('border-top-width');
-  ids[I_BWIDTH + 1] = pidOf('border-right-width');
-  ids[I_BWIDTH + 2] = pidOf('border-bottom-width');
-  ids[I_BWIDTH + 3] = pidOf('border-left-width');
-  ids[I_BCOLOR] = pidOf('border-top-color');
-  ids[I_BCOLOR + 1] = pidOf('border-right-color');
-  ids[I_BCOLOR + 2] = pidOf('border-bottom-color');
-  ids[I_BCOLOR + 3] = pidOf('border-left-color');
-  ids[I_BG] = pidOf('background-color');
-  ids[I_CURSOR] = pidOf('cursor');
+  ids[I_COLOR] = PID_COLOR;
+  ids[I_FLEX_DIR] = PID_FLEX_DIRECTION;
+  ids[I_ROW_GAP] = PID_ROW_GAP;
+  ids[I_COL_GAP] = PID_COLUMN_GAP;
+  ids[I_PAD] = PID_PADDING_TOP;
+  ids[I_PAD + 1] = PID_PADDING_RIGHT;
+  ids[I_PAD + 2] = PID_PADDING_BOTTOM;
+  ids[I_PAD + 3] = PID_PADDING_LEFT;
+  ids[I_BSTYLE] = PID_BORDER_TOP_STYLE;
+  ids[I_BSTYLE + 1] = PID_BORDER_RIGHT_STYLE;
+  ids[I_BSTYLE + 2] = PID_BORDER_BOTTOM_STYLE;
+  ids[I_BSTYLE + 3] = PID_BORDER_LEFT_STYLE;
+  ids[I_BWIDTH] = PID_BORDER_TOP_WIDTH;
+  ids[I_BWIDTH + 1] = PID_BORDER_RIGHT_WIDTH;
+  ids[I_BWIDTH + 2] = PID_BORDER_BOTTOM_WIDTH;
+  ids[I_BWIDTH + 3] = PID_BORDER_LEFT_WIDTH;
+  ids[I_BCOLOR] = PID_BORDER_TOP_COLOR;
+  ids[I_BCOLOR + 1] = PID_BORDER_RIGHT_COLOR;
+  ids[I_BCOLOR + 2] = PID_BORDER_BOTTOM_COLOR;
+  ids[I_BCOLOR + 3] = PID_BORDER_LEFT_COLOR;
+  ids[I_BG] = PID_BACKGROUND_COLOR;
+  ids[I_CURSOR] = PID_CURSOR;
 }
 
 var rec: i32 = -1;
@@ -275,19 +285,9 @@ function kind(v: i32): i32 {
   return getI32(vaddr(v)) & 0xff;
 }
 
-// Whether the value at v is keyword s.
-function kw(v: i32, s: String): boolean {
-  if (v < 0 || kind(v) != V_KEYWORD) return false;
-  let a = getI32(vaddr(v) + 4);
-  let n = atomLen(a);
-  if (n != s.length) return false;
-  let p = atomAddr(a);
-  var k = 0;
-  while (k < n) {
-    if (getU8(p + k) != s.getByteAt(k)) return false;
-    k = k + 1;
-  }
-  return true;
+// Whether the value at v is keyword w.
+function kw(v: i32, w: i32): boolean {
+  return v >= 0 && kind(v) == V_KEYWORD && getI32(vaddr(v) + 4) == w;
 }
 
 // The value at v as whole px from 0 to 255 (0 for anything else).
@@ -335,9 +335,9 @@ function colorWord(v: i32): i32 {
       CS_SRGB);
     return (channel(c.alpha) << 24) | (channel(c.c0) << 16) | (channel(c.c1) << 8) | channel(c.c2);
   }
-  if (kw(v, 'currentcolor')) return SYMBOLIC | CURRENT;
-  if (kw(v, 'canvas')) return SYMBOLIC | BG_DEFAULT;
-  if (kw(v, 'canvastext')) return SYMBOLIC | FG_DEFAULT;
+  if (kw(v, KW_CURRENTCOLOR)) return SYMBOLIC | CURRENT;
+  if (kw(v, KW_CANVAS)) return SYMBOLIC | BG_DEFAULT;
+  if (kw(v, KW_CANVASTEXT)) return SYMBOLIC | FG_DEFAULT;
   if (k == V_KEYWORD) {
     let n = ansiIndex(getI32(vaddr(v) + 4));
     if (n >= 0) return SYMBOLIC | PALETTE | n;
@@ -346,36 +346,9 @@ function colorWord(v: i32): i32 {
   return 0;
 }
 
-let ANSI: String = 'black red green yellow blue magenta cyan white ';
-
 // The palette index of an `-ansi-*` keyword, or -1.
 function ansiIndex(a: i32): i32 {
-  let p = atomAddr(a);
-  var n = atomLen(a);
-  if (n < 7 || getU8(p) != 45 || getU8(p + 1) != 97 || getU8(p + 5) != 45) return -1;
-  var q = p + 6;
-  n = n - 6;
-  var base = 0;
-  if (n > 7 && getU8(q) == 98 && getU8(q + 6) == 45) {
-    // bright-
-    base = 8;
-    q = q + 7;
-    n = n - 7;
-  }
-  var idx = 0;
-  var i = 0;
-  while (i < ANSI.length) {
-    var j = i;
-    while (ANSI.getByteAt(j) != 32) j = j + 1;
-    if (j - i == n) {
-      var k = 0;
-      while (k < n && getU8(q + k) == ANSI.getByteAt(i + k)) k = k + 1;
-      if (k == n) return base + idx;
-    }
-    idx = idx + 1;
-    i = j + 1;
-  }
-  return -1;
+  return strIndex(ANSI_NAMES, atomAddr(a), atomLen(a));
 }
 
 // The attribute word a border side or text bg carries: alpha dropped from sRGB, so bit 31 marks a symbolic one.
@@ -420,7 +393,7 @@ export function packRecord(r: i32): i32 {
     let w = colorWord(color);
     if (colorOk) packSetColor(w, colorSym);
   }
-  let ttb = kw(recValue(r, ids[I_FLEX_DIR]), 'column');
+  let ttb = kw(recValue(r, ids[I_FLEX_DIR]), KW_COLUMN);
   var gapV = recValue(r, ids[I_COL_GAP]);
   if (ttb) gapV = recValue(r, ids[I_ROW_GAP]);
   let gap = px(gapV);
@@ -442,7 +415,7 @@ export function packRecord(r: i32): i32 {
   var any = false;
   var s = 0;
   while (s < 4) {
-    if (kw(recValue(r, ids[I_BSTYLE + s]), 'solid')) {
+    if (kw(recValue(r, ids[I_BSTYLE + s]), KW_SOLID)) {
       widths[s] = borderCells(recValue(r, ids[I_BWIDTH + s]));
       if (widths[s] != 0) any = true;
     }

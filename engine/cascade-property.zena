@@ -28,10 +28,11 @@
 // (engine/cascade-property-text.zena). While the cascade decides font-size or line-height (the unit guard), a value
 // that would need the font metrics being decided is a dependency cycle (§2.7.1): em, ex, cap, ch, ic and lh for
 // font-size, lh for line-height, and the root-relative units on the root element.
+import { tokIs } from './values-core.zena';
 import { getU8, setI32, memMove } from './mem.zena';
-import { regBase, regLen, regClear, regPush } from './region.zena';
+import { regBase, regClear, regPush } from './region.zena';
 import { R_CSCR, R_ASTR, IN_BASE } from './layout.zena';
-import { atom, atomAddr, atomLen, atomCount, atomTok } from './atoms.zena';
+import { atom, atomAddr, atomLen, atomCount, atomTok, spellsWord } from './atoms.zena';
 import { fillTokens, tokKind, tokValAddr, tokValLen, tokFlags } from './tokens.zena';
 import {
   K_IDENT, K_FUNCTION, K_NUMBER, K_PERCENTAGE, K_DIMENSION, K_STRING, K_URL, K_COMMA, K_WHITESPACE, K_BAD_STRING,
@@ -48,13 +49,21 @@ import { numToken, parseMath, mathOp, typeOf, setMathDeclaration, setMathRandomB
 import { parseColor } from './values-color.zena';
 import { generic } from './values-grammar.zena';
 import { RESERVED } from './values-data.zena';
-import { ensureInput, pidOf } from './cascade-expand.zena';
+import { ensureInput } from './cascade-expand.zena';
 import { computeMath } from './cascade-compute-calc.zena';
 import { canon, setPercent } from './values-math-simplify.zena';
 import { ffloor } from './cascade-compute-math.zena';
 import {
   textComputed, textIdent, textNumber, textByte, textStr, textString, textBytes,
 } from './cascade-property-text.zena';
+import { PID_BACKGROUND_IMAGE } from './values-data.zena';
+import {
+  KW_ANGLE, KW_COLOR, KW_CUSTOM_IDENT, KW_DEFAULT, KW_IMAGE, KW_INTEGER, KW_LENGTH, KW_LENGTH_PERCENTAGE, KW_MATRIX,
+  KW_MATRIX3D, KW_NUMBER, KW_PERCENTAGE, KW_PERSPECTIVE, KW_RESOLUTION, KW_ROTATE, KW_ROTATE3D, KW_ROTATEX, KW_ROTATEY,
+  KW_ROTATEZ, KW_SCALE, KW_SCALE3D, KW_SCALEX, KW_SCALEY, KW_SCALEZ, KW_SKEW, KW_SKEWX, KW_SKEWY, KW_SRC, KW_STRING,
+  KW_TIME, KW_TRANSFORM_FUNCTION, KW_TRANSFORM_LIST, KW_TRANSLATE, KW_TRANSLATE3D, KW_TRANSLATEX, KW_TRANSLATEY,
+  KW_TRANSLATEZ, KW_URL,
+} from './keywords.zena';
 
 // Data types, a component's type; Y_IDENT is a literal identifier.
 let Y_LENGTH: i32 = 0;
@@ -112,33 +121,22 @@ var nId: i32 = 0;
 var synCount: i32 = 0;
 
 function typeName(p: i32, n: i32): i32 {
-  if (eq(p, n, 'length')) return Y_LENGTH;
-  if (eq(p, n, 'number')) return Y_NUMBER;
-  if (eq(p, n, 'percentage')) return Y_PERCENTAGE;
-  if (eq(p, n, 'length-percentage')) return Y_LENGTH_PERCENTAGE;
-  if (eq(p, n, 'string')) return Y_STRING;
-  if (eq(p, n, 'color')) return Y_COLOR;
-  if (eq(p, n, 'image')) return Y_IMAGE;
-  if (eq(p, n, 'url')) return Y_URL;
-  if (eq(p, n, 'integer')) return Y_INTEGER;
-  if (eq(p, n, 'angle')) return Y_ANGLE;
-  if (eq(p, n, 'time')) return Y_TIME;
-  if (eq(p, n, 'resolution')) return Y_RESOLUTION;
-  if (eq(p, n, 'transform-function')) return Y_TRANSFORM_FUNCTION;
-  if (eq(p, n, 'custom-ident')) return Y_CUSTOM_IDENT;
-  if (eq(p, n, 'transform-list')) return Y_TRANSFORM_LIST;
+  if (spellsWord(p, n, KW_LENGTH)) return Y_LENGTH;
+  if (spellsWord(p, n, KW_NUMBER)) return Y_NUMBER;
+  if (spellsWord(p, n, KW_PERCENTAGE)) return Y_PERCENTAGE;
+  if (spellsWord(p, n, KW_LENGTH_PERCENTAGE)) return Y_LENGTH_PERCENTAGE;
+  if (spellsWord(p, n, KW_STRING)) return Y_STRING;
+  if (spellsWord(p, n, KW_COLOR)) return Y_COLOR;
+  if (spellsWord(p, n, KW_IMAGE)) return Y_IMAGE;
+  if (spellsWord(p, n, KW_URL)) return Y_URL;
+  if (spellsWord(p, n, KW_INTEGER)) return Y_INTEGER;
+  if (spellsWord(p, n, KW_ANGLE)) return Y_ANGLE;
+  if (spellsWord(p, n, KW_TIME)) return Y_TIME;
+  if (spellsWord(p, n, KW_RESOLUTION)) return Y_RESOLUTION;
+  if (spellsWord(p, n, KW_TRANSFORM_FUNCTION)) return Y_TRANSFORM_FUNCTION;
+  if (spellsWord(p, n, KW_CUSTOM_IDENT)) return Y_CUSTOM_IDENT;
+  if (spellsWord(p, n, KW_TRANSFORM_LIST)) return Y_TRANSFORM_LIST;
   return -1;
-}
-
-// Whether the n bytes at p are s exactly.
-function eq(p: i32, n: i32, s: String): boolean {
-  if (n != s.length) return false;
-  var i = 0;
-  while (i < n) {
-    if (getU8(p + i) != s.getByteAt(i)) return false;
-    i = i + 1;
-  }
-  return true;
 }
 
 function isHex(c: i32): boolean {
@@ -568,21 +566,7 @@ function tokenize(reg: i32, off: i32, n: i32): i32 {
 function wideTokens(first: i32, end: i32): boolean {
   let f = skipWS(first, end);
   if (f >= end || tokKind(f) != K_IDENT || skipWS(f + 1, end) != end) return false;
-  return wordIndex(RESERVED, tokValAddr(f), tokValLen(f)) >= 0 && !tokIs(f, 'default');
-}
-
-function tokIs(i: i32, s: String): boolean {
-  let n = tokValLen(i);
-  if (n != s.length) return false;
-  let p = tokValAddr(i);
-  var k = 0;
-  while (k < n) {
-    var c = getU8(p + k);
-    if (c >= 65 && c <= 90) c = c + 32;
-    if (c != s.getByteAt(k)) return false;
-    k = k + 1;
-  }
-  return true;
+  return wordIndex(RESERVED, tokValAddr(f), tokValLen(f)) >= 0 && !tokIs(f, KW_DEFAULT);
 }
 
 // Parses tokens [first, end) against the count components from first. Records the matched component and its items;
@@ -685,7 +669,7 @@ function matchOne(ty: i32, c: i32, q: i32, e: i32): i32 {
       item(putText(V_URL, tokValAddr(q), tokValLen(q)));
       return ce;
     }
-    if (k == K_FUNCTION && (tokIs(q, 'url') || tokIs(q, 'src'))) {
+    if (k == K_FUNCTION && (tokIs(q, KW_URL) || tokIs(q, KW_SRC))) {
       let s = skipWS(q + 1, ce - 1);
       if (s < ce - 1 && tokKind(s) == K_STRING && skipWS(s + 1, ce - 1) == ce - 1) {
         item(putText(V_URL, tokValAddr(s), tokValLen(s)));
@@ -722,17 +706,17 @@ var bgImageId: i32 = -2;
 
 // background-image, whose grammar is a list of <image> or none.
 function bgImage(): i32 {
-  if (bgImageId == -2) bgImageId = pidOf('background-image');
+  if (bgImageId == -2) bgImageId = PID_BACKGROUND_IMAGE;
   return bgImageId;
 }
 
 // CSS Transforms 1 and 2's transform functions.
 function transformName(q: i32): boolean {
-  return tokIs(q, 'matrix') || tokIs(q, 'matrix3d') || tokIs(q, 'translate') || tokIs(q, 'translatex') ||
-    tokIs(q, 'translatey') || tokIs(q, 'translatez') || tokIs(q, 'translate3d') || tokIs(q, 'scale') ||
-    tokIs(q, 'scalex') || tokIs(q, 'scaley') || tokIs(q, 'scalez') || tokIs(q, 'scale3d') || tokIs(q, 'rotate') ||
-    tokIs(q, 'rotatex') || tokIs(q, 'rotatey') || tokIs(q, 'rotatez') || tokIs(q, 'rotate3d') || tokIs(q, 'skew') ||
-    tokIs(q, 'skewx') || tokIs(q, 'skewy') || tokIs(q, 'perspective');
+  return tokIs(q, KW_MATRIX) || tokIs(q, KW_MATRIX3D) || tokIs(q, KW_TRANSLATE) || tokIs(q, KW_TRANSLATEX) ||
+    tokIs(q, KW_TRANSLATEY) || tokIs(q, KW_TRANSLATEZ) || tokIs(q, KW_TRANSLATE3D) || tokIs(q, KW_SCALE) ||
+    tokIs(q, KW_SCALEX) || tokIs(q, KW_SCALEY) || tokIs(q, KW_SCALEZ) || tokIs(q, KW_SCALE3D) || tokIs(q, KW_ROTATE) ||
+    tokIs(q, KW_ROTATEX) || tokIs(q, KW_ROTATEY) || tokIs(q, KW_ROTATEZ) || tokIs(q, KW_ROTATE3D) ||
+    tokIs(q, KW_SKEW) || tokIs(q, KW_SKEWX) || tokIs(q, KW_SKEWY) || tokIs(q, KW_PERSPECTIVE);
 }
 
 // Whether tokens [first, end) are a <declaration-value>?: blocks matched, no bad tokens, no top-level `;` or `!`.

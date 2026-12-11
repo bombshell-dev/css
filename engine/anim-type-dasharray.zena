@@ -8,7 +8,7 @@
 import { divU } from './mem.zena';
 import { V_NUM, V_LIST, V_KEYWORD, U_NONE, U_PX, valKind, valSub, valWord, valF64 } from './values-core.zena';
 import { mkNum } from './values-math-simplify.zena';
-import { combineValue } from './anim-values.zena';
+import { combineValue, gcd } from './anim-values.zena';
 import { mkList } from './anim-type-shadow.zena';
 
 function count(v: i32): i32 {
@@ -41,17 +41,6 @@ function combineItem(op: i32, x: i32, y: i32, t: f64): i32 {
   }
   if (r >= 0 && valKind(r) == V_NUM && valF64(r, 8) < 0.0) return mkNum(valSub(r), valWord(r, 1), 0.0);
   return r;
-}
-
-function gcd(a: i32, b: i32): i32 {
-  var x = a;
-  var y = b;
-  while (y != 0) {
-    let r = x - divU(x, y) * y;
-    x = y;
-    y = r;
-  }
-  return x;
 }
 
 // The dash arrays a and b of longhand p. -1 when they don't combine.

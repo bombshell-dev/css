@@ -10,10 +10,15 @@
 // - grid: a grid-template value, with the auto longhands reset; `rows / auto-flow dense? auto-columns?` (auto-flow
 //   column); or `auto-flow dense? auto-rows? / columns` (auto-flow row).
 import {
-  CDV_INITIAL, lhAt, pidOf, put, putRest, outCount, itemsOf, groupOf, funcOf, slashIn, isSlash, kwIs, isKeyword,
-  isString, compileWord,
+  CDV_INITIAL, lhAt, put, putRest, outCount, itemsOf, groupOf, funcOf, slashIn, isSlash, kwIs, isKeyword,
+  isString, compileWord, compileKeyword,
 } from './cascade-expand-core.zena';
 import { V_FUNC, valKind, valSub, valWord, push, stackTop, putList } from './values-core.zena';
+import {
+  PID_GRID_AUTO_COLUMNS, PID_GRID_AUTO_FLOW, PID_GRID_AUTO_ROWS, PID_GRID_TEMPLATE_AREAS, PID_GRID_TEMPLATE_COLUMNS,
+  PID_GRID_TEMPLATE_ROWS,
+} from './values-data.zena';
+import { KW_AUTO, KW_AUTO_FLOW, KW_COLUMN, KW_DENSE, KW_NONE, KW_SPAN } from './keywords.zena';
 
 var ready: boolean = false;
 var pRows: i32 = -1;
@@ -26,19 +31,19 @@ var pAutoFlow: i32 = -1;
 function init(): void {
   if (ready) return;
   ready = true;
-  pRows = pidOf('grid-template-rows');
-  pCols = pidOf('grid-template-columns');
-  pAreas = pidOf('grid-template-areas');
-  pAutoRows = pidOf('grid-auto-rows');
-  pAutoCols = pidOf('grid-auto-columns');
-  pAutoFlow = pidOf('grid-auto-flow');
+  pRows = PID_GRID_TEMPLATE_ROWS;
+  pCols = PID_GRID_TEMPLATE_COLUMNS;
+  pAreas = PID_GRID_TEMPLATE_AREAS;
+  pAutoRows = PID_GRID_AUTO_ROWS;
+  pAutoCols = PID_GRID_AUTO_COLUMNS;
+  pAutoFlow = PID_GRID_AUTO_FLOW;
 }
 
 // ---- Lines ----
 
 // Whether line [from, to) of it is a lone <custom-ident>.
 function loneIdent(it: FixedArray<i32>, from: i32, to: i32): boolean {
-  return to - from == 1 && isKeyword(it[from]) && !kwIs(it[from], 'auto') && !kwIs(it[from], 'span');
+  return to - from == 1 && isKeyword(it[from]) && !kwIs(it[from], KW_AUTO) && !kwIs(it[from], KW_SPAN);
 }
 
 // The lines of it, split at its slashes: starts in ls, ends in le; returns the count.
@@ -154,7 +159,7 @@ function tracks(it: FixedArray<i32>, from: i32, to: i32): i32 {
 
 // Puts grid-template's longhands for items [from, to) of it.
 function template(it: FixedArray<i32>, from: i32, to: i32): void {
-  if (to - from == 1 && kwIs(it[from], 'none')) {
+  if (to - from == 1 && kwIs(it[from], KW_NONE)) {
     put(pRows, CDV_INITIAL);
     put(pCols, CDV_INITIAL);
     put(pAreas, CDV_INITIAL);
@@ -200,7 +205,7 @@ function template(it: FixedArray<i32>, from: i32, to: i32): void {
         rows[nr] = it[i + 1];
         i = i + 2;
       } else {
-        rows[nr] = compileWord(pRows, 'auto');
+        rows[nr] = compileKeyword(pRows, KW_AUTO);
         i = i + 1;
       }
       nr = nr + 1;
@@ -227,7 +232,7 @@ export function expandGrid(prop: i32, v: i32): void {
   var flowAt = -1;
   var i = 0;
   while (i < it.length) {
-    if (kwIs(it[i], 'auto-flow')) flowAt = i;
+    if (kwIs(it[i], KW_AUTO_FLOW)) flowAt = i;
     i = i + 1;
   }
   if (flowAt < 0) {
@@ -244,8 +249,8 @@ export function expandGrid(prop: i32, v: i32): void {
   }
   var dense = false;
   var sizes = from;
-  while (sizes < to && (kwIs(it[sizes], 'auto-flow') || kwIs(it[sizes], 'dense'))) {
-    if (kwIs(it[sizes], 'dense')) dense = true;
+  while (sizes < to && (kwIs(it[sizes], KW_AUTO_FLOW) || kwIs(it[sizes], KW_DENSE))) {
+    if (kwIs(it[sizes], KW_DENSE)) dense = true;
     sizes = sizes + 1;
   }
   let auto = groupOf(it, sizes, to);
@@ -254,12 +259,12 @@ export function expandGrid(prop: i32, v: i32): void {
     if (dense) {
       put(pAutoFlow, compileWord(pAutoFlow, 'column dense'));
     } else {
-      put(pAutoFlow, compileWord(pAutoFlow, 'column'));
+      put(pAutoFlow, compileKeyword(pAutoFlow, KW_COLUMN));
     }
     if (auto >= 0) put(pAutoCols, auto);
   } else {
     put(pCols, groupOf(it, slash + 1, it.length));
-    if (dense) put(pAutoFlow, compileWord(pAutoFlow, 'dense'));
+    if (dense) put(pAutoFlow, compileKeyword(pAutoFlow, KW_DENSE));
     if (auto >= 0) put(pAutoRows, auto);
   }
   putRest(prop, mark);

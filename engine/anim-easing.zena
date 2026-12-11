@@ -15,9 +15,11 @@
 // last segments (§2.1.3).
 import { V_NUM, V_KEYWORD, V_FUNC, V_LIST, V_MATH, U_NONE, U_PERCENT, valKind, valSub, valWord, valF64 } from './values-core.zena';
 import { M_CALC } from './values-math-ops.zena';
-import { atomAddr, atomLen } from './atoms.zena';
-import { getU8 } from './mem.zena';
-import { floor as ffloor } from './values-color-math.zena';
+import { ffloor } from './cascade-compute-math.zena';
+import {
+  KW_CUBIC_BEZIER, KW_EASE, KW_EASE_IN, KW_EASE_IN_OUT, KW_EASE_OUT, KW_JUMP_BOTH, KW_JUMP_NONE, KW_JUMP_START,
+  KW_LINEAR, KW_START, KW_STEPS, KW_STEP_END, KW_STEP_START,
+} from './keywords.zena';
 
 let E_LINEAR: f64 = 0.0;
 let E_BEZIER: f64 = 1.0;
@@ -52,17 +54,6 @@ export let EASE_LINEAR: i32 = 0;
 // Forgets every compiled easing (a new instance's state).
 export function easingReset(): void {
   used = 1;
-}
-
-function isWord(a: i32, s: String): boolean {
-  if (atomLen(a) != s.length) return false;
-  let p = atomAddr(a);
-  var i = 0;
-  while (i < s.length) {
-    if (getU8(p + i) != s.getByteAt(i)) return false;
-    i = i + 1;
-  }
-  return true;
 }
 
 function bezier(x1: f64, y1: f64, x2: f64, y2: f64): i32 {
@@ -120,31 +111,31 @@ export function easingCompile(off: i32): i32 {
   if (k == V_LIST && valWord(off, 1) >= 1) return easingCompile(valWord(off, 2));
   if (k == V_KEYWORD) {
     let a = valWord(off, 1);
-    if (isWord(a, 'ease')) return bezier(0.25, 0.1, 0.25, 1.0);
-    if (isWord(a, 'ease-in')) return bezier(0.42, 0.0, 1.0, 1.0);
-    if (isWord(a, 'ease-out')) return bezier(0.0, 0.0, 0.58, 1.0);
-    if (isWord(a, 'ease-in-out')) return bezier(0.42, 0.0, 0.58, 1.0);
-    if (isWord(a, 'step-start')) return steps(1.0, STEP_START);
-    if (isWord(a, 'step-end')) return steps(1.0, STEP_END);
+    if (a == KW_EASE) return bezier(0.25, 0.1, 0.25, 1.0);
+    if (a == KW_EASE_IN) return bezier(0.42, 0.0, 1.0, 1.0);
+    if (a == KW_EASE_OUT) return bezier(0.0, 0.0, 0.58, 1.0);
+    if (a == KW_EASE_IN_OUT) return bezier(0.42, 0.0, 0.58, 1.0);
+    if (a == KW_STEP_START) return steps(1.0, STEP_START);
+    if (a == KW_STEP_END) return steps(1.0, STEP_END);
     return EASE_LINEAR;
   }
   if (k != V_FUNC) return EASE_LINEAR;
   let name = valWord(off, 1);
   let n = argCount(off);
-  if (isWord(name, 'cubic-bezier') && n == 4) {
+  if (name == KW_CUBIC_BEZIER && n == 4) {
     return bezier(numArg(argAt(off, 0)), numArg(argAt(off, 1)), numArg(argAt(off, 2)), numArg(argAt(off, 3)));
   }
-  if (isWord(name, 'steps') && n >= 1) {
+  if (name == KW_STEPS && n >= 1) {
     var pos = STEP_END;
     if (n == 2) {
       let w = valWord(argAt(off, 1), 1);
-      if (isWord(w, 'jump-start') || isWord(w, 'start')) pos = STEP_START;
-      if (isWord(w, 'jump-none')) pos = STEP_NONE;
-      if (isWord(w, 'jump-both')) pos = STEP_BOTH;
+      if (w == KW_JUMP_START || w == KW_START) pos = STEP_START;
+      if (w == KW_JUMP_NONE) pos = STEP_NONE;
+      if (w == KW_JUMP_BOTH) pos = STEP_BOTH;
     }
     return steps(numArg(argAt(off, 0)), pos);
   }
-  if (isWord(name, 'linear') && n >= 1) return points(off, n);
+  if (name == KW_LINEAR && n >= 1) return points(off, n);
   return EASE_LINEAR;
 }
 

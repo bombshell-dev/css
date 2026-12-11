@@ -15,10 +15,14 @@ import {
 } from './values-core.zena';
 import { mkNum } from './values-math-simplify.zena';
 import { parseNumber } from './values-number.zena';
-import { floor } from './values-color-math.zena';
+import { ffloor as floor } from './cascade-compute-math.zena';
 import {
   kw, kwIs, isKw, funcNamed, argCount, argAt, begin, add, end, px, flatten, addPair,
 } from './anim-type-build.zena';
+import {
+  KW_ARC, KW_BY, KW_CLOSE, KW_CURVE, KW_CW, KW_FROM, KW_HLINE, KW_LARGE, KW_LINE, KW_MOVE, KW_OF, KW_PATH, KW_ROTATE,
+  KW_SHAPE, KW_SMOOTH, KW_TO, KW_VLINE, KW_WITH,
+} from './keywords.zena';
 
 // ---- Path data to shape() ----
 
@@ -125,13 +129,13 @@ function pair(x: f64, y: f64): i32 {
 }
 
 // The start of a command: its verb and `to` or `by`, as the mark of the list being built.
-function open(verb: String, relative: boolean): i32 {
+function open(verb: i32, relative: boolean): i32 {
   let m = begin();
   add(kw(verb));
   if (relative) {
-    add(kw('by'));
+    add(kw(KW_BY));
   } else {
-    add(kw('to'));
+    add(kw(KW_TO));
   }
   return m;
 }
@@ -142,9 +146,9 @@ function command(c: i32): boolean {
   let u = c & 0xdf;
   if (u == 77 || u == 76 || u == 84) {
     if (!readPair()) return false;
-    var verb = 'line';
-    if (u == 77) verb = 'move';
-    if (u == 84) verb = 'smooth';
+    var verb = KW_LINE;
+    if (u == 77) verb = KW_MOVE;
+    if (u == 84) verb = KW_SMOOTH;
     let m = open(verb, relative);
     addPair(px(px0), px(py0), relative);
     add(end(m, 0));
@@ -152,8 +156,8 @@ function command(c: i32): boolean {
   }
   if (u == 72 || u == 86) {
     if (!readNumber()) return false;
-    var verb = 'hline';
-    if (u == 86) verb = 'vline';
+    var verb = KW_HLINE;
+    if (u == 86) verb = KW_VLINE;
     let m = open(verb, relative);
     add(px(num));
     add(end(m, 0));
@@ -168,9 +172,9 @@ function command(c: i32): boolean {
     let bx = px0;
     let by = py0;
     if (!readPair()) return false;
-    let m = open('curve', relative);
+    let m = open(KW_CURVE, relative);
     addPair(px(px0), px(py0), relative);
-    add(kw('with'));
+    add(kw(KW_WITH));
     addPair(px(ax), px(ay), relative);
     add(putWord(V_DELIM, 0, 47));
     addPair(px(bx), px(by), relative);
@@ -183,11 +187,11 @@ function command(c: i32): boolean {
     let ax = px0;
     let ay = py0;
     if (!readPair()) return false;
-    var verb = 'curve';
-    if (u == 83) verb = 'smooth';
+    var verb = KW_CURVE;
+    if (u == 83) verb = KW_SMOOTH;
     let m = open(verb, relative);
     addPair(px(px0), px(py0), relative);
-    add(kw('with'));
+    add(kw(KW_WITH));
     addPair(px(ax), px(ay), relative);
     add(end(m, 0));
     return true;
@@ -204,15 +208,15 @@ function command(c: i32): boolean {
     let sweep = readFlag();
     if (large < 0 || sweep < 0) return false;
     if (!readPair()) return false;
-    let m = open('arc', relative);
+    let m = open(KW_ARC, relative);
     addPair(px(px0), px(py0), relative);
-    add(kw('of'));
+    add(kw(KW_OF));
     add(px(rx));
     add(px(ry));
-    if (sweep == 1) add(kw('cw'));
-    if (large == 1) add(kw('large'));
+    if (sweep == 1) add(kw(KW_CW));
+    if (large == 1) add(kw(KW_LARGE));
     if (rot != 0.0) {
-      add(kw('rotate'));
+      add(kw(KW_ROTATE));
       add(mkNum(U_DEG, 0, rot));
     }
     add(end(m, 0));
@@ -253,7 +257,7 @@ export function pathToShape(f: i32): i32 {
   }
   let head = begin();
   if (fill >= 0) add(fill);
-  add(kw('from'));
+  add(kw(KW_FROM));
   add(pair(px0, py0));
   add(end(head, 0));
   var closed = false;
@@ -264,7 +268,7 @@ export function pathToShape(f: i32): i32 {
     if (isLetter(c)) {
       pos = pos + 1;
       if (c == 90 || c == 122) {
-        add(kw('close'));
+        add(kw(KW_CLOSE));
         closed = true;
         continue;
       }
@@ -282,7 +286,7 @@ export function pathToShape(f: i32): i32 {
     if (cmd == 77) cmd = 76;
     if (cmd == 109) cmd = 108;
   }
-  return funcNamed('shape', end(outer, 1));
+  return funcNamed(KW_SHAPE, end(outer, 1));
 }
 
 // ---- shape() commands to path data ----
@@ -370,7 +374,7 @@ var fl: FixedArray<i32> = new FixedArray<i32>(32, -1);
 
 // Writes command group g, a shape() command, as path data.
 function putCommand(g: i32): void {
-  if (kwIs(g, 'close')) {
+  if (kwIs(g, KW_CLOSE)) {
     put(32);
     put(90);
     return;
@@ -385,21 +389,21 @@ function putCommand(g: i32): void {
     return;
   }
   let verb = fl[0];
-  let relative = kwIs(fl[1], 'by');
+  let relative = kwIs(fl[1], KW_BY);
   put(32);
-  if (kwIs(verb, 'move')) {
+  if (kwIs(verb, KW_MOVE)) {
     put(letter(77, relative));
     putXY(fl[2], fl[3]);
-  } else if (kwIs(verb, 'line')) {
+  } else if (kwIs(verb, KW_LINE)) {
     put(letter(76, relative));
     putXY(fl[2], fl[3]);
-  } else if (kwIs(verb, 'hline')) {
+  } else if (kwIs(verb, KW_HLINE)) {
     put(letter(72, relative));
     putNumber(fl[2]);
-  } else if (kwIs(verb, 'vline')) {
+  } else if (kwIs(verb, KW_VLINE)) {
     put(letter(86, relative));
     putNumber(fl[2]);
-  } else if (kwIs(verb, 'curve')) {
+  } else if (kwIs(verb, KW_CURVE)) {
     // [curve, to, x, y, with, x1, y1] is a quadratic; [..., /, x2, y2] a cubic.
     if (n == 7) {
       put(letter(81, relative));
@@ -411,7 +415,7 @@ function putCommand(g: i32): void {
       putXY(fl[8], fl[9]);
       putXY(fl[2], fl[3]);
     }
-  } else if (kwIs(verb, 'smooth')) {
+  } else if (kwIs(verb, KW_SMOOTH)) {
     if (n == 4) {
       put(letter(84, relative));
       putXY(fl[2], fl[3]);
@@ -420,7 +424,7 @@ function putCommand(g: i32): void {
       putXY(fl[5], fl[6]);
       putXY(fl[2], fl[3]);
     }
-  } else if (kwIs(verb, 'arc')) {
+  } else if (kwIs(verb, KW_ARC)) {
     putArc(n, relative);
   } else {
     bad = true;
@@ -444,9 +448,9 @@ function putArc(n: i32, relative: boolean): void {
   var large = 0;
   while (i < n) {
     let it = fl[i];
-    if (kwIs(it, 'cw')) sweep = 1;
-    if (kwIs(it, 'large')) large = 1;
-    if (kwIs(it, 'rotate') && i + 1 < n) {
+    if (kwIs(it, KW_CW)) sweep = 1;
+    if (kwIs(it, KW_LARGE)) large = 1;
+    if (kwIs(it, KW_ROTATE) && i + 1 < n) {
       let a = fl[i + 1];
       if (a >= 0 && valKind(a) == V_NUM && valSub(a) == U_DEG) {
         rot = valF64(a, 8);
@@ -497,5 +501,5 @@ export function shapeToPath(f: i32, fill: i32): i32 {
   let m = begin();
   if (fill >= 0) add(fill);
   add(off);
-  return funcNamed('path', end(m, 1));
+  return funcNamed(KW_PATH, end(m, 1));
 }

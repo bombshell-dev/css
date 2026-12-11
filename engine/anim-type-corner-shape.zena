@@ -7,10 +7,13 @@
 // is the second value, which is -1 here.
 import { V_NUM, V_MATH, U_NONE, valKind, valSub, valWord, valF64 } from './values-core.zena';
 import { M_CALC } from './values-math-ops.zena';
-import { pow, log, abs } from './values-color-math.zena';
+import { fpow as pow, flog as log, fabs as abs } from './cascade-compute-math.zena';
 import { OP_INTERP, mix } from './anim-values.zena';
 import { kw, kwIs, funcIs, funcNamed, argCount, argAt, begin, add, end } from './anim-type-build.zena';
 import { mkNum } from './values-math-simplify.zena';
+import {
+  KW_BEVEL, KW_INFINITY, KW_NOTCH, KW_ROUND, KW_SCOOP, KW_SQUARE, KW_SQUIRCLE, KW_SUPERELLIPSE, KW__INFINITY,
+} from './keywords.zena';
 
 let NOT_A_PARAM: f64 = 0.0 / 0.0;
 let INF: f64 = 1.0 / 0.0;
@@ -18,17 +21,17 @@ let INF: f64 = 1.0 / 0.0;
 // The superellipse parameter of corner shape v: the keyword's, or superellipse()'s argument. NaN when v isn't one.
 function paramOf(v: i32): f64 {
   if (v < 0) return NOT_A_PARAM;
-  if (kwIs(v, 'round')) return 1.0;
-  if (kwIs(v, 'squircle')) return 2.0;
-  if (kwIs(v, 'square')) return INF;
-  if (kwIs(v, 'bevel')) return 0.0;
-  if (kwIs(v, 'scoop')) return -1.0;
-  if (kwIs(v, 'notch')) return -INF;
-  if (!funcIs(v, 'superellipse') || argCount(v) != 1) return NOT_A_PARAM;
+  if (kwIs(v, KW_ROUND)) return 1.0;
+  if (kwIs(v, KW_SQUIRCLE)) return 2.0;
+  if (kwIs(v, KW_SQUARE)) return INF;
+  if (kwIs(v, KW_BEVEL)) return 0.0;
+  if (kwIs(v, KW_SCOOP)) return -1.0;
+  if (kwIs(v, KW_NOTCH)) return -INF;
+  if (!funcIs(v, KW_SUPERELLIPSE) || argCount(v) != 1) return NOT_A_PARAM;
   var x = argAt(v, 0);
   while (x >= 0 && valKind(x) == V_MATH && valSub(x) == M_CALC && valWord(x, 1) == 1) x = valWord(x, 2);
-  if (kwIs(x, 'infinity')) return INF;
-  if (kwIs(x, '-infinity')) return -INF;
+  if (kwIs(x, KW_INFINITY)) return INF;
+  if (kwIs(x, KW__INFINITY)) return -INF;
   if (x < 0 || valKind(x) != V_NUM || valSub(x) != U_NONE) return NOT_A_PARAM;
   return valF64(x, 8);
 }
@@ -59,15 +62,15 @@ function parameterOf(x: f64): f64 {
 function shapeOf(k: f64): i32 {
   var arg = -1;
   if (k == INF) {
-    arg = kw('infinity');
+    arg = kw(KW_INFINITY);
   } else if (k == -INF) {
-    arg = kw('-infinity');
+    arg = kw(KW__INFINITY);
   } else {
     arg = mkNum(U_NONE, 0, k);
   }
   let m = begin();
   add(arg);
-  return funcNamed('superellipse', end(m, 1));
+  return funcNamed(KW_SUPERELLIPSE, end(m, 1));
 }
 
 export function combineCornerShape(p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
@@ -90,7 +93,7 @@ export function combineCornerShape(p: i32, op: i32, a: i32, b: i32, t: f64): i32
 }
 
 function keepsKeyword(v: i32): boolean {
-  return kwIs(v, 'bevel') || kwIs(v, 'scoop') || kwIs(v, 'notch') || kwIs(v, 'square');
+  return kwIs(v, KW_BEVEL) || kwIs(v, KW_SCOOP) || kwIs(v, KW_NOTCH) || kwIs(v, KW_SQUARE);
 }
 
 function sameParam(x: f64, y: f64): boolean {

@@ -2,6 +2,7 @@
 // every slice's entry points; the names both export mean the same thing. Strings are UTF-8 at offsets from inbuf's
 // address. Every call that can fail returns a negative status: region.zena's ST_MEMORY 1 and ST_INPUT 2,
 // source.zena's ST_NODE 3, or ST_SELECTOR 4 for a selector that doesn't parse. docs/host-api.md is the host side.
+import { following } from './match-dom.zena';
 import { inbuf as inbufImpl, inputFits } from './input.zena';
 import { fillTokens, tokCount } from './tokens.zena';
 import { regBase, regLen, regClear, regPush, regTruncate, statusOf, ST_INPUT } from './region.zena';
@@ -10,7 +11,7 @@ import { envDefaults } from './conditions.zena';
 import { setI32, getF64 } from './mem.zena';
 import { loadChartable } from './chartable.zena';
 import { loadValueTables } from './values-data.zena';
-import { atomAddr as atomAddrImpl, atomLen as atomLenImpl } from './atoms.zena';
+import { atomAddr as atomAddrImpl, atomLen as atomLenImpl, loadKeywords } from './atoms.zena';
 import { compileSelectorList } from './selectors.zena';
 import {
   storeReset as storeResetImpl, setQuirks, setXml, xmlMode, createElement, setElementNs, createText, createComment, createPI,
@@ -525,19 +526,6 @@ function run(list: i32, node: i32, kind: i32): i32 {
   return 1;
 }
 
-// The node after n in a pre-order walk of root's subtree, or -1.
-function following(n: i32, root: i32): i32 {
-  let f = firstChild(n);
-  if (f >= 0) return f;
-  var m = n;
-  while (m != root && m >= 0) {
-    let s = nextSibling(m);
-    if (s >= 0) return s;
-    m = parentOf(m);
-  }
-  return -1;
-}
-
 // ---- Stylesheets (engine/cascade-sheets.zena) ----
 
 // Parses the len input bytes as a stylesheet of origin (0 user-agent, 1 user, 2 author) and appends it. Returns its id.
@@ -805,6 +793,7 @@ function init(): boolean {
   loadHtmlAtoms();
   envDefaults();
   inbufImpl(0);
+  loadKeywords();
   return true;
 }
 

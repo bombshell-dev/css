@@ -47,13 +47,14 @@
 //   N_CUSTOM    [13, atom]                            a <custom-media> reference `(--name)` (Media Queries 5), true
 //                                                     or false by the @custom-media rule the cascade registered for
 //                                                     it (customMediaSet), unknown without one
+//   N_CONST     [14, result]                          an @supports leaf, evaluated while parsing: K3_TRUE or K3_FALSE
 //
 // Media features (Media Queries 5) are FEAT's words, numbered from 1 (F_*); each has a type (FTYPE) and, when
 // discrete, its keywords (valuesOf). Their values come from the environment record at ENV (layout.zena's ENV_*).
 // Container queries take width, height, inline-size, block-size, aspect-ratio and orientation, style() and
 // scroll-state(). Numbers go through engine/values.zena's parseNumber; lengths through engine/values-math.zena.
 import { getU8, getI32, setI32, getF64, setF64 } from './mem.zena';
-import { regBase, regLen, regPush } from './region.zena';
+import { regBase, regLen, regPush, regTruncate } from './region.zena';
 import {
   R_COND, ENV, IN_BASE, ENV_WIDTH, ENV_HEIGHT, ENV_DPPX, ENV_SCHEME, ENV_REDUCED_MOTION, ENV_MEDIA, ENV_CONTRAST,
   ENV_REDUCED_TRANSPARENCY, ENV_REDUCED_DATA, ENV_FORCED_COLORS, ENV_INVERTED_COLORS, ENV_DYNAMIC_RANGE,
@@ -67,7 +68,7 @@ import {
   K_WHITESPACE, K_IDENT, K_FUNCTION, K_DELIM, K_NUMBER, K_DIMENSION, K_COLON, K_COMMA, K_LPAREN, K_RPAREN,
   K_LBRACKET, K_RBRACKET, K_LBRACE, K_RBRACE, K_BAD_STRING, K_BAD_URL, K_SEMICOLON, K_AT_KEYWORD, F_NUMBER,
 } from './tokenizer.zena';
-import { atom, atomTok, atomTokLower } from './atoms.zena';
+import { atom, atomTok, atomTokLower, spellsWordCi } from './atoms.zena';
 import { declSupported, parseNumber } from './values.zena';
 import { compileSupportsSelector, selFirst, selNext } from './selectors.zena';
 import {
@@ -75,8 +76,9 @@ import {
   srcAddr, srcLen,
 } from './values-core.zena';
 import { parseMath, mathOp, typeOf } from './values-math.zena';
-import { simplifyIn } from './values-math-simplify.zena';
+import { simplifyIn, toCanon, canonUnit } from './values-math-simplify.zena';
 import { ffloor } from './cascade-compute-math.zena';
+import { KW_FALSE, KW_RANDOM, KW_TRUE } from './keywords.zena';
 
 let N_LIST: i32 = 1;
 let N_QUERY: i32 = 2;
@@ -91,6 +93,7 @@ let N_CONTAINER: i32 = 10;
 let N_STYLE: i32 = 11;
 let N_SCROLL: i32 = 12;
 let N_CUSTOM: i32 = 13;
+let N_CONST: i32 = 14;
 
 let QF_NOT: i32 = 1;
 let QF_ONLY: i32 = 2;
@@ -308,6 +311,8 @@ let MODE_MEDIA: i32 = 0;
 let MODE_CONTAINER: i32 = 1;
 // Inside scroll-state(): its features only.
 let MODE_SCROLL: i32 = 2;
+// @supports conditions, whose leaves evaluate as they parse and whose <general-enclosed> is false.
+let MODE_SUPPORTS: i32 = 3;
 
 // ---- Parser state ----
 
@@ -485,6 +490,7 @@ function cell(node: i32): i32 {
 
 function unknown(why: i32): i32 {
   sawUnknown = true;
+  if (mode == MODE_SUPPORTS) return node2(N_CONST, K3_FALSE);
   return node2(N_UNKNOWN, why);
 }
 
@@ -558,6 +564,13 @@ function inParens(): i32 {
     lim = close;
     node = parenContents();
     lim = saveLim;
+  } else if (mode == MODE_SUPPORTS) {
+    let f = kwTok(pos);
+    let saveLim = lim;
+    pos = pos + 1;
+    lim = close;
+    node = supFunction(f);
+    lim = saveLim;
   } else if (mode == MODE_CONTAINER) {
     let f = kwTok(pos);
     if (f == KW_STYLE) node = styleQuery(pos + 1, close);
@@ -574,11 +587,13 @@ function parenContents(): i32 {
   if (pos >= lim) return -1;
   let k = tokKind(pos);
   // A math function starts a value-first range feature; another function or a block a nested condition.
-  if (k == K_LPAREN || (k == K_FUNCTION && mathOp(pos) < 0) || (k == K_IDENT && kwTok(pos) == KW_NOT)) {
+  if (k == K_LPAREN || (k == K_FUNCTION && (mode == MODE_SUPPORTS || mathOp(pos) < 0)) ||
+    (k == K_IDENT && kwTok(pos) == KW_NOT)) {
     let c = condition(true);
     if (c >= 0 && pos == lim) return c;
     return -1;
   }
+  if (mode == MODE_SUPPORTS) return supDeclaration();
   if (mode == MODE_SCROLL) return scrollFeature();
   if (mode == MODE_MEDIA && k == K_IDENT && pos + 1 == lim && customName(pos)) {
     return node2(N_CUSTOM, atomTok(pos));
@@ -587,7 +602,7 @@ function parenContents(): i32 {
 }
 
 // Whether token i is an ident of `--` and at least one more code point.
-function customName(i: i32): boolean {
+export function customName(i: i32): boolean {
   if (tokKind(i) != K_IDENT) return false;
   let n = tokValLen(i);
   let p = tokValAddr(i);
@@ -722,15 +737,8 @@ function readValue(): boolean {
       return true;
     }
     vKind = VK_RES;
-    let s = tokValLen(pos - 1);
-    let p = tokValAddr(pos - 1);
-    if (unitIs(p, s, 'dpi')) {
-      vNum = v / 96.0;
-    } else if (unitIs(p, s, 'dpcm')) {
-      vNum = (v * 2.54) / 96.0;
-    } else if (!unitIs(p, s, 'dppx') && !unitIs(p, s, 'x')) {
-      vKind = VK_OTHER;
-    }
+    vNum = toCanon(u, v);
+    if (canonUnit != U_DPPX) vKind = VK_OTHER;
     return true;
   }
   if (k == K_IDENT) {
@@ -781,10 +789,6 @@ function readValue(): boolean {
   if (k == K_LPAREN || k == K_LBRACKET || k == K_LBRACE) return false;
   pos = pos + 1;
   return k != K_COLON && k != K_DELIM;
-}
-
-function unitIs(p: i32, n: i32, s: String): boolean {
-  return wordIn(s, p, n) == 0;
 }
 
 // Reads an <mf-comparison> at pos: `<`, `<=`, `>`, `>=` or `=`, with nothing between `<` or `>` and its `=`.
@@ -916,7 +920,7 @@ function noteNeeds(f: i32): void {
 function hasRandom(a: i32, b: i32): boolean {
   var i = a;
   while (i <= b) {
-    if (tokKind(i) == K_FUNCTION && unitIs(tokValAddr(i), tokValLen(i), 'random')) return true;
+    if (tokKind(i) == K_FUNCTION && spellsWordCi(tokValAddr(i), tokValLen(i), KW_RANDOM)) return true;
     i = i + 1;
   }
   return false;
@@ -1252,6 +1256,7 @@ function evalNode(n: i32): i32 {
   if (kind == N_STYLE) return getI32(a + 8);
   if (kind == N_SCROLL) return evalScroll(getI32(a + 4), getI32(a + 8));
   if (kind == N_CUSTOM) return customMediaValue(getI32(a + 4));
+  if (kind == N_CONST) return getI32(a + 4);
   return K3_UNKNOWN;
 }
 
@@ -1422,8 +1427,8 @@ export function compileCustomMedia(first: i32, end: i32): i32 {
   while (e > i && tokKind(e - 1) == K_WHITESPACE) e = e - 1;
   // `true` or `false` stands alone; anything after one makes the rule invalid.
   if (i < e && tokKind(i) == K_IDENT) {
-    let t = unitIs(tokValAddr(i), tokValLen(i), 'true');
-    let f = unitIs(tokValAddr(i), tokValLen(i), 'false');
+    let t = spellsWordCi(tokValAddr(i), tokValLen(i), KW_TRUE);
+    let f = spellsWordCi(tokValAddr(i), tokValLen(i), KW_FALSE);
     if ((t || f) && e != i + 1) return -1;
     if (t) return CM_TRUE;
     if (f) return CM_FALSE;
@@ -1688,13 +1693,15 @@ function evalScroll(f: i32, v: i32): i32 {
 // engine/values.zena's declSupported and selector() through engine/selectors.zena's compileSupportsSelector;
 // <general-enclosed> is false. A prelude that isn't a <supports-condition> makes the rule invalid: K3_UNKNOWN.
 export function evalSupports(first: i32, end: i32): i32 {
+  mode = MODE_SUPPORTS;
   pos = first;
   lim = end;
   trim();
   if (pos == lim) return K3_UNKNOWN;
-  let r = supCondition();
-  if (r < 0 || pos != lim) return K3_UNKNOWN;
-  return r;
+  let t = regLen(R_COND);
+  var n = condition(true);
+  if (pos != lim) n = -1;
+  return supResult(n, t, K3_UNKNOWN);
 }
 
 // Evaluates tokens [first, end), the argument of an @import's supports() (CSS Cascade 5 §2.1): a
@@ -1704,87 +1711,26 @@ export function evalImportSupports(first: i32, end: i32): i32 {
   if (r != K3_UNKNOWN) return r;
   pos = first;
   lim = end;
-  return supContents();
+  let t = regLen(R_COND);
+  return supResult(parenContents(), t, K3_FALSE);
 }
 
-// Like condition, but evaluating as it goes. Returns K3_TRUE / K3_FALSE, or -1 on a syntax error.
-function supCondition(): i32 {
-  skipWs();
-  if (pos < lim && tokKind(pos) == K_IDENT && kwTok(pos) == KW_NOT) {
-    pos = pos + 1;
-    skipWs();
-    let r = supInParens();
-    if (r < 0) return -1;
-    skipWs();
-    return not3(r);
-  }
-  var r = supInParens();
-  if (r < 0) return -1;
-  skipWs();
-  if (pos >= lim || tokKind(pos) != K_IDENT) return r;
-  let op = kwTok(pos);
-  if (op != KW_AND && op != KW_OR) return r;
-  while (pos < lim && tokKind(pos) == K_IDENT && kwTok(pos) == op) {
-    pos = pos + 1;
-    skipWs();
-    let s = supInParens();
-    if (s < 0) return -1;
-    if (op == KW_AND) {
-      r = and3(r, s);
-    } else {
-      r = or3(r, s);
-    }
-    skipWs();
-  }
+// The result of the condition parsed into R_COND from offset t (node n, -1 when it didn't parse, which is none), which
+// is dropped again since an @supports condition is evaluated once.
+function supResult(n: i32, t: i32, none: i32): i32 {
+  var r = none;
+  if (n >= 0) r = evalNode(n);
+  regTruncate(R_COND, t);
   return r;
 }
 
-function supInParens(): i32 {
-  if (pos >= lim) return -1;
-  let k = tokKind(pos);
-  if (k != K_LPAREN && k != K_FUNCTION) return -1;
-  bad = false;
-  depth = 0;
-  let close = closeOf(pos, lim);
-  if (bad) return -1;
-  var next = close;
-  if (close < lim) next = close + 1;
-  let fn = kwTok(pos);
-  let saveLim = lim;
-  pos = pos + 1;
-  lim = close;
-  var r = K3_FALSE;
-  if (k == K_LPAREN) {
-    r = supContents();
-  } else if (fn == KW_SELECTOR) {
-    r = supSelector();
-  } else if (fn == KW_AT_RULE) {
-    r = supAtRule();
-  } else if (fn == KW_FONT_TECH) {
-    r = supFontWord(FONT_TECHS);
-  } else if (fn == KW_FONT_FORMAT) {
-    r = supFontWord(FONT_FORMATS);
-  }
-  lim = saveLim;
-  pos = next;
-  return r;
-}
-
-// A parenthesized block's contents: a nested condition or a declaration, else <general-enclosed> (false).
-function supContents(): i32 {
-  trim();
-  if (pos >= lim) return K3_FALSE;
-  let k = tokKind(pos);
-  if (k == K_LPAREN || k == K_FUNCTION || (k == K_IDENT && kwTok(pos) == KW_NOT)) {
-    let r = supCondition();
-    if (r >= 0 && pos == lim) return r;
-    return K3_FALSE;
-  }
-  if (k != K_IDENT) return K3_FALSE;
+// A leaf of the form `name: value`, as a declaration test, else -1 (<general-enclosed>).
+function supDeclaration(): i32 {
+  if (tokKind(pos) != K_IDENT) return -1;
   let name = pos;
   pos = pos + 1;
   skipWs();
-  if (pos >= lim || tokKind(pos) != K_COLON) return K3_FALSE;
+  if (pos >= lim || tokKind(pos) != K_COLON) return -1;
   pos = pos + 1;
   skipWs();
   // The value, without a trailing `!important`.
@@ -1797,7 +1743,16 @@ function supContents(): i32 {
       while (end > pos && tokKind(end - 1) == K_WHITESPACE) end = end - 1;
     }
   }
-  return k3(declSupported(name, pos, end));
+  return node2(N_CONST, k3(declSupported(name, pos, end)));
+}
+
+// The contents [pos, lim) of the function fn(...) in a supports condition, or -1 when the engine knows no such function.
+function supFunction(fn: i32): i32 {
+  if (fn == KW_SELECTOR) return node2(N_CONST, supSelector());
+  if (fn == KW_AT_RULE) return node2(N_CONST, supAtRule());
+  if (fn == KW_FONT_TECH) return node2(N_CONST, supFontWord(FONT_TECHS));
+  if (fn == KW_FONT_FORMAT) return node2(N_CONST, supFontWord(FONT_FORMATS));
+  return -1;
 }
 
 // at-rule(<at-keyword-token>): true when the at-rule is one this implementation accepts in any context. Anything else

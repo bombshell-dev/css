@@ -6,13 +6,14 @@
 import { V_LIST, valKind, valWord } from './values-core.zena';
 import { combineValue } from './anim-values.zena';
 import { kw, kwIs, begin, add, end, px, nonNegative } from './anim-type-build.zena';
+import { KW_BORDER_BOX, KW_CONTENT_BOX, KW_PADDING_BOX } from './keywords.zena';
 
 let CONTENT: i32 = 0;
 let PADDING: i32 = 1;
 let BORDER: i32 = 2;
 
 function isBox(v: i32): boolean {
-  return kwIs(v, 'content-box') || kwIs(v, 'padding-box') || kwIs(v, 'border-box');
+  return kwIs(v, KW_CONTENT_BOX) || kwIs(v, KW_PADDING_BOX) || kwIs(v, KW_BORDER_BOX);
 }
 
 // The box a value names: its explicit one, or padding-box when omitted.
@@ -27,8 +28,8 @@ function boxOf(v: i32): i32 {
       i = i + 1;
     }
   }
-  if (kwIs(box, 'content-box')) return CONTENT;
-  if (kwIs(box, 'border-box')) return BORDER;
+  if (kwIs(box, KW_CONTENT_BOX)) return CONTENT;
+  if (kwIs(box, KW_BORDER_BOX)) return BORDER;
   return PADDING;
 }
 
@@ -54,11 +55,11 @@ export function combineVisualBox(p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
   if (len < 0) return -1;
   let m = begin();
   if (box == CONTENT) {
-    add(kw('content-box'));
+    add(kw(KW_CONTENT_BOX));
   } else if (box == BORDER) {
-    add(kw('border-box'));
+    add(kw(KW_BORDER_BOX));
   } else {
-    add(kw('padding-box'));
+    add(kw(KW_PADDING_BOX));
   }
   add(nonNegative(len));
   return end(m, 0);

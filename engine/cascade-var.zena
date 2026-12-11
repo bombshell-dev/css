@@ -53,7 +53,7 @@ import { getU8, setU8, getI32, divU } from './mem.zena';
 import { regBase, regLen, regClear, regPush, regTruncate } from './region.zena';
 import { R_VAL, R_CREC, R_CSCR, R_CMEMO, R_NSTR, R_COND, R_SEL, R_ASTR, IN_BASE, ENV, ENV_SIZE, K3_TRUE } from './layout.zena';
 import { memMove } from './mem.zena';
-import { atom, atomFind, atomCount, atomAddr, atomLen } from './atoms.zena';
+import { atom, atomFind, atomCount, atomAddr, atomLen, spellsWordCi } from './atoms.zena';
 import { fillTokens, tokKind, tokFlags, tokStart, tokEnd, tokValAddr, tokValLen } from './tokens.zena';
 import {
   K_NUMBER, K_WHITESPACE, K_EOF, K_STRING, K_IDENT, K_FUNCTION, K_LPAREN, K_RPAREN, K_LBRACKET, K_RBRACKET, K_LBRACE,
@@ -79,8 +79,18 @@ import {
 } from './flatten-function.zena';
 import { condKind, condRecord, condParent, FCK_MEDIA } from './flatten.zena';
 import { functionLookup, fnFound, fnFoundScope, referenceTree, functionContainerHolds } from './cascade-function.zena';
+import { textByte, textStr, textNumber, textIdent, textString, textAtom } from './cascade-property-text.zena';
 import { compileMediaQueryList, evalMedia, evalSupports } from './conditions.zena';
 import { setRandomNode } from './values-math-simplify.zena';
+import {
+  KW_AND, KW_ATTR, KW_ELSE, KW_ENV, KW_IDENT, KW_IF, KW_IMAGE, KW_IMAGE_SET, KW_IMPORTANT, KW_INHERIT, KW_INITIAL,
+  KW_KEYBOARD_INSET_BOTTOM, KW_KEYBOARD_INSET_HEIGHT, KW_KEYBOARD_INSET_LEFT, KW_KEYBOARD_INSET_RIGHT,
+  KW_KEYBOARD_INSET_TOP, KW_KEYBOARD_INSET_WIDTH, KW_MEDIA, KW_NOT, KW_NUMBER, KW_OR, KW_PREFERRED_TEXT_SCALE,
+  KW_RANDOM, KW_RANDOM_ITEM, KW_RAW_STRING, KW_RESULT, KW_REVERT, KW_REVERT_LAYER, KW_REVERT_RULE,
+  KW_SAFE_AREA_INSET_BOTTOM, KW_SAFE_AREA_INSET_LEFT, KW_SAFE_AREA_INSET_RIGHT, KW_SAFE_AREA_INSET_TOP,
+  KW_SAFE_AREA_MAX_INSET_BOTTOM, KW_SAFE_AREA_MAX_INSET_LEFT, KW_SAFE_AREA_MAX_INSET_RIGHT, KW_SAFE_AREA_MAX_INSET_TOP,
+  KW_SRC, KW_STYLE, KW_SUPPORTS, KW_TYPE, KW_UNSET, KW_URL, KW_VAR, KW__WEBKIT_IMAGE_SET,
+} from './keywords.zena';
 
 // The element being computed and its parent's record (-1 for none).
 var curEl: i32 = -1;
@@ -673,7 +683,7 @@ function taintedUrl(a: i32, b: i32): boolean {
       let j = nameEnd(R_CSCR, i, b);
       if (j < b && byte(R_CSCR, j) == 40) {
         var unquoted = -1;
-        if (spells(R_CSCR, i, j, 'url')) {
+        if (spells(R_CSCR, i, j, KW_URL)) {
           var k = j + 1;
           while (k < b && isWS(byte(R_CSCR, k))) k = k + 1;
           if (k < b && byte(R_CSCR, k) != 34 && byte(R_CSCR, k) != 39) unquoted = closeOf(R_CSCR, k, b);
@@ -709,8 +719,8 @@ function taintedUrl(a: i32, b: i32): boolean {
 
 function urlFunction(a: i32, b: i32): boolean {
   if (b <= a) return false;
-  return spells(R_CSCR, a, b, 'url') || spells(R_CSCR, a, b, 'src') || spells(R_CSCR, a, b, 'image') ||
-    spells(R_CSCR, a, b, 'image-set') || spells(R_CSCR, a, b, '-webkit-image-set');
+  return spells(R_CSCR, a, b, KW_URL) || spells(R_CSCR, a, b, KW_SRC) || spells(R_CSCR, a, b, KW_IMAGE) ||
+    spells(R_CSCR, a, b, KW_IMAGE_SET) || spells(R_CSCR, a, b, KW__WEBKIT_IMAGE_SET);
 }
 
 // ---- For properties ----
@@ -763,15 +773,9 @@ function lower(c: i32): i32 {
   return c;
 }
 
-// Whether bytes [a, b) of reg spell s, ASCII case-insensitively.
-function spells(reg: i32, a: i32, b: i32, s: String): boolean {
-  if (b - a != s.length) return false;
-  var i = 0;
-  while (i < b - a) {
-    if (lower(byte(reg, a + i)) != s.getByteAt(i)) return false;
-    i = i + 1;
-  }
-  return true;
+// Whether bytes [a, b) of reg spell keyword w, ASCII case-insensitively.
+function spells(reg: i32, a: i32, b: i32, w: i32): boolean {
+  return spellsWordCi(regBase(reg) + a, b - a, w);
 }
 
 // The end of a comment starting at i (`/*`), or of a string starting at i (its quote).
@@ -843,7 +847,7 @@ function nameEnd(reg: i32, i: i32, to: i32): i32 {
 // Appends code point cp to R_CSCR as UTF-8.
 function putCodePoint(cp: i32): void {
   if (cp < 0x80) {
-    setU8(regPush(R_CSCR, 1), cp);
+    textByte(cp);
   } else if (cp < 0x800) {
     let p = regPush(R_CSCR, 2);
     setU8(p, 0xc0 | (cp >> 6));
@@ -870,7 +874,7 @@ function decodeName(a: i32, b: i32): i32 {
   while (i < b) {
     let c = byte(R_CSCR, i);
     if (c != 92) {
-      setU8(regPush(R_CSCR, 1), c);
+      textByte(c);
       i = i + 1;
     } else if (i + 1 < b && isHex(byte(R_CSCR, i + 1))) {
       let e = escapeEnd(R_CSCR, i, b);
@@ -887,10 +891,10 @@ function decodeName(a: i32, b: i32): i32 {
       // The escaped code point is the next one, whatever its UTF-8 length.
       i = i + 1;
       if (i < b) {
-        setU8(regPush(R_CSCR, 1), byte(R_CSCR, i));
+        textByte(byte(R_CSCR, i));
         i = i + 1;
         while (i < b && (byte(R_CSCR, i) & 0xc0) == 0x80) {
-          setU8(regPush(R_CSCR, 1), byte(R_CSCR, i));
+          textByte(byte(R_CSCR, i));
           i = i + 1;
         }
       }
@@ -982,13 +986,13 @@ let F_IDENT: i32 = 8;
 
 function asf(reg: i32, a: i32, b: i32): i32 {
   if (b - a >= 3 && byte(reg, a) == 45 && byte(reg, a + 1) == 45) return F_DASHED;
-  if (spells(reg, a, b, 'ident')) return F_IDENT;
-  if (spells(reg, a, b, 'var')) return F_VAR;
-  if (spells(reg, a, b, 'env')) return F_ENV;
-  if (spells(reg, a, b, 'attr')) return F_ATTR;
-  if (spells(reg, a, b, 'inherit')) return F_INHERIT;
-  if (spells(reg, a, b, 'if')) return F_IF;
-  if (spells(reg, a, b, 'random-item')) return F_RANDOM_ITEM;
+  if (spells(reg, a, b, KW_IDENT)) return F_IDENT;
+  if (spells(reg, a, b, KW_VAR)) return F_VAR;
+  if (spells(reg, a, b, KW_ENV)) return F_ENV;
+  if (spells(reg, a, b, KW_ATTR)) return F_ATTR;
+  if (spells(reg, a, b, KW_INHERIT)) return F_INHERIT;
+  if (spells(reg, a, b, KW_IF)) return F_IF;
+  if (spells(reg, a, b, KW_RANDOM_ITEM)) return F_RANDOM_ITEM;
   return 0;
 }
 
@@ -1032,11 +1036,6 @@ function topLevel(reg: i32, a: i32, b: i32, want: i32): i32 {
 
 // ---- Output ----
 
-function outByte(c: i32): void {
-  let p = regPush(R_CSCR, 1);
-  setU8(p, c);
-}
-
 // Whether bytes a then b could tokenize as one token, so a comment must separate them. Nothing separates after a
 // closing bracket or a string's closing quote (CSS Syntax 3 §9's table has no row for them). n is the output's length,
 // so a quote can be told from an escaped one ending an ident.
@@ -1059,10 +1058,10 @@ function escapedAt(reg: i32, i: i32): boolean {
 function sepBefore(first: i32): void {
   let n = regLen(R_CSCR);
   if (n > floor && needsSep(byte(R_CSCR, n - 1), first, n)) {
-    outByte(47);
-    outByte(42);
-    outByte(42);
-    outByte(47);
+    textByte(47);
+    textByte(42);
+    textByte(42);
+    textByte(47);
   }
 }
 
@@ -1102,7 +1101,7 @@ function contentEnd(reg: i32, a: i32, b: i32): i32 {
       var next = j;
       if (j == i) {
         next = i + 1;
-      } else if (j < b && byte(reg, j) == 40 && spells(reg, i, j, 'url')) {
+      } else if (j < b && byte(reg, j) == 40 && spells(reg, i, j, KW_URL)) {
         var k = j + 1;
         while (k < b && isWS(byte(reg, k))) k = k + 1;
         if (k < b && byte(reg, k) != 34 && byte(reg, k) != 39) {
@@ -1225,7 +1224,7 @@ function subst(reg: i32, from: i32, to: i32, ctx: i32): i32 {
           i = close + 1;
           if (i > to) i = to;
           run = i;
-        } else if (spells(reg, i, j, 'url')) {
+        } else if (spells(reg, i, j, KW_URL)) {
           var k = j + 1;
           while (k < to && isWS(byte(reg, k))) k = k + 1;
           if (k < to && byte(reg, k) != 34 && byte(reg, k) != 39) {
@@ -1599,15 +1598,15 @@ function typed(k: i32, l: i32, start: i32): boolean {
 // Appends CSS-wide keyword w (W_*) to the output.
 function wideKeyword(w: i32): void {
   if (w == W_INITIAL) {
-    appendText('initial');
+    textAtom(KW_INITIAL);
   } else if (w == W_INHERIT) {
-    appendText('inherit');
+    textAtom(KW_INHERIT);
   } else if (w == W_UNSET) {
-    appendText('unset');
+    textAtom(KW_UNSET);
   } else if (w == W_REVERT) {
-    appendText('revert');
+    textAtom(KW_REVERT);
   } else {
-    appendText('revert-layer');
+    textAtom(KW_REVERT_LAYER);
   }
 }
 
@@ -1649,12 +1648,7 @@ function randomName(k: i32, l: i32): i32 {
   if (local >= 0) {
     memMove(IN_BASE + fn + 1, atomAddr(local), ln);
   } else {
-    let r = 'result';
-    var i = 0;
-    while (i < 6) {
-      setU8(IN_BASE + fn + 1 + i, r.getByteAt(i));
-      i = i + 1;
-    }
+    memMove(IN_BASE + fn + 1, atomAddr(KW_RESULT), 6);
   }
   return atom(IN_BASE, n);
 }
@@ -1873,7 +1867,7 @@ function identFunction(reg: i32, a: i32, b: i32): i32 {
     return -1;
   }
   let out = regLen(R_CSCR);
-  outIdent(argsEnd, out);
+  textIdent(regBase(R_CSCR) + argsEnd, out - argsEnd);
   let len = regLen(R_CSCR) - out;
   let off = regLen(R_CMEMO);
   regPush(R_CMEMO, len);
@@ -1957,7 +1951,7 @@ function identArg(off: i32, n: i32, kind: i32): boolean {
     // Rounded to the nearest integer, halves toward +∞ (CSS Values 4 §10.9).
     if (v - (r as f64) >= 0.5) r = r + 1;
     if ((r as f64) - v > 0.5) r = r - 1;
-    outInt(r);
+    textNumber(r as f64);
     return true;
   }
   if (kind == 1) {
@@ -1973,63 +1967,6 @@ function identArg(off: i32, n: i32, kind: i32): boolean {
   regPush(R_CSCR, len);
   memMove(regBase(R_CSCR) + d, tokValAddr(0), len);
   return true;
-}
-
-function outInt(v: i32): void {
-  var x = v;
-  if (x < 0) {
-    outByte(45);
-    x = 0 - x;
-  }
-  var digits = new FixedArray<i32>(12, 0);
-  var n = 0;
-  while (true) {
-    let q = divU(x, 10);
-    digits[n] = 48 + x - q * 10;
-    n = n + 1;
-    x = q;
-    if (x == 0) break;
-  }
-  while (n > 0) {
-    n = n - 1;
-    outByte(digits[n]);
-  }
-}
-
-// CSSOM's serialize an identifier, for bytes [a, b) of R_CSCR, appended to R_CSCR.
-function outIdent(a: i32, b: i32): void {
-  if (b - a == 1 && byte(R_CSCR, a) == 45) {
-    outByte(92);
-    outByte(45);
-    return;
-  }
-  var i = a;
-  while (i < b) {
-    let c = byte(R_CSCR, i);
-    if (c == 0) {
-      outByte(0xef);
-      outByte(0xbf);
-      outByte(0xbd);
-    } else if ((c >= 1 && c <= 0x1f) || c == 0x7f) {
-      outHexEscape(c);
-    } else if (c >= 48 && c <= 57 && (i == a || (i == a + 1 && byte(R_CSCR, a) == 45))) {
-      outHexEscape(c);
-    } else if (c >= 0x80 || c == 45 || c == 95 || (c >= 48 && c <= 57) || (c >= 65 && c <= 90) ||
-      (c >= 97 && c <= 122)) {
-      outByte(c);
-    } else {
-      outByte(92);
-      outByte(c);
-    }
-    i = i + 1;
-  }
-}
-
-function outHexEscape(c: i32): void {
-  outByte(92);
-  if (c >= 16) outByte(hexDigit(c >> 4));
-  outByte(hexDigit(c & 15));
-  outByte(32);
 }
 
 // ---- random-item() ----
@@ -2081,25 +2018,17 @@ function itemBase(reg: i32, ka: i32, kb: i32): f64 {
   if (t < 0) return -1.0;
   let keyEnd = regLen(R_CSCR);
   let s = keyEnd;
-  appendText('random(');
+  textStr('random(');
   let n = keyEnd - t;
   let d = regLen(R_CSCR);
   regPush(R_CSCR, n);
   memMove(regBase(R_CSCR) + d, regBase(R_CSCR) + t, n);
-  appendText(', 0, 1)');
+  textStr(', 0, 1)');
   var r = -1.0;
   if (numericValue(R_CSCR, s, regLen(R_CSCR) - s)) r = numValue;
   truncate(t);
   if (r < 0.0 || r > 1.0) return -1.0;
   return r;
-}
-
-function appendText(text: String): void {
-  var i = 0;
-  while (i < text.length) {
-    outByte(text.getByteAt(i));
-    i = i + 1;
-  }
 }
 
 // ---- env() ----
@@ -2178,17 +2107,17 @@ function envFunction(reg: i32, fa: i32, fb: i32, sa: i32, sb: i32): i32 {
     i = i + 1;
   }
   if (!indexed) {
-    if (spells(reg, fa, e, 'safe-area-inset-top') || spells(reg, fa, e, 'safe-area-inset-right') ||
-      spells(reg, fa, e, 'safe-area-inset-bottom') || spells(reg, fa, e, 'safe-area-inset-left') ||
-      spells(reg, fa, e, 'safe-area-max-inset-top') || spells(reg, fa, e, 'safe-area-max-inset-right') ||
-      spells(reg, fa, e, 'safe-area-max-inset-bottom') || spells(reg, fa, e, 'safe-area-max-inset-left') ||
-      spells(reg, fa, e, 'keyboard-inset-top') || spells(reg, fa, e, 'keyboard-inset-right') ||
-      spells(reg, fa, e, 'keyboard-inset-bottom') || spells(reg, fa, e, 'keyboard-inset-left') ||
-      spells(reg, fa, e, 'keyboard-inset-width') || spells(reg, fa, e, 'keyboard-inset-height')) {
+    if (spells(reg, fa, e, KW_SAFE_AREA_INSET_TOP) || spells(reg, fa, e, KW_SAFE_AREA_INSET_RIGHT) ||
+      spells(reg, fa, e, KW_SAFE_AREA_INSET_BOTTOM) || spells(reg, fa, e, KW_SAFE_AREA_INSET_LEFT) ||
+      spells(reg, fa, e, KW_SAFE_AREA_MAX_INSET_TOP) || spells(reg, fa, e, KW_SAFE_AREA_MAX_INSET_RIGHT) ||
+      spells(reg, fa, e, KW_SAFE_AREA_MAX_INSET_BOTTOM) || spells(reg, fa, e, KW_SAFE_AREA_MAX_INSET_LEFT) ||
+      spells(reg, fa, e, KW_KEYBOARD_INSET_TOP) || spells(reg, fa, e, KW_KEYBOARD_INSET_RIGHT) ||
+      spells(reg, fa, e, KW_KEYBOARD_INSET_BOTTOM) || spells(reg, fa, e, KW_KEYBOARD_INSET_LEFT) ||
+      spells(reg, fa, e, KW_KEYBOARD_INSET_WIDTH) || spells(reg, fa, e, KW_KEYBOARD_INSET_HEIGHT)) {
       outLiteral('0px');
       return 0;
     }
-    if (spells(reg, fa, e, 'preferred-text-scale')) {
+    if (spells(reg, fa, e, KW_PREFERRED_TEXT_SCALE)) {
       outLiteral('1');
       return 0;
     }
@@ -2219,11 +2148,7 @@ function sameName(reg: i32, a: i32, b: i32, p: i32, n: i32): boolean {
 
 function outLiteral(s: String): void {
   let t = regLen(R_CSCR);
-  var i = 0;
-  while (i < s.length) {
-    outByte(s.getByteAt(i));
-    i = i + 1;
-  }
+  textStr(s);
   outMoved(t, t);
 }
 
@@ -2267,7 +2192,7 @@ function attrFunction(t: i32, reg: i32, sa: i32, sb: i32): i32 {
   let q = skipSpace(R_CSCR, ne, nb);
   if (q < nb) {
     let qe = nameEnd(R_CSCR, q, nb);
-    if (qe > q && qe < nb && byte(R_CSCR, qe) == 40 && spells(R_CSCR, q, qe, 'type')) {
+    if (qe > q && qe < nb && byte(R_CSCR, qe) == 40 && spells(R_CSCR, q, qe, KW_TYPE)) {
       let close = closeOf(R_CSCR, qe + 1, nb);
       if (close >= nb || skipSpace(R_CSCR, close + 1, nb) != nb) {
         truncate(t);
@@ -2283,9 +2208,9 @@ function attrFunction(t: i32, reg: i32, sa: i32, sb: i32): i32 {
     } else if (qe > q && skipSpace(R_CSCR, qe, nb) == nb) {
       xa = q;
       xb = qe;
-      if (spells(R_CSCR, q, qe, 'raw-string')) {
+      if (spells(R_CSCR, q, qe, KW_RAW_STRING)) {
         kind = AT_RAW;
-      } else if (spells(R_CSCR, q, qe, 'number')) {
+      } else if (spells(R_CSCR, q, qe, KW_NUMBER)) {
         kind = AT_NUMBER;
       } else {
         kind = AT_UNIT;
@@ -2429,33 +2354,9 @@ function findAttr(a: i32, b: i32, anyNs: boolean): i32 {
 // Writes the attribute's value as a CSS string (CSS OM's serialize a string).
 function quoteAttr(at: i32): void {
   pending = false;
-  let n = attrValueLen(curEl, at);
-  outByte(34);
-  var i = 0;
-  while (i < n) {
-    let c = getU8(attrValueAddr(curEl, at) + i);
-    if (c == 34 || c == 92) {
-      outByte(92);
-      outByte(c);
-    } else if (c < 32 || c == 127) {
-      outByte(92);
-      let hex = c >> 4;
-      if (hex > 0) outByte(hexDigit(hex));
-      outByte(hexDigit(c & 15));
-      outByte(32);
-    } else {
-      outByte(c);
-    }
-    i = i + 1;
-  }
-  outByte(34);
+  textString(attrValueAddr(curEl, at), attrValueLen(curEl, at));
   // A string never merges with its neighbours.
   pending = false;
-}
-
-function hexDigit(d: i32): i32 {
-  if (d < 10) return 48 + d;
-  return 87 + d;
 }
 
 // ---- if() ----
@@ -2536,13 +2437,13 @@ function condition(reg: i32, a: i32, b: i32): i32 {
   trimAll(reg, a, b);
   let x = tA;
   let y = tB;
-  if (spells(reg, x, y, 'else')) return K3_TRUE;
+  if (spells(reg, x, y, KW_ELSE)) return K3_TRUE;
   // var() in the condition: `else` is recognized after substitution.
   if (hasFunctionsTop(reg, x, y)) {
     let t = substAside(reg, x, y, -1);
     if (t < 0) return K_FAIL;
     trimAll(R_CSCR, t, regLen(R_CSCR));
-    let r = spells(R_CSCR, tA, tB, 'else');
+    let r = spells(R_CSCR, tA, tB, KW_ELSE);
     truncate(t);
     if (r) return K3_TRUE;
     return K_FAIL;
@@ -2570,7 +2471,7 @@ function boolExpr(reg: i32, a: i32, b: i32, level: i32): i32 {
   var i = skipSpace(reg, a, b);
   if (i >= b) return K_FAIL;
   let w = wordAt(reg, i, b);
-  if (spells(reg, i, w, 'not') && w < b && (isWS(byte(reg, w)) || byte(reg, w) == 40)) {
+  if (spells(reg, i, w, KW_NOT) && w < b && (isWS(byte(reg, w)) || byte(reg, w) == 40)) {
     let j = skipSpace(reg, w, b);
     let e = termEnd(reg, j, b);
     if (e < 0 || skipSpace(reg, e, b) != b) return K_FAIL;
@@ -2598,8 +2499,8 @@ function boolExpr(reg: i32, a: i32, b: i32, level: i32): i32 {
     if (i >= b) return result;
     let ow = wordAt(reg, i, b);
     var o = 0;
-    if (spells(reg, i, ow, 'and')) o = 1;
-    if (spells(reg, i, ow, 'or')) o = 2;
+    if (spells(reg, i, ow, KW_AND)) o = 1;
+    if (spells(reg, i, ow, KW_OR)) o = 2;
     if (o == 0 || (op != 0 && o != op)) return K_FAIL;
     op = o;
     i = skipSpace(reg, ow, b);
@@ -2632,15 +2533,15 @@ function term(reg: i32, a: i32, e: i32, level: i32): i32 {
       // A style feature, or a nested condition.
       let i = skipSpace(reg, a + 1, e - 1);
       let w = wordAt(reg, i, e - 1);
-      if (i < e - 1 && byte(reg, i) != 40 && !spells(reg, i, w, 'not')) return styleFeature(reg, a + 1, e - 1);
+      if (i < e - 1 && byte(reg, i) != 40 && !spells(reg, i, w, KW_NOT)) return styleFeature(reg, a + 1, e - 1);
     }
     return boolExpr(reg, a + 1, e - 1, level);
   }
   let w = wordAt(reg, a, e);
   if (level == 1) return KU;
-  if (spells(reg, a, w, 'style')) return styleQuery(reg, w + 1, e - 1);
-  if (spells(reg, a, w, 'media')) return mediaTest(reg, w + 1, e - 1);
-  if (spells(reg, a, w, 'supports')) return supportsTest(reg, w + 1, e - 1);
+  if (spells(reg, a, w, KW_STYLE)) return styleQuery(reg, w + 1, e - 1);
+  if (spells(reg, a, w, KW_MEDIA)) return mediaTest(reg, w + 1, e - 1);
+  if (spells(reg, a, w, KW_SUPPORTS)) return supportsTest(reg, w + 1, e - 1);
   return KU;
 }
 
@@ -2649,7 +2550,7 @@ function styleQuery(reg: i32, a: i32, b: i32): i32 {
   let i = skipSpace(reg, a, b);
   if (i >= b) return K_FAIL;
   let w = wordAt(reg, i, b);
-  if (byte(reg, i) == 40 || spells(reg, i, w, 'not')) return boolExpr(reg, a, b, 1);
+  if (byte(reg, i) == 40 || spells(reg, i, w, KW_NOT)) return boolExpr(reg, a, b, 1);
   // A feature first, maybe followed by and / or.
   let r = styleFeature(reg, a, b);
   return r;
@@ -2726,7 +2627,7 @@ function supportsTest(reg: i32, a: i32, b: i32): i32 {
   let w = wordAt(R_CSCR, x, y);
   let colon = skipSpace(R_CSCR, w, y);
   // A bare declaration goes in parentheses.
-  let decl = w > x && colon < y && byte(R_CSCR, colon) == 58 && !spells(R_CSCR, x, w, 'not');
+  let decl = w > x && colon < y && byte(R_CSCR, colon) == 58 && !spells(R_CSCR, x, w, KW_NOT);
   var n = y - x;
   if (decl) n = n + 2;
   ensureInput(n);
@@ -2804,11 +2705,12 @@ function styleFeature(reg: i32, a: i32, b: i32): i32 {
   if (queryRec >= 0) ve = importantEnd(reg, va, y);
   let w = wordAt(reg, va, y);
   if (w > va && skipSpace(reg, w, y) == y) {
-    if (spells(reg, va, w, 'revert') || spells(reg, va, w, 'revert-layer') || spells(reg, va, w, 'revert-rule')) return KF;
+    if (spells(reg, va, w, KW_REVERT) || spells(reg, va, w, KW_REVERT_LAYER) ||
+      spells(reg, va, w, KW_REVERT_RULE)) return KF;
     var wide = -1;
-    if (spells(reg, va, w, 'initial')) wide = W_INITIAL;
-    if (spells(reg, va, w, 'inherit')) wide = W_INHERIT;
-    if (spells(reg, va, w, 'unset')) wide = W_UNSET;
+    if (spells(reg, va, w, KW_INITIAL)) wide = W_INITIAL;
+    if (spells(reg, va, w, KW_INHERIT)) wide = W_INHERIT;
+    if (spells(reg, va, w, KW_UNSET)) wide = W_UNSET;
     if (wide >= 0) {
       if (atom < 0) {
         // No such property anywhere: every value it could have is the guaranteed-invalid value.
@@ -2878,7 +2780,7 @@ function styleFeature(reg: i32, a: i32, b: i32): i32 {
 function importantEnd(reg: i32, a: i32, b: i32): i32 {
   var y = b;
   while (y > a && isWS(byte(reg, y - 1))) y = y - 1;
-  if (y - a < 10 || !spells(reg, y - 9, y, 'important')) return b;
+  if (y - a < 10 || !spells(reg, y - 9, y, KW_IMPORTANT)) return b;
   var x = y - 9;
   while (x > a && isWS(byte(reg, x - 1))) x = x - 1;
   if (x <= a || byte(reg, x - 1) != 33) return b;
@@ -2889,7 +2791,7 @@ function importantEnd(reg: i32, a: i32, b: i32): i32 {
 function hasRandom(reg: i32, a: i32, b: i32): boolean {
   var i = a;
   while (i + 7 <= b) {
-    if (byte(reg, i + 6) == 40 && spells(reg, i, i + 6, 'random')) return true;
+    if (byte(reg, i + 6) == 40 && spells(reg, i, i + 6, KW_RANDOM)) return true;
     i = i + 1;
   }
   return false;
@@ -3144,12 +3046,12 @@ function wideText(a: i32, b: i32): i32 {
   trim(R_CSCR, a, b);
   let x = tA;
   let y = tB;
-  if (spells(R_CSCR, x, y, 'initial')) return W_INITIAL;
-  if (spells(R_CSCR, x, y, 'inherit')) return W_INHERIT;
-  if (spells(R_CSCR, x, y, 'unset')) return W_UNSET;
-  if (spells(R_CSCR, x, y, 'revert')) return W_REVERT;
-  if (spells(R_CSCR, x, y, 'revert-layer')) return W_REVERT_LAYER;
-  if (spells(R_CSCR, x, y, 'revert-rule')) return W_REVERT_RULE;
+  if (spells(R_CSCR, x, y, KW_INITIAL)) return W_INITIAL;
+  if (spells(R_CSCR, x, y, KW_INHERIT)) return W_INHERIT;
+  if (spells(R_CSCR, x, y, KW_UNSET)) return W_UNSET;
+  if (spells(R_CSCR, x, y, KW_REVERT)) return W_REVERT;
+  if (spells(R_CSCR, x, y, KW_REVERT_LAYER)) return W_REVERT_LAYER;
+  if (spells(R_CSCR, x, y, KW_REVERT_RULE)) return W_REVERT_RULE;
   return -1;
 }
 

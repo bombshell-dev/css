@@ -6,73 +6,78 @@
 # grammars refer to. The grammar is CSS's value definition syntax (CSS Values 4 §2) as values-grammar.zena
 # reads it:
 #
-#   a b       both, in order         a | b    one of them (the longer match wins)
-#   a || b    one or more, any order a && b   all, any order
-#   [ a ]     group                  a? a* a+ a{m,n} a# a#{m,n}   multipliers (`#`: comma-separated)
-#   [ a ]!    a group that must match at least one token
+#   a b       both, in order         a|b      one of them (the longer match wins)
+#   a||b      one or more, any order a&&b     all, any order
+#   [a]       group                  a? a* a+ a{m,n} a# a#{m,n}   multipliers (`#`: comma-separated)
+#   [a]!      a group that must match at least one token
 #   <type>    a built-in type or a `<name>` line; `<type [min,max]>` bounds a number (`inf` for none), and
 #             `<custom-ident !a !b>` excludes keywords
 #   <'prop'>  another property's grammar
-#   name( a ) a function with arguments a     ',' '/' 'c'   a comma, slash or other delimiter
+#   name(a)   a function with arguments a     ',' '/' 'c'   a comma, slash or other delimiter
 #   '[' a ']' a `[]` block holding a
+#
+# Only a sequence needs a blank, between its parts; the other operators and brackets sit against their operands.
+# A `<name>` line exists only for a type that more than one grammar uses (or that code looks up); a type used once is
+# written where it is used.
 #
 # Built-in types are TYPES in values.mjs. The initial value is empty for shorthands, which list how the engine
 # expands them from the grammar (`c`, `4`, `2` or `-`, see expansionKind in values.mjs) and the longhands they
-# set. A shorthand's grammar accepts what it accepts; cascade-expand.zena expands it into longhands.
+# set. A shorthand's grammar accepts what it accepts; cascade-expand.zena expands it into longhands. Right after
+# the tag, a shorthand the engine expands by hand has one more byte, `64 + SK_*` (SHORTHAND_KINDS in values.mjs).
 --;-;;;
--webkit-box-align;-;stretch;;start | end | center | baseline | stretch
+-webkit-box-align;-;stretch;;start|end|center|baseline|stretch
 -webkit-box-flex;-;0;;<number>
 -webkit-box-ordinal-group;-;1;;<integer [1,inf]>
--webkit-box-orient;-;inline-axis;;horizontal | vertical | inline-axis | block-axis
--webkit-box-pack;-;start;;start | end | center | justify
--webkit-line-clamp;-;;- max-lines block-ellipsis continue;none | <integer [1,inf]>
+-webkit-box-orient;-;inline-axis;;horizontal|vertical|inline-axis|block-axis
+-webkit-box-pack;-;start;;start|end|center|justify
+-webkit-line-clamp;-;;-` max-lines block-ellipsis continue;none|<integer [1,inf]>
 -webkit-text-fill-color;i;currentcolor;;<color>
--webkit-text-stroke;i;;- -webkit-text-stroke-width -webkit-text-stroke-color;<line-width> || <color>
+-webkit-text-stroke;i;;-b -webkit-text-stroke-width -webkit-text-stroke-color;<line-width>||<color>
 -webkit-text-stroke-color;i;currentcolor;;<color>
 -webkit-text-stroke-width;i;0;;<line-width>
--webkit-user-select;-;auto;;auto | text | none | contain | all
-accent-color;i;auto;;auto | <color>
-align-content;-;normal;;normal | <baseline-position> | <content-distribution> | <overflow-position>? <content-position>
-align-items;-;normal;;normal | stretch | <baseline-position> | <overflow-position>? [ normal | <self-position> ] | anchor-origin
-align-self;-;auto;;auto | <overflow-position>? [ normal | <self-position> ] | stretch | <baseline-position> | anchor-origin | anchor-center
-alignment-baseline;-;baseline;;baseline | <baseline-metric>
-all;-;;;initial | inherit | unset | revert | revert-layer | revert-rule
-anchor-name;-;none;;none | <anchor-name>#
-anchor-scope;-;none;;none | all | <anchor-name>#
-animation;-;;- animation-name animation-duration animation-timing-function animation-delay animation-iteration-count animation-direction animation-fill-mode animation-play-state animation-timeline animation-range-start animation-range-end animation-trigger;<single-animation>#
-animation-composition;-;replace;;<single-animation-composition>#
-animation-delay;-;0s;;[ <'animation-delay-start'> <'animation-delay-end'>? ]#
+-webkit-user-select;-;auto;;auto|text|none|contain|all
+accent-color;i;auto;;auto|<color>
+align-content;-;normal;;normal|<baseline-position>|<content-distribution>|<overflow-position>? <content-position>
+align-items;-;normal;;normal|stretch|<baseline-position>|<overflow-position>? [normal|<self-position>]|anchor-origin
+align-self;-;auto;;auto|<overflow-position>? [normal|<self-position>]|stretch|<baseline-position>|anchor-origin|anchor-center
+alignment-baseline;-;baseline;;baseline|<baseline-metric>
+all;-;;;initial|inherit|unset|revert|revert-layer|revert-rule
+anchor-name;-;none;;none|<anchor-name>#
+anchor-scope;-;none;;none|all|<anchor-name>#
+animation;-;;-S animation-name animation-duration animation-timing-function animation-delay animation-iteration-count animation-direction animation-fill-mode animation-play-state animation-timeline animation-range-start animation-range-end animation-trigger;[<'animation-duration'>||<easing-function>||<'animation-delay-start'>||<single-animation-iteration-count>||<single-animation-direction>||<single-animation-fill-mode>||<single-animation-play-state>||[none|<keyframes-name>]||<single-animation-timeline>]#
+animation-composition;-;replace;;[replace|add|accumulate]#
+animation-delay;-;0s;;[<'animation-delay-start'> <'animation-delay-end'>?]#
 animation-delay-end;-;0s;;<time [0,inf]>#
 animation-delay-start;-;0s;;<time>#
 animation-direction;-;normal;;<single-animation-direction>#
-animation-duration;-;auto;;[ auto | <time [0,inf]> ]#
+animation-duration;-;auto;;[auto|<time [0,inf]>]#
 animation-fill-mode;-;none;;<single-animation-fill-mode>#
 animation-iteration-count;-;1;;<single-animation-iteration-count>#
-animation-name;-;none;;[ none | <keyframes-name> ]#
+animation-name;-;none;;[none|<keyframes-name>]#
 animation-play-state;-;running;;<single-animation-play-state>#
-animation-range;-;;- animation-range-start animation-range-end;[ <'animation-range-start'> <'animation-range-end'>? ]#
-animation-range-center;-;normal;;[ normal | [ <length-percentage> | <timeline-range-center-subject> <length-percentage>? ] ]#
-animation-range-end;-;normal;;[ normal | <length-percentage> | <timeline-range-name> <length-percentage>? ]#
-animation-range-start;-;normal;;[ normal | <length-percentage> | <timeline-range-name> <length-percentage>? ]#
+animation-range;-;;-U animation-range-start animation-range-end;[<'animation-range-start'> <'animation-range-end'>?]#
+animation-range-center;-;normal;;[normal|[<length-percentage>|<timeline-range-center-subject> <length-percentage>?]]#
+animation-range-end;-;normal;;[normal|<length-percentage>|<timeline-range-name> <length-percentage>?]#
+animation-range-start;-;normal;;[normal|<length-percentage>|<timeline-range-name> <length-percentage>?]#
 animation-timeline;-;auto;;<single-animation-timeline>#
 animation-timing-function;-;ease;;<easing-function>#
-animation-trigger;-;none;;[ none | [ <dashed-ident> <animation-action>+ ]+ ]#
-appearance;-;none;;none | auto | base | base-select | <compat-auto> | <compat-special>
-aspect-ratio;-;auto;;auto || <ratio>
-backdrop-filter;-;none;;none | <filter-value-list>
-backface-visibility;-;visible;;visible | hidden
-background;-;;- background-image background-position-x background-position-y background-size background-repeat background-attachment background-origin background-clip background-color background-blend-mode;<bg-layer>#? , <final-bg-layer>
+animation-trigger;-;none;;[none|[<dashed-ident> <animation-action>+]+]#
+appearance;-;none;;none|auto|base|base-select|[searchfield|textarea|checkbox|radio|menulist|listbox|meter|progress-bar|button]|[textfield|menulist-button]
+aspect-ratio;-;auto;;auto||<number [0,inf]> [/ <number [0,inf]>]?
+backdrop-filter;-;none;;none|<filter-value-list>
+backface-visibility;-;visible;;visible|hidden
+background;-;;-I background-image background-position-x background-position-y background-size background-repeat background-attachment background-origin background-clip background-color background-blend-mode;<bg-layer>#? , [<bg-image>||<bg-position> [/ <bg-size>]?||<repeat-style>||<attachment>||<visual-box>||<bg-clip>||<'background-color'>]
 background-attachment;-;scroll;;<attachment>#
 background-blend-mode;-;normal;;<'mix-blend-mode'>#
 background-clip;-;border-box;;<bg-clip>#
 background-color;-;transparent;;<color>
 background-image;-;none;;<bg-image>#
 background-origin;-;padding-box;;<visual-box>#
-background-position;-;;- background-position-x background-position-y;<bg-position>#
-background-position-block;-;0%;;[ center | [ [ start | end ]? <length-percentage>? ]! ]#
-background-position-inline;-;0%;;[ center | [ [ start | end ]? <length-percentage>? ]! ]#
-background-position-x;-;0%;;[ center | [ [ left | right | x-start | x-end ]? <length-percentage>? ]! ]#
-background-position-y;-;0%;;[ center | [ [ top | bottom | y-start | y-end ]? <length-percentage>? ]! ]#
+background-position;-;;-m background-position-x background-position-y;<bg-position>#
+background-position-block;-;0%;;[center|[[start|end]? <length-percentage>?]!]#
+background-position-inline;-;0%;;[center|[[start|end]? <length-percentage>?]!]#
+background-position-x;-;0%;;[center|[[left|right|x-start|x-end]? <length-percentage>?]!]#
+background-position-y;-;0%;;[center|[[top|bottom|y-start|y-end]? <length-percentage>?]!]#
 background-repeat;-;repeat;;<repeat-style>#
 background-repeat-block;-;repeat;;<repetition>#
 background-repeat-inline;-;repeat;;<repetition>#
@@ -80,380 +85,380 @@ background-repeat-x;-;repeat;;<repetition>#
 background-repeat-y;-;repeat;;<repetition>#
 background-size;-;auto;;<bg-size>#
 background-tbd;-;;- ;<bg-layer>#
-baseline-shift;-;0;;<length-percentage> | sub | super | top | center | bottom
-baseline-source;-;auto;;auto | first | last
-block-ellipsis;i;no-ellipsis;;no-ellipsis | ellipsis | <string>
-block-size;-;auto;;auto | <box-size> | <anchor-size()>
-block-step;-;;c block-step-size block-step-insert block-step-align block-step-round;<'block-step-size'> || <'block-step-insert'> || <'block-step-align'> || <'block-step-round'>
-block-step-align;-;auto;;auto | center | start | end
-block-step-insert;-;margin-box;;margin-box | padding-box | content-box
-block-step-round;-;up;;up | down | nearest
-block-step-size;-;none;;none | <length [0,inf]>
+baseline-shift;-;0;;<length-percentage>|sub|super|top|center|bottom
+baseline-source;-;auto;;auto|first|last
+block-ellipsis;i;no-ellipsis;;no-ellipsis|ellipsis|<string>
+block-size;-;auto;;auto|<box-size>|<anchor-size()>
+block-step;-;;c block-step-size block-step-insert block-step-align block-step-round;<'block-step-size'>||<'block-step-insert'>||<'block-step-align'>||<'block-step-round'>
+block-step-align;-;auto;;auto|center|start|end
+block-step-insert;-;margin-box;;margin-box|padding-box|content-box
+block-step-round;-;up;;up|down|nearest
+block-step-size;-;none;;none|<length [0,inf]>
 bookmark-label;-;content(text);;<content-list>
-bookmark-level;-;none;;none | <integer [1,inf]>
-bookmark-state;-;open;;open | closed
-border;-;;- border-top-width border-right-width border-bottom-width border-left-width border-top-style border-right-style border-bottom-style border-left-style border-top-color border-right-color border-bottom-color border-left-color border-image-source border-image-slice border-image-width border-image-outset border-image-repeat;<line-width> || <line-style> || <color>
-border-block;-;;- border-block-start-width border-block-start-style border-block-start-color border-block-end-width border-block-end-style border-block-end-color;<'border-block-start'>
-border-block-clip;-;;- border-block-start-clip border-block-end-clip;<'border-top-clip'>
+bookmark-level;-;none;;none|<integer [1,inf]>
+bookmark-state;-;open;;open|closed
+border;-;;-C border-top-width border-right-width border-bottom-width border-left-width border-top-style border-right-style border-bottom-style border-left-style border-top-color border-right-color border-bottom-color border-left-color border-image-source border-image-slice border-image-width border-image-outset border-image-repeat;<line-width>||<line-style>||<color>
+border-block;-;;-C border-block-start-width border-block-start-style border-block-start-color border-block-end-width border-block-end-style border-block-end-color;<'border-block-start'>
+border-block-clip;-;;-P border-block-start-clip border-block-end-clip;<'border-top-clip'>
 border-block-color;-;;2 border-block-start-color border-block-end-color;<'border-top-color'>{1,2}
-border-block-end;-;;- border-block-end-width border-block-end-style border-block-end-color;<line-width> || <line-style> || <color>
-border-block-end-clip;-;none;;none | [ <length-percentage [0,inf]> | <flex> ]+
-border-block-end-color;-;currentcolor;;<color> | <image-1d>
-border-block-end-radius;-;;- border-end-start-radius border-end-end-radius;<length-percentage [0,inf]>{1,2} [ / <length-percentage [0,inf]>{1,2} ]?
+border-block-end;-;;-C border-block-end-width border-block-end-style border-block-end-color;<line-width>||<line-style>||<color>
+border-block-end-clip;-;none;;none|[<length-percentage [0,inf]>|<flex>]+
+border-block-end-color;-;currentcolor;;<color>|<image-1d>
+border-block-end-radius;-;;-h border-end-start-radius border-end-end-radius;<length-percentage [0,inf]>{1,2} [/ <length-percentage [0,inf]>{1,2}]?
 border-block-end-style;-;none;;<line-style>
 border-block-end-width;-;medium;;<line-width>
-border-block-start;-;;- border-block-start-width border-block-start-style border-block-start-color;<line-width> || <line-style> || <color>
-border-block-start-clip;-;none;;none | [ <length-percentage [0,inf]> | <flex> ]+
-border-block-start-color;-;currentcolor;;<color> | <image-1d>
-border-block-start-radius;-;;- border-start-start-radius border-start-end-radius;<length-percentage [0,inf]>{1,2} [ / <length-percentage [0,inf]>{1,2} ]?
+border-block-start;-;;-C border-block-start-width border-block-start-style border-block-start-color;<line-width>||<line-style>||<color>
+border-block-start-clip;-;none;;none|[<length-percentage [0,inf]>|<flex>]+
+border-block-start-color;-;currentcolor;;<color>|<image-1d>
+border-block-start-radius;-;;-h border-start-start-radius border-start-end-radius;<length-percentage [0,inf]>{1,2} [/ <length-percentage [0,inf]>{1,2}]?
 border-block-start-style;-;none;;<line-style>
 border-block-start-width;-;medium;;<line-width>
 border-block-style;-;;2 border-block-start-style border-block-end-style;<'border-top-style'>{1,2}
 border-block-width;-;;2 border-block-start-width border-block-end-width;<'border-top-width'>{1,2}
-border-bottom;-;;- border-bottom-width border-bottom-style border-bottom-color;<line-width> || <line-style> || <color>
-border-bottom-clip;-;none;;none | [ <length-percentage [0,inf]> | <flex> ]+
-border-bottom-color;-;currentcolor;;<color> | <image-1d>
+border-bottom;-;;-C border-bottom-width border-bottom-style border-bottom-color;<line-width>||<line-style>||<color>
+border-bottom-clip;-;none;;none|[<length-percentage [0,inf]>|<flex>]+
+border-bottom-color;-;currentcolor;;<color>|<image-1d>
 border-bottom-left-radius;-;0;;<border-radius>
-border-bottom-radius;-;;- border-bottom-left-radius border-bottom-right-radius;<length-percentage [0,inf]>{1,2} [ / <length-percentage [0,inf]>{1,2} ]?
+border-bottom-radius;-;;-h border-bottom-left-radius border-bottom-right-radius;<length-percentage [0,inf]>{1,2} [/ <length-percentage [0,inf]>{1,2}]?
 border-bottom-right-radius;-;0;;<border-radius>
 border-bottom-style;-;none;;<line-style>
 border-bottom-width;-;medium;;<line-width>
-border-boundary;i;none;;none | parent | display
+border-boundary;i;none;;none|parent|display
 border-clip;-;;= border-top-clip border-right-clip border-bottom-clip border-left-clip;<'border-top-clip'>
-border-collapse;i;separate;;separate | collapse
-border-color;-;;4 border-top-color border-right-color border-bottom-color border-left-color;[ <color> | <image-1d> ]{1,4}
+border-collapse;i;separate;;separate|collapse
+border-color;-;;4 border-top-color border-right-color border-bottom-color border-left-color;[<color>|<image-1d>]{1,4}
 border-end-end-radius;-;0;;<border-radius>
 border-end-start-radius;-;0;;<border-radius>
-border-image;-;;c border-image-source border-image-slice border-image-width border-image-outset border-image-repeat;<'border-image-source'> || <'border-image-slice'> [ / <'border-image-width'> | / <'border-image-width'>? / <'border-image-outset'> ]? || <'border-image-repeat'>
-border-image-outset;-;0;;[ <number [0,inf]> | <length [0,inf]> ]{1,4}
-border-image-repeat;-;stretch;;[ stretch | repeat | round | space ]{1,2}
-border-image-slice;-;100%;;[ <number [0,inf]> | <percentage [0,inf]> ]{1,4} && fill?
-border-image-source;-;none;;none | <image>
-border-image-width;-;1;;[ <number [0,inf]> | <length-percentage [0,inf]> | auto ]{1,4}
-border-inline;-;;- border-inline-start-width border-inline-start-style border-inline-start-color border-inline-end-width border-inline-end-style border-inline-end-color;<'border-block-start'>
-border-inline-clip;-;;- border-inline-start-clip border-inline-end-clip;<'border-top-clip'>
+border-image;-;;c border-image-source border-image-slice border-image-width border-image-outset border-image-repeat;<'border-image-source'>||<'border-image-slice'> [/ <'border-image-width'>|/ <'border-image-width'>? / <'border-image-outset'>]?||<'border-image-repeat'>
+border-image-outset;-;0;;[<number [0,inf]>|<length [0,inf]>]{1,4}
+border-image-repeat;-;stretch;;[stretch|repeat|round|space]{1,2}
+border-image-slice;-;100%;;[<number [0,inf]>|<percentage [0,inf]>]{1,4}&&fill?
+border-image-source;-;none;;none|<image>
+border-image-width;-;1;;[<number [0,inf]>|<length-percentage [0,inf]>|auto]{1,4}
+border-inline;-;;-C border-inline-start-width border-inline-start-style border-inline-start-color border-inline-end-width border-inline-end-style border-inline-end-color;<'border-block-start'>
+border-inline-clip;-;;-P border-inline-start-clip border-inline-end-clip;<'border-top-clip'>
 border-inline-color;-;;2 border-inline-start-color border-inline-end-color;<'border-top-color'>{1,2}
-border-inline-end;-;;- border-inline-end-width border-inline-end-style border-inline-end-color;<line-width> || <line-style> || <color>
-border-inline-end-clip;-;none;;none | [ <length-percentage [0,inf]> | <flex> ]+
-border-inline-end-color;-;currentcolor;;<color> | <image-1d>
-border-inline-end-radius;-;;- border-start-end-radius border-end-end-radius;<length-percentage [0,inf]>{1,2} [ / <length-percentage [0,inf]>{1,2} ]?
+border-inline-end;-;;-C border-inline-end-width border-inline-end-style border-inline-end-color;<line-width>||<line-style>||<color>
+border-inline-end-clip;-;none;;none|[<length-percentage [0,inf]>|<flex>]+
+border-inline-end-color;-;currentcolor;;<color>|<image-1d>
+border-inline-end-radius;-;;-h border-start-end-radius border-end-end-radius;<length-percentage [0,inf]>{1,2} [/ <length-percentage [0,inf]>{1,2}]?
 border-inline-end-style;-;none;;<line-style>
 border-inline-end-width;-;medium;;<line-width>
-border-inline-start;-;;- border-inline-start-width border-inline-start-style border-inline-start-color;<line-width> || <line-style> || <color>
-border-inline-start-clip;-;none;;none | [ <length-percentage [0,inf]> | <flex> ]+
-border-inline-start-color;-;currentcolor;;<color> | <image-1d>
-border-inline-start-radius;-;;- border-start-start-radius border-end-start-radius;<length-percentage [0,inf]>{1,2} [ / <length-percentage [0,inf]>{1,2} ]?
+border-inline-start;-;;-C border-inline-start-width border-inline-start-style border-inline-start-color;<line-width>||<line-style>||<color>
+border-inline-start-clip;-;none;;none|[<length-percentage [0,inf]>|<flex>]+
+border-inline-start-color;-;currentcolor;;<color>|<image-1d>
+border-inline-start-radius;-;;-h border-start-start-radius border-end-start-radius;<length-percentage [0,inf]>{1,2} [/ <length-percentage [0,inf]>{1,2}]?
 border-inline-start-style;-;none;;<line-style>
 border-inline-start-width;-;medium;;<line-width>
 border-inline-style;-;;2 border-inline-start-style border-inline-end-style;<'border-top-style'>{1,2}
 border-inline-width;-;;2 border-inline-start-width border-inline-end-width;<'border-top-width'>{1,2}
-border-left;-;;- border-left-width border-left-style border-left-color;<line-width> || <line-style> || <color>
-border-left-clip;-;none;;none | [ <length-percentage [0,inf]> | <flex> ]+
-border-left-color;-;currentcolor;;<color> | <image-1d>
-border-left-radius;-;;- border-top-left-radius border-bottom-left-radius;<length-percentage [0,inf]>{1,2} [ / <length-percentage [0,inf]>{1,2} ]?
+border-left;-;;-C border-left-width border-left-style border-left-color;<line-width>||<line-style>||<color>
+border-left-clip;-;none;;none|[<length-percentage [0,inf]>|<flex>]+
+border-left-color;-;currentcolor;;<color>|<image-1d>
+border-left-radius;-;;-h border-top-left-radius border-bottom-left-radius;<length-percentage [0,inf]>{1,2} [/ <length-percentage [0,inf]>{1,2}]?
 border-left-style;-;none;;<line-style>
 border-left-width;-;medium;;<line-width>
-border-limit;-;all;;all | [ sides | corners ] <length-percentage [0,inf]>? | [ top | right | bottom | left ] <length-percentage [0,inf]>
-border-radius;-;;- border-top-left-radius border-top-right-radius border-bottom-right-radius border-bottom-left-radius;<length-percentage [0,inf]>{1,4} [ / <length-percentage [0,inf]>{1,4} ]?
-border-right;-;;- border-right-width border-right-style border-right-color;<line-width> || <line-style> || <color>
-border-right-clip;-;none;;none | [ <length-percentage [0,inf]> | <flex> ]+
-border-right-color;-;currentcolor;;<color> | <image-1d>
-border-right-radius;-;;- border-top-right-radius border-bottom-right-radius;<length-percentage [0,inf]>{1,2} [ / <length-percentage [0,inf]>{1,2} ]?
+border-limit;-;all;;all|[sides|corners] <length-percentage [0,inf]>?|[top|right|bottom|left] <length-percentage [0,inf]>
+border-radius;-;;-D border-top-left-radius border-top-right-radius border-bottom-right-radius border-bottom-left-radius;<length-percentage [0,inf]>{1,4} [/ <length-percentage [0,inf]>{1,4}]?
+border-right;-;;-C border-right-width border-right-style border-right-color;<line-width>||<line-style>||<color>
+border-right-clip;-;none;;none|[<length-percentage [0,inf]>|<flex>]+
+border-right-color;-;currentcolor;;<color>|<image-1d>
+border-right-radius;-;;-h border-top-right-radius border-bottom-right-radius;<length-percentage [0,inf]>{1,2} [/ <length-percentage [0,inf]>{1,2}]?
 border-right-style;-;none;;<line-style>
 border-right-width;-;medium;;<line-width>
-border-shape;-;none;;none | [ <basic-shape> <geometry-box>? ]{1,2}
+border-shape;-;none;;none|[<basic-shape> <geometry-box>?]{1,2}
 border-spacing;i;0px;;<length [0,inf]>{1,2}
 border-start-end-radius;-;0;;<border-radius>
 border-start-start-radius;-;0;;<border-radius>
 border-style;-;;4 border-top-style border-right-style border-bottom-style border-left-style;<'border-top-style'>{1,4}
-border-top;-;;- border-top-width border-top-style border-top-color;<line-width> || <line-style> || <color>
-border-top-clip;-;none;;none | [ <length-percentage [0,inf]> | <flex> ]+
-border-top-color;-;currentcolor;;<color> | <image-1d>
+border-top;-;;-C border-top-width border-top-style border-top-color;<line-width>||<line-style>||<color>
+border-top-clip;-;none;;none|[<length-percentage [0,inf]>|<flex>]+
+border-top-color;-;currentcolor;;<color>|<image-1d>
 border-top-left-radius;-;0;;<border-radius>
-border-top-radius;-;;- border-top-left-radius border-top-right-radius;<length-percentage [0,inf]>{1,2} [ / <length-percentage [0,inf]>{1,2} ]?
+border-top-radius;-;;-h border-top-left-radius border-top-right-radius;<length-percentage [0,inf]>{1,2} [/ <length-percentage [0,inf]>{1,2}]?
 border-top-right-radius;-;0;;<border-radius>
 border-top-style;-;none;;<line-style>
 border-top-width;-;medium;;<line-width>
 border-width;-;;4 border-top-width border-right-width border-bottom-width border-left-width;<'border-top-width'>{1,4}
-bottom;-;auto;;auto | <length-percentage> | <anchor()> | <anchor-size()>
-box-decoration-break;-;slice;;slice | clone
-box-shadow;-;none;;<spread-shadow>#
+bottom;-;auto;;auto|<length-percentage>|<anchor()>|<anchor-size()>
+box-decoration-break;-;slice;;slice|clone
+box-shadow;-;none;;[<'box-shadow-color'>?&&[none|<length>{2}] [<'box-shadow-blur'> <'box-shadow-spread'>?]?&&<'box-shadow-position'>?]#
 box-shadow-blur;-;0;;<length [0,inf]>#
 box-shadow-color;-;currentcolor;;<color>#
-box-shadow-offset;-;none;;[ none | <length>{1,2} ]#
-box-shadow-position;-;outset;;[ outset | inset ]#
+box-shadow-offset;-;none;;[none|<length>{1,2}]#
+box-shadow-position;-;outset;;[outset|inset]#
 box-shadow-spread;-;0;;<length>#
-box-sizing;-;content-box;;content-box | border-box
-box-snap;i;none;;none | block-start | block-end | center | baseline | last-baseline
-break-after;-;auto;;auto | avoid | always | all | avoid-page | page | left | right | recto | verso | avoid-column | column | avoid-region | region
-break-before;-;auto;;auto | avoid | always | all | avoid-page | page | left | right | recto | verso | avoid-column | column | avoid-region | region
-break-inside;-;auto;;auto | avoid | avoid-page | avoid-column | avoid-region
-caption-side;i;top;;top | bottom | inline-start | inline-end
-caret;i;;c caret-color caret-animation caret-shape;<'caret-color'> || <'caret-animation'> || <'caret-shape'>
-caret-animation;i;auto;;auto | manual
-caret-color;i;auto;;auto | <color> [ auto | <color> ]?
-caret-shape;i;auto;;auto | bar | block | underscore
-clear;-;none;;inline-start | inline-end | block-start | block-end | left | right | top | bottom | both-inline | both-block | both | none
-clip;-;auto;;rect( [ <length> | auto ]#{4,4} ) | rect( [ <length> | auto ]{4} ) | auto
-clip-path;-;none;;<clip-source> | <basic-shape> || <geometry-box> | none
-clip-rule;i;nonzero;;nonzero | evenodd
+box-sizing;-;content-box;;content-box|border-box
+box-snap;i;none;;none|block-start|block-end|center|baseline|last-baseline
+break-after;-;auto;;auto|avoid|always|all|avoid-page|page|left|right|recto|verso|avoid-column|column|avoid-region|region
+break-before;-;auto;;auto|avoid|always|all|avoid-page|page|left|right|recto|verso|avoid-column|column|avoid-region|region
+break-inside;-;auto;;auto|avoid|avoid-page|avoid-column|avoid-region
+caption-side;i;top;;top|bottom|inline-start|inline-end
+caret;i;;c caret-color caret-animation caret-shape;<'caret-color'>||<'caret-animation'>||<'caret-shape'>
+caret-animation;i;auto;;auto|manual
+caret-color;i;auto;;auto|<color> [auto|<color>]?
+caret-shape;i;auto;;auto|bar|block|underscore
+clear;-;none;;inline-start|inline-end|block-start|block-end|left|right|top|bottom|both-inline|both-block|both|none
+clip;-;auto;;rect([<length>|auto]#{4,4})|rect([<length>|auto]{4})|auto
+clip-path;-;none;;<url>|<basic-shape>||<geometry-box>|none
+clip-rule;i;nonzero;;nonzero|evenodd
 color;i;CanvasText;;<color>
 color-adjust;-;;= print-color-adjust;<'print-color-adjust'>
-color-interpolation;i;sRGB;;auto | srgb | linearrgb | <color-interpolation-method>
-color-interpolation-filters;i;linearRGB;;auto | srgb | linearrgb
-color-scheme;i;normal;;normal | [ light | dark | <custom-ident !normal !light !dark !only> ]+ && only?
-column-count;-;auto;;auto | <integer [1,inf]>
-column-fill;-;balance;;auto | balance | balance-all
-column-gap;-;normal;;normal | <length-percentage [0,inf]> | <line-width>
-column-height;-;auto;;auto | <length [0,inf]>
-column-rule;-;;- column-rule-width column-rule-style column-rule-color;<gap-rule-list> | <gap-auto-rule-list>
-column-rule-break;-;normal;;none | normal | intersection
-column-rule-color;-;currentcolor;;<line-color-list> | <auto-line-color-list>
-column-rule-inset;-;;c column-rule-inset-cap-start column-rule-inset-cap-end column-rule-inset-junction-start column-rule-inset-junction-end;<'column-rule-inset-cap'> [ / <'column-rule-inset-junction'> ]?
-column-rule-inset-cap;-;;- column-rule-inset-cap-start column-rule-inset-cap-end;<inset-value> <inset-value>?
+color-interpolation;i;sRGB;;auto|srgb|linearrgb|<color-interpolation-method>
+color-interpolation-filters;i;linearRGB;;auto|srgb|linearrgb
+color-scheme;i;normal;;normal|[light|dark|<custom-ident !normal !light !dark !only>]+&&only?
+column-count;-;auto;;auto|<integer [1,inf]>
+column-fill;-;balance;;auto|balance|balance-all
+column-gap;-;normal;;normal|<length-percentage [0,inf]>|<line-width>
+column-height;-;auto;;auto|<length [0,inf]>
+column-rule;-;;-d column-rule-width column-rule-style column-rule-color;<gap-rule-list>|<gap-auto-rule-list>
+column-rule-break;-;normal;;none|normal|intersection
+column-rule-color;-;currentcolor;;<line-color-list>|<auto-line-color-list>
+column-rule-inset;-;;cf column-rule-inset-cap-start column-rule-inset-cap-end column-rule-inset-junction-start column-rule-inset-junction-end;<'column-rule-inset-cap'> [/ <'column-rule-inset-junction'>]?
+column-rule-inset-cap;-;;-B column-rule-inset-cap-start column-rule-inset-cap-end;<inset-value> <inset-value>?
 column-rule-inset-cap-end;-;0;;<inset-value>
 column-rule-inset-cap-start;-;0;;<inset-value>
-column-rule-inset-end;-;;- column-rule-inset-cap-end column-rule-inset-junction-end;<inset-value>
-column-rule-inset-junction;-;;- column-rule-inset-junction-start column-rule-inset-junction-end;<inset-value> <inset-value>?
+column-rule-inset-end;-;;-P column-rule-inset-cap-end column-rule-inset-junction-end;<inset-value>
+column-rule-inset-junction;-;;-B column-rule-inset-junction-start column-rule-inset-junction-end;<inset-value> <inset-value>?
 column-rule-inset-junction-end;-;0;;<inset-value>
 column-rule-inset-junction-start;-;0;;<inset-value>
-column-rule-inset-start;-;;- column-rule-inset-cap-start column-rule-inset-junction-start;<inset-value>
-column-rule-style;-;none;;<line-style-list> | <auto-line-style-list>
-column-rule-visibility-items;-;normal;;all | around | between | normal
-column-rule-width;-;medium;;<line-width-list> | <auto-line-width-list>
-column-span;-;none;;none | <integer [1,inf]> | all | auto
-column-width;-;auto;;auto | <length [0,inf]>
-column-wrap;-;auto;;auto | nowrap | wrap
-columns;-;;c column-width column-count column-height;[ <'column-width'> || <'column-count'> ] [ / <'column-height'> ]?
-contain;-;none;;none | strict | content | [ size | inline-size ] || layout || style || paint
-contain-intrinsic-block-size;-;none;;auto? [ none | <length [0,inf]> ]
-contain-intrinsic-height;-;none;;auto? [ none | <length [0,inf]> ]
-contain-intrinsic-inline-size;-;none;;auto? [ none | <length [0,inf]> ]
-contain-intrinsic-size;-;;- contain-intrinsic-width contain-intrinsic-height;[ auto? [ none | <length [0,inf]> ] ]{1,2}
-contain-intrinsic-width;-;none;;auto? [ none | <length [0,inf]> ]
-container;-;;c container-name container-type;<'container-name'> [ / <'container-type'> ]?
-container-name;-;none;;none | <custom-ident !none !and !or !not>+
-container-type;-;normal;;normal | [ size | inline-size ] || scroll-state
-content;-;normal;;normal | none | [ <content-replacement> | <content-list> ] [ / <alt-text> ]? | <element()>
-content-visibility;-;visible;;visible | auto | hidden
-continue;-;normal;;normal | discard | collapse | -webkit-legacy | overflow | paginate | fragments
-copy-into;-;none;;none | [ [ <custom-ident> <content-level> ] [ , <custom-ident> <content-level> ]* ]?
-corner;-;;c corner-top-left-shape corner-top-right-shape corner-bottom-right-shape corner-bottom-left-shape border-top-left-radius border-top-right-radius border-bottom-right-radius border-bottom-left-radius;<'corner-shape'> || <'border-radius'>
-corner-block-end;-;;- border-end-start-radius border-end-end-radius corner-end-start-shape corner-end-end-shape;<'corner-top-shape'> || <'border-top-radius'>
+column-rule-inset-start;-;;-P column-rule-inset-cap-start column-rule-inset-junction-start;<inset-value>
+column-rule-style;-;none;;<line-style-list>|<auto-line-style-list>
+column-rule-visibility-items;-;normal;;all|around|between|normal
+column-rule-width;-;medium;;<line-width-list>|<auto-line-width-list>
+column-span;-;none;;none|<integer [1,inf]>|all|auto
+column-width;-;auto;;auto|<length [0,inf]>
+column-wrap;-;auto;;auto|nowrap|wrap
+columns;-;;c column-width column-count column-height;[<'column-width'>||<'column-count'>] [/ <'column-height'>]?
+contain;-;none;;none|strict|content|[size|inline-size]||layout||style||paint
+contain-intrinsic-block-size;-;none;;auto? [none|<length [0,inf]>]
+contain-intrinsic-height;-;none;;auto? [none|<length [0,inf]>]
+contain-intrinsic-inline-size;-;none;;auto? [none|<length [0,inf]>]
+contain-intrinsic-size;-;;-c contain-intrinsic-width contain-intrinsic-height;[auto? [none|<length [0,inf]>]]{1,2}
+contain-intrinsic-width;-;none;;auto? [none|<length [0,inf]>]
+container;-;;c container-name container-type;<'container-name'> [/ <'container-type'>]?
+container-name;-;none;;none|<custom-ident !none !and !or !not>+
+container-type;-;normal;;normal|[size|inline-size]||scroll-state
+content;-;normal;;normal|none|[<image>|<content-list>] [/ [<string>|<counter>|<attr()>]+]?|element(<hash-token>)
+content-visibility;-;visible;;visible|auto|hidden
+continue;-;normal;;normal|discard|collapse|-webkit-legacy|overflow|paginate|fragments
+copy-into;-;none;;none|[[<custom-ident> <content-level>] [, <custom-ident> <content-level>]*]?
+corner;-;;c corner-top-left-shape corner-top-right-shape corner-bottom-right-shape corner-bottom-left-shape border-top-left-radius border-top-right-radius border-bottom-right-radius border-bottom-left-radius;<'corner-shape'>||<'border-radius'>
+corner-block-end;-;;-p border-end-start-radius border-end-end-radius corner-end-start-shape corner-end-end-shape;<'corner-top-shape'>||<'border-top-radius'>
 corner-block-end-shape;-;;2 corner-end-start-shape corner-end-end-shape;<'corner-top-left-shape'>{1,2}
-corner-block-start;-;;- border-start-start-radius border-start-end-radius corner-start-start-shape corner-start-end-shape;<'corner-top-shape'> || <'border-top-radius'>
+corner-block-start;-;;-p border-start-start-radius border-start-end-radius corner-start-start-shape corner-start-end-shape;<'corner-top-shape'>||<'border-top-radius'>
 corner-block-start-shape;-;;2 corner-start-start-shape corner-start-end-shape;<'corner-top-left-shape'>{1,2}
-corner-bottom;-;;- border-bottom-left-radius border-bottom-right-radius corner-bottom-left-shape corner-bottom-right-shape;<'corner-top-shape'> || <'border-top-radius'>
-corner-bottom-left;-;;- border-bottom-left-radius corner-bottom-left-shape;<'corner-top-left-shape'> || <'border-top-left-radius'>
+corner-bottom;-;;-p border-bottom-left-radius border-bottom-right-radius corner-bottom-left-shape corner-bottom-right-shape;<'corner-top-shape'>||<'border-top-radius'>
+corner-bottom-left;-;;-p border-bottom-left-radius corner-bottom-left-shape;<'corner-top-left-shape'>||<'border-top-left-radius'>
 corner-bottom-left-shape;-;round;;<corner-shape-value>
-corner-bottom-right;-;;- border-bottom-right-radius corner-bottom-right-shape;<'corner-top-left-shape'> || <'border-top-left-radius'>
+corner-bottom-right;-;;-p border-bottom-right-radius corner-bottom-right-shape;<'corner-top-left-shape'>||<'border-top-left-radius'>
 corner-bottom-right-shape;-;round;;<corner-shape-value>
 corner-bottom-shape;-;;2 corner-bottom-left-shape corner-bottom-right-shape;<'corner-top-left-shape'>{1,2}
-corner-end-end;-;;- border-end-end-radius corner-end-end-shape;<'corner-top-left-shape'> || <'border-top-left-radius'>
+corner-end-end;-;;-p border-end-end-radius corner-end-end-shape;<'corner-top-left-shape'>||<'border-top-left-radius'>
 corner-end-end-shape;-;round;;<corner-shape-value>
-corner-end-start;-;;- border-end-start-radius corner-end-start-shape;<'corner-top-left-shape'> || <'border-top-left-radius'>
+corner-end-start;-;;-p border-end-start-radius corner-end-start-shape;<'corner-top-left-shape'>||<'border-top-left-radius'>
 corner-end-start-shape;-;round;;<corner-shape-value>
-corner-inline-end;-;;- border-start-end-radius border-end-end-radius corner-start-end-shape corner-end-end-shape;<'corner-top-shape'> || <'border-top-radius'>
+corner-inline-end;-;;-p border-start-end-radius border-end-end-radius corner-start-end-shape corner-end-end-shape;<'corner-top-shape'>||<'border-top-radius'>
 corner-inline-end-shape;-;;2 corner-start-end-shape corner-end-end-shape;<'corner-top-left-shape'>{1,2}
-corner-inline-start;-;;- border-start-start-radius border-end-start-radius corner-start-start-shape corner-end-start-shape;<'corner-top-shape'> || <'border-top-radius'>
+corner-inline-start;-;;-p border-start-start-radius border-end-start-radius corner-start-start-shape corner-end-start-shape;<'corner-top-shape'>||<'border-top-radius'>
 corner-inline-start-shape;-;;2 corner-start-start-shape corner-end-start-shape;<'corner-top-left-shape'>{1,2}
-corner-left;-;;- border-top-left-radius border-bottom-left-radius corner-top-left-shape corner-bottom-left-shape;<'corner-top-shape'> || <'border-top-radius'>
+corner-left;-;;-p border-top-left-radius border-bottom-left-radius corner-top-left-shape corner-bottom-left-shape;<'corner-top-shape'>||<'border-top-radius'>
 corner-left-shape;-;;2 corner-top-left-shape corner-bottom-left-shape;<'corner-top-left-shape'>{1,2}
-corner-right;-;;- border-top-right-radius border-bottom-right-radius corner-top-right-shape corner-bottom-right-shape;<'corner-top-shape'> || <'border-top-radius'>
+corner-right;-;;-p border-top-right-radius border-bottom-right-radius corner-top-right-shape corner-bottom-right-shape;<'corner-top-shape'>||<'border-top-radius'>
 corner-right-shape;-;;2 corner-top-right-shape corner-bottom-right-shape;<'corner-top-left-shape'>{1,2}
 corner-shape;-;;4 corner-top-left-shape corner-top-right-shape corner-bottom-right-shape corner-bottom-left-shape;<'corner-top-left-shape'>{1,4}
-corner-start-end;-;;- border-start-end-radius corner-start-end-shape;<'corner-top-left-shape'> || <'border-top-left-radius'>
+corner-start-end;-;;-p border-start-end-radius corner-start-end-shape;<'corner-top-left-shape'>||<'border-top-left-radius'>
 corner-start-end-shape;-;round;;<corner-shape-value>
-corner-start-start;-;;- border-start-start-radius corner-start-start-shape;<'corner-top-left-shape'> || <'border-top-left-radius'>
+corner-start-start;-;;-p border-start-start-radius corner-start-start-shape;<'corner-top-left-shape'>||<'border-top-left-radius'>
 corner-start-start-shape;-;round;;<corner-shape-value>
-corner-top;-;;c border-top-left-radius border-top-right-radius corner-top-left-shape corner-top-right-shape;<'corner-top-shape'> || <'border-top-radius'>
-corner-top-left;-;;c border-top-left-radius corner-top-left-shape;<'corner-top-left-shape'> || <'border-top-left-radius'>
+corner-top;-;;c border-top-left-radius border-top-right-radius corner-top-left-shape corner-top-right-shape;<'corner-top-shape'>||<'border-top-radius'>
+corner-top-left;-;;c border-top-left-radius corner-top-left-shape;<'corner-top-left-shape'>||<'border-top-left-radius'>
 corner-top-left-shape;-;round;;<corner-shape-value>
-corner-top-right;-;;- border-top-right-radius corner-top-right-shape;<'corner-top-left-shape'> || <'border-top-left-radius'>
+corner-top-right;-;;-p border-top-right-radius corner-top-right-shape;<'corner-top-left-shape'>||<'border-top-left-radius'>
 corner-top-right-shape;-;round;;<corner-shape-value>
 corner-top-shape;-;;2 corner-top-left-shape corner-top-right-shape;<'corner-top-left-shape'>{1,2}
-counter-increment;-;none;;[ <counter-name> <integer>? ]+ | none
-counter-reset;-;none;;[ <counter-name> <integer>? | <reversed-counter-name> <integer>? ]+ | none
-counter-set;-;none;;[ <counter-name> <integer>? ]+ | none
+counter-increment;-;none;;[<counter-name> <integer>?]+|none
+counter-reset;-;none;;[<counter-name> <integer>?|reversed(<counter-name>) <integer>?]+|none
+counter-set;-;none;;[<counter-name> <integer>?]+|none
 cue;-;;c cue-before cue-after;<'cue-before'> <'cue-after'>?
-cue-after;-;none;;<url> <decibel>? | none
-cue-before;-;none;;<url> <decibel>? | none
-cursor;i;auto;;[ <cursor-image> , ]* <cursor-predefined>
+cue-after;-;none;;<url> <decibel>?|none
+cue-before;-;none;;<url> <decibel>?|none
+cursor;i;auto;;[[[<url>|<url-set>|light-dark([<url>|<url-set>] , [<url>|<url-set>])] <number>{2}?] ,]* [auto|default|none|context-menu|help|pointer|progress|wait|cell|crosshair|text|vertical-text|alias|copy|move|no-drop|not-allowed|grab|grabbing|e-resize|n-resize|ne-resize|nw-resize|s-resize|se-resize|sw-resize|w-resize|ew-resize|ns-resize|nesw-resize|nwse-resize|col-resize|row-resize|all-scroll|zoom-in|zoom-out]
 cx;-;0;;<length-percentage>
 cy;-;0;;<length-percentage>
-d;-;none;;none | <string>
-direction;i;ltr;;ltr | rtl
-display;-;inline;;<display-outside> || <display-inside> | <display-listitem> | <display-internal> | <display-box> | <display-legacy> | grid-lanes | inline-grid-lanes | <display-outside> || [ <display-inside> | math ] | -webkit-box | -webkit-inline-box | -webkit-flex | -webkit-inline-flex
-dominant-baseline;i;auto;;auto | <baseline-metric>
-dynamic-range-limit;i;no-limit;;standard | no-limit | constrained | <dynamic-range-limit-mix()>
-empty-cells;i;show;;show | hide
-environment;-;;- environment-map environment-intensity environment-rotate;auto | none | [ <dashed-ident> || <'environment-intensity'> || <'environment-rotate'> ]#
+d;-;none;;none|<string>
+direction;i;ltr;;ltr|rtl
+display;-;inline;;<display-outside>||<display-inside>|<display-outside>?&&[flow|flow-root]?&&list-item|[table-row-group|table-header-group|table-footer-group|table-row|table-cell|table-column-group|table-column|table-caption|ruby-base|ruby-text|ruby-base-container|ruby-text-container]|[contents|none]|[inline-block|inline-table|inline-flex|inline-grid]|grid-lanes|inline-grid-lanes|<display-outside>||[<display-inside>|math]|-webkit-box|-webkit-inline-box|-webkit-flex|-webkit-inline-flex
+dominant-baseline;i;auto;;auto|<baseline-metric>
+dynamic-range-limit;i;no-limit;;standard|no-limit|constrained|dynamic-range-limit-mix([<'dynamic-range-limit'>&&<percentage [0,100]>]#)
+empty-cells;i;show;;show|hide
+environment;-;;-o environment-map environment-intensity environment-rotate;auto|none|[<dashed-ident>||<'environment-intensity'>||<'environment-rotate'>]#
 environment-intensity;i;1;;<number [0,inf]>#
-environment-map;i;auto;;auto | none | <dashed-ident>#
-environment-rotate;i;0deg;;[ <angle> && [ x | y | z | <number>{3} ]? ]#
-event-trigger;-;none;;none | [ <'event-trigger-name'> <'event-trigger-source'> ]#
-event-trigger-name;-;none;;none | <dashed-ident>#
-event-trigger-source;-;none;;[ none | <event-function>+ [ / <event-function>+ ]? ]#
-field-sizing;-;fixed;;fixed | content
+environment-map;i;auto;;auto|none|<dashed-ident>#
+environment-rotate;i;0deg;;[<angle>&&[x|y|z|<number>{3}]?]#
+event-trigger;-;none;;none|[<'event-trigger-name'> <'event-trigger-source'>]#
+event-trigger-name;-;none;;none|<dashed-ident>#
+event-trigger-source;-;none;;[none|<event-function>+ [/ <event-function>+]?]#
+field-sizing;-;fixed;;fixed|content
 fill;i;black;;<paint>
-fill-break;i;bounding-box;;bounding-box | slice | clone
+fill-break;i;bounding-box;;bounding-box|slice|clone
 fill-color;i;currentcolor;;<color>
 fill-image;i;none;;<paint>#
 fill-opacity;i;1;;<'opacity'>
-fill-origin;-;match-parent;;match-parent | fill-box | stroke-box | content-box | padding-box | border-box
+fill-origin;-;match-parent;;match-parent|fill-box|stroke-box|content-box|padding-box|border-box
 fill-position;i;0% 0%;;<position>#
 fill-repeat;i;repeat;;<repeat-style>#
-fill-rule;i;nonzero;;nonzero | evenodd
+fill-rule;i;nonzero;;nonzero|evenodd
 fill-size;i;auto;;<bg-size>#
-filter;-;none;;none | <filter-value-list>
-fit-tolerance;-;normal;;normal | <length-percentage [0,inf]> | infinite
-flex;-;;- flex-grow flex-shrink flex-basis;none | <'flex-grow'> <'flex-shrink'>? || <'flex-basis'>
-flex-basis;-;auto;;content | auto | <box-size>
-flex-direction;-;row;;row | row-reverse | column | column-reverse
-flex-flow;-;;c flex-direction flex-wrap;<'flex-direction'> || <'flex-wrap'>
+filter;-;none;;none|<filter-value-list>
+fit-tolerance;-;normal;;normal|<length-percentage [0,inf]>|infinite
+flex;-;;-G flex-grow flex-shrink flex-basis;none|<'flex-grow'> <'flex-shrink'>?||<'flex-basis'>
+flex-basis;-;auto;;content|auto|<box-size>
+flex-direction;-;row;;row|row-reverse|column|column-reverse
+flex-flow;-;;c flex-direction flex-wrap;<'flex-direction'>||<'flex-wrap'>
 flex-grow;-;0;;<number [0,inf]>
 flex-line-count;-;1;;<integer [1,inf]>
 flex-shrink;-;1;;<number [0,inf]>
-flex-wrap;-;nowrap;;nowrap | [ wrap | wrap-reverse ] || balance
-float;-;none;;block-start | block-end | inline-start | inline-end | snap-block | <snap-block()> | snap-inline | <snap-inline()> | left | right | top | bottom | none | footnote
-float-defer;-;none;;<integer> | last | none
+flex-wrap;-;nowrap;;nowrap|[wrap|wrap-reverse]||balance
+float;-;none;;block-start|block-end|inline-start|inline-end|snap-block|snap-block(<length> , [start|end|near]?)|snap-inline|snap-inline(<length> , [left|right|near]?)|left|right|top|bottom|none|footnote
+float-defer;-;none;;<integer>|last|none
 float-offset;-;0;;<length-percentage>
-float-reference;-;inline;;inline | column | region | page
+float-reference;-;inline;;inline|column|region|page
 flood-color;-;black;;<color>
 flood-opacity;-;1;;<'opacity'>
-flow-from;-;none;;<custom-ident> | none
-flow-into;-;none;;none | <custom-ident> [ element | content ]?
-font;i;;- font-style font-variant-ligatures font-variant-caps font-variant-alternates font-variant-numeric font-variant-east-asian font-variant-position font-variant-emoji font-weight font-width font-size line-height font-family font-feature-settings font-kerning font-language-override font-optical-sizing font-size-adjust font-variation-settings;[ <'font-style'> || <font-variant-css2> || <'font-weight'> || <font-width-css3> ]? <'font-size'> [ / <'line-height'> ]? <'font-family'># | <system-font-family-name>
-font-family;i;monospace;;[ <font-family-name> | <generic-font-family> ]#
-font-feature-settings;i;normal;;normal | <feature-tag-value>#
-font-kerning;i;auto;;auto | normal | none
-font-language-override;i;normal;;normal | <opentype-language-tag>
-font-optical-sizing;i;auto;;auto | none
-font-palette;i;normal;;normal | light | dark | <palette-identifier> | <palette-mix()>
-font-size;i;medium;;<absolute-size> | <relative-size> | <length-percentage [0,inf]> | math
-font-size-adjust;i;none;;none | [ ex-height | cap-height | ch-width | ic-width | ic-height ]? [ from-font | <number [0,inf]> ]
-font-style;i;normal;;normal | italic | left | right | oblique <angle [-90,90]>?
-font-synthesis;i;;- font-synthesis-weight font-synthesis-style font-synthesis-small-caps font-synthesis-position;none | weight || [ style | oblique-only ] || small-caps || position
-font-synthesis-position;i;auto;;auto | none
-font-synthesis-small-caps;i;auto;;auto | none
-font-synthesis-style;i;auto;;auto | none | oblique-only
-font-synthesis-weight;i;auto;;auto | none
-font-variant;i;;- font-variant-ligatures font-variant-caps font-variant-alternates font-variant-numeric font-variant-east-asian font-variant-position font-variant-emoji;normal | none | [ <common-lig-values> || <discretionary-lig-values> || <historical-lig-values> || <contextual-alt-values> ] || [ small-caps | all-small-caps | petite-caps | all-petite-caps | unicase | titling-caps ] || [ stylistic( <font-feature-value-name> ) || historical-forms || styleset( <font-feature-value-name># ) || character-variant( <font-feature-value-name># ) || swash( <font-feature-value-name> ) || ornaments( <font-feature-value-name> ) || annotation( <font-feature-value-name> ) ] || [ <numeric-figure-values> || <numeric-spacing-values> || <numeric-fraction-values> || ordinal || slashed-zero ] || [ <east-asian-variant-values> || <east-asian-width-values> || ruby ] || [ sub | super ] || [ text | emoji | unicode ]
-font-variant-alternates;i;normal;;normal | stylistic( <font-feature-value-name> ) || historical-forms || styleset( <font-feature-value-name># ) || character-variant( <font-feature-value-name># ) || swash( <font-feature-value-name> ) || ornaments( <font-feature-value-name> ) || annotation( <font-feature-value-name> )
-font-variant-caps;i;normal;;normal | small-caps | all-small-caps | petite-caps | all-petite-caps | unicase | titling-caps
-font-variant-east-asian;i;normal;;normal | <east-asian-variant-values> || <east-asian-width-values> || ruby
-font-variant-emoji;i;normal;;normal | text | emoji | unicode
-font-variant-ligatures;i;normal;;normal | none | <common-lig-values> || <discretionary-lig-values> || <historical-lig-values> || <contextual-alt-values>
-font-variant-numeric;i;normal;;normal | <numeric-figure-values> || <numeric-spacing-values> || <numeric-fraction-values> || ordinal || slashed-zero
-font-variant-position;i;normal;;normal | sub | super
-font-variation-settings;i;normal;;normal | [ <opentype-tag> <number> ]#
-font-weight;i;normal;;<font-weight-absolute> | bolder | lighter
-font-width;i;normal;;normal | <percentage [0,inf]> | ultra-condensed | extra-condensed | condensed | semi-condensed | semi-expanded | expanded | extra-expanded | ultra-expanded
-footnote-display;-;block;;block | inline | compact
-footnote-policy;-;auto;;auto | line | block
-forced-color-adjust;i;auto;;auto | none | preserve-parent-color
-frame-sizing;-;auto;;auto | content-width | content-height | content-block-size | content-inline-size
-front-limit;i;max;;<length [0,inf]> | max
+flow-from;-;none;;<custom-ident>|none
+flow-into;-;none;;none|<custom-ident> [element|content]?
+font;i;;-J font-style font-variant-ligatures font-variant-caps font-variant-alternates font-variant-numeric font-variant-east-asian font-variant-position font-variant-emoji font-weight font-width font-size line-height font-family font-feature-settings font-kerning font-language-override font-optical-sizing font-size-adjust font-variation-settings;[<'font-style'>||[normal|small-caps]||<'font-weight'>||[normal|ultra-condensed|extra-condensed|condensed|semi-condensed|semi-expanded|expanded|extra-expanded|ultra-expanded]]? <'font-size'> [/ <'line-height'>]? <'font-family'>#|[caption|icon|menu|message-box|small-caption|status-bar]
+font-family;i;monospace;;[[<string>|<custom-ident !serif !sans-serif !system-ui !cursive !fantasy !math !monospace !ui-serif !ui-sans-serif !ui-monospace !ui-rounded> <custom-ident>*]|[[generic(fangsong)|generic(kai)|generic(khmer-mul)|generic(nastaliq)]|[serif|sans-serif|system-ui|cursive|fantasy|math|monospace]|[ui-serif|ui-sans-serif|ui-monospace|ui-rounded]]]#
+font-feature-settings;i;normal;;normal|[<opentype-tag> [<integer [0,inf]>|on|off]?]#
+font-kerning;i;auto;;auto|normal|none
+font-language-override;i;normal;;normal|<opentype-language-tag>
+font-optical-sizing;i;auto;;auto|none
+font-palette;i;normal;;normal|light|dark|<dashed-ident>|palette-mix(<color-interpolation-method>? , [<'font-palette'>&&<percentage [0,100]>?]#)
+font-size;i;medium;;[xx-small|x-small|small|medium|large|x-large|xx-large|xxx-large]|[larger|smaller]|<length-percentage [0,inf]>|math
+font-size-adjust;i;none;;none|[ex-height|cap-height|ch-width|ic-width|ic-height]? [from-font|<number [0,inf]>]
+font-style;i;normal;;normal|italic|left|right|oblique <angle [-90,90]>?
+font-synthesis;i;;-Y font-synthesis-weight font-synthesis-style font-synthesis-small-caps font-synthesis-position;none|weight||[style|oblique-only]||small-caps||position
+font-synthesis-position;i;auto;;auto|none
+font-synthesis-small-caps;i;auto;;auto|none
+font-synthesis-style;i;auto;;auto|none|oblique-only
+font-synthesis-weight;i;auto;;auto|none
+font-variant;i;;-X font-variant-ligatures font-variant-caps font-variant-alternates font-variant-numeric font-variant-east-asian font-variant-position font-variant-emoji;normal|none|[<common-lig-values>||<discretionary-lig-values>||<historical-lig-values>||<contextual-alt-values>]||[small-caps|all-small-caps|petite-caps|all-petite-caps|unicase|titling-caps]||[stylistic(<font-feature-value-name>)||historical-forms||styleset(<font-feature-value-name>#)||character-variant(<font-feature-value-name>#)||swash(<font-feature-value-name>)||ornaments(<font-feature-value-name>)||annotation(<font-feature-value-name>)]||[<numeric-figure-values>||<numeric-spacing-values>||<numeric-fraction-values>||ordinal||slashed-zero]||[<east-asian-variant-values>||<east-asian-width-values>||ruby]||[sub|super]||[text|emoji|unicode]
+font-variant-alternates;i;normal;;normal|stylistic(<font-feature-value-name>)||historical-forms||styleset(<font-feature-value-name>#)||character-variant(<font-feature-value-name>#)||swash(<font-feature-value-name>)||ornaments(<font-feature-value-name>)||annotation(<font-feature-value-name>)
+font-variant-caps;i;normal;;normal|small-caps|all-small-caps|petite-caps|all-petite-caps|unicase|titling-caps
+font-variant-east-asian;i;normal;;normal|<east-asian-variant-values>||<east-asian-width-values>||ruby
+font-variant-emoji;i;normal;;normal|text|emoji|unicode
+font-variant-ligatures;i;normal;;normal|none|<common-lig-values>||<discretionary-lig-values>||<historical-lig-values>||<contextual-alt-values>
+font-variant-numeric;i;normal;;normal|<numeric-figure-values>||<numeric-spacing-values>||<numeric-fraction-values>||ordinal||slashed-zero
+font-variant-position;i;normal;;normal|sub|super
+font-variation-settings;i;normal;;normal|[<opentype-tag> <number>]#
+font-weight;i;normal;;[normal|bold|<number [1,1000]>]|bolder|lighter
+font-width;i;normal;;normal|<percentage [0,inf]>|ultra-condensed|extra-condensed|condensed|semi-condensed|semi-expanded|expanded|extra-expanded|ultra-expanded
+footnote-display;-;block;;block|inline|compact
+footnote-policy;-;auto;;auto|line|block
+forced-color-adjust;i;auto;;auto|none|preserve-parent-color
+frame-sizing;-;auto;;auto|content-width|content-height|content-block-size|content-inline-size
+front-limit;i;max;;<length [0,inf]>|max
 gap;-;;2 row-gap column-gap;<'row-gap'> <'column-gap'>?
-glyph-orientation-vertical;i;auto;;auto | 0deg | 90deg | 0 | 90
-grid;-;;- grid-template-rows grid-template-columns grid-template-areas grid-auto-rows grid-auto-columns grid-auto-flow;<'grid-template'> | <'grid-template-rows'> / [ auto-flow && dense? ] <'grid-auto-columns'>? | [ auto-flow && dense? ] <'grid-auto-rows'>? / <'grid-template-columns'>
-grid-area;-;;- grid-row-start grid-column-start grid-row-end grid-column-end;<grid-line> [ / <grid-line> ]{0,3}
+glyph-orientation-vertical;i;auto;;auto|0deg|90deg|0|90
+grid;-;;-l grid-template-rows grid-template-columns grid-template-areas grid-auto-rows grid-auto-columns grid-auto-flow;<'grid-template'>|<'grid-template-rows'> / [auto-flow&&dense?] <'grid-auto-columns'>?|[auto-flow&&dense?] <'grid-auto-rows'>? / <'grid-template-columns'>
+grid-area;-;;-j grid-row-start grid-column-start grid-row-end grid-column-end;<grid-line> [/ <grid-line>]{0,3}
 grid-auto-columns;-;auto;;<track-size>+
-grid-auto-flow;-;row;;[ row | column ] || dense
+grid-auto-flow;-;row;;[row|column]||dense
 grid-auto-rows;-;auto;;<track-size>+
-grid-column;-;;- grid-column-start grid-column-end;<grid-line> [ / <grid-line> ]?
+grid-column;-;;-i grid-column-start grid-column-end;<grid-line> [/ <grid-line>]?
 grid-column-end;-;auto;;<grid-line>
 grid-column-start;-;auto;;<grid-line>
-grid-row;-;;- grid-row-start grid-row-end;<grid-line> [ / <grid-line> ]?
+grid-row;-;;-i grid-row-start grid-row-end;<grid-line> [/ <grid-line>]?
 grid-row-end;-;auto;;<grid-line>
 grid-row-start;-;auto;;<grid-line>
-grid-template;-;;- grid-template-rows grid-template-columns grid-template-areas;none | <'grid-template-rows'> / <'grid-template-columns'> | [ <line-names>? <grid-area-string> <track-size>? <line-names>? ]+ [ / <explicit-track-list> ]?
-grid-template-areas;-;none;;none | <grid-area-string>+
-grid-template-columns;-;none;;none | <track-list> | <auto-track-list> | subgrid <line-name-list>?
-grid-template-rows;-;none;;none | <track-list> | <auto-track-list> | subgrid <line-name-list>?
-hanging-punctuation;i;none;;none | first || [ force-end | allow-end ] || last
-height;-;auto;;auto | <box-size> | <anchor-size()>
-hyphenate-character;i;auto;;auto | <string>
-hyphenate-limit-chars;i;auto;;[ auto | <integer [0,inf]> ]{1,3}
-hyphenate-limit-last;i;none;;none | always | column | page | spread
-hyphenate-limit-lines;i;no-limit;;no-limit | <integer [0,inf]>
+grid-template;-;;-k grid-template-rows grid-template-columns grid-template-areas;none|<'grid-template-rows'> / <'grid-template-columns'>|[<line-names>? <grid-area-string> <track-size>? <line-names>?]+ [/ [[<line-names>? <track-size>]+ <line-names>?]]?
+grid-template-areas;-;none;;none|<grid-area-string>+
+grid-template-columns;-;none;;none|<track-list>|<auto-track-list>|subgrid <line-name-list>?
+grid-template-rows;-;none;;none|<track-list>|<auto-track-list>|subgrid <line-name-list>?
+hanging-punctuation;i;none;;none|first||[force-end|allow-end]||last
+height;-;auto;;auto|<box-size>|<anchor-size()>
+hyphenate-character;i;auto;;auto|<string>
+hyphenate-limit-chars;i;auto;;[auto|<integer [0,inf]>]{1,3}
+hyphenate-limit-last;i;none;;none|always|column|page|spread
+hyphenate-limit-lines;i;no-limit;;no-limit|<integer [0,inf]>
 hyphenate-limit-zone;i;0;;<length-percentage>
-hyphens;i;manual;;none | manual | auto
-image-animation;i;normal;;normal | paused | stopped | running
-image-orientation;i;from-image;;from-image | none
-image-rendering;i;auto;;auto | smooth | high-quality | pixelated | crisp-edges
-image-resolution;i;1dppx;;[ from-image || <resolution> ] && snap?
-initial-letter;-;normal;;normal | <number [1,inf]> <integer [1,inf]> | <number [1,inf]> && [ drop | raise ]?
-initial-letter-align;i;alphabetic;;[ border-box? [ alphabetic | ideographic | hanging | leading ]? ]!
-initial-letter-wrap;i;none;;none | first | all | grid | <length-percentage>
-inline-size;-;auto;;auto | <box-size> | <anchor-size()>
-inline-sizing;i;normal;;normal | stretch
-input-security;-;auto;;auto | none
-inset;-;;- top right bottom left;<'top'>{1,4} | <'top'>{1,4} / <'inset-back'> <'inset-front'>?
+hyphens;i;manual;;none|manual|auto
+image-animation;i;normal;;normal|paused|stopped|running
+image-orientation;i;from-image;;from-image|none
+image-rendering;i;auto;;auto|smooth|high-quality|pixelated|crisp-edges
+image-resolution;i;1dppx;;[from-image||<resolution>]&&snap?
+initial-letter;-;normal;;normal|<number [1,inf]> <integer [1,inf]>|<number [1,inf]>&&[drop|raise]?
+initial-letter-align;i;alphabetic;;[border-box? [alphabetic|ideographic|hanging|leading]?]!
+initial-letter-wrap;i;none;;none|first|all|grid|<length-percentage>
+inline-size;-;auto;;auto|<box-size>|<anchor-size()>
+inline-sizing;i;normal;;normal|stretch
+input-security;-;auto;;auto|none
+inset;-;;-A top right bottom left;<'top'>{1,4}|<'top'>{1,4} / <'inset-back'> <'inset-front'>?
 inset-back;-;auto;;<'top'>
 inset-block;-;;2 inset-block-start inset-block-end;<'top'>{1,2}
-inset-block-end;-;auto;;auto | <length-percentage>
-inset-block-start;-;auto;;auto | <length-percentage>
+inset-block-end;-;auto;;auto|<length-percentage>
+inset-block-start;-;auto;;auto|<length-percentage>
 inset-bottom;-;;= top;<'top'>
 inset-front;-;auto;;<'top'>
 inset-inline;-;;2 inset-inline-start inset-inline-end;<'top'>{1,2}
-inset-inline-end;-;auto;;auto | <length-percentage>
-inset-inline-start;-;auto;;auto | <length-percentage>
+inset-inline-end;-;auto;;auto|<length-percentage>
+inset-inline-start;-;auto;;auto|<length-percentage>
 inset-left;-;;= top;<'top'>
 inset-right;-;;= top;<'top'>
 inset-top;-;;= top;<'top'>
-interactivity;i;auto;;auto | inert
+interactivity;i;auto;;auto|inert
 interest-delay;-;;2 interest-delay-start interest-delay-end;<'interest-delay-start'>{1,2}
-interest-delay-end;i;normal;;normal | <time>
-interest-delay-start;i;normal;;normal | <time>
-interpolate-size;i;numeric-only;;numeric-only | allow-keywords
-isolation;-;auto;;<isolation-mode>
-justify-content;-;normal;;normal | <content-distribution> | <overflow-position>? [ <content-position> | left | right ]
-justify-items;-;legacy;;normal | stretch | <baseline-position> | <overflow-position>? [ normal | <self-position> | left | right ] | legacy | legacy && [ left | right | center ] | anchor-origin
-justify-self;-;auto;;auto | <overflow-position>? [ normal | <self-position> | left | right ] | stretch | <baseline-position> | anchor-origin | anchor-center
-left;-;auto;;auto | <length-percentage> | <anchor()> | <anchor-size()>
-letter-spacing;i;normal;;normal | <length-percentage>
+interest-delay-end;i;normal;;normal|<time>
+interest-delay-start;i;normal;;normal|<time>
+interpolate-size;i;numeric-only;;numeric-only|allow-keywords
+isolation;-;auto;;auto|isolate
+justify-content;-;normal;;normal|<content-distribution>|<overflow-position>? [<content-position>|left|right]
+justify-items;-;legacy;;normal|stretch|<baseline-position>|<overflow-position>? [normal|<self-position>|left|right]|legacy|legacy&&[left|right|center]|anchor-origin
+justify-self;-;auto;;auto|<overflow-position>? [normal|<self-position>|left|right]|stretch|<baseline-position>|anchor-origin|anchor-center
+left;-;auto;;auto|<length-percentage>|<anchor()>|<anchor-size()>
+letter-spacing;i;normal;;normal|<length-percentage>
 lighting-color;-;white;;<color>
-line-break;i;auto;;auto | loose | normal | strict | anywhere
-line-clamp;-;;- max-lines block-ellipsis continue;none | [ <integer [1,inf]> || auto || <'block-ellipsis'> ] -webkit-legacy?
-line-fit-edge;i;leading;;leading | <text-edge>
-line-grid;-;match-parent;;match-parent | create
-line-height;i;normal;;normal | <number [0,inf]> | <length-percentage [0,inf]>
+line-break;i;auto;;auto|loose|normal|strict|anywhere
+line-clamp;-;;-` max-lines block-ellipsis continue;none|[<integer [1,inf]>||auto||<'block-ellipsis'>] -webkit-legacy?
+line-fit-edge;i;leading;;leading|<text-edge>
+line-grid;-;match-parent;;match-parent|create
+line-height;i;normal;;normal|<number [0,inf]>|<length-percentage [0,inf]>
 line-height-step;i;0;;<length [0,inf]>
 line-padding;i;0;;<length>
-line-snap;i;none;;none | baseline | contain
-link-parameters;-;none;;none | <param()>#
-list-style;-;;c list-style-type list-style-position list-style-image;<'list-style-position'> || <'list-style-image'> || <'list-style-type'>
-list-style-image;i;none;;<image> | none
-list-style-position;i;outside;;inside | outside
-list-style-type;i;disc;;<counter-style> | <string> | none
+line-snap;i;none;;none|baseline|contain
+link-parameters;-;none;;none|param([color|accent-color|<dashed-ident> [<syntax-component>|type(<syntax>)]?] [':' <declaration-value>?]?)#
+list-style;-;;cn list-style-type list-style-position list-style-image;<'list-style-position'>||<'list-style-image'>||<'list-style-type'>
+list-style-image;i;none;;<image>|none
+list-style-position;i;outside;;inside|outside
+list-style-type;i;disc;;<counter-style>|<string>|none
 margin;-;;4 margin-top margin-right margin-bottom margin-left;<'margin-top'>{1,4}
 margin-block;-;;2 margin-block-start margin-block-end;<'margin-top'>{1,2}
 margin-block-end;-;0;;<'margin-top'>
 margin-block-start;-;0;;<'margin-top'>
-margin-bottom;-;0;;<length-percentage> | auto | <anchor-size()>
-margin-break;-;auto;;auto | keep | discard
+margin-bottom;-;0;;<length-percentage>|auto|<anchor-size()>
+margin-break;-;auto;;auto|keep|discard
 margin-inline;-;;2 margin-inline-start margin-inline-end;<'margin-top'>{1,2}
 margin-inline-end;-;0;;<'margin-top'>
 margin-inline-start;-;0;;<'margin-top'>
-margin-left;-;0;;<length-percentage> | auto | <anchor-size()>
-margin-right;-;0;;<length-percentage> | auto | <anchor-size()>
-margin-top;-;0;;<length-percentage> | auto | <anchor-size()>
-margin-trim;-;none;;none | block | block-start || block-end
-marker;i;;- marker-start marker-mid marker-end;none | <marker-ref>
-marker-end;i;none;;none | <marker-ref>
-marker-mid;i;none;;none | <marker-ref>
-marker-side;i;match-self;;match-self | match-parent
-marker-start;i;none;;none | <marker-ref>
-mask;-;;- mask-image mask-position mask-size mask-repeat mask-origin mask-clip mask-composite mask-mode mask-border-source mask-border-slice mask-border-width mask-border-outset mask-border-repeat mask-border-mode;<mask-layer>#
-mask-border;-;;c mask-border-source mask-border-slice mask-border-width mask-border-outset mask-border-repeat mask-border-mode;<'mask-border-source'> || <'mask-border-slice'> [ / <'mask-border-width'>? [ / <'mask-border-outset'> ]? ]? || <'mask-border-repeat'> || <'mask-border-mode'>
-mask-border-mode;-;alpha;;luminance | alpha
+margin-left;-;0;;<length-percentage>|auto|<anchor-size()>
+margin-right;-;0;;<length-percentage>|auto|<anchor-size()>
+margin-top;-;0;;<length-percentage>|auto|<anchor-size()>
+margin-trim;-;none;;none|block|block-start||block-end
+marker;i;;-P marker-start marker-mid marker-end;none|<marker-ref>
+marker-end;i;none;;none|<marker-ref>
+marker-mid;i;none;;none|<marker-ref>
+marker-side;i;match-self;;match-self|match-parent
+marker-start;i;none;;none|<marker-ref>
+mask;-;;-R mask-image mask-position mask-size mask-repeat mask-origin mask-clip mask-composite mask-mode mask-border-source mask-border-slice mask-border-width mask-border-outset mask-border-repeat mask-border-mode;[<mask-reference>||<position> [/ <bg-size>]?||<repeat-style>||<geometry-box>||[<geometry-box>|no-clip]||<compositing-operator>||<masking-mode>]#
+mask-border;-;;c mask-border-source mask-border-slice mask-border-width mask-border-outset mask-border-repeat mask-border-mode;<'mask-border-source'>||<'mask-border-slice'> [/ <'mask-border-width'>? [/ <'mask-border-outset'>]?]?||<'mask-border-repeat'>||<'mask-border-mode'>
+mask-border-mode;-;alpha;;luminance|alpha
 mask-border-outset;-;0;;<'border-image-outset'>
 mask-border-repeat;-;stretch;;<'border-image-repeat'>
 mask-border-slice;-;0;;<'border-image-slice'>
 mask-border-source;-;none;;<'border-image-source'>
 mask-border-width;-;auto;;<'border-image-width'>
-mask-clip;-;border-box;;[ <coord-box> | no-clip ]#
+mask-clip;-;border-box;;[<coord-box>|no-clip]#
 mask-composite;-;add;;<compositing-operator>#
 mask-image;-;none;;<mask-reference>#
 mask-mode;-;match-source;;<masking-mode>#
@@ -461,69 +466,69 @@ mask-origin;-;border-box;;<coord-box>#
 mask-position;-;0% 0%;;<position>#
 mask-repeat;-;repeat;;<repeat-style>#
 mask-size;-;auto;;<bg-size>#
-mask-type;-;luminance;;luminance | alpha
-math-depth;i;0;;auto-add | add( <integer> ) | <integer>
-math-shift;i;normal;;normal | compact
-math-style;i;normal;;normal | compact
-max-block-size;-;none;;none | <box-size> | <anchor-size()>
-max-height;-;none;;none | <box-size> | <anchor-size()>
-max-inline-size;-;none;;none | <box-size> | <anchor-size()>
-max-lines;-;auto;;<integer [1,inf]> || auto
+mask-type;-;luminance;;luminance|alpha
+math-depth;i;0;;auto-add|add(<integer>)|<integer>
+math-shift;i;normal;;normal|compact
+math-style;i;normal;;normal|compact
+max-block-size;-;none;;none|<box-size>|<anchor-size()>
+max-height;-;none;;none|<box-size>|<anchor-size()>
+max-inline-size;-;none;;none|<box-size>|<anchor-size()>
+max-lines;-;auto;;<integer [1,inf]>||auto
 max-size;-;;2 max-width max-height;<'max-width'> <'max-height'>?
-max-width;-;none;;none | <box-size> | <anchor-size()>
-min-block-size;-;auto;;auto | <box-size> | <anchor-size()>
-min-height;-;auto;;auto | <box-size> | <anchor-size()>
-min-inline-size;-;auto;;auto | <box-size> | <anchor-size()>
-min-intrinsic-sizing;-;legacy;;legacy | zero-if-scroll || zero-if-extrinsic
+max-width;-;none;;none|<box-size>|<anchor-size()>
+min-block-size;-;auto;;auto|<box-size>|<anchor-size()>
+min-height;-;auto;;auto|<box-size>|<anchor-size()>
+min-inline-size;-;auto;;auto|<box-size>|<anchor-size()>
+min-intrinsic-sizing;-;legacy;;legacy|zero-if-scroll||zero-if-extrinsic
 min-size;-;;2 min-width min-height;<'min-width'> <'min-height'>?
-min-width;-;auto;;auto | <box-size> | <anchor-size()>
-mix-blend-mode;-;normal;;<blend-mode> | plus-lighter
-nav-down;-;auto;;auto | <id> [ current | root | <target-name> ]?
-nav-left;-;auto;;auto | <id> [ current | root | <target-name> ]?
-nav-right;-;auto;;auto | <id> [ current | root | <target-name> ]?
-nav-up;-;auto;;auto | <id> [ current | root | <target-name> ]?
-object-fit;-;fill;;fill | none | <object-fit-value>
+min-width;-;auto;;auto|<box-size>|<anchor-size()>
+mix-blend-mode;-;normal;;[normal|darken|multiply|color-burn|lighten|screen|color-dodge|overlay|soft-light|hard-light|difference|exclusion|hue|saturation|color|luminosity]|plus-lighter
+nav-down;-;auto;;auto|<id> [current|root|<target-name>]?
+nav-left;-;auto;;auto|<id> [current|root|<target-name>]?
+nav-right;-;auto;;auto|<id> [current|root|<target-name>]?
+nav-up;-;auto;;auto|<id> [current|root|<target-name>]?
+object-fit;-;fill;;fill|none|<object-fit-value>
 object-position;-;50% 50%;;<position>
-object-view-box;-;none;;none | <basic-shape-rect>
-offset;-;;c offset-path offset-distance offset-rotate offset-anchor offset-position;[ <'offset-position'>? [ <'offset-path'> [ <'offset-distance'> || <'offset-rotate'> ]? ]? ]! [ / <'offset-anchor'> ]?
-offset-anchor;-;auto;;auto | <position>
+object-view-box;-;none;;none|<basic-shape-rect>
+offset;-;;c offset-path offset-distance offset-rotate offset-anchor offset-position;[<'offset-position'>? [<'offset-path'> [<'offset-distance'>||<'offset-rotate'>]?]?]! [/ <'offset-anchor'>]?
+offset-anchor;-;auto;;auto|<position>
 offset-distance;-;0;;<length-percentage>
-offset-path;-;none;;none | <offset-path> || <coord-box>
-offset-position;-;normal;;normal | auto | <position>
-offset-rotate;-;auto;;[ auto | reverse ] || <angle>
+offset-path;-;none;;none|[ray(<angle>&&[[closest-corner|closest-side|farthest-corner|farthest-side]|sides]?&&contain?&&[at <position>]?)|<url>|<basic-shape>]||<coord-box>
+offset-position;-;normal;;normal|auto|<position>
+offset-rotate;-;auto;;[auto|reverse]||<angle>
 opacity;-;1;;<opacity-value>
 order;-;0;;<integer>
 orphans;i;2;;<integer [1,inf]>
-outline;-;;c outline-width outline-style outline-color;<'outline-width'> || <'outline-style'> || <'outline-color'>
-outline-color;-;auto;;auto | <'border-top-color'>
-outline-offset;-;0;;<length> | inset
-outline-style;-;none;;auto | <outline-line-style>
+outline;-;;c outline-width outline-style outline-color;<'outline-width'>||<'outline-style'>||<'outline-color'>
+outline-color;-;auto;;auto|<'border-top-color'>
+outline-offset;-;0;;<length>|inset
+outline-style;-;none;;auto|[none|auto|dotted|dashed|solid|double|groove|ridge|inset|outset]
 outline-width;-;medium;;<line-width>
 overflow;-;;2 overflow-x overflow-y;<'overflow-block'>{1,2}
-overflow-anchor;-;auto;;auto | none
-overflow-block;-;visible;;visible | hidden | clip | scroll | auto
-overflow-clip-margin;-;;- overflow-clip-margin-top overflow-clip-margin-right overflow-clip-margin-bottom overflow-clip-margin-left;<visual-box> || <length>
-overflow-clip-margin-block;-;;- overflow-clip-margin-block-start overflow-clip-margin-block-end;<visual-box> || <length>
-overflow-clip-margin-block-end;-;0px;;<visual-box> || <length>
-overflow-clip-margin-block-start;-;0px;;<visual-box> || <length>
-overflow-clip-margin-bottom;-;0px;;<visual-box> || <length>
-overflow-clip-margin-inline;-;;- overflow-clip-margin-inline-start overflow-clip-margin-inline-end;<visual-box> || <length>
-overflow-clip-margin-inline-end;-;0px;;<visual-box> || <length>
-overflow-clip-margin-inline-start;-;0px;;<visual-box> || <length>
-overflow-clip-margin-left;-;0px;;<visual-box> || <length>
-overflow-clip-margin-right;-;0px;;<visual-box> || <length>
-overflow-clip-margin-top;-;0px;;<visual-box> || <length>
-overflow-inline;-;visible;;visible | hidden | clip | scroll | auto
-overflow-wrap;i;normal;;normal | break-word | anywhere
-overflow-x;-;visible;;visible | hidden | clip | scroll | auto
-overflow-y;-;visible;;visible | hidden | clip | scroll | auto
-overlay;-;none;;none | auto
-overscroll-behavior;-;;2 overscroll-behavior-x overscroll-behavior-y;[ contain | none | auto | chain ]{1,2}
-overscroll-behavior-block;-;auto;;contain | none | auto | chain
-overscroll-behavior-inline;-;auto;;contain | none | auto | chain
-overscroll-behavior-x;-;auto;;contain | none | auto | chain
-overscroll-behavior-y;-;auto;;contain | none | auto | chain
-overscroll-container-type;-;auto;;auto | push | overlay | none
+overflow-anchor;-;auto;;auto|none
+overflow-block;-;visible;;visible|hidden|clip|scroll|auto
+overflow-clip-margin;-;;-P overflow-clip-margin-top overflow-clip-margin-right overflow-clip-margin-bottom overflow-clip-margin-left;<visual-box>||<length>
+overflow-clip-margin-block;-;;-P overflow-clip-margin-block-start overflow-clip-margin-block-end;<visual-box>||<length>
+overflow-clip-margin-block-end;-;0px;;<visual-box>||<length>
+overflow-clip-margin-block-start;-;0px;;<visual-box>||<length>
+overflow-clip-margin-bottom;-;0px;;<visual-box>||<length>
+overflow-clip-margin-inline;-;;-P overflow-clip-margin-inline-start overflow-clip-margin-inline-end;<visual-box>||<length>
+overflow-clip-margin-inline-end;-;0px;;<visual-box>||<length>
+overflow-clip-margin-inline-start;-;0px;;<visual-box>||<length>
+overflow-clip-margin-left;-;0px;;<visual-box>||<length>
+overflow-clip-margin-right;-;0px;;<visual-box>||<length>
+overflow-clip-margin-top;-;0px;;<visual-box>||<length>
+overflow-inline;-;visible;;visible|hidden|clip|scroll|auto
+overflow-wrap;i;normal;;normal|break-word|anywhere
+overflow-x;-;visible;;visible|hidden|clip|scroll|auto
+overflow-y;-;visible;;visible|hidden|clip|scroll|auto
+overlay;-;none;;none|auto
+overscroll-behavior;-;;2 overscroll-behavior-x overscroll-behavior-y;[contain|none|auto|chain]{1,2}
+overscroll-behavior-block;-;auto;;contain|none|auto|chain
+overscroll-behavior-inline;-;auto;;contain|none|auto|chain
+overscroll-behavior-x;-;auto;;contain|none|auto|chain
+overscroll-behavior-y;-;auto;;contain|none|auto|chain
+overscroll-container-type;-;auto;;auto|push|overlay|none
 padding;-;;4 padding-top padding-right padding-bottom padding-left;<'padding-top'>{1,4}
 padding-block;-;;2 padding-block-start padding-block-end;<'padding-top'>{1,2}
 padding-block-end;-;0;;<'padding-top'>
@@ -535,67 +540,67 @@ padding-inline-start;-;0;;<'padding-top'>
 padding-left;-;0;;<length-percentage [0,inf]>
 padding-right;-;0;;<length-percentage [0,inf]>
 padding-top;-;0;;<length-percentage [0,inf]>
-page;-;auto;;auto | <custom-ident>
-page-break-after;-;auto;;auto | always | avoid | left | right | inherit
-page-break-before;-;auto;;auto | always | avoid | left | right | inherit
-page-break-inside;-;auto;;avoid | auto | inherit
-paint-order;i;normal;;normal | fill || stroke || markers
-path-length;-;none;;none | <length [0,inf]>
+page;-;auto;;auto|<custom-ident>
+page-break-after;-;auto;;auto|always|avoid|left|right|inherit
+page-break-before;-;auto;;auto|always|avoid|left|right|inherit
+page-break-inside;-;auto;;avoid|auto|inherit
+paint-order;i;normal;;normal|fill||stroke||markers
+path-length;-;none;;none|<length [0,inf]>
 pause;-;;2 pause-before pause-after;<'pause-before'> <'pause-after'>?
-pause-after;-;none;;<time [0,inf]> | none | x-weak | weak | medium | strong | x-strong
-pause-before;-;none;;<time [0,inf]> | none | x-weak | weak | medium | strong | x-strong
-perspective;-;none;;none | <length [0,inf]>
+pause-after;-;none;;<time [0,inf]>|none|x-weak|weak|medium|strong|x-strong
+pause-before;-;none;;<time [0,inf]>|none|x-weak|weak|medium|strong|x-strong
+perspective;-;none;;none|<length [0,inf]>
 perspective-origin;-;50% 50%;;<position>
-place-content;-;;c align-content justify-content;<'align-content'> <'justify-content'>?
-place-items;-;;- align-items justify-items;<'align-items'> <'justify-items'>? | <'align-items'> <'justify-items'>? / <'z-align-items'>
-place-self;-;;- align-self justify-self;<'align-self'> <'justify-self'>? | <'align-self'> <'justify-self'>? / <'z-align-self'>
-pointer-events;i;auto;;auto | bounding-box | visiblepainted | visiblefill | visiblestroke | visible | painted | fill | stroke | all | none
-pointer-timeline;-;;- pointer-timeline-name pointer-timeline-axis;[ <'pointer-timeline-name'> <'pointer-timeline-axis'>? ]#
-pointer-timeline-axis;-;block;;[ block | inline | x | y ]#
-pointer-timeline-name;-;none;;[ none | <dashed-ident> ]#
-portal-action;-;none;;none | orbit || resize || [ pan | pan-inline || pan-block || pan-x || pan-y || pan-z ]
-portal-stage;-;auto;;[ auto | <length> ]{1,4} [ / [ auto | <length> ]{1,2} ]?
-portal-transform;-;auto;;none | auto | auto? <transform-list> | <transform-list> auto <transform-list>?
-position;-;static;;static | relative | absolute | sticky | fixed | spatial-absolute | <running()>
-position-anchor;-;normal;;normal | none | auto | <anchor-name> | match-parent
-position-area;-;none;;none | <position-area> | [ front | center | back | span-front | span-back | span-all ]? | origin
-position-context;-;container;;container | anchor
+place-content;-;;cE align-content justify-content;<'align-content'> <'justify-content'>?
+place-items;-;;-E align-items justify-items;<'align-items'> <'justify-items'>?|<'align-items'> <'justify-items'>? / <'z-align-items'>
+place-self;-;;-E align-self justify-self;<'align-self'> <'justify-self'>?|<'align-self'> <'justify-self'>? / <'z-align-self'>
+pointer-events;i;auto;;auto|bounding-box|visiblepainted|visiblefill|visiblestroke|visible|painted|fill|stroke|all|none
+pointer-timeline;-;;-T pointer-timeline-name pointer-timeline-axis;[<'pointer-timeline-name'> <'pointer-timeline-axis'>?]#
+pointer-timeline-axis;-;block;;[block|inline|x|y]#
+pointer-timeline-name;-;none;;[none|<dashed-ident>]#
+portal-action;-;none;;none|orbit||resize||[pan|pan-inline||pan-block||pan-x||pan-y||pan-z]
+portal-stage;-;auto;;[auto|<length>]{1,4} [/ [auto|<length>]{1,2}]?
+portal-transform;-;auto;;none|auto|auto? <transform-list>|<transform-list> auto <transform-list>?
+position;-;static;;static|relative|absolute|sticky|fixed|spatial-absolute|running(<custom-ident>)
+position-anchor;-;normal;;normal|none|auto|<anchor-name>|match-parent
+position-area;-;none;;none|<position-area>|[front|center|back|span-front|span-back|span-all]?|origin
+position-context;-;container;;container|anchor
 position-try;-;;c position-try-order position-try-fallbacks;<'position-try-order'>? <'position-try-fallbacks'>
-position-try-fallbacks;-;none;;none | [ <dashed-ident> || <try-tactic> | <position-area> ]#
-position-try-order;-;normal;;normal | <try-size>
-position-visibility;-;anchor-visible;;always | anchor-valid || anchor-visible || no-overflow
-print-color-adjust;i;economy;;economy | exact
-quotes;i;auto;;auto | none | [ <string> <string> ]+
+position-try-fallbacks;-;none;;none|[<dashed-ident>||<try-tactic>|<position-area>]#
+position-try-order;-;normal;;normal|[most-width|most-height|most-block-size|most-inline-size]
+position-visibility;-;anchor-visible;;always|anchor-valid||anchor-visible||no-overflow
+print-color-adjust;i;economy;;economy|exact
+quotes;i;auto;;auto|none|[<string> <string>]+
 r;-;0;;<length-percentage [0,inf]>
-reading-flow;-;normal;;normal | source-order | flex-visual | flex-flow | grid-rows | grid-columns | grid-order
+reading-flow;-;normal;;normal|source-order|flex-visual|flex-flow|grid-rows|grid-columns|grid-order
 reading-order;-;0;;<integer>
-region-fragment;-;auto;;auto | break
-resize;-;none;;none | both | horizontal | vertical | block | inline
+region-fragment;-;auto;;auto|break
+resize;-;none;;none|both|horizontal|vertical|block|inline
 rest;-;;2 rest-before rest-after;<'rest-before'> <'rest-after'>?
-rest-after;-;none;;<time [0,inf]> | none | x-weak | weak | medium | strong | x-strong
-rest-before;-;none;;<time [0,inf]> | none | x-weak | weak | medium | strong | x-strong
-right;-;auto;;auto | <length-percentage> | <anchor()> | <anchor-size()>
-rotate;-;none;;none | <angle> | [ x | y | z | <number>{3} ] && <angle>
-row-gap;-;normal;;normal | <length-percentage [0,inf]> | <line-width>
-row-rule;-;;- row-rule-width row-rule-style row-rule-color;<gap-rule-list> | <gap-auto-rule-list>
-row-rule-break;-;normal;;none | normal | intersection
-row-rule-color;-;currentcolor;;<line-color-list> | <auto-line-color-list>
-row-rule-inset;-;;- row-rule-inset-cap-start row-rule-inset-cap-end row-rule-inset-junction-start row-rule-inset-junction-end;<'column-rule-inset-cap'> [ / <'column-rule-inset-junction'> ]?
-row-rule-inset-cap;-;;- row-rule-inset-cap-start row-rule-inset-cap-end;<inset-value> <inset-value>?
+rest-after;-;none;;<time [0,inf]>|none|x-weak|weak|medium|strong|x-strong
+rest-before;-;none;;<time [0,inf]>|none|x-weak|weak|medium|strong|x-strong
+right;-;auto;;auto|<length-percentage>|<anchor()>|<anchor-size()>
+rotate;-;none;;none|<angle>|[x|y|z|<number>{3}]&&<angle>
+row-gap;-;normal;;normal|<length-percentage [0,inf]>|<line-width>
+row-rule;-;;-d row-rule-width row-rule-style row-rule-color;<gap-rule-list>|<gap-auto-rule-list>
+row-rule-break;-;normal;;none|normal|intersection
+row-rule-color;-;currentcolor;;<line-color-list>|<auto-line-color-list>
+row-rule-inset;-;;-f row-rule-inset-cap-start row-rule-inset-cap-end row-rule-inset-junction-start row-rule-inset-junction-end;<'column-rule-inset-cap'> [/ <'column-rule-inset-junction'>]?
+row-rule-inset-cap;-;;-B row-rule-inset-cap-start row-rule-inset-cap-end;<inset-value> <inset-value>?
 row-rule-inset-cap-end;-;0;;<inset-value>
 row-rule-inset-cap-start;-;0;;<inset-value>
-row-rule-inset-end;-;;- row-rule-inset-cap-end row-rule-inset-junction-end;<inset-value>
-row-rule-inset-junction;-;;- row-rule-inset-junction-start row-rule-inset-junction-end;<inset-value> <inset-value>?
+row-rule-inset-end;-;;-P row-rule-inset-cap-end row-rule-inset-junction-end;<inset-value>
+row-rule-inset-junction;-;;-B row-rule-inset-junction-start row-rule-inset-junction-end;<inset-value> <inset-value>?
 row-rule-inset-junction-end;-;0;;<inset-value>
 row-rule-inset-junction-start;-;0;;<inset-value>
-row-rule-inset-start;-;;- row-rule-inset-cap-start row-rule-inset-junction-start;<inset-value>
-row-rule-style;-;none;;<line-style-list> | <auto-line-style-list>
-row-rule-visibility-items;-;normal;;all | around | between | normal
-row-rule-width;-;medium;;<line-width-list> | <auto-line-width-list>
-ruby-align;i;space-around;;start | center | space-between | space-around
-ruby-merge;i;separate;;separate | merge | auto
-ruby-overhang;i;auto;;auto | spaces | none
-ruby-position;i;alternate;;alternate || [ over | under ] | inter-character
+row-rule-inset-start;-;;-P row-rule-inset-cap-start row-rule-inset-junction-start;<inset-value>
+row-rule-style;-;none;;<line-style-list>|<auto-line-style-list>
+row-rule-visibility-items;-;normal;;all|around|between|normal
+row-rule-width;-;medium;;<line-width-list>|<auto-line-width-list>
+ruby-align;i;space-around;;start|center|space-between|space-around
+ruby-merge;i;separate;;separate|merge|auto
+ruby-overhang;i;auto;;auto|spaces|none
+ruby-position;i;alternate;;alternate||[over|under]|inter-character
 rule;-;;- column-rule-width column-rule-style column-rule-color row-rule-width row-rule-style row-rule-color;<'column-rule'>
 rule-break;-;;= column-rule-break row-rule-break;<'column-rule-break'>
 rule-color;-;;= column-rule-color row-rule-color;<'column-rule-color'>
@@ -604,16 +609,16 @@ rule-inset-cap;-;;- column-rule-inset-cap-start column-rule-inset-cap-end row-ru
 rule-inset-end;-;;- column-rule-inset-cap-end column-rule-inset-junction-end row-rule-inset-cap-end row-rule-inset-junction-end;<'column-rule-inset-end'>
 rule-inset-junction;-;;- column-rule-inset-junction-start column-rule-inset-junction-end row-rule-inset-junction-start row-rule-inset-junction-end;<'column-rule-inset-junction'>
 rule-inset-start;-;;- column-rule-inset-cap-start column-rule-inset-junction-start row-rule-inset-cap-start row-rule-inset-junction-start;<'column-rule-inset-start'>
-rule-overlap;-;row-over-column;;row-over-column | column-over-row
+rule-overlap;-;row-over-column;;row-over-column|column-over-row
 rule-style;-;;= column-rule-style row-rule-style;<'column-rule-style'>
 rule-visibility-items;-;;= column-rule-visibility-items row-rule-visibility-items;<'column-rule-visibility-items'>
 rule-width;-;;= column-rule-width row-rule-width;<'column-rule-width'>
-rx;-;auto;;<length-percentage [0,inf]> | auto
-ry;-;auto;;<length-percentage [0,inf]> | auto
-scale;-;none;;none | [ <number> | <percentage> ]{1,3}
-scroll-axis-lock;-;auto;;auto | none
-scroll-behavior;-;auto;;auto | smooth
-scroll-initial-target;-;none;;none | nearest
+rx;-;auto;;<length-percentage [0,inf]>|auto
+ry;-;auto;;<length-percentage [0,inf]>|auto
+scale;-;none;;none|[<number>|<percentage>]{1,3}
+scroll-axis-lock;-;auto;;auto|none
+scroll-behavior;-;auto;;auto|smooth
+scroll-initial-target;-;none;;none|nearest
 scroll-margin;-;;4 scroll-margin-top scroll-margin-right scroll-margin-bottom scroll-margin-left;<length>{1,4}
 scroll-margin-block;-;;2 scroll-margin-block-start scroll-margin-block-end;<length>{1,2}
 scroll-margin-block-end;-;0;;<length>
@@ -625,466 +630,290 @@ scroll-margin-inline-start;-;0;;<length>
 scroll-margin-left;-;0;;<length>
 scroll-margin-right;-;0;;<length>
 scroll-margin-top;-;0;;<length>
-scroll-marker-group;-;none;;none | [ before | after ] || [ links | tabs ]
-scroll-padding;-;;4 scroll-padding-top scroll-padding-right scroll-padding-bottom scroll-padding-left;[ auto | <length-percentage [0,inf]> ]{1,4}
-scroll-padding-block;-;;2 scroll-padding-block-start scroll-padding-block-end;[ auto | <length-percentage [0,inf]> ]{1,2}
-scroll-padding-block-end;-;auto;;auto | <length-percentage [0,inf]>
-scroll-padding-block-start;-;auto;;auto | <length-percentage [0,inf]>
-scroll-padding-bottom;-;auto;;auto | <length-percentage [0,inf]>
-scroll-padding-inline;-;;2 scroll-padding-inline-start scroll-padding-inline-end;[ auto | <length-percentage [0,inf]> ]{1,2}
-scroll-padding-inline-end;-;auto;;auto | <length-percentage [0,inf]>
-scroll-padding-inline-start;-;auto;;auto | <length-percentage [0,inf]>
-scroll-padding-left;-;auto;;auto | <length-percentage [0,inf]>
-scroll-padding-right;-;auto;;auto | <length-percentage [0,inf]>
-scroll-padding-top;-;auto;;auto | <length-percentage [0,inf]>
-scroll-snap-align;-;none;;[ none | start | end | center ]{1,2}
-scroll-snap-stop;-;normal;;normal | always
-scroll-snap-type;-;none;;none | [ x | y | block | inline | both | pair ] [ mandatory | proximity ]?
-scroll-target-group;-;none;;none | auto
-scroll-timeline;-;;- scroll-timeline-name scroll-timeline-axis;[ <'scroll-timeline-name'> <'scroll-timeline-axis'>? ]#
-scroll-timeline-axis;-;block;;[ block | inline | x | y ]#
-scroll-timeline-name;-;none;;[ none | <dashed-ident> ]#
-scrollbar-color;i;auto;;auto | <color>{2}
-scrollbar-gutter;-;auto;;auto | stable && both-edges?
-scrollbar-width;-;auto;;auto | thin | none
+scroll-marker-group;-;none;;none|[before|after]||[links|tabs]
+scroll-padding;-;;4 scroll-padding-top scroll-padding-right scroll-padding-bottom scroll-padding-left;[auto|<length-percentage [0,inf]>]{1,4}
+scroll-padding-block;-;;2 scroll-padding-block-start scroll-padding-block-end;[auto|<length-percentage [0,inf]>]{1,2}
+scroll-padding-block-end;-;auto;;auto|<length-percentage [0,inf]>
+scroll-padding-block-start;-;auto;;auto|<length-percentage [0,inf]>
+scroll-padding-bottom;-;auto;;auto|<length-percentage [0,inf]>
+scroll-padding-inline;-;;2 scroll-padding-inline-start scroll-padding-inline-end;[auto|<length-percentage [0,inf]>]{1,2}
+scroll-padding-inline-end;-;auto;;auto|<length-percentage [0,inf]>
+scroll-padding-inline-start;-;auto;;auto|<length-percentage [0,inf]>
+scroll-padding-left;-;auto;;auto|<length-percentage [0,inf]>
+scroll-padding-right;-;auto;;auto|<length-percentage [0,inf]>
+scroll-padding-top;-;auto;;auto|<length-percentage [0,inf]>
+scroll-snap-align;-;none;;[none|start|end|center]{1,2}
+scroll-snap-stop;-;normal;;normal|always
+scroll-snap-type;-;none;;none|[x|y|block|inline|both|pair] [mandatory|proximity]?
+scroll-target-group;-;none;;none|auto
+scroll-timeline;-;;-T scroll-timeline-name scroll-timeline-axis;[<'scroll-timeline-name'> <'scroll-timeline-axis'>?]#
+scroll-timeline-axis;-;block;;[block|inline|x|y]#
+scroll-timeline-name;-;none;;[none|<dashed-ident>]#
+scrollbar-color;i;auto;;auto|<color>{2}
+scrollbar-gutter;-;auto;;auto|stable&&both-edges?
+scrollbar-width;-;auto;;auto|thin|none
 shape-image-threshold;-;0;;<opacity-value>
-shape-inside;-;auto;;auto | outside-shape | <basic-shape> || shape-box | <image> | display
+shape-inside;-;auto;;auto|outside-shape|<basic-shape>||shape-box|<image>|display
 shape-margin;-;0;;<length-percentage [0,inf]>
-shape-outside;-;none;;none | <basic-shape> || <shape-box> | <image>
+shape-outside;-;none;;none|<basic-shape>||<shape-box>|<image>
 shape-padding;-;0;;<length-percentage [0,inf]>
-shape-rendering;i;auto;;auto | optimizespeed | crispedges | geometricprecision
+shape-rendering;i;auto;;auto|optimizespeed|crispedges|geometricprecision
 size;-;;2 width height;<'width'> <'height'>?
-slider-orientation;-;auto;;auto | left-to-right | right-to-left | top-to-bottom | bottom-to-top
-spatial;-;none;;none | page | portal
-spatial-navigation-action;-;auto;;auto | focus | scroll
-spatial-navigation-contain;-;auto;;auto | contain
-spatial-navigation-function;-;normal;;normal | grid
-speak;i;auto;;auto | never | always
-speak-as;i;normal;;normal | spell-out || digits || [ literal-punctuation | no-punctuation ]
+slider-orientation;-;auto;;auto|left-to-right|right-to-left|top-to-bottom|bottom-to-top
+spatial;-;none;;none|page|portal
+spatial-navigation-action;-;auto;;auto|focus|scroll
+spatial-navigation-contain;-;auto;;auto|contain
+spatial-navigation-function;-;normal;;normal|grid
+speak;i;auto;;auto|never|always
+speak-as;i;normal;;normal|spell-out||digits||[literal-punctuation|no-punctuation]
 stop-color;-;black;;<'color'>
 stop-opacity;-;1;;<'opacity'>
-string-set;-;none;;none | [ <custom-ident> <string>+ ]#
+string-set;-;none;;none|[<custom-ident> <string>+]#
 stroke;i;none;;<paint>
-stroke-align;i;center;;center | inset | outset
-stroke-alignment;i;center;;center | inner | outer
-stroke-break;i;bounding-box;;bounding-box | slice | clone
+stroke-align;i;center;;center|inset|outset
+stroke-alignment;i;center;;center|inner|outer
+stroke-break;i;bounding-box;;bounding-box|slice|clone
 stroke-color;i;transparent;;<color>#
-stroke-dash-corner;i;none;;none | <length>
-stroke-dash-justify;i;none;;none | [ stretch | compress ] || [ dashes || gaps ]
-stroke-dashadjust;i;none;;none | [ stretch | compress ] [ dashes | gaps ]?
-stroke-dasharray;i;none;;none | [ <length-percentage> | <number> ]+#
-stroke-dashcorner;i;none;;none | <length>
-stroke-dashoffset;i;0;;<length-percentage> | <number>
+stroke-dash-corner;i;none;;none|<length>
+stroke-dash-justify;i;none;;none|[stretch|compress]||[dashes||gaps]
+stroke-dashadjust;i;none;;none|[stretch|compress] [dashes|gaps]?
+stroke-dasharray;i;none;;none|[<length-percentage>|<number>]+#
+stroke-dashcorner;i;none;;none|<length>
+stroke-dashoffset;i;0;;<length-percentage>|<number>
 stroke-image;i;none;;<paint>#
-stroke-linecap;i;butt;;butt | round | square
-stroke-linejoin;i;miter;;[ crop | arcs | miter ] || [ bevel | round | fallback ]
+stroke-linecap;i;butt;;butt|round|square
+stroke-linejoin;i;miter;;[crop|arcs|miter]||[bevel|round|fallback]
 stroke-miterlimit;i;4;;<number>
 stroke-opacity;i;1;;<'opacity'>
-stroke-origin;-;match-parent;;match-parent | fill-box | stroke-box | content-box | padding-box | border-box
+stroke-origin;-;match-parent;;match-parent|fill-box|stroke-box|content-box|padding-box|border-box
 stroke-position;i;0% 0%;;<position>#
 stroke-repeat;i;repeat;;<repeat-style>#
 stroke-size;i;auto;;<bg-size>#
-stroke-width;i;1px;;[ <length-percentage> | <line-width> | <number> ]#
-tab-size;i;8;;<number [0,inf]> | <length [0,inf]>
-table-layout;-;auto;;auto | fixed
-text-align;i;;- text-align-all text-align-last;start | end | left | right | center | <string> | justify | match-parent | justify-all
-text-align-all;i;start;;start | end | left | right | center | <string> | justify | match-parent
-text-align-last;i;auto;;auto | start | end | left | right | center | justify | match-parent
-text-anchor;i;start;;start | middle | end
-text-autospace;i;normal;;normal | <autospace> | auto
+stroke-width;i;1px;;[<length-percentage>|<line-width>|<number>]#
+tab-size;i;8;;<number [0,inf]>|<length [0,inf]>
+table-layout;-;auto;;auto|fixed
+text-align;i;;-[ text-align-all text-align-last;start|end|left|right|center|<string>|justify|match-parent|justify-all
+text-align-all;i;start;;start|end|left|right|center|<string>|justify|match-parent
+text-align-last;i;auto;;auto|start|end|left|right|center|justify|match-parent
+text-anchor;i;start;;start|middle|end
+text-autospace;i;normal;;normal|<autospace>|auto
 text-autospace-size;i;0.125;;<number [0,inf]>
-text-box;-;;- text-box-trim text-box-edge;normal | <'text-box-trim'> || <'text-box-edge'>
-text-box-edge;i;auto;;auto | <text-edge>
-text-box-trim;-;none;;none | trim-start | trim-end | trim-both
-text-combine-upright;i;none;;none | all | digits <integer [2,4]>?
-text-decoration;-;;c text-decoration-line text-decoration-thickness text-decoration-style text-decoration-color;<'text-decoration-line'> || <'text-decoration-thickness'> || <'text-decoration-style'> || <'text-decoration-color'>
+text-box;-;;-] text-box-trim text-box-edge;normal|<'text-box-trim'>||<'text-box-edge'>
+text-box-edge;i;auto;;auto|<text-edge>
+text-box-trim;-;none;;none|trim-start|trim-end|trim-both
+text-combine-upright;i;none;;none|all|digits <integer [2,4]>?
+text-decoration;-;;c text-decoration-line text-decoration-thickness text-decoration-style text-decoration-color;<'text-decoration-line'>||<'text-decoration-thickness'>||<'text-decoration-style'>||<'text-decoration-color'>
 text-decoration-color;-;currentcolor;;<color>
-text-decoration-inset;-;0;;<length-percentage>{1,2} | auto
-text-decoration-line;-;none;;none | underline || overline || line-through || blink | spelling-error | grammar-error
-text-decoration-skip;i;;- text-decoration-skip-self text-decoration-skip-box text-decoration-skip-spaces text-decoration-skip-ink;none | auto
-text-decoration-skip-box;i;none;;none | all
-text-decoration-skip-ink;i;auto;;auto | none | all
-text-decoration-skip-self;-;auto;;auto | skip-all | skip-underline || skip-overline || skip-line-through | no-skip
-text-decoration-skip-spaces;i;start end;;none | all | start || end
-text-decoration-style;-;solid;;solid | double | dotted | dashed | wavy
-text-decoration-thickness;-;auto;;auto | from-font | <length-percentage> | <line-width>
-text-emphasis;-;;c text-emphasis-style text-emphasis-color;<'text-emphasis-style'> || <'text-emphasis-color'>
+text-decoration-inset;-;0;;<length-percentage>{1,2}|auto
+text-decoration-line;-;none;;none|underline||overline||line-through||blink|spelling-error|grammar-error
+text-decoration-skip;i;;-^ text-decoration-skip-self text-decoration-skip-box text-decoration-skip-spaces text-decoration-skip-ink;none|auto
+text-decoration-skip-box;i;none;;none|all
+text-decoration-skip-ink;i;auto;;auto|none|all
+text-decoration-skip-self;-;auto;;auto|skip-all|skip-underline||skip-overline||skip-line-through|no-skip
+text-decoration-skip-spaces;i;start end;;none|all|start||end
+text-decoration-style;-;solid;;solid|double|dotted|dashed|wavy
+text-decoration-thickness;-;auto;;auto|from-font|<length-percentage>|<line-width>
+text-emphasis;-;;c text-emphasis-style text-emphasis-color;<'text-emphasis-style'>||<'text-emphasis-color'>
 text-emphasis-color;i;currentcolor;;<color>
-text-emphasis-position;i;over right;;auto | [ over | under ] && [ right | left ]?
-text-emphasis-skip;i;spaces punctuation;;spaces || punctuation || symbols || narrow
-text-emphasis-style;i;none;;none | [ filled | open ] || [ dot | circle | double-circle | triangle | sesame ] | <string>
-text-fit;i;none;;[ none | grow | shrink ] [ consistent | per-line | per-line-all ]? <percentage>?
-text-group-align;-;none;;none | start | end | left | right | center
-text-indent;i;0;;<length-percentage> && hanging? && each-line?
-text-justify;i;auto;;[ auto | none | inter-word | inter-character | ruby | distribute ] || no-compress
-text-orientation;i;mixed;;mixed | upright | sideways | sideways-right
-text-overflow;-;clip;;[ clip | ellipsis | <string> | fade | <fade()> ]{1,2}
-text-rendering;i;auto;;auto | optimizespeed | optimizelegibility | geometricprecision
-text-shadow;i;none;;none | <shadow>#
-text-size-adjust;i;auto;;auto | none | <percentage [0,inf]>
-text-spacing;i;;- text-spacing-trim text-autospace;none | auto | <spacing-trim> || [ normal | <autospace> ]
-text-spacing-trim;i;normal;;<spacing-trim> | auto
-text-transform;i;none;;none | [ capitalize | uppercase | lowercase ] || full-width || full-size-kana | math-auto
-text-underline-offset;i;auto;;auto | <length-percentage>
-text-underline-position;i;auto;;auto | [ from-font | under ] || [ left | right ]
-text-wrap;-;;c text-wrap-mode text-wrap-style;<'text-wrap-mode'> || <'text-wrap-style'>
-text-wrap-mode;i;wrap;;wrap | nowrap
-text-wrap-style;i;auto;;auto | balance | stable | pretty | avoid-short-last-line
-timeline-scope;-;none;;none | all | <dashed-ident>#
-timeline-trigger;-;;- timeline-trigger-name timeline-trigger-source timeline-trigger-activation-range-start timeline-trigger-activation-range-end timeline-trigger-active-range-start timeline-trigger-active-range-end;none | [ <'timeline-trigger-name'> <'timeline-trigger-source'> <'timeline-trigger-range'>? ]#
-timeline-trigger-activation-range;-;;- timeline-trigger-activation-range-start timeline-trigger-activation-range-end;[ <'timeline-trigger-activation-range-start'> <'timeline-trigger-activation-range-end'>? ]#
-timeline-trigger-activation-range-end;-;normal;;[ normal | <length-percentage> | <timeline-range-name> <length-percentage>? ]#
-timeline-trigger-activation-range-start;-;normal;;[ normal | <length-percentage> | <timeline-range-name> <length-percentage>? ]#
-timeline-trigger-active-range;-;;- timeline-trigger-active-range-start timeline-trigger-active-range-end;[ <'timeline-trigger-active-range-start'> <'timeline-trigger-active-range-end'>? ]#
-timeline-trigger-active-range-end;-;auto;;[ auto | normal | <length-percentage> | <timeline-range-name> <length-percentage>? ]#
-timeline-trigger-active-range-start;-;auto;;[ auto | normal | <length-percentage> | <timeline-range-name> <length-percentage>? ]#
-timeline-trigger-name;-;none;;none | <dashed-ident>#
-timeline-trigger-range;-;;- timeline-trigger-activation-range-start timeline-trigger-activation-range-end timeline-trigger-active-range-start timeline-trigger-active-range-end;[ <'timeline-trigger-activation-range'> [ / <'timeline-trigger-active-range'> ]? ]#
-timeline-trigger-source;-;auto;;[ none | auto | [ <dashed-ident> | <scroll()> | <view()> ]+ ]#
-top;-;auto;;auto | <length-percentage> | <anchor()> | <anchor-size()>
-touch-action;-;auto;;auto | none | [ pan-x | pan-left | pan-right ] || [ pan-y | pan-up | pan-down ] || pinch-zoom | manipulation
-transform;-;none;;none | <transform-list>
-transform-box;-;view-box;;content-box | border-box | fill-box | stroke-box | view-box
-transform-origin;-;50% 50%;;[ left | center | right | top | bottom | <length-percentage> ] | [ left | center | right | <length-percentage> ] [ top | center | bottom | <length-percentage> ] <length>? | [ [ center | left | right ] && [ center | top | bottom ] ] <length>?
-transform-style;-;flat;;flat | preserve-3d
-transition;-;;- transition-property transition-duration transition-timing-function transition-delay transition-behavior;<single-transition>#
+text-emphasis-position;i;over right;;auto|[over|under]&&[right|left]?
+text-emphasis-skip;i;spaces punctuation;;spaces||punctuation||symbols||narrow
+text-emphasis-style;i;none;;none|[filled|open]||[dot|circle|double-circle|triangle|sesame]|<string>
+text-fit;i;none;;[none|grow|shrink] [consistent|per-line|per-line-all]? <percentage>?
+text-group-align;-;none;;none|start|end|left|right|center
+text-indent;i;0;;<length-percentage>&&hanging?&&each-line?
+text-justify;i;auto;;[auto|none|inter-word|inter-character|ruby|distribute]||no-compress
+text-orientation;i;mixed;;mixed|upright|sideways|sideways-right
+text-overflow;-;clip;;[clip|ellipsis|<string>|fade|fade(<length-percentage>)]{1,2}
+text-rendering;i;auto;;auto|optimizespeed|optimizelegibility|geometricprecision
+text-shadow;i;none;;none|[<color>?&&<length>{2} [<length [0,inf]> <length>?]?&&inset?]#
+text-size-adjust;i;auto;;auto|none|<percentage [0,inf]>
+text-spacing;i;;-_ text-spacing-trim text-autospace;none|auto|<spacing-trim>||[normal|<autospace>]
+text-spacing-trim;i;normal;;<spacing-trim>|auto
+text-transform;i;none;;none|[capitalize|uppercase|lowercase]||full-width||full-size-kana|math-auto
+text-underline-offset;i;auto;;auto|<length-percentage>
+text-underline-position;i;auto;;auto|[from-font|under]||[left|right]
+text-wrap;-;;c text-wrap-mode text-wrap-style;<'text-wrap-mode'>||<'text-wrap-style'>
+text-wrap-mode;i;wrap;;wrap|nowrap
+text-wrap-style;i;auto;;auto|balance|stable|pretty|avoid-short-last-line
+timeline-scope;-;none;;none|all|<dashed-ident>#
+timeline-trigger;-;;-W timeline-trigger-name timeline-trigger-source timeline-trigger-activation-range-start timeline-trigger-activation-range-end timeline-trigger-active-range-start timeline-trigger-active-range-end;none|[<'timeline-trigger-name'> <'timeline-trigger-source'> <'timeline-trigger-range'>?]#
+timeline-trigger-activation-range;-;;-U timeline-trigger-activation-range-start timeline-trigger-activation-range-end;[<'timeline-trigger-activation-range-start'> <'timeline-trigger-activation-range-end'>?]#
+timeline-trigger-activation-range-end;-;normal;;[normal|<length-percentage>|<timeline-range-name> <length-percentage>?]#
+timeline-trigger-activation-range-start;-;normal;;[normal|<length-percentage>|<timeline-range-name> <length-percentage>?]#
+timeline-trigger-active-range;-;;-U timeline-trigger-active-range-start timeline-trigger-active-range-end;[<'timeline-trigger-active-range-start'> <'timeline-trigger-active-range-end'>?]#
+timeline-trigger-active-range-end;-;auto;;[auto|normal|<length-percentage>|<timeline-range-name> <length-percentage>?]#
+timeline-trigger-active-range-start;-;auto;;[auto|normal|<length-percentage>|<timeline-range-name> <length-percentage>?]#
+timeline-trigger-name;-;none;;none|<dashed-ident>#
+timeline-trigger-range;-;;-V timeline-trigger-activation-range-start timeline-trigger-activation-range-end timeline-trigger-active-range-start timeline-trigger-active-range-end;[<'timeline-trigger-activation-range'> [/ <'timeline-trigger-active-range'>]?]#
+timeline-trigger-source;-;auto;;[none|auto|[<dashed-ident>|<scroll()>|<view()>]+]#
+top;-;auto;;auto|<length-percentage>|<anchor()>|<anchor-size()>
+touch-action;-;auto;;auto|none|[pan-x|pan-left|pan-right]||[pan-y|pan-up|pan-down]||pinch-zoom|manipulation
+transform;-;none;;none|<transform-list>
+transform-box;-;view-box;;content-box|border-box|fill-box|stroke-box|view-box
+transform-origin;-;50% 50%;;[left|center|right|top|bottom|<length-percentage>]|[left|center|right|<length-percentage>] [top|center|bottom|<length-percentage>] <length>?|[[center|left|right]&&[center|top|bottom]] <length>?
+transform-style;-;flat;;flat|preserve-3d
+transition;-;;-K transition-property transition-duration transition-timing-function transition-delay transition-behavior;[[none|<single-transition-property>]||<time>||<easing-function>||<time>||<transition-behavior-value>]#
 transition-behavior;-;normal;;<transition-behavior-value>#
 transition-delay;-;0s;;<time>#
 transition-duration;-;0s;;<time [0,inf]>#
-transition-property;-;all;;none | <single-transition-property>#
+transition-property;-;all;;none|<single-transition-property>#
 transition-timing-function;-;ease;;<easing-function>#
-translate;-;none;;none | <length-percentage> [ <length-percentage> <length>? ]?
-trigger-scope;-;none;;none | all | <dashed-ident>#
-unicode-bidi;-;normal;;normal | embed | isolate | bidi-override | isolate-override | plaintext
-user-select;-;auto;;auto | text | none | contain | all
-vector-effect;-;none;;none | non-scaling-stroke | non-scaling-size | non-rotation | fixed-position
-vertical-align;-;;- alignment-baseline baseline-shift baseline-source;[ first | last ] || <'alignment-baseline'> || <'baseline-shift'>
-view-timeline;-;;- view-timeline-name view-timeline-axis view-timeline-inset;[ <'view-timeline-name'> [ <'view-timeline-axis'> || <'view-timeline-inset'> ]? ]#
-view-timeline-axis;-;block;;[ block | inline | x | y ]#
-view-timeline-inset;-;auto;;[ auto | <length-percentage> ]{1,2}#
-view-timeline-name;-;none;;[ none | <dashed-ident> ]#
-view-transition-class;-;none;;none | <custom-ident !none>+
-view-transition-group;-;normal;;normal | contain | nearest | <custom-ident>
-view-transition-name;-;none;;none | <custom-ident>
-view-transition-scope;-;none;;none | all
-visibility;i;visible;;visible | hidden | force-hidden | collapse
-voice-balance;i;center;;<number> | left | center | right | leftwards | rightwards
-voice-duration;-;auto;;auto | <time [0,inf]>
-voice-family;i;preserve;;[ <voice-family-name> | <generic-voice> ]# | preserve
-voice-pitch;i;medium;;<frequency [0,inf]> && absolute | [ x-low | low | medium | high | x-high ] || [ <frequency [0,inf]> | <semitones> | <percentage> ]
-voice-range;i;medium;;<frequency [0,inf]> && absolute | [ x-low | low | medium | high | x-high ] || [ <frequency [0,inf]> | <semitones> | <percentage> ]
-voice-rate;i;normal;;[ normal | x-slow | slow | medium | fast | x-fast ] || <percentage [0,inf]>
-voice-stress;i;normal;;normal | strong | moderate | none | reduced
-voice-volume;i;medium;;silent | [ x-soft | soft | medium | loud | x-loud ] || <decibel>
-white-space;-;;- white-space-collapse text-wrap-mode;normal | pre | pre-wrap | pre-line | <'white-space-collapse'> || <'text-wrap-mode'> || <'white-space-trim'>
-white-space-collapse;i;collapse;;collapse | discard | preserve | preserve-breaks | preserve-spaces | break-spaces
-white-space-trim;-;none;;none | discard-before || discard-after || discard-inner
+translate;-;none;;none|<length-percentage> [<length-percentage> <length>?]?
+trigger-scope;-;none;;none|all|<dashed-ident>#
+unicode-bidi;-;normal;;normal|embed|isolate|bidi-override|isolate-override|plaintext
+user-select;-;auto;;auto|text|none|contain|all
+vector-effect;-;none;;none|non-scaling-stroke|non-scaling-size|non-rotation|fixed-position
+vertical-align;-;;-\ alignment-baseline baseline-shift baseline-source;[first|last]||<'alignment-baseline'>||<'baseline-shift'>
+view-timeline;-;;-T view-timeline-name view-timeline-axis view-timeline-inset;[<'view-timeline-name'> [<'view-timeline-axis'>||<'view-timeline-inset'>]?]#
+view-timeline-axis;-;block;;[block|inline|x|y]#
+view-timeline-inset;-;auto;;[auto|<length-percentage>]{1,2}#
+view-timeline-name;-;none;;[none|<dashed-ident>]#
+view-transition-class;-;none;;none|<custom-ident !none>+
+view-transition-group;-;normal;;normal|contain|nearest|<custom-ident>
+view-transition-name;-;none;;none|<custom-ident>
+view-transition-scope;-;none;;none|all
+visibility;i;visible;;visible|hidden|force-hidden|collapse
+voice-balance;i;center;;<number>|left|center|right|leftwards|rightwards
+voice-duration;-;auto;;auto|<time [0,inf]>
+voice-family;i;preserve;;[<voice-family-name>|<age>? <gender> <integer [1,inf]>?]#|preserve
+voice-pitch;i;medium;;<frequency [0,inf]>&&absolute|[x-low|low|medium|high|x-high]||[<frequency [0,inf]>|<semitones>|<percentage>]
+voice-range;i;medium;;<frequency [0,inf]>&&absolute|[x-low|low|medium|high|x-high]||[<frequency [0,inf]>|<semitones>|<percentage>]
+voice-rate;i;normal;;[normal|x-slow|slow|medium|fast|x-fast]||<percentage [0,inf]>
+voice-stress;i;normal;;normal|strong|moderate|none|reduced
+voice-volume;i;medium;;silent|[x-soft|soft|medium|loud|x-loud]||<decibel>
+white-space;-;;-Z white-space-collapse text-wrap-mode;normal|pre|pre-wrap|pre-line|<'white-space-collapse'>||<'text-wrap-mode'>||<'white-space-trim'>
+white-space-collapse;i;collapse;;collapse|discard|preserve|preserve-breaks|preserve-spaces|break-spaces
+white-space-trim;-;none;;none|discard-before||discard-after||discard-inner
 widows;i;2;;<integer [1,inf]>
-width;-;auto;;auto | <box-size> | <anchor-size()>
-will-change;-;auto;;auto | <animateable-feature>#
-window-drag;i;none;;none | move
-word-break;i;normal;;normal | break-all | keep-all | manual | auto-phrase | break-word
-word-space-transform;i;none;;none | [ space | ideographic-space ] && auto-phrase?
-word-spacing;i;normal;;normal | <length-percentage>
-wrap-after;-;auto;;auto | avoid | avoid-line | avoid-flex | line | flex
-wrap-before;-;auto;;auto | avoid | avoid-line | avoid-flex | line | flex
-wrap-flow;-;auto;;auto | both | start | end | minimum | maximum | clear
-wrap-inside;-;auto;;auto | avoid
-wrap-through;-;wrap;;wrap | none
-writing-mode;i;horizontal-tb;;horizontal-tb | vertical-rl | vertical-lr | sideways-rl | sideways-lr | lr | lr-tb | rl | rl-tb | tb | tb-rl
+width;-;auto;;auto|<box-size>|<anchor-size()>
+will-change;-;auto;;auto|[scroll-position|contents|<custom-ident !will-change !none !all !auto !scroll-position !contents>]#
+window-drag;i;none;;none|move
+word-break;i;normal;;normal|break-all|keep-all|manual|auto-phrase|break-word
+word-space-transform;i;none;;none|[space|ideographic-space]&&auto-phrase?
+word-spacing;i;normal;;normal|<length-percentage>
+wrap-after;-;auto;;auto|avoid|avoid-line|avoid-flex|line|flex
+wrap-before;-;auto;;auto|avoid|avoid-line|avoid-flex|line|flex
+wrap-flow;-;auto;;auto|both|start|end|minimum|maximum|clear
+wrap-inside;-;auto;;auto|avoid
+wrap-through;-;wrap;;wrap|none
+writing-mode;i;horizontal-tb;;horizontal-tb|vertical-rl|vertical-lr|sideways-rl|sideways-lr|lr|lr-tb|rl|rl-tb|tb|tb-rl
 x;-;0;;<length-percentage>
 y;-;0;;<length-percentage>
-z-align-items;-;normal;;<overflow-position>? [ normal | front | center | back ] | anchor-origin
-z-align-self;-;auto;;auto | <overflow-position>? [ normal | front | center | back ] | anchor-origin
-z-index;-;auto;;auto | <integer> | inherit
-zoom;-;1;;<number [0,inf]> | <percentage [0,inf]>
-<line-width>;;;;<length [0,inf]> | hairline | thin | medium | thick
-<baseline-position>;;;;[ first | last ]? baseline
-<content-distribution>;;;;space-between | space-around | space-evenly | stretch
-<overflow-position>;;;;unsafe | safe
-<content-position>;;;;center | start | end | flow-start | flow-end | flex-start | flex-end
-<self-position>;;;;center | start | end | self-start | self-end | flow-start | flow-end | flex-start | flex-end
-<baseline-metric>;;;;text-bottom | alphabetic | ideographic | middle | central | mathematical | hanging | text-top
+z-align-items;-;normal;;<overflow-position>? [normal|front|center|back]|anchor-origin
+z-align-self;-;auto;;auto|<overflow-position>? [normal|front|center|back]|anchor-origin
+z-index;-;auto;;auto|<integer>|inherit
+zoom;-;1;;<number [0,inf]>|<percentage [0,inf]>
+<line-width>;;;;<length [0,inf]>|hairline|thin|medium|thick
+<baseline-position>;;;;[first|last]? baseline
+<content-distribution>;;;;space-between|space-around|space-evenly|stretch
+<overflow-position>;;;;unsafe|safe
+<content-position>;;;;center|start|end|flow-start|flow-end|flex-start|flex-end
+<self-position>;;;;center|start|end|self-start|self-end|flow-start|flow-end|flex-start|flex-end
+<baseline-metric>;;;;text-bottom|alphabetic|ideographic|middle|central|mathematical|hanging|text-top
 <anchor-name>;;;;<dashed-ident>
-<single-animation>;;;;<'animation-duration'> || <easing-function> || <'animation-delay-start'> || <single-animation-iteration-count> || <single-animation-direction> || <single-animation-fill-mode> || <single-animation-play-state> || [ none | <keyframes-name> ] || <single-animation-timeline>
-<easing-function>;;;;<linear-easing-function> | <cubic-bezier-easing-function> | <step-easing-function>
-<linear-easing-function>;;;;linear | <linear()>
-<linear()>;;;;linear( [ <number> && <percentage>{0,2} ]# )
-<cubic-bezier-easing-function>;;;;ease | ease-in | ease-out | ease-in-out | <cubic-bezier()>
-<cubic-bezier()>;;;;cubic-bezier( [ <number [0,1]> , <number> ]#{2,2} )
-<step-easing-function>;;;;step-start | step-end | <steps()>
-<steps()>;;;;steps( <integer [1,inf]> , <step-position>? )
-<step-position>;;;;jump-start | jump-end | jump-none | jump-both | start | end
-<single-animation-iteration-count>;;;;infinite | <number [0,inf]>
-<single-animation-direction>;;;;normal | reverse | alternate | alternate-reverse
-<single-animation-fill-mode>;;;;none | forwards | backwards | both
-<single-animation-play-state>;;;;running | paused
-<keyframes-name>;;;;<custom-ident> | <string>
-<single-animation-timeline>;;;;auto | none | <dashed-ident> | <scroll()> | <view()>
-<scroll()>;;;;scroll( [ <scroller> || <axis> ]? )
-<scroller>;;;;root | nearest | self
-<axis>;;;;block | inline | x | y
-<view()>;;;;view( [ <axis> || <'view-timeline-inset'> ]? )
-<single-animation-composition>;;;;replace | add | accumulate
-<timeline-range-name>;;;;cover | contain | entry | exit | entry-crossing | exit-crossing
-<compat-auto>;;;;searchfield | textarea | checkbox | radio | menulist | listbox | meter | progress-bar | button
-<compat-special>;;;;textfield | menulist-button
-<ratio>;;;;<number [0,inf]> [ / <number [0,inf]> ]?
-<filter-value-list>;;;;[ <filter-function> | <url> ]+
-<filter-function>;;;;<blur()> | <brightness()> | <contrast()> | <drop-shadow()> | <grayscale()> | <hue-rotate()> | <invert()> | <opacity()> | <sepia()> | <saturate()>
-<blur()>;;;;blur( <length [0,inf]>? )
-<brightness()>;;;;brightness( [ <number [0,inf]> | <percentage [0,inf]> ]? )
-<contrast()>;;;;contrast( [ <number [0,inf]> | <percentage [0,inf]> ]? )
-<drop-shadow()>;;;;drop-shadow( <color>? && <length>{2,3} )
-<grayscale()>;;;;grayscale( [ <number [0,inf]> | <percentage [0,inf]> ]? )
-<hue-rotate()>;;;;hue-rotate( [ <angle> | <zero> ]? )
-<invert()>;;;;invert( [ <number [0,inf]> | <percentage [0,inf]> ]? )
-<opacity()>;;;;opacity( [ <number [0,inf]> | <percentage [0,inf]> ]? )
-<sepia()>;;;;sepia( [ <number [0,inf]> | <percentage [0,inf]> ]? )
-<saturate()>;;;;saturate( [ <number [0,inf]> | <percentage [0,inf]> ]? )
-<bg-layer>;;;;<bg-image> || <bg-position> [ / <bg-size> ]? || <repeat-style> || <attachment> || <visual-box> || <bg-clip>
-<bg-image>;;;;<image> | none
-<bg-size>;;;;[ <length-percentage [0,inf]> | auto ]{1,2} | cover | contain
-<repeat-style>;;;;repeat-x | repeat-y | repeat-block | repeat-inline | <repetition>{1,2}
-<repetition>;;;;repeat | space | round | no-repeat
-<attachment>;;;;scroll | fixed | local
-<visual-box>;;;;content-box | padding-box | border-box
-<bg-clip>;;;;<visual-box> | border-area || text
-<final-bg-layer>;;;;<bg-image> || <bg-position> [ / <bg-size> ]? || <repeat-style> || <attachment> || <visual-box> || <bg-clip> || <'background-color'>
-<box-size>;;;;<length-percentage [0,inf]> | stretch | contain | min-content | max-content | fit-content | stretch( <length-percentage [0,inf]> ) | fit-content( <length-percentage [0,inf]> ) | <calc-size()>
-<calc-size()>;;;;calc-size( <calc-size-basis> , <calc-sum> )
-<calc-size-basis>;;;;<size-keyword> | <calc-sum> | <calc-size()> | any
-<size-keyword>;;;;auto | min-content | max-content | fit-content | stretch | contain
-<calc-sum>;;;;<calc-product> [ [ '+' | '-' ] <calc-product> ]*
-<calc-product>;;;;<calc-value> [ [ '*' | / ] <calc-value> ]*
-<calc-value>;;;;<number> | <dimension> | <percentage> | <calc-keyword> | '(' <calc-sum> ')'
-<calc-keyword>;;;;e | pi | infinity | -infinity | nan
-<anchor-size()>;;;;anchor-size( [ <anchor-name> || <anchor-size> ]? , <length-percentage>? )
-<anchor-size>;;;;width | height | block | inline | self-block | self-inline
-<content-list>;;;;[ <string> | <image> | <attr()> | contents | <quote> | <leader()> | <target> | <string()> | <content()> | <counter> | <symbolic-glyph> ]+
-<attr()>;;;;attr( <attr-name> <attr-type>? , <declaration-value>? )
-<attr-name>;;;;[ <ident>? '|' ]? <ident>
-<attr-type>;;;;type( <syntax> ) | raw-string | number | <attr-unit>
-<syntax>;;;;'*' | <syntax-component> [ <syntax-combinator> <syntax-component> ]* | <syntax-string>
-<syntax-component>;;;;<syntax-single-component> <syntax-multiplier>? | '<' transform-list '>'
-<syntax-single-component>;;;;'<' <syntax-type-name> '>' | <ident>
-<syntax-type-name>;;;;angle | color | custom-ident | image | integer | length | length-percentage | number | percentage | resolution | string | time | url | transform-function
-<syntax-multiplier>;;;;'#' | '+'
-<syntax-combinator>;;;;'|'
-<syntax-string>;;;;<string>
-<attr-unit>;;;;<custom-ident>
-<quote>;;;;open-quote | close-quote | no-open-quote | no-close-quote
-<leader()>;;;;leader( <leader-type> )
-<leader-type>;;;;dotted | solid | space | <string>
-<target>;;;;<target-counter()> | <target-counters()> | <target-text()>
-<target-counter()>;;;;target-counter( [ <string> | <url> ] , <custom-ident> , <counter-style>? )
-<counter-style>;;;;<counter-style-name> | <symbols()>
-<counter-style-name>;;;;<custom-ident !none>
-<symbols()>;;;;symbols( [ cyclic | symbolic | fixed ]? <string>+ ) | symbols( [ numeric | alphabetic ] <string>{2,} )
-<target-counters()>;;;;target-counters( [ <string> | <url> ] , <custom-ident> , <string> , <counter-style>? )
-<target-text()>;;;;target-text( [ <string> | <url> ] , [ content | before | after | first-letter ]? )
-<string()>;;;;string( <custom-ident> , [ first | start | last | first-except ]? )
-<content()>;;;;content( [ text | before | after | first-letter | marker ]? )
-<counter>;;;;<counter()> | <counters()>
-<counter()>;;;;counter( <counter-name> , <counter-style>? )
+<easing-function>;;;;[linear|linear([<number>&&<percentage>{0,2}]#)]|[ease|ease-in|ease-out|ease-in-out|cubic-bezier([<number [0,1]> , <number>]#{2,2})]|[step-start|step-end|steps(<integer [1,inf]> , [jump-start|jump-end|jump-none|jump-both|start|end]?)]
+<single-animation-iteration-count>;;;;infinite|<number [0,inf]>
+<single-animation-direction>;;;;normal|reverse|alternate|alternate-reverse
+<single-animation-fill-mode>;;;;none|forwards|backwards|both
+<single-animation-play-state>;;;;running|paused
+<keyframes-name>;;;;<custom-ident>|<string>
+<single-animation-timeline>;;;;auto|none|<dashed-ident>|<scroll()>|<view()>
+<scroll()>;;;;scroll([[root|nearest|self]||<axis>]?)
+<axis>;;;;block|inline|x|y
+<view()>;;;;view([<axis>||<'view-timeline-inset'>]?)
+<timeline-range-name>;;;;cover|contain|entry|exit|entry-crossing|exit-crossing
+<filter-value-list>;;;;[[blur(<length [0,inf]>?)|brightness([<number [0,inf]>|<percentage [0,inf]>]?)|contrast([<number [0,inf]>|<percentage [0,inf]>]?)|drop-shadow(<color>?&&<length>{2,3})|grayscale([<number [0,inf]>|<percentage [0,inf]>]?)|hue-rotate([<angle>|<zero>]?)|invert([<number [0,inf]>|<percentage [0,inf]>]?)|opacity([<number [0,inf]>|<percentage [0,inf]>]?)|sepia([<number [0,inf]>|<percentage [0,inf]>]?)|saturate([<number [0,inf]>|<percentage [0,inf]>]?)]|<url>]+
+<bg-layer>;;;;<bg-image>||<bg-position> [/ <bg-size>]?||<repeat-style>||<attachment>||<visual-box>||<bg-clip>
+<bg-image>;;;;<image>|none
+<bg-size>;;;;[<length-percentage [0,inf]>|auto]{1,2}|cover|contain
+<repeat-style>;;;;repeat-x|repeat-y|repeat-block|repeat-inline|<repetition>{1,2}
+<repetition>;;;;repeat|space|round|no-repeat
+<attachment>;;;;scroll|fixed|local
+<visual-box>;;;;content-box|padding-box|border-box
+<bg-clip>;;;;<visual-box>|border-area||text
+<box-size>;;;;<length-percentage [0,inf]>|stretch|contain|min-content|max-content|fit-content|stretch(<length-percentage [0,inf]>)|fit-content(<length-percentage [0,inf]>)|<calc-size()>
+<calc-size()>;;;;calc-size([[auto|min-content|max-content|fit-content|stretch|contain]|<calc-sum>|<calc-size()>|any] , <calc-sum>)
+<calc-sum>;;;;<calc-product> [['+'|'-'] <calc-product>]*
+<calc-product>;;;;<calc-value> [['*'|/] <calc-value>]*
+<calc-value>;;;;<number>|<dimension>|<percentage>|[e|pi|infinity|-infinity|nan]|'(' <calc-sum> ')'
+<anchor-size()>;;;;anchor-size([<anchor-name>||[width|height|block|inline|self-block|self-inline]]? , <length-percentage>?)
+<content-list>;;;;[<string>|<image>|<attr()>|contents|[open-quote|close-quote|no-open-quote|no-close-quote]|leader(dotted|solid|space|<string>)|[target-counter([<string>|<url>] , <custom-ident> , <counter-style>?)|target-counters([<string>|<url>] , <custom-ident> , <string> , <counter-style>?)|target-text([<string>|<url>] , [content|before|after|first-letter]?)]|string(<custom-ident> , [first|start|last|first-except]?)|content([text|before|after|first-letter|marker]?)|<counter>|[disc|circle|square|disclosure-open|disclosure-closed]]+
+<attr()>;;;;attr([[<ident>? '|']? <ident>] [type(<syntax>)|raw-string|number|<custom-ident>]? , <declaration-value>?)
+<syntax>;;;;'*'|<syntax-component> ['|' <syntax-component>]*|<string>
+<syntax-component>;;;;['<' [angle|color|custom-ident|image|integer|length|length-percentage|number|percentage|resolution|string|time|url|transform-function] '>'|<ident>] ['#'|'+']?|'<' transform-list '>'
+<counter-style>;;;;<custom-ident !none>|[symbols([cyclic|symbolic|fixed]? <string>+)|symbols([numeric|alphabetic] <string>{2,})]
+<counter>;;;;counter(<counter-name> , <counter-style>?)|counters(<counter-name> , <string> , <counter-style>?)
 <counter-name>;;;;<custom-ident !none>
-<counters()>;;;;counters( <counter-name> , <string> , <counter-style>? )
-<symbolic-glyph>;;;;disc | circle | square | disclosure-open | disclosure-closed
-<line-style>;;;;none | hidden | dotted | dashed | solid | double | groove | ridge | inset | outset
-<image-1d>;;;;<stripes()>
-<stripes()>;;;;stripes( <color-stripe># )
-<color-stripe>;;;;<color> && [ <length-percentage> | <flex> ]?
-<border-radius>;;;;<slash-separated-border-radius-syntax> | <legacy-border-radius-syntax>
-<slash-separated-border-radius-syntax>;;;;<length-percentage [0,inf]> [ / <length-percentage [0,inf]> ]?
-<legacy-border-radius-syntax>;;;;<length-percentage [0,inf]>{1,2}
-<basic-shape>;;;;<basic-shape-rect> | <circle()> | <ellipse()> | <polygon()> | <path()> | <shape()>
-<basic-shape-rect>;;;;<inset()> | <rect()> | <xywh()>
-<inset()>;;;;inset( <length-percentage>{1,4} [ round <'border-radius'> ]? )
-<rect()>;;;;rect( [ <length-percentage> | auto ]{4} [ round <'border-radius'> ]? )
-<xywh()>;;;;xywh( <length-percentage>{2} <length-percentage [0,inf]>{2} [ round <'border-radius'> ]? )
-<circle()>;;;;circle( [ <length-percentage [0,inf]> | closest-side | farthest-side ]? [ at <position> ]? )
-<ellipse()>;;;;ellipse( [ <length-percentage [0,inf]> | closest-side | farthest-side ]{2}? [ at <position> ]? )
-<polygon()>;;;;polygon( <'fill-rule'>? [ round <length [0,inf]> ]? , [ <length-percentage> <length-percentage> ]# )
-<path()>;;;;path( <'fill-rule'>? , <string> )
-<shape()>;;;;shape( <'fill-rule'>? from <position> , <shape-command># )
-<shape-command>;;;;<move-command> | <line-command> | close | <horizontal-line-command> | <vertical-line-command> | <curve-command> | <smooth-command> | <arc-command>
-<move-command>;;;;move <command-end-point>
-<command-end-point>;;;;to <position> | by <coordinate-pair>
+<line-style>;;;;none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset
+<image-1d>;;;;stripes([<color>&&[<length-percentage>|<flex>]?]#)
+<border-radius>;;;;<length-percentage [0,inf]> [/ <length-percentage [0,inf]>]?|<length-percentage [0,inf]>{1,2}
+<basic-shape>;;;;<basic-shape-rect>|circle([<length-percentage [0,inf]>|closest-side|farthest-side]? [at <position>]?)|ellipse([<length-percentage [0,inf]>|closest-side|farthest-side]{2}? [at <position>]?)|polygon(<'fill-rule'>? [round <length [0,inf]>]? , [<length-percentage> <length-percentage>]#)|path(<'fill-rule'>? , <string>)|shape(<'fill-rule'>? from <position> , [move <command-end-point>|line <command-end-point>|close|hline [to [<length-percentage>|left|center|right|x-start|x-end]|by <length-percentage>]|vline [to [<length-percentage>|top|center|bottom|y-start|y-end]|by <length-percentage>]|curve [to <position> with <control-point> [/ <control-point>]?|by <coordinate-pair> with <relative-control-point> [/ <relative-control-point>]?]|smooth [to <position> [with <control-point>]?|by <coordinate-pair> [with <relative-control-point>]?]|arc <command-end-point> [of <length-percentage>{1,2}&&[cw|ccw]?&&[large|small]?&&[rotate <angle>]?]]#)
+<basic-shape-rect>;;;;inset(<length-percentage>{1,4} [round <'border-radius'>]?)|rect([<length-percentage>|auto]{4} [round <'border-radius'>]?)|xywh(<length-percentage>{2} <length-percentage [0,inf]>{2} [round <'border-radius'>]?)
+<command-end-point>;;;;to <position>|by <coordinate-pair>
 <coordinate-pair>;;;;<length-percentage>{2}
-<line-command>;;;;line <command-end-point>
-<horizontal-line-command>;;;;hline [ to [ <length-percentage> | left | center | right | x-start | x-end ] | by <length-percentage> ]
-<vertical-line-command>;;;;vline [ to [ <length-percentage> | top | center | bottom | y-start | y-end ] | by <length-percentage> ]
-<curve-command>;;;;curve [ to <position> with <control-point> [ / <control-point> ]? | by <coordinate-pair> with <relative-control-point> [ / <relative-control-point> ]? ]
-<control-point>;;;;<position> | <relative-control-point>
-<relative-control-point>;;;;<coordinate-pair> [ from [ start | end | origin ] ]?
-<smooth-command>;;;;smooth [ to <position> [ with <control-point> ]? | by <coordinate-pair> [ with <relative-control-point> ]? ]
-<arc-command>;;;;arc <command-end-point> [ of <length-percentage>{1,2} && <arc-sweep>? && <arc-size>? && [ rotate <angle> ]? ]
-<arc-sweep>;;;;cw | ccw
-<arc-size>;;;;large | small
-<geometry-box>;;;;<shape-box> | fill-box | stroke-box | view-box
-<shape-box>;;;;<visual-box> | margin-box | half-border-box
-<anchor()>;;;;anchor( <anchor-name>? && <anchor-side> , <length-percentage>? )
-<anchor-side>;;;;inside | outside | top | left | right | bottom | start | end | self-start | self-end | <percentage> | center
-<spread-shadow>;;;;<'box-shadow-color'>? && [ none | <length>{2} ] [ <'box-shadow-blur'> <'box-shadow-spread'>? ]? && <'box-shadow-position'>?
-<clip-source>;;;;<url>
-<color-interpolation-method>;;;;in [ <rectangular-color-space> | <polar-color-space> <hue-interpolation-method>? | <custom-color-space> ]
-<rectangular-color-space>;;;;srgb | srgb-linear | display-p3 | display-p3-linear | a98-rgb | prophoto-rgb | rec2020 | lab | oklab | <xyz-space>
-<xyz-space>;;;;xyz | xyz-d50 | xyz-d65
-<polar-color-space>;;;;hsl | hwb | lch | oklch
-<hue-interpolation-method>;;;;[ shorter | longer | increasing | decreasing ] hue
-<custom-color-space>;;;;<dashed-ident>
+<control-point>;;;;<position>|<relative-control-point>
+<relative-control-point>;;;;<coordinate-pair> [from [start|end|origin]]?
+<geometry-box>;;;;<shape-box>|fill-box|stroke-box|view-box
+<shape-box>;;;;<visual-box>|margin-box|half-border-box
+<anchor()>;;;;anchor(<anchor-name>?&&[inside|outside|top|left|right|bottom|start|end|self-start|self-end|<percentage>|center] , <length-percentage>?)
+<color-interpolation-method>;;;;in [[srgb|srgb-linear|display-p3|display-p3-linear|a98-rgb|prophoto-rgb|rec2020|lab|oklab|[xyz|xyz-d50|xyz-d65]]|[hsl|hwb|lch|oklch] [[shorter|longer|increasing|decreasing] hue]?|<dashed-ident>]
 <gap-rule-list>;;;;<gap-rule-or-repeat>#
-<gap-rule-or-repeat>;;;;<gap-rule> | <gap-repeat-rule>
-<gap-rule>;;;;<line-width> || <line-style> || <color>
-<gap-repeat-rule>;;;;repeat( <integer [1,inf]> , <gap-rule># )
-<gap-auto-rule-list>;;;;<gap-rule-or-repeat>#? , <gap-auto-repeat-rule> , <gap-rule-or-repeat>#?
-<gap-auto-repeat-rule>;;;;repeat( auto , <gap-rule># )
+<gap-rule-or-repeat>;;;;<gap-rule>|repeat(<integer [1,inf]> , <gap-rule>#)
+<gap-rule>;;;;<line-width>||<line-style>||<color>
+<gap-auto-rule-list>;;;;<gap-rule-or-repeat>#? , repeat(auto , <gap-rule>#) , <gap-rule-or-repeat>#?
 <line-color-list>;;;;<line-color-or-repeat>#
-<line-color-or-repeat>;;;;<color> | <repeat-line-color>
-<repeat-line-color>;;;;repeat( <integer [1,inf]> , <color># )
-<auto-line-color-list>;;;;<line-color-or-repeat>#? , <auto-repeat-line-color> , <line-color-or-repeat>#?
-<auto-repeat-line-color>;;;;repeat( auto , <color># )
-<inset-value>;;;;<length-percentage> | overlap-join
+<line-color-or-repeat>;;;;<color>|repeat(<integer [1,inf]> , <color>#)
+<auto-line-color-list>;;;;<line-color-or-repeat>#? , repeat(auto , <color>#) , <line-color-or-repeat>#?
+<inset-value>;;;;<length-percentage>|overlap-join
 <line-style-list>;;;;<line-style-or-repeat>#
-<line-style-or-repeat>;;;;<line-style> | <repeat-line-style>
-<repeat-line-style>;;;;repeat( <integer [1,inf]> , <line-style># )
-<auto-line-style-list>;;;;<line-style-or-repeat>#? , <auto-repeat-line-style> , <line-style-or-repeat>#?
-<auto-repeat-line-style>;;;;repeat( auto , <line-style># )
+<line-style-or-repeat>;;;;<line-style>|repeat(<integer [1,inf]> , <line-style>#)
+<auto-line-style-list>;;;;<line-style-or-repeat>#? , repeat(auto , <line-style>#) , <line-style-or-repeat>#?
 <line-width-list>;;;;<line-width-or-repeat>#
-<line-width-or-repeat>;;;;<line-width> | <repeat-line-width>
-<repeat-line-width>;;;;repeat( <integer [1,inf]> , <line-width># )
-<auto-line-width-list>;;;;<line-width-or-repeat>#? , <auto-repeat-line-width> , <line-width-or-repeat>#?
-<auto-repeat-line-width>;;;;repeat( auto , <line-width># )
-<content-replacement>;;;;<image>
-<alt-text>;;;;[ <string> | <counter> | <attr()> ]+
-<element()>;;;;element( <id-selector> )
-<id-selector>;;;;<hash-token>
-<content-level>;;;;element | content | text | <attr()> | <counter>
-<corner-shape-value>;;;;round | scoop | bevel | notch | square | squircle | <superellipse()>
-<superellipse()>;;;;superellipse( <number> | infinity | -infinity )
-<reversed-counter-name>;;;;reversed( <counter-name> )
-<cursor-image>;;;;[ <url> | <url-set> | light-dark( [ <url> | <url-set> ] , [ <url> | <url-set> ] ) ] <number>{2}?
-<cursor-predefined>;;;;auto | default | none | context-menu | help | pointer | progress | wait | cell | crosshair | text | vertical-text | alias | copy | move | no-drop | not-allowed | grab | grabbing | e-resize | n-resize | ne-resize | nw-resize | s-resize | se-resize | sw-resize | w-resize | ew-resize | ns-resize | nesw-resize | nwse-resize | col-resize | row-resize | all-scroll | zoom-in | zoom-out
-<display-outside>;;;;block | inline | run-in
-<display-inside>;;;;flow | flow-root | table | flex | grid | ruby
-<display-listitem>;;;;<display-outside>? && [ flow | flow-root ]? && list-item
-<display-internal>;;;;table-row-group | table-header-group | table-footer-group | table-row | table-cell | table-column-group | table-column | table-caption | ruby-base | ruby-text | ruby-base-container | ruby-text-container
-<display-box>;;;;contents | none
-<display-legacy>;;;;inline-block | inline-table | inline-flex | inline-grid
-<dynamic-range-limit-mix()>;;;;dynamic-range-limit-mix( [ <'dynamic-range-limit'> && <percentage [0,100]> ]# )
-<event-function>;;;;<click()> | <dblclick()> | <pointerenter()> | <pointerleave()> | <pointerup()> | <pointerdown()> | <keypress()> | <focusin()> | <focusout()> | <input()> | <change()>
-<click()>;;;;click( )
-<dblclick()>;;;;dblclick( )
-<pointerenter()>;;;;pointerenter( )
-<pointerleave()>;;;;pointerleave( )
-<pointerup()>;;;;pointerup( )
-<pointerdown()>;;;;pointerdown( )
-<keypress()>;;;;keypress( <string>? )
-<focusin()>;;;;focusin( )
-<focusout()>;;;;focusout( )
-<input()>;;;;input( )
-<change()>;;;;change( )
-<paint>;;;;none | <color> | <url> [ none | <color> ]? | context-fill | context-stroke
-<snap-block()>;;;;snap-block( <length> , [ start | end | near ]? )
-<snap-inline()>;;;;snap-inline( <length> , [ left | right | near ]? )
-<font-variant-css2>;;;;normal | small-caps
-<font-width-css3>;;;;normal | ultra-condensed | extra-condensed | condensed | semi-condensed | semi-expanded | expanded | extra-expanded | ultra-expanded
-<system-font-family-name>;;;;caption | icon | menu | message-box | small-caption | status-bar
-<font-family-name>;;;;<string> | <custom-ident !serif !sans-serif !system-ui !cursive !fantasy !math !monospace !ui-serif !ui-sans-serif !ui-monospace !ui-rounded> <custom-ident>*
-<generic-font-family>;;;;<generic-font-script-specific> | <generic-font-complete> | <generic-font-incomplete>
-<generic-font-script-specific>;;;;generic( fangsong ) | generic( kai ) | generic( khmer-mul ) | generic( nastaliq )
-<generic-font-complete>;;;;serif | sans-serif | system-ui | cursive | fantasy | math | monospace
-<generic-font-incomplete>;;;;ui-serif | ui-sans-serif | ui-monospace | ui-rounded
-<feature-tag-value>;;;;<opentype-tag> [ <integer [0,inf]> | on | off ]?
-<palette-identifier>;;;;<dashed-ident>
-<palette-mix()>;;;;palette-mix( <color-interpolation-method>? , [ <'font-palette'> && <percentage [0,100]>? ]# )
-<absolute-size>;;;;xx-small | x-small | small | medium | large | x-large | xx-large | xxx-large
-<relative-size>;;;;larger | smaller
-<common-lig-values>;;;;common-ligatures | no-common-ligatures
-<discretionary-lig-values>;;;;discretionary-ligatures | no-discretionary-ligatures
-<historical-lig-values>;;;;historical-ligatures | no-historical-ligatures
-<contextual-alt-values>;;;;contextual | no-contextual
+<line-width-or-repeat>;;;;<line-width>|repeat(<integer [1,inf]> , <line-width>#)
+<auto-line-width-list>;;;;<line-width-or-repeat>#? , repeat(auto , <line-width>#) , <line-width-or-repeat>#?
+<content-level>;;;;element|content|text|<attr()>|<counter>
+<corner-shape-value>;;;;round|scoop|bevel|notch|square|squircle|superellipse(<number>|infinity|-infinity)
+<display-outside>;;;;block|inline|run-in
+<display-inside>;;;;flow|flow-root|table|flex|grid|ruby
+<event-function>;;;;click()|dblclick()|pointerenter()|pointerleave()|pointerup()|pointerdown()|keypress(<string>?)|focusin()|focusout()|input()|change()
+<paint>;;;;none|<color>|<url> [none|<color>]?|context-fill|context-stroke
+<common-lig-values>;;;;common-ligatures|no-common-ligatures
+<discretionary-lig-values>;;;;discretionary-ligatures|no-discretionary-ligatures
+<historical-lig-values>;;;;historical-ligatures|no-historical-ligatures
+<contextual-alt-values>;;;;contextual|no-contextual
 <font-feature-value-name>;;;;<ident>
-<numeric-figure-values>;;;;lining-nums | oldstyle-nums
-<numeric-spacing-values>;;;;proportional-nums | tabular-nums
-<numeric-fraction-values>;;;;diagonal-fractions | stacked-fractions
-<east-asian-variant-values>;;;;jis78 | jis83 | jis90 | jis04 | simplified | traditional
-<east-asian-width-values>;;;;full-width | proportional-width
-<font-weight-absolute>;;;;normal | bold | <number [1,1000]>
-<grid-line>;;;;auto | <custom-ident !span !auto> | [ <integer [-inf,-1]> | <integer [1,inf]> ] && <custom-ident !span !auto>? | span && [ <integer [1,inf]> || <custom-ident !span !auto> ]
-<track-size>;;;;<track-breadth> | minmax( <inflexible-breadth> , <track-breadth> ) | fit-content( <length-percentage [0,inf]> )
-<track-breadth>;;;;<length-percentage [0,inf]> | <flex [0,inf]> | min-content | max-content | auto
-<inflexible-breadth>;;;;<length-percentage [0,inf]> | min-content | max-content | auto
+<numeric-figure-values>;;;;lining-nums|oldstyle-nums
+<numeric-spacing-values>;;;;proportional-nums|tabular-nums
+<numeric-fraction-values>;;;;diagonal-fractions|stacked-fractions
+<east-asian-variant-values>;;;;jis78|jis83|jis90|jis04|simplified|traditional
+<east-asian-width-values>;;;;full-width|proportional-width
+<grid-line>;;;;auto|<custom-ident !span !auto>|[<integer [-inf,-1]>|<integer [1,inf]>]&&<custom-ident !span !auto>?|span&&[<integer [1,inf]>||<custom-ident !span !auto>]
+<track-size>;;;;<track-breadth>|minmax(<inflexible-breadth> , <track-breadth>)|fit-content(<length-percentage [0,inf]>)
+<track-breadth>;;;;<length-percentage [0,inf]>|<flex [0,inf]>|min-content|max-content|auto
+<inflexible-breadth>;;;;<length-percentage [0,inf]>|min-content|max-content|auto
 <line-names>;;;;'[' <custom-ident !span !auto>* ']'
-<explicit-track-list>;;;;[ <line-names>? <track-size> ]+ <line-names>?
-<track-list>;;;;[ <line-names>? [ <track-size> | <track-repeat> ] ]+ <line-names>?
-<track-repeat>;;;;repeat( <integer [1,inf]> , [ <line-names>? <track-size> ]+ <line-names>? )
-<auto-track-list>;;;;[ <line-names>? [ <fixed-size> | <fixed-repeat> ] ]* <line-names>? <auto-repeat> [ <line-names>? [ <fixed-size> | <fixed-repeat> ] ]* <line-names>?
-<fixed-size>;;;;<fixed-breadth> | minmax( <fixed-breadth> , <track-breadth> ) | minmax( <inflexible-breadth> , <fixed-breadth> )
+<track-list>;;;;[<line-names>? [<track-size>|repeat(<integer [1,inf]> , [<line-names>? <track-size>]+ <line-names>?)]]+ <line-names>?
+<auto-track-list>;;;;[<line-names>? [<fixed-size>|<fixed-repeat>]]* <line-names>? repeat([auto-fill|auto-fit] , [<line-names>? <track-size>]+ <line-names>?) [<line-names>? [<fixed-size>|<fixed-repeat>]]* <line-names>?
+<fixed-size>;;;;<fixed-breadth>|minmax(<fixed-breadth> , <track-breadth>)|minmax(<inflexible-breadth> , <fixed-breadth>)
 <fixed-breadth>;;;;<length-percentage [0,inf]>
-<fixed-repeat>;;;;repeat( <integer [1,inf]> , [ <line-names>? <fixed-size> ]+ <line-names>? )
-<auto-repeat>;;;;repeat( [ auto-fill | auto-fit ] , [ <line-names>? <track-size> ]+ <line-names>? )
-<line-name-list>;;;;[ <line-names> | <name-repeat> ]+
-<name-repeat>;;;;repeat( [ <integer [1,inf]> | auto-fill ] , <line-names>+ )
-<isolation-mode>;;;;auto | isolate
-<text-edge>;;;;[ text | ideographic | ideographic-ink ] | [ text | ideographic | ideographic-ink | cap | ex ] [ text | ideographic | ideographic-ink | alphabetic ]
-<param()>;;;;param( <param-spec> [ ':' <declaration-value>? ]? )
-<param-spec>;;;;color | accent-color | <dashed-ident> <css-type>?
-<css-type>;;;;<syntax-component> | <type()>
-<type()>;;;;type( <syntax> )
+<fixed-repeat>;;;;repeat(<integer [1,inf]> , [<line-names>? <fixed-size>]+ <line-names>?)
+<line-name-list>;;;;[<line-names>|repeat([<integer [1,inf]>|auto-fill] , <line-names>+)]+
+<text-edge>;;;;[text|ideographic|ideographic-ink]|[text|ideographic|ideographic-ink|cap|ex] [text|ideographic|ideographic-ink|alphabetic]
 <marker-ref>;;;;<url>
-<mask-layer>;;;;<mask-reference> || <position> [ / <bg-size> ]? || <repeat-style> || <geometry-box> || [ <geometry-box> | no-clip ] || <compositing-operator> || <masking-mode>
-<mask-reference>;;;;none | <image> | <mask-source>
-<mask-source>;;;;<url>
-<compositing-operator>;;;;add | subtract | intersect | exclude
-<masking-mode>;;;;alpha | luminance | match-source
-<coord-box>;;;;<paint-box> | view-box
-<paint-box>;;;;<visual-box> | fill-box | stroke-box
-<blend-mode>;;;;normal | darken | multiply | color-burn | lighten | screen | color-dodge | overlay | soft-light | hard-light | difference | exclusion | hue | saturation | color | luminosity
+<mask-reference>;;;;none|<image>|<url>
+<compositing-operator>;;;;add|subtract|intersect|exclude
+<masking-mode>;;;;alpha|luminance|match-source
+<coord-box>;;;;[<visual-box>|fill-box|stroke-box]|view-box
 <id>;;;;<hash-token>
 <target-name>;;;;<string>
-<offset-path>;;;;<ray()> | <url> | <basic-shape>
-<ray()>;;;;ray( <angle> && <ray-size>? && contain? && [ at <position> ]? )
-<ray-size>;;;;<radial-extent> | sides
-<radial-extent>;;;;closest-corner | closest-side | farthest-corner | farthest-side
-<opacity-value>;;;;<number> | <percentage>
-<outline-line-style>;;;;none | auto | dotted | dashed | solid | double | groove | ridge | inset | outset
-<transform-list>;;;;<transform-function>+
-<transform-function>;;;;<scale3d()> | <scale()> | <scalex()> | <scaley()> | <scalez()> | <translate3d()> | <translate()> | <translatex()> | <translatey()> | <translatez()> | <rotate3d()> | <rotate()> | <rotatex()> | <rotatey()> | <rotatez()> | <skew()> | <skewx()> | <skewy()> | <matrix3d()> | <matrix()> | <perspective()>
-<scale3d()>;;;;scale3d( [ <number> | <percentage> ]#{3,3} )
-<scale()>;;;;scale( [ <number> | <percentage> ]#{1,2} )
-<scalex()>;;;;scalex( <number> | <percentage> )
-<scaley()>;;;;scaley( <number> | <percentage> )
-<scalez()>;;;;scalez( <number> | <percentage> )
-<translate3d()>;;;;translate3d( <length-percentage> , <length-percentage> , <length> )
-<translate()>;;;;translate( <length-percentage> , <length-percentage>? )
-<translatex()>;;;;translatex( <length-percentage> )
-<translatey()>;;;;translatey( <length-percentage> )
-<translatez()>;;;;translatez( <length> )
-<rotate3d()>;;;;rotate3d( <number> , <number> , <number> , [ <angle> | <zero> ] )
-<rotate()>;;;;rotate( <angle> | <zero> )
-<rotatex()>;;;;rotatex( <angle> | <zero> )
-<rotatey()>;;;;rotatey( <angle> | <zero> )
-<rotatez()>;;;;rotatez( <angle> | <zero> )
-<skew()>;;;;skew( [ <angle> | <zero> ] , [ <angle> | <zero> ]? )
-<skewx()>;;;;skewx( <angle> | <zero> )
-<skewy()>;;;;skewy( <angle> | <zero> )
-<matrix3d()>;;;;matrix3d( <number>#{16,16} )
-<matrix()>;;;;matrix( <number>#{6,6} )
-<perspective()>;;;;perspective( <length [0,inf]> | none )
-<running()>;;;;running( <custom-ident> )
-<position-area>;;;;[ left | center | right | span-left | span-right | x-start | x-end | span-x-start | span-x-end | self-x-start | self-x-end | span-self-x-start | span-self-x-end | span-all ] || [ top | center | bottom | span-top | span-bottom | y-start | y-end | span-y-start | span-y-end | self-y-start | self-y-end | span-self-y-start | span-self-y-end | span-all ] | [ block-start | center | block-end | span-block-start | span-block-end | span-all ] || [ inline-start | center | inline-end | span-inline-start | span-inline-end | span-all ] | [ self-block-start | center | self-block-end | span-self-block-start | span-self-block-end | span-all ] || [ self-inline-start | center | self-inline-end | span-self-inline-start | span-self-inline-end | span-all ] | [ start | center | end | span-start | span-end | span-all ]{1,2} | [ self-start | center | self-end | span-self-start | span-self-end | span-all ]{1,2}
-<try-tactic>;;;;flip-block || flip-inline || flip-start || flip-x || flip-y
-<try-size>;;;;most-width | most-height | most-block-size | most-inline-size
-<autospace>;;;;no-autospace | [ ideograph-alpha || ideograph-numeric || punctuation ] || [ insert | replace ]
-<fade()>;;;;fade( <length-percentage> )
-<shadow>;;;;<color>? && <length>{2} [ <length [0,inf]> <length>? ]? && inset?
-<spacing-trim>;;;;space-all | normal | space-first | trim-start | trim-both | trim-all
-<single-transition>;;;;[ none | <single-transition-property> ] || <time> || <easing-function> || <time> || <transition-behavior-value>
-<single-transition-property>;;;;all | <custom-ident !none>
-<transition-behavior-value>;;;;normal | allow-discrete
-<generic-voice>;;;;<age>? <gender> <integer [1,inf]>?
-<animateable-feature>;;;;scroll-position | contents | <custom-ident !will-change !none !all !auto !scroll-position !contents>
+<opacity-value>;;;;<number>|<percentage>
+<transform-list>;;;;[scale3d([<number>|<percentage>]#{3,3})|scale([<number>|<percentage>]#{1,2})|scalex(<number>|<percentage>)|scaley(<number>|<percentage>)|scalez(<number>|<percentage>)|translate3d(<length-percentage> , <length-percentage> , <length>)|translate(<length-percentage> , <length-percentage>?)|translatex(<length-percentage>)|translatey(<length-percentage>)|translatez(<length>)|rotate3d(<number> , <number> , <number> , [<angle>|<zero>])|rotate(<angle>|<zero>)|rotatex(<angle>|<zero>)|rotatey(<angle>|<zero>)|rotatez(<angle>|<zero>)|skew([<angle>|<zero>] , [<angle>|<zero>]?)|skewx(<angle>|<zero>)|skewy(<angle>|<zero>)|matrix3d(<number>#{16,16})|matrix(<number>#{6,6})|perspective(<length [0,inf]>|none)]+
+<position-area>;;;;[left|center|right|span-left|span-right|x-start|x-end|span-x-start|span-x-end|self-x-start|self-x-end|span-self-x-start|span-self-x-end|span-all]||[top|center|bottom|span-top|span-bottom|y-start|y-end|span-y-start|span-y-end|self-y-start|self-y-end|span-self-y-start|span-self-y-end|span-all]|[block-start|center|block-end|span-block-start|span-block-end|span-all]||[inline-start|center|inline-end|span-inline-start|span-inline-end|span-all]|[self-block-start|center|self-block-end|span-self-block-start|span-self-block-end|span-all]||[self-inline-start|center|self-inline-end|span-self-inline-start|span-self-inline-end|span-all]|[start|center|end|span-start|span-end|span-all]{1,2}|[self-start|center|self-end|span-self-start|span-self-end|span-all]{1,2}
+<try-tactic>;;;;flip-block||flip-inline||flip-start||flip-x||flip-y
+<autospace>;;;;no-autospace|[ideograph-alpha||ideograph-numeric||punctuation]||[insert|replace]
+<spacing-trim>;;;;space-all|normal|space-first|trim-start|trim-both|trim-all
+<single-transition-property>;;;;all|<custom-ident !none>
+<transition-behavior-value>;;;;normal|allow-discrete
 <timeline-range-center-subject>;;;;
 <animation-action>;;;;
 <decibel>;;;;

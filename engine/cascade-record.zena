@@ -21,16 +21,7 @@
 import { getU8, getI32, setI32, memMove } from './mem.zena';
 import { regBase, regLen, regClear, regPush } from './region.zena';
 import { R_VAL, R_CREC, R_CHASH, R_CBUILD } from './layout.zena';
-import {
-  V_NUM, V_KEYWORD, V_WIDE, V_STRING, V_URL, V_UNPARSED, V_COLOR, V_LIST, V_FUNC, V_MATH, V_MIX, V_LIGHT_DARK,
-  V_DELIM, V_CFN, V_CONTRAST, V_LAYERS,
-} from './values-core.zena';
-
-// Records laid out as a header, a count n and n child offsets (-1 for an absent child).
-function hasKids(kind: i32): boolean {
-  return kind == V_LIST || kind == V_MATH || kind == V_MIX || kind == V_LIGHT_DARK || kind == V_CFN ||
-    kind == V_CONTRAST || kind == V_LAYERS;
-}
+import { V_UNPARSED, valCopy, valEqual, regNewZeroed } from './values-core.zena';
 
 let RH_REFS: i32 = 0;
 let RH_HASH: i32 = 4;
@@ -138,73 +129,6 @@ function bw(off: i32, v: i32): void {
   setI32(regBase(R_CBUILD) + off, v);
 }
 
-// Reserves n bytes, rounded up to 8 and zeroed, so equal records have equal bytes.
-function newBytes(n: i32): i32 {
-  let off = regLen(R_CBUILD);
-  let m = (n + 7) & -8;
-  regPush(R_CBUILD, m);
-  var k = 0;
-  while (k < m) {
-    bw(off + k, 0);
-    k = k + 4;
-  }
-  return off;
-}
-
-function rd(reg: i32, a: i32): i32 {
-  return getI32(regBase(reg) + a);
-}
-
-// Copies the value at base + off of region reg into the build area, its references made body-relative.
-function copyValue(reg: i32, base: i32, off: i32): i32 {
-  let at = base + off;
-  let head = rd(reg, at);
-  let kind = head & 0xff;
-  if (hasKids(kind)) {
-    let n = rd(reg, at + 4);
-    var kids = new FixedArray<i32>(n, -1);
-    var i = 0;
-    while (i < n) {
-      let c = rd(reg, at + 8 + i * 4);
-      if (c >= 0) kids[i] = copyValue(reg, base, c);
-      i = i + 1;
-    }
-    let d = newBytes(8 + n * 4);
-    bw(d, head);
-    bw(d + 4, n);
-    i = 0;
-    while (i < n) {
-      bw(d + 8 + i * 4, kids[i]);
-      i = i + 1;
-    }
-    return d;
-  }
-  if (kind == V_FUNC) {
-    let a = rd(reg, at + 8);
-    var args = -1;
-    if (a >= 0) args = copyValue(reg, base, a);
-    let d = newBytes(12);
-    bw(d, head);
-    bw(d + 4, rd(reg, at + 4));
-    bw(d + 8, args);
-    return d;
-  }
-  let n = sizeOf(regBase(reg) + at);
-  let d = newBytes(n);
-  memMove(regBase(R_CBUILD) + d, regBase(reg) + at, n);
-  return d;
-}
-
-// The bytes a value with no references holds (its size without padding).
-function sizeOf(a: i32): i32 {
-  let kind = getI32(a) & 0xff;
-  if (kind == V_NUM) return 16;
-  if (kind == V_COLOR) return 40;
-  if (kind == V_STRING || kind == V_URL || kind == V_UNPARSED) return 8 + getI32(a + 4);
-  return 8;
-}
-
-
 // Writes the record's body into R_CBUILD and returns its size.
 export function buildWrite(): i32 {
   sortProps();
@@ -226,14 +150,14 @@ export function buildWrite(): i32 {
     let p = bProp[i];
     let wa = 16 + (p >> 5) * 4;
     bw(wa, getI32(regBase(R_CBUILD) + wa) | (1 << (p & 31)));
-    let v = copyValue(bReg[i], bBase[i], bOff[i]);
+    let v = valCopy(bReg[i], bBase[i], bOff[i], R_CBUILD, 0);
     bw(index + i * 4, v);
     i = i + 1;
   }
   let cust = index + nb * 4;
   i = 0;
   while (i < nc) {
-    let d = newBytes(8 + cLen[i]);
+    let d = regNewZeroed(R_CBUILD, 8 + cLen[i]);
     bw(d, V_UNPARSED);
     bw(d + 4, cLen[i]);
     memMove(regBase(R_CBUILD) + d + 8, regBase(cReg[i]) + cOff[i], cLen[i]);
@@ -496,44 +420,7 @@ export function recSameProp(a: i32, b: i32, prop: i32): boolean {
   let va = recValue(a, prop);
   let vb = recValue(b, prop);
   if (va < 0 || vb < 0) return va == vb;
-  return sameValue(a, va, b, vb);
-}
-
-function sameValue(a: i32, va: i32, b: i32, vb: i32): boolean {
-  let pa = regBase(R_CREC) + a + RH_BYTES + va;
-  let pb = regBase(R_CREC) + b + RH_BYTES + vb;
-  let kind = getI32(pa) & 0xff;
-  if (getI32(pa) != getI32(pb)) return false;
-  if (hasKids(kind)) {
-    let n = getI32(pa + 4);
-    if (getI32(pb + 4) != n) return false;
-    var i = 0;
-    while (i < n) {
-      let ca = getI32(pa + 8 + i * 4);
-      let cb = getI32(pb + 8 + i * 4);
-      if (ca < 0 || cb < 0) {
-        if (ca != cb) return false;
-      } else if (!sameValue(a, ca, b, cb)) {
-        return false;
-      }
-      i = i + 1;
-    }
-    return true;
-  }
-  if (kind == V_FUNC) {
-    if (getI32(pa + 4) != getI32(pb + 4)) return false;
-    let ca = getI32(pa + 8);
-    let cb = getI32(pb + 8);
-    if (ca < 0 || cb < 0) return ca == cb;
-    return sameValue(a, ca, b, cb);
-  }
-  let n = sizeOf(pa);
-  var i = 4;
-  while (i < n) {
-    if (getI32(pa + i) != getI32(pb + i)) return false;
-    i = i + 4;
-  }
-  return true;
+  return valEqual(regBase(R_CREC) + a + RH_BYTES, va, regBase(R_CREC) + b + RH_BYTES, vb, true);
 }
 
 // Whether records a and b have the same custom properties.
@@ -543,15 +430,8 @@ export function recSameCustoms(a: i32, b: i32): boolean {
   var i = 0;
   while (i < n) {
     if (recCustomName(a, i) != recCustomName(b, i)) return false;
-    let va = regBase(R_CREC) + a + RH_BYTES + recCustomValue(a, i);
-    let vb = regBase(R_CREC) + b + RH_BYTES + recCustomValue(b, i);
-    let len = getI32(va + 4);
-    if (getI32(vb + 4) != len) return false;
-    var k = 0;
-    while (k < len) {
-      if (getU8(va + 8 + k) != getU8(vb + 8 + k)) return false;
-      k = k + 1;
-    }
+    if (!valEqual(regBase(R_CREC) + a + RH_BYTES, recCustomValue(a, i), regBase(R_CREC) + b + RH_BYTES,
+      recCustomValue(b, i), true)) return false;
     i = i + 1;
   }
   return true;

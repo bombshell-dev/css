@@ -1,57 +1,23 @@
 // Reading and writing computed-value records, for the per-type combine modules (engine/anim-type-*.zena): keyword and
-// function tests, the arguments of a V_FUNC, building lists and functions, and structural equality. Every type that
-// recombines a compound value (shapes, images, track lists, visual boxes) needs the same few moves, so they live here.
-import { getU8, setU8, getI32, setI32 } from './mem.zena';
-import { regBase, regLen, regPush, regTruncate } from './region.zena';
-import { R_TOK } from './layout.zena';
-import { atomLower, atomAddr, atomLen } from './atoms.zena';
+// function tests, the arguments of a V_FUNC, and building lists and functions. Every type that recombines a compound
+// value (shapes, images, track lists, visual boxes) needs the same few moves, so they live here.
+import { getI32, setI32 } from './mem.zena';
 import {
-  V_NUM, V_KEYWORD, V_DELIM, V_STRING, V_URL, V_LIST, V_FUNC, V_MATH, V_COLOR, U_NONE, valKind, valSub, valWord, valF64,
-  valFlags, valNew, valAddr, header, putWord, push, stackTop, putList,
+  V_NUM, V_KEYWORD, V_LIST, V_FUNC, V_MATH, U_NONE, valKind, valSub, valWord, valF64,
+  valNew, valAddr, header, putWord, push, stackTop, putList,
 } from './values-core.zena';
 import { mkNum } from './values-math-simplify.zena';
 
 // ---- Atoms and keywords ----
 
-// The atom of s, ASCII-lowercased. The bytes are staged past the token records, below the atom text, as atomLower
-// requires, and dropped again.
-export function atomOf(s: String): i32 {
-  let n = s.length;
-  let len = regLen(R_TOK);
-  regPush(R_TOK, n);
-  let p = regBase(R_TOK) + len;
-  var i = 0;
-  while (i < n) {
-    setU8(p + i, s.getByteAt(i));
-    i = i + 1;
-  }
-  let a = atomLower(regBase(R_TOK) + len, n);
-  regTruncate(R_TOK, len);
-  return a;
+// A new keyword record for keyword w (a KW_* id).
+export function kw(w: i32): i32 {
+  return putWord(V_KEYWORD, 0, w);
 }
 
-// A new keyword record for s.
-export function kw(s: String): i32 {
-  return putWord(V_KEYWORD, 0, atomOf(s));
-}
-
-// Whether atom a is the text s.
-export function atomIs(a: i32, s: String): boolean {
-  let n = atomLen(a);
-  if (n != s.length) return false;
-  let p = atomAddr(a);
-  var k = 0;
-  while (k < n) {
-    if (getU8(p + k) != s.getByteAt(k)) return false;
-    k = k + 1;
-  }
-  return true;
-}
-
-// Whether v is the keyword s.
-export function kwIs(v: i32, s: String): boolean {
-  if (v < 0 || valKind(v) != V_KEYWORD) return false;
-  return atomIs(valWord(v, 1), s);
+// Whether v is the keyword w.
+export function kwIs(v: i32, w: i32): boolean {
+  return v >= 0 && valKind(v) == V_KEYWORD && valWord(v, 1) == w;
 }
 
 export function isKw(v: i32): boolean {
@@ -60,10 +26,9 @@ export function isKw(v: i32): boolean {
 
 // ---- Functions ----
 
-// Whether v is the function s() (not a block).
-export function funcIs(v: i32, s: String): boolean {
-  if (v < 0 || valKind(v) != V_FUNC || valSub(v) != 0) return false;
-  return atomIs(valWord(v, 1), s);
+// Whether v is the function w() (not a block).
+export function funcIs(v: i32, w: i32): boolean {
+  return v >= 0 && valKind(v) == V_FUNC && valSub(v) == 0 && valWord(v, 1) == w;
 }
 
 export function isFunc(v: i32): boolean {
@@ -93,11 +58,11 @@ export function funcLike(f: i32, args: i32): i32 {
   return out;
 }
 
-// A function named s with arguments args.
-export function funcNamed(s: String, args: i32): i32 {
+// A function named w with arguments args.
+export function funcNamed(w: i32, args: i32): i32 {
   let out = valNew(12);
   setI32(valAddr(out), header(V_FUNC, 0, 0));
-  setI32(valAddr(out) + 4, atomOf(s));
+  setI32(valAddr(out) + 4, w);
   setI32(valAddr(out) + 8, args);
   return out;
 }
@@ -202,47 +167,4 @@ export function isLengthPercentage(v: i32): boolean {
 export function nonNegative(v: i32): i32 {
   if (v >= 0 && valKind(v) == V_NUM && valF64(v, 8) < 0.0) return mkNum(valSub(v), valWord(v, 1), 0.0);
   return v;
-}
-
-// ---- Equality ----
-
-// Whether two records are the same value: numbers, keywords, text, lists, functions and calc() trees by what they
-// hold. Colors are compared by their channels.
-export function same(a: i32, b: i32): boolean {
-  if (a == b) return true;
-  if (a < 0 || b < 0) return false;
-  let k = valKind(a);
-  if (k != valKind(b) || valSub(a) != valSub(b)) return false;
-  if (k == V_NUM) return valWord(a, 1) == valWord(b, 1) && valF64(a, 8) == valF64(b, 8);
-  if (k == V_KEYWORD || k == V_DELIM) return valWord(a, 1) == valWord(b, 1);
-  if (k == V_STRING || k == V_URL) {
-    let n = valWord(a, 1);
-    if (valWord(b, 1) != n) return false;
-    var i = 0;
-    while (i < n) {
-      if (getU8(valAddr(a) + 8 + i) != getU8(valAddr(b) + 8 + i)) return false;
-      i = i + 1;
-    }
-    return true;
-  }
-  if (k == V_LIST || k == V_MATH) {
-    let n = valWord(a, 1);
-    if (valWord(b, 1) != n) return false;
-    var i = 0;
-    while (i < n) {
-      if (!same(valWord(a, 2 + i), valWord(b, 2 + i))) return false;
-      i = i + 1;
-    }
-    return true;
-  }
-  if (k == V_FUNC) return valWord(a, 1) == valWord(b, 1) && same(valWord(a, 2), valWord(b, 2));
-  if (k == V_COLOR) {
-    var i = 0;
-    while (i < 9) {
-      if (getI32(valAddr(a) + 4 + i * 4) != getI32(valAddr(b) + 4 + i * 4)) return false;
-      i = i + 1;
-    }
-    return valFlags(a) == valFlags(b);
-  }
-  return false;
 }

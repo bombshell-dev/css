@@ -25,14 +25,12 @@
 // A <position> is a space V_LIST flagged LISTF_POSITION of two items (keywords and lengths as written), three
 // (<bg-position>'s three-value form) or four (two edge keyword and offset pairs), always horizontal first, or for
 // flow-relative keywords block axis first. One component is completed with `center`, as CSS Values 4 serializes it.
-import { getU8, setU8, setI32 } from './mem.zena';
-import { regBase, regLen, regPush, regTruncate } from './region.zena';
-import { R_TOK } from './layout.zena';
+import { getU8, setI32 } from './mem.zena';
 import { tokKind, tokFlags, tokValAddr, tokValLen, tokNumAddr, tokNumLen } from './tokens.zena';
 import {
   K_IDENT, K_FUNCTION, K_NUMBER, K_PERCENTAGE, K_DIMENSION, K_STRING, K_URL, K_HASH, K_COMMA, F_ID,
 } from './tokenizer.zena';
-import { atomTok, atomTokLower, atomLower } from './atoms.zena';
+import { atomTok, atomTokLower } from './atoms.zena';
 import { parseNumber } from './values-number.zena';
 import {
   V_KEYWORD, V_URL, V_STRING, V_FUNC, V_LIST, U_PX, U_DEG, T_LENGTH, T_PERCENT, T_ANGLE, T_RES,
@@ -41,6 +39,16 @@ import {
 } from './values-core.zena';
 import { mathOp, parseMath, typeOf, numToken } from './values-math.zena';
 import { parseColor, putLightDark } from './values-color.zena';
+import {
+  KW_A98_RGB, KW_AT, KW_BLOCK_END, KW_BLOCK_START, KW_BOTTOM, KW_CENTER, KW_CIRCLE, KW_CLOSEST_CORNER, KW_CLOSEST_SIDE,
+  KW_CONIC_GRADIENT, KW_CONTAIN, KW_COVER, KW_CROSS_FADE, KW_DECREASING, KW_DISPLAY_P3, KW_DISPLAY_P3_LINEAR,
+  KW_ELEMENT, KW_ELLIPSE, KW_END, KW_FARTHEST_CORNER, KW_FARTHEST_SIDE, KW_FILL, KW_FROM, KW_HSL, KW_HUE, KW_HWB,
+  KW_IMAGE, KW_IMAGE_SET, KW_IN, KW_INCREASING, KW_INLINE_END, KW_INLINE_START, KW_LAB, KW_LCH, KW_LEFT, KW_LIGHT_DARK,
+  KW_LINEAR_GRADIENT, KW_LONGER, KW_LTR, KW_NONE, KW_OKLAB, KW_OKLCH, KW_PROPHOTO_RGB, KW_RADIAL_GRADIENT, KW_REC2020,
+  KW_REPEATING_CONIC_GRADIENT, KW_REPEATING_LINEAR_GRADIENT, KW_REPEATING_RADIAL_GRADIENT, KW_RIGHT, KW_RTL,
+  KW_SCALE_DOWN, KW_SHORTER, KW_SRC, KW_SRGB, KW_SRGB_LINEAR, KW_START, KW_TO, KW_TOP, KW_TYPE, KW_URL, KW_XYZ,
+  KW_XYZ_D50, KW_XYZ_D65, KW_X_END, KW_X_START, KW_Y_END, KW_Y_START, KW__WEBKIT_CROSS_FADE, KW__WEBKIT_IMAGE_SET,
+} from './keywords.zena';
 
 // V_LIST flags (values-core.zena's LISTF_SLOTS is 1).
 export let LISTF_POSITION: i32 = 2;
@@ -56,25 +64,6 @@ let U_X: i32 = 62;
 
 // ---- Atoms for canonical names that weren't written ----
 
-var atomXyzD65: i32 = -1;
-var atomImageSet: i32 = -1;
-
-// The atom of s, ASCII-lowercased. The bytes are staged past the token records, below the atom text, as atomLower
-// requires, and dropped again.
-function atomOf(s: String): i32 {
-  let n = s.length;
-  let len = regLen(R_TOK);
-  regPush(R_TOK, n);
-  let p = regBase(R_TOK) + len;
-  var i = 0;
-  while (i < n) {
-    setU8(p + i, s.getByteAt(i));
-    i = i + 1;
-  }
-  let a = atomLower(regBase(R_TOK) + len, n);
-  regTruncate(R_TOK, len);
-  return a;
-}
 
 // ---- Shared helpers ----
 
@@ -90,8 +79,8 @@ function kw(q: i32): i32 {
   return putWord(V_KEYWORD, 0, atomTokLower(q));
 }
 
-function isIdent(q: i32, s: String): boolean {
-  return q < lim && tokKind(q) == K_IDENT && tokIs(q, s);
+function isIdent(q: i32, w: i32): boolean {
+  return q < lim && tokKind(q) == K_IDENT && tokIs(q, w);
 }
 
 // The records pushed since from, as a space V_LIST flagged flags (even of one item).
@@ -192,7 +181,7 @@ export function parseUrlSet(q: i32, end: i32): i32 {
   let mark = valMark();
   let base = stackTop();
   var r = -1;
-  if (tokKind(q) == K_FUNCTION && (tokIs(q, 'image-set') || tokIs(q, '-webkit-image-set'))) r = imageSet(q, true);
+  if (tokKind(q) == K_FUNCTION && (tokIs(q, KW_IMAGE_SET) || tokIs(q, KW__WEBKIT_IMAGE_SET))) r = imageSet(q, true);
   if (r < 0) {
     valReset(mark);
     stackCut(base);
@@ -205,16 +194,16 @@ function image(q: i32): i32 {
   let k = tokKind(q);
   if (k == K_URL) return putText(V_URL, tokValAddr(q), tokValLen(q));
   if (k != K_FUNCTION) return -1;
-  if (tokIs(q, 'url') || tokIs(q, 'src')) return url(q);
-  if (tokIs(q, 'linear-gradient') || tokIs(q, 'repeating-linear-gradient')) return gradient(q, 0);
-  if (tokIs(q, 'radial-gradient') || tokIs(q, 'repeating-radial-gradient')) return gradient(q, 1);
-  if (tokIs(q, 'conic-gradient') || tokIs(q, 'repeating-conic-gradient')) return gradient(q, 2);
-  if (tokIs(q, 'image')) return imageFn(q);
-  if (tokIs(q, 'image-set') || tokIs(q, '-webkit-image-set')) return imageSet(q, false);
-  if (tokIs(q, 'cross-fade')) return crossFade(q);
-  if (tokIs(q, '-webkit-cross-fade')) return webkitCrossFade(q);
-  if (tokIs(q, 'element')) return element(q);
-  if (tokIs(q, 'light-dark')) return lightDark(q);
+  if (tokIs(q, KW_URL) || tokIs(q, KW_SRC)) return url(q);
+  if (tokIs(q, KW_LINEAR_GRADIENT) || tokIs(q, KW_REPEATING_LINEAR_GRADIENT)) return gradient(q, 0);
+  if (tokIs(q, KW_RADIAL_GRADIENT) || tokIs(q, KW_REPEATING_RADIAL_GRADIENT)) return gradient(q, 1);
+  if (tokIs(q, KW_CONIC_GRADIENT) || tokIs(q, KW_REPEATING_CONIC_GRADIENT)) return gradient(q, 2);
+  if (tokIs(q, KW_IMAGE)) return imageFn(q);
+  if (tokIs(q, KW_IMAGE_SET) || tokIs(q, KW__WEBKIT_IMAGE_SET)) return imageSet(q, false);
+  if (tokIs(q, KW_CROSS_FADE)) return crossFade(q);
+  if (tokIs(q, KW__WEBKIT_CROSS_FADE)) return webkitCrossFade(q);
+  if (tokIs(q, KW_ELEMENT)) return element(q);
+  if (tokIs(q, KW_LIGHT_DARK)) return lightDark(q);
   return -1;
 }
 
@@ -303,7 +292,7 @@ function prelude(j0: i32, form: i32): i32 {
   var method = -1;
   var methodEnd = -1;
   // `in ...` before the geometry.
-  if (isIdent(j, 'in')) {
+  if (isIdent(j, KW_IN)) {
     j = interpolation(j);
     if (j < 0) return -1;
     method = methodFrom;
@@ -317,7 +306,7 @@ function prelude(j0: i32, form: i32): i32 {
   if (g < 0) return -1;
   j = g;
   let geoEnd = stackTop();
-  if (method < 0 && isIdent(j, 'in')) {
+  if (method < 0 && isIdent(j, KW_IN)) {
     j = interpolation(j);
     if (j < 0) return -1;
     method = methodFrom;
@@ -348,17 +337,17 @@ function prelude(j0: i32, form: i32): i32 {
 
 // rectangular and polar color spaces of <color-interpolation-method> (CSS Color 4 §13.1), and the hue methods.
 function rectangular(q: i32): boolean {
-  return tokIs(q, 'srgb') || tokIs(q, 'srgb-linear') || tokIs(q, 'display-p3') || tokIs(q, 'display-p3-linear') ||
-    tokIs(q, 'a98-rgb') || tokIs(q, 'prophoto-rgb') || tokIs(q, 'rec2020') || tokIs(q, 'lab') ||
-    tokIs(q, 'oklab') || tokIs(q, 'xyz') || tokIs(q, 'xyz-d50') || tokIs(q, 'xyz-d65');
+  return tokIs(q, KW_SRGB) || tokIs(q, KW_SRGB_LINEAR) || tokIs(q, KW_DISPLAY_P3) || tokIs(q, KW_DISPLAY_P3_LINEAR) ||
+    tokIs(q, KW_A98_RGB) || tokIs(q, KW_PROPHOTO_RGB) || tokIs(q, KW_REC2020) || tokIs(q, KW_LAB) ||
+    tokIs(q, KW_OKLAB) || tokIs(q, KW_XYZ) || tokIs(q, KW_XYZ_D50) || tokIs(q, KW_XYZ_D65);
 }
 
 function polar(q: i32): boolean {
-  return tokIs(q, 'hsl') || tokIs(q, 'hwb') || tokIs(q, 'lch') || tokIs(q, 'oklch');
+  return tokIs(q, KW_HSL) || tokIs(q, KW_HWB) || tokIs(q, KW_LCH) || tokIs(q, KW_OKLCH);
 }
 
 function hueMethod(q: i32): boolean {
-  return tokIs(q, 'shorter') || tokIs(q, 'longer') || tokIs(q, 'increasing') || tokIs(q, 'decreasing');
+  return tokIs(q, KW_SHORTER) || tokIs(q, KW_LONGER) || tokIs(q, KW_INCREASING) || tokIs(q, KW_DECREASING);
 }
 
 // <color-interpolation-method> at j (an `in`): pushes its keywords from methodFrom, returns the position after it.
@@ -368,16 +357,15 @@ function interpolation(j: i32): i32 {
   if (s >= lim || tokKind(s) != K_IDENT) return -1;
   push(kw(j));
   var n = skipWS(s + 1, lim);
-  if (tokIs(s, 'xyz')) {
-    if (atomXyzD65 < 0) atomXyzD65 = atomOf('xyz-d65');
-    push(putWord(V_KEYWORD, 0, atomXyzD65));
+  if (tokIs(s, KW_XYZ)) {
+    push(putWord(V_KEYWORD, 0, KW_XYZ_D65));
   } else if (rectangular(s)) {
     push(kw(s));
   } else if (polar(s)) {
     push(kw(s));
     if (n < lim && tokKind(n) == K_IDENT && hueMethod(n)) {
       let h = skipWS(n + 1, lim);
-      if (!isIdent(h, 'hue')) return -1;
+      if (!isIdent(h, KW_HUE)) return -1;
       push(kw(n));
       push(kw(h));
       n = skipWS(h + 1, lim);
@@ -399,16 +387,16 @@ function dashed(q: i32): boolean {
 // linear-gradient()'s [ <angle> | <zero> | to <side-or-corner> ]?, pushed; the position after it.
 function linearGeometry(j: i32): i32 {
   if (j >= lim) return j;
-  if (isIdent(j, 'to')) {
+  if (isIdent(j, KW_TO)) {
     let to = kw(j);
     var h = -1;
     var v = -1;
     var n = skipWS(j + 1, lim);
     var count = 0;
     while (count < 2 && n < lim && tokKind(n) == K_IDENT) {
-      if (h < 0 && (tokIs(n, 'left') || tokIs(n, 'right'))) {
+      if (h < 0 && (tokIs(n, KW_LEFT) || tokIs(n, KW_RIGHT))) {
         h = kw(n);
-      } else if (v < 0 && (tokIs(n, 'top') || tokIs(n, 'bottom'))) {
+      } else if (v < 0 && (tokIs(n, KW_TOP) || tokIs(n, KW_BOTTOM))) {
         v = kw(n);
       } else {
         break;
@@ -429,8 +417,8 @@ function linearGeometry(j: i32): i32 {
 }
 
 function extent(q: i32): boolean {
-  return tokKind(q) == K_IDENT && (tokIs(q, 'closest-corner') || tokIs(q, 'closest-side') ||
-    tokIs(q, 'farthest-corner') || tokIs(q, 'farthest-side'));
+  return tokKind(q) == K_IDENT && (tokIs(q, KW_CLOSEST_CORNER) || tokIs(q, KW_CLOSEST_SIDE) ||
+    tokIs(q, KW_FARTHEST_CORNER) || tokIs(q, KW_FARTHEST_SIDE));
 }
 
 // radial-gradient()'s [ <radial-shape> || <radial-size> ]? [ at <position> ]?, pushed in that order; the position
@@ -447,8 +435,8 @@ function radialGeometry(j0: i32): i32 {
   var extents = false;
   var round = 0;
   while (round < 2 && j < lim) {
-    if (shape < 0 && (isIdent(j, 'circle') || isIdent(j, 'ellipse'))) {
-      circle = tokIs(j, 'circle');
+    if (shape < 0 && (isIdent(j, KW_CIRCLE) || isIdent(j, KW_ELLIPSE))) {
+      circle = tokIs(j, KW_CIRCLE);
       shape = kw(j);
       j = skipWS(j + 1, lim);
     } else if (size == 0 && extent(j)) {
@@ -495,7 +483,7 @@ function radialGeometry(j0: i32): i32 {
 // conic-gradient()'s [ from [ <angle> | <zero> ] ]? [ at <position> ]?, pushed; the position after it.
 function conicGeometry(j0: i32): i32 {
   var j = j0;
-  if (isIdent(j, 'from')) {
+  if (isIdent(j, KW_FROM)) {
     let f = kw(j);
     let s = skipWS(j + 1, lim);
     if (s >= lim) return -1;
@@ -510,7 +498,7 @@ function conicGeometry(j0: i32): i32 {
 
 // An optional `at <position>`, pushed; the position after it.
 function at(j: i32): i32 {
-  if (!isIdent(j, 'at')) return j;
+  if (!isIdent(j, KW_AT)) return j;
   let a = kw(j);
   let s = skipWS(j + 1, lim);
   let e = position(s, false);
@@ -578,13 +566,13 @@ function imageFn(q: i32): i32 {
   let from = stackTop();
   var j = enter(q);
   let head = stackTop();
-  if (isIdent(j, 'ltr') || isIdent(j, 'rtl')) {
+  if (isIdent(j, KW_LTR) || isIdent(j, KW_RTL)) {
     push(kw(j));
     j = skipWS(j + 1, lim);
   }
   var src = false;
   if (j < lim && (tokKind(j) == K_STRING || tokKind(j) == K_URL || (tokKind(j) == K_FUNCTION &&
-    (tokIs(j, 'url') || tokIs(j, 'src'))))) {
+    (tokIs(j, KW_URL) || tokIs(j, KW_SRC))))) {
     var r = -1;
     if (tokKind(j) == K_STRING) {
       r = putText(V_STRING, tokValAddr(j), tokValLen(j));
@@ -639,8 +627,7 @@ function imageSet(q: i32, urls: boolean): i32 {
     }
   }
   inImageSet = false;
-  if (atomImageSet < 0) atomImageSet = atomOf('image-set');
-  return finish(q, atomImageSet, from, j);
+  return finish(q, KW_IMAGE_SET, from, j);
 }
 
 // One <image-set-option>: [ <image> | <string> ] [ <resolution> || type( <string> ) ]?, pushed as a group of the
@@ -653,7 +640,7 @@ function option(j0: i32, urls: boolean): i32 {
   if (k == K_STRING) {
     img = putText(V_URL, tokValAddr(j), tokValLen(j));
   } else if (urls) {
-    if (k == K_URL || (k == K_FUNCTION && (tokIs(j, 'url') || tokIs(j, 'src')))) img = image(j);
+    if (k == K_URL || (k == K_FUNCTION && (tokIs(j, KW_URL) || tokIs(j, KW_SRC)))) img = image(j);
   } else {
     img = image(j);
   }
@@ -663,7 +650,7 @@ function option(j0: i32, urls: boolean): i32 {
   var typ = -1;
   var round = 0;
   while (round < 2 && j < lim && tokKind(j) != K_COMMA) {
-    if (typ < 0 && tokKind(j) == K_FUNCTION && tokIs(j, 'type')) {
+    if (typ < 0 && tokKind(j) == K_FUNCTION && tokIs(j, KW_TYPE)) {
       let close = closeOf(j, lim);
       let s = skipWS(j + 1, close);
       if (s >= close || tokKind(s) != K_STRING || skipWS(s + 1, close) != close) return -1;
@@ -779,7 +766,7 @@ function lightDark(q: i32): i32 {
   while (n < 2) {
     if (j >= lim) return drop(from);
     var r = -1;
-    if (isIdent(j, 'none')) {
+    if (isIdent(j, KW_NONE)) {
       r = kw(j);
     } else {
       r = image(j);
@@ -836,18 +823,18 @@ let P_L: i32 = 7; // <length-percentage>
 
 function posClass(q: i32): i32 {
   if (tokKind(q) != K_IDENT) return P_NONE;
-  if (tokIs(q, 'left') || tokIs(q, 'right') || tokIs(q, 'x-start') || tokIs(q, 'x-end')) return P_H;
-  if (tokIs(q, 'top') || tokIs(q, 'bottom') || tokIs(q, 'y-start') || tokIs(q, 'y-end')) return P_V;
-  if (tokIs(q, 'center')) return P_C;
-  if (tokIs(q, 'block-start') || tokIs(q, 'block-end')) return P_B;
-  if (tokIs(q, 'inline-start') || tokIs(q, 'inline-end')) return P_I;
-  if (tokIs(q, 'start') || tokIs(q, 'end')) return P_S;
+  if (tokIs(q, KW_LEFT) || tokIs(q, KW_RIGHT) || tokIs(q, KW_X_START) || tokIs(q, KW_X_END)) return P_H;
+  if (tokIs(q, KW_TOP) || tokIs(q, KW_BOTTOM) || tokIs(q, KW_Y_START) || tokIs(q, KW_Y_END)) return P_V;
+  if (tokIs(q, KW_CENTER)) return P_C;
+  if (tokIs(q, KW_BLOCK_START) || tokIs(q, KW_BLOCK_END)) return P_B;
+  if (tokIs(q, KW_INLINE_START) || tokIs(q, KW_INLINE_END)) return P_I;
+  if (tokIs(q, KW_START) || tokIs(q, KW_END)) return P_S;
   return P_NONE;
 }
 
 // Whether keyword token q is a physical one (left, center, right, top, bottom), for the three-value form.
 function physical(q: i32): boolean {
-  return tokIs(q, 'left') || tokIs(q, 'right') || tokIs(q, 'top') || tokIs(q, 'bottom') || tokIs(q, 'center');
+  return tokIs(q, KW_LEFT) || tokIs(q, KW_RIGHT) || tokIs(q, KW_TOP) || tokIs(q, KW_BOTTOM) || tokIs(q, KW_CENTER);
 }
 
 // <position> at q (with <bg-position>'s three-value form when three): the position after it, with spanRec set to its
@@ -947,11 +934,9 @@ function position(q: i32, three: boolean): i32 {
   return compEnd(tok[n - 1], lim);
 }
 
-var atomCenter: i32 = -1;
 
 function centerKw(q: i32): i32 {
-  if (atomCenter < 0) atomCenter = atomOf('center');
-  return putWord(V_KEYWORD, 0, atomCenter);
+  return putWord(V_KEYWORD, 0, KW_CENTER);
 }
 
 // <position-two>.
@@ -1001,7 +986,7 @@ function threeValue(cls: FixedArray<i32>, tok: FixedArray<i32>): boolean {
 // scale-down, so contain is dropped with it; the rest keep the grammar's order.
 function objectFit(q: i32): i32 {
   if (tokKind(q) != K_IDENT) return -1;
-  if (tokIs(q, 'fill') || tokIs(q, 'none')) {
+  if (tokIs(q, KW_FILL) || tokIs(q, KW_NONE)) {
     spanRec = kw(q);
     return q + 1;
   }
@@ -1012,10 +997,10 @@ function objectFit(q: i32): i32 {
   var n = 0;
   var end = q;
   while (n < 2 && j < lim && tokKind(j) == K_IDENT) {
-    if (fit < 0 && (tokIs(j, 'contain') || tokIs(j, 'cover'))) {
-      cover = tokIs(j, 'cover');
+    if (fit < 0 && (tokIs(j, KW_CONTAIN) || tokIs(j, KW_COVER))) {
+      cover = tokIs(j, KW_COVER);
       fit = kw(j);
-    } else if (scale < 0 && tokIs(j, 'scale-down')) {
+    } else if (scale < 0 && tokIs(j, KW_SCALE_DOWN)) {
       scale = kw(j);
     } else {
       break;

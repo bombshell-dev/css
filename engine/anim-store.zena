@@ -5,23 +5,19 @@
 // parallel arrays indexed by id. Times are f64 ms, NaN for unresolved.
 //
 // An effect's keyframes are runs of keyframe records (offset, computed offset, easing, composite) and each keyframe's
-// declarations are runs of (property, name atom, value). A value is kept as a blob in the value heap (a word array the
-// instance keeps), a copy of its R_VAL record with references relative to the blob, so a sheet change, which clears
-// R_VAL, doesn't drop it. Replaced keyframes leave their words behind until compaction (heapCompact).
+// declarations are runs of (property, name atom, value). A value is kept as a copy of its R_VAL record in R_AVAL, so a
+// sheet change, which clears R_VAL, doesn't drop it. Replaced keyframes leave their records behind until animReset.
 //
 // The animation procedures (§4.5.4 to §4.5.16) are the engine's: setting the current time, the start time and the
 // playback rate, play, pause, finish, cancel, reverse, updatePlaybackRate, and "updating the finished state". They
 // return 0, or ST_ANIM_STATE where the spec throws an InvalidStateError (ST_ANIM_TYPE for its TypeError). Promises
 // and events are the host's, from the log.
-import { getI32, setI32, memMove } from './mem.zena';
-import { regBase } from './region.zena';
-import { R_VAL, R_RULE, IN_BASE, NODE_SIZE, NODE_KIND, NODE_CHILD, NODE_NEXT, NODE_NAME, NODE_FIRST, NODE_END,
+import { getI32, memMove } from './mem.zena';
+import { regBase, regClear } from './region.zena';
+import { R_VAL, R_AVAL, R_RULE, IN_BASE, NODE_SIZE, NODE_KIND, NODE_CHILD, NODE_NEXT, NODE_NAME, NODE_FIRST, NODE_END,
   NK_DECL, NF_IMPORTANT } from './layout.zena';
 import { animatable } from './anim-types.zena';
-import { valNew, valAddr, valMark, valReset, V_LIST, V_UNPARSED } from './values-core.zena';
-import { atomAddr, atomLen } from './atoms.zena';
-import { getU8 } from './mem.zena';
-import { flatSize } from './anim-values.zena';
+import { valAddr, valMark, valReset, valCopy, V_LIST, V_UNPARSED } from './values-core.zena';
 import { fillTokens } from './tokens.zena';
 import { parseDeclarationList } from './parser.zena';
 import { atomTok, atomTokLower } from './atoms.zena';
@@ -33,6 +29,7 @@ import {
   FILL_NONE, FILL_BOTH, FILL_AUTO, DIR_NORMAL,
 } from './anim-timing.zena';
 import { isLive, markDirty, D_STYLE } from './source.zena';
+import { KW_ACCUMULATE, KW_ADD } from './keywords.zena';
 
 export let ST_ANIM_TYPE: i32 = 2;
 export let ST_ANIM_STATE: i32 = 7;
@@ -109,131 +106,21 @@ function growF(a: FixedArray<f64>, n: i32): FixedArray<f64> {
 // The document timeline's current time, as the host last set it.
 export var timelineTime: f64 = NAN;
 
-// ---- The value heap ----
+// ---- Stored values ----
 
-var heap: FixedArray<i32> = new FixedArray<i32>(1024, 0);
-var heapUsed: i32 = 0;
-
-function heapPush(w: i32): void {
-  heap = growI(heap, heapUsed, 0);
-  heap[heapUsed] = w;
-  heapUsed = heapUsed + 1;
-}
-
-// Records laid out as a header, a count n and n child offsets (engine/cascade-record.zena's hasKids).
-function hasKids(kind: i32): boolean {
-  return kind == 8 || kind == 10 || kind == 11 || kind == 12 || kind == 14 || kind == 15 || kind == 17;
-}
-
-// Copies the R_VAL record at off into the heap; returns its offset in bytes from the blob's start, start.
-function exportRec(off: i32, start: i32): i32 {
-  let a = valAddr(off);
-  let head = getI32(a);
-  let kind = head & 0xff;
-  if (hasKids(kind)) {
-    let n = getI32(a + 4);
-    var kids = new FixedArray<i32>(n, -1);
-    var i = 0;
-    while (i < n) {
-      let c = getI32(valAddr(off) + 8 + i * 4);
-      if (c >= 0) kids[i] = exportRec(c, start);
-      i = i + 1;
-    }
-    let at = (heapUsed - start) * 4;
-    heapPush(head);
-    heapPush(n);
-    i = 0;
-    while (i < n) {
-      heapPush(kids[i]);
-      i = i + 1;
-    }
-    if ((n & 1) == 1) heapPush(0);
-    return at;
-  }
-  if (kind == 9) {
-    let c = getI32(a + 8);
-    var args = -1;
-    if (c >= 0) args = exportRec(c, start);
-    let at = (heapUsed - start) * 4;
-    heapPush(head);
-    heapPush(getI32(valAddr(off) + 4));
-    heapPush(args);
-    heapPush(0);
-    return at;
-  }
-  let n = (flatSize(a) + 7) & -8;
-  let at = (heapUsed - start) * 4;
-  var k = 0;
-  while (k < n) {
-    heapPush(getI32(valAddr(off) + k));
-    k = k + 4;
-  }
-  return at;
-}
-
-// Stores the R_VAL record off as a blob: returns the blob's heap word index (the root's offset is in its first word).
+// Copies the R_VAL record off into R_AVAL, its references made offsets in R_AVAL, and returns its offset there.
 export function blobStore(off: i32): i32 {
-  let start = heapUsed;
-  heapPush(0);
-  let root = exportRec(off, start);
-  heap[start] = root;
-  return start;
-}
-
-function importRec(start: i32, rel: i32): i32 {
-  let w = start + (rel >> 2);
-  let head = heap[w];
-  let kind = head & 0xff;
-  if (hasKids(kind)) {
-    let n = heap[w + 1];
-    var kids = new FixedArray<i32>(n, -1);
-    var i = 0;
-    while (i < n) {
-      let c = heap[w + 2 + i];
-      if (c >= 0) kids[i] = importRec(start, c);
-      i = i + 1;
-    }
-    let d = valNew(8 + n * 4);
-    setI32(valAddr(d), head);
-    setI32(valAddr(d) + 4, n);
-    i = 0;
-    while (i < n) {
-      setI32(valAddr(d) + 8 + i * 4, kids[i]);
-      i = i + 1;
-    }
-    return d;
-  }
-  if (kind == 9) {
-    var args = -1;
-    if (heap[w + 2] >= 0) args = importRec(start, heap[w + 2]);
-    let d = valNew(12);
-    setI32(valAddr(d), head);
-    setI32(valAddr(d) + 4, heap[w + 1]);
-    setI32(valAddr(d) + 8, args);
-    return d;
-  }
-  // A flat record: its size from its words, as flatSize reads them.
-  var n = 8;
-  if (kind == 1) n = 16;
-  if (kind == 7) n = 40;
-  if (kind == 4 || kind == 5 || kind == 6) n = 8 + heap[w + 1];
-  let d = valNew(n);
-  var k = 0;
-  while (k < n) {
-    setI32(valAddr(d) + k, heap[w + (k >> 2)]);
-    k = k + 4;
-  }
-  return d;
+  return valCopy(R_VAL, 0, off, R_AVAL, 0);
 }
 
 // BLOB_INITIAL stands for a shorthand's omitted longhand (engine/cascade-expand.zena's CDV_INITIAL).
 export let BLOB_INITIAL: i32 = -2;
 
-// The blob at heap word b, copied into R_VAL; CDV_INITIAL for BLOB_INITIAL.
+// The value blobStore returned b for, copied into R_VAL; CDV_INITIAL for BLOB_INITIAL.
 export function blobLoad(b: i32): i32 {
   if (b == BLOB_INITIAL) return CDV_INITIAL;
   if (b < 0) return -1;
-  return importRec(b, heap[b]);
+  return valCopy(R_AVAL, 0, b, R_VAL, 0);
 }
 
 // ---- Animation fields ----
@@ -629,7 +516,7 @@ function addDecl(k: i32, prop: i32, name: i32, blob: i32): void {
 // Adds the declarations below node n of R_RULE (the parser's output) to keyframe k: shorthands expand; invalid,
 // !important and unanimatable ones are dropped. easingProp, when not -1, is animation-timing-function: a declaration
 // of it sets the keyframe's easing instead (a @keyframes rule's keyframe-specific easing, CSS Animations 1 §4.1), as
-// one of animation-composition (pidOf'd by the caller as compositionProp) sets its composite.
+// one of animation-composition (looked up by the caller as compositionProp) sets its composite.
 export function keyframeDecls(k: i32, n: i32, easingProp: i32): void {
   let cmark = cdCount();
   var d = nodeWord(n, NODE_CHILD);
@@ -683,20 +570,9 @@ function compositionOf(v: i32): i32 {
   var r = v;
   if ((getI32(valAddr(r)) & 0xff) == V_LIST) r = getI32(valAddr(r) + 8);
   let a = getI32(valAddr(r) + 4);
-  if (atomIs(a, 'add')) return KC_ADD;
-  if (atomIs(a, 'accumulate')) return KC_ACCUMULATE;
+  if (a == KW_ADD) return KC_ADD;
+  if (a == KW_ACCUMULATE) return KC_ACCUMULATE;
   return KC_REPLACE;
-}
-
-function atomIs(a: i32, s: String): boolean {
-  if (atomLen(a) != s.length) return false;
-  let p = atomAddr(a);
-  var i = 0;
-  while (i < s.length) {
-    if (getU8(p + i) != s.getByteAt(i)) return false;
-    i = i + 1;
-  }
-  return true;
 }
 
 // Adds a keyframe to effect e (its keyframes must be the last added) with offset (NaN for none), easing (an
@@ -1418,7 +1294,7 @@ export function animReset(): void {
   nAnims = 0;
   nKeyframes = 0;
   nDecls = 0;
-  heapUsed = 0;
+  regClear(R_AVAL);
   nLog = 0;
   nextOrder = 0;
   timelineTime = NAN;

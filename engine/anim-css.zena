@@ -6,20 +6,20 @@
 // exist, updates timing, keyframes and play state from the animation-* lists (except what a script overrode), and
 // cancels the ones no longer named. transitionsUpdate(el, before, after) applies CSS Transitions 1 §3's rules between
 // the before-change style (el's previous record) and the after-change style.
-import { getI32, getU8, memMove, divU } from './mem.zena';
+import { getI32, memMove, divU } from './mem.zena';
 import { IN_BASE, R_RULE, NODE_SIZE, NODE_KIND, NODE_CHILD, NODE_NEXT, NODE_FIRST, NODE_END, NK_QUALIFIED } from
   './layout.zena';
 import { regBase } from './region.zena';
 import { valAddr, valKind, valSub, valWord, valF64, valMark, valReset, V_NUM, V_KEYWORD, V_STRING, V_LIST, V_MATH,
-  U_S } from './values-core.zena';
+  U_S, valSame } from './values-core.zena';
 import { M_CALC } from './values-math-ops.zena';
 import { propertyId, propCount, P_CUSTOM } from './values.zena';
-import { atom, atomAddr, atomLen } from './atoms.zena';
+import { atom, atomAddr, atomLen, atomIsCi } from './atoms.zena';
 import { fillTokens, tokKind, tokValAddr, tokValLen, tokNumAddr, tokNumLen } from './tokens.zena';
 import { K_IDENT, K_PERCENTAGE, K_COMMA, K_WHITESPACE } from './tokenizer.zena';
 import { parseNumber } from './values-number.zena';
 import { parseStylesheet } from './parser.zena';
-import { pidOf, isShorthand, longhandCount, longhandAt } from './cascade-expand.zena';
+import { isShorthand, longhandCount, longhandAt } from './cascade-expand.zena';
 import { isLogical } from './cascade-logical.zena';
 import { recSameProp } from './cascade-record.zena';
 import { keyframesLookup, keyframesGeneration } from './cascade-sheets.zena';
@@ -27,7 +27,7 @@ import { KF_TEXT } from './flatten.zena';
 import { keyframesField } from './flatten.zena';
 import { animatable } from './anim-types.zena';
 import { combine } from './anim-interp.zena';
-import { OP_INTERP, computedOn, valSame, combineSetContext } from './anim-values.zena';
+import { OP_INTERP, computedOn, combineSetContext } from './anim-values.zena';
 import { easingCompile, easingAt, EASE_LINEAR } from './anim-easing.zena';
 import { tDirected, FILL_NONE, FILL_FORWARDS, FILL_BACKWARDS, FILL_BOTH, DIR_NORMAL, DIR_REVERSE, DIR_ALTERNATE,
   DIR_ALTERNATE_REVERSE } from './anim-timing.zena';
@@ -41,6 +41,16 @@ import {
   PS_FINISHED, PS_IDLE, AL_CREATED, AL_CANCELLED,
 } from './anim-store.zena';
 import { animated } from './cascade-anim.zena';
+import {
+  PID_ANIMATION_COMPOSITION, PID_ANIMATION_DELAY, PID_ANIMATION_DIRECTION, PID_ANIMATION_DURATION,
+  PID_ANIMATION_FILL_MODE, PID_ANIMATION_ITERATION_COUNT, PID_ANIMATION_NAME, PID_ANIMATION_PLAY_STATE,
+  PID_ANIMATION_TIMING_FUNCTION, PID_DISPLAY, PID_TRANSITION_BEHAVIOR, PID_TRANSITION_DELAY, PID_TRANSITION_DURATION,
+  PID_TRANSITION_PROPERTY, PID_TRANSITION_TIMING_FUNCTION,
+} from './values-data.zena';
+import {
+  KW_ACCUMULATE, KW_ADD, KW_ALL, KW_ALLOW_DISCRETE, KW_ALTERNATE, KW_ALTERNATE_REVERSE, KW_BACKWARDS, KW_BOTH,
+  KW_FORWARDS, KW_FROM, KW_INFINITE, KW_NONE, KW_PAUSED, KW_REVERSE, KW_TO,
+} from './keywords.zena';
 
 let INF: f64 = 1.0 / 0.0;
 let U_MS: i32 = 56;
@@ -65,21 +75,21 @@ var P_DISPLAY: i32 = -1;
 function init(): void {
   if (inited) return;
   inited = true;
-  P_NAME = pidOf('animation-name');
-  P_DURATION = pidOf('animation-duration');
-  P_TIMING = pidOf('animation-timing-function');
-  P_ITERATIONS = pidOf('animation-iteration-count');
-  P_DIRECTION = pidOf('animation-direction');
-  P_PLAY_STATE = pidOf('animation-play-state');
-  P_DELAY = pidOf('animation-delay');
-  P_FILL = pidOf('animation-fill-mode');
-  P_COMPOSITION = pidOf('animation-composition');
-  P_T_PROPERTY = pidOf('transition-property');
-  P_T_DURATION = pidOf('transition-duration');
-  P_T_TIMING = pidOf('transition-timing-function');
-  P_T_DELAY = pidOf('transition-delay');
-  P_T_BEHAVIOR = pidOf('transition-behavior');
-  P_DISPLAY = pidOf('display');
+  P_NAME = PID_ANIMATION_NAME;
+  P_DURATION = PID_ANIMATION_DURATION;
+  P_TIMING = PID_ANIMATION_TIMING_FUNCTION;
+  P_ITERATIONS = PID_ANIMATION_ITERATION_COUNT;
+  P_DIRECTION = PID_ANIMATION_DIRECTION;
+  P_PLAY_STATE = PID_ANIMATION_PLAY_STATE;
+  P_DELAY = PID_ANIMATION_DELAY;
+  P_FILL = PID_ANIMATION_FILL_MODE;
+  P_COMPOSITION = PID_ANIMATION_COMPOSITION;
+  P_T_PROPERTY = PID_TRANSITION_PROPERTY;
+  P_T_DURATION = PID_TRANSITION_DURATION;
+  P_T_TIMING = PID_TRANSITION_TIMING_FUNCTION;
+  P_T_DELAY = PID_TRANSITION_DELAY;
+  P_T_BEHAVIOR = PID_TRANSITION_BEHAVIOR;
+  P_DISPLAY = PID_DISPLAY;
   setCompositionProp(P_COMPOSITION);
 }
 
@@ -108,19 +118,8 @@ function item(v: i32, i: i32): i32 {
   return v;
 }
 
-function kwIs(v: i32, s: String): boolean {
-  if (v < 0 || valKind(v) != V_KEYWORD) return false;
-  let a = valWord(v, 1);
-  if (atomLen(a) != s.length) return false;
-  let p = atomAddr(a);
-  var i = 0;
-  while (i < s.length) {
-    var c = getU8(p + i);
-    if (c >= 65 && c <= 90) c = c + 32;
-    if (c != s.getByteAt(i)) return false;
-    i = i + 1;
-  }
-  return true;
+function kwIs(v: i32, w: i32): boolean {
+  return v >= 0 && valKind(v) == V_KEYWORD && atomIsCi(valWord(v, 1), w);
 }
 
 // A time in ms; 0 for anything else.
@@ -148,7 +147,7 @@ function numOf(v: i32): f64 {
 function nameAtom(v: i32): i32 {
   if (v < 0) return -1;
   if (valKind(v) == V_KEYWORD) {
-    if (kwIs(v, 'none')) return -1;
+    if (kwIs(v, KW_NONE)) return -1;
     return valWord(v, 1);
   }
   if (valKind(v) == V_STRING) return atom(valAddr(v) + 8, getI32(valAddr(v) + 4));
@@ -229,7 +228,7 @@ export function cssAnimationsUpdate(el: i32, rec: i32): void {
   let names = computedOn(el, rec, P_NAME);
   var n = count(names);
   // An element with display: none has no animations (CSS Animations 1 §3).
-  if (kwIs(computedOn(el, rec, P_DISPLAY), 'none')) n = 0;
+  if (kwIs(computedOn(el, rec, P_DISPLAY), KW_NONE)) n = 0;
   let total = animCount();
   matched = grow(matched, total, 0);
   var a = 0;
@@ -293,22 +292,22 @@ function cancelCss(a: i32): void {
 }
 
 function fillOf(v: i32): i32 {
-  if (kwIs(v, 'forwards')) return FILL_FORWARDS;
-  if (kwIs(v, 'backwards')) return FILL_BACKWARDS;
-  if (kwIs(v, 'both')) return FILL_BOTH;
+  if (kwIs(v, KW_FORWARDS)) return FILL_FORWARDS;
+  if (kwIs(v, KW_BACKWARDS)) return FILL_BACKWARDS;
+  if (kwIs(v, KW_BOTH)) return FILL_BOTH;
   return FILL_NONE;
 }
 
 function dirOf(v: i32): i32 {
-  if (kwIs(v, 'reverse')) return DIR_REVERSE;
-  if (kwIs(v, 'alternate')) return DIR_ALTERNATE;
-  if (kwIs(v, 'alternate-reverse')) return DIR_ALTERNATE_REVERSE;
+  if (kwIs(v, KW_REVERSE)) return DIR_REVERSE;
+  if (kwIs(v, KW_ALTERNATE)) return DIR_ALTERNATE;
+  if (kwIs(v, KW_ALTERNATE_REVERSE)) return DIR_ALTERNATE_REVERSE;
   return DIR_NORMAL;
 }
 
 function compOf(v: i32): i32 {
-  if (kwIs(v, 'add')) return KC_ADD;
-  if (kwIs(v, 'accumulate')) return KC_ACCUMULATE;
+  if (kwIs(v, KW_ADD)) return KC_ADD;
+  if (kwIs(v, KW_ACCUMULATE)) return KC_ACCUMULATE;
   return KC_REPLACE;
 }
 
@@ -323,7 +322,7 @@ function updateTiming(e: i32, el: i32, rec: i32, i: i32, ov: i32): void {
   if ((ov & OV_DURATION) == 0) dur = timeMs(item(computedOn(el, rec, P_DURATION), i));
   if ((ov & OV_ITERATIONS) == 0) {
     iters = numOf(item(computedOn(el, rec, P_ITERATIONS), i));
-    if (kwIs(item(computedOn(el, rec, P_ITERATIONS), i), 'infinite')) iters = INF;
+    if (kwIs(item(computedOn(el, rec, P_ITERATIONS), i), KW_INFINITE)) iters = INF;
   }
   if ((ov & OV_FILL) == 0) fill = fillOf(item(computedOn(el, rec, P_FILL), i));
   if ((ov & OV_DIRECTION) == 0) dir = dirOf(item(computedOn(el, rec, P_DIRECTION), i));
@@ -349,7 +348,7 @@ function updateCss(a: i32, el: i32, rec: i32, i: i32, kf: i32): void {
       buildKeyframes(e, kf, ease, cTf[a]);
     }
   }
-  let paused = kwIs(item(computedOn(el, rec, P_PLAY_STATE), i), 'paused');
+  let paused = kwIs(item(computedOn(el, rec, P_PLAY_STATE), i), KW_PAUSED);
   if ((ov & OV_PLAY_STATE) == 0) {
     if (cPaused[a] == 2) {
       // New: CSS plays it, or pauses it at its start.
@@ -446,23 +445,10 @@ function selectorOffset(t: i32): f64 {
   }
   if (k == K_IDENT) {
     let a = atom(tokValAddr(t), tokValLen(t));
-    if (atomIsCi(a, 'from')) return 0.0;
-    if (atomIsCi(a, 'to')) return 1.0;
+    if (atomIsCi(a, KW_FROM)) return 0.0;
+    if (atomIsCi(a, KW_TO)) return 1.0;
   }
   return 0.0 / 0.0;
-}
-
-function atomIsCi(a: i32, s: String): boolean {
-  if (atomLen(a) != s.length) return false;
-  let p = atomAddr(a);
-  var i = 0;
-  while (i < s.length) {
-    var c = getU8(p + i);
-    if (c >= 65 && c <= 90) c = c + 32;
-    if (c != s.getByteAt(i)) return false;
-    i = i + 1;
-  }
-  return true;
 }
 
 // ---- CSS Transitions ----
@@ -481,7 +467,7 @@ export function transitionsUpdate(el: i32, before: i32, after: i32): void {
     a = a + 1;
   }
   // An element that was display: none has no before-change style (CSS Transitions 2 §3), so starts none.
-  if (kwIs(computedOn(el, before, P_DISPLAY), 'none')) {
+  if (kwIs(computedOn(el, before, P_DISPLAY), KW_NONE)) {
     valReset(mark);
     return;
   }
@@ -490,7 +476,7 @@ export function transitionsUpdate(el: i32, before: i32, after: i32): void {
   var all = false;
   var i = 0;
   while (i < count(props)) {
-    if (kwIs(item(props, i), 'all')) all = true;
+    if (kwIs(item(props, i), KW_ALL)) all = true;
     i = i + 1;
   }
   if (all) {
@@ -549,7 +535,7 @@ function listedIndex(props: i32, p: i32): i32 {
   var i = 0;
   while (i < count(props)) {
     let v = item(props, i);
-    if (kwIs(v, 'all')) {
+    if (kwIs(v, KW_ALL)) {
       found = i;
     } else if (v >= 0 && valKind(v) == V_KEYWORD) {
       let q = propertyId(valWord(v, 1));
@@ -609,7 +595,7 @@ function consider(el: i32, p: i32, before: i32, after: i32, idx: i32): void {
   var dur = timeMs(item(computedOn(el, after, P_T_DURATION), idx));
   if (dur < 0.0) dur = 0.0;
   let delay = timeMs(item(computedOn(el, after, P_T_DELAY), idx));
-  let discrete = kwIs(item(computedOn(el, after, P_T_BEHAVIOR), idx), 'allow-discrete');
+  let discrete = kwIs(item(computedOn(el, after, P_T_BEHAVIOR), idx), KW_ALLOW_DISCRETE);
   let tf = item(computedOn(el, after, P_T_TIMING), idx);
   let bv = computedOn(el, before, p);
   let av = computedOn(el, after, p);

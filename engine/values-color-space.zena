@@ -3,7 +3,9 @@
 // family (srgb, hsl, hwb) and between each Lab space and its polar form. Conversion results are never clamped, and a
 // polar result turns powerless hues into missing ones (CSS Color 4 §4.4.1). carry() adds the missing components
 // that interpolation and relative colors carry forward between analogous components (§12.4).
-import { sqrt, abs, cbrt, pow, sin, cos, atan2, floor, PI } from './values-color-math.zena';
+import {
+  fsqrt as sqrt, fabs as abs, fcbrt as cbrt, fpow as pow, fsin as sin, fcos as cos, fatan2 as atan2, ffloor as floor, PI,
+} from './cascade-compute-math.zena';
 
 export let CS_SRGB: i32 = 0;
 export let CS_HSL: i32 = 1;

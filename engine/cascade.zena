@@ -52,8 +52,6 @@ import {
   R_CNODE, R_CREC, R_VAL, ENV, ENV_WIDTH, ENV_HEIGHT, CN_SIZE, CN_REC, CN_FLAGS, CN_FS, CN_LHV, CN_RFS, CN_RLH, CN_FW,
   CN_LHK, CN_WM, CN_PASS,
 } from './layout.zena';
-import { getU8 } from './mem.zena';
-import { atomAddr, atomLen } from './atoms.zena';
 import {
   propCount, propInherited, compileValue, P_CUSTOM, W_INITIAL, W_INHERIT, W_UNSET, W_REVERT,
   W_REVERT_LAYER, W_REVERT_RULE,
@@ -75,7 +73,7 @@ import {
 import { sheetsRebuild, sheetsEnvRefresh, sheetsViewport, entryTree, O_UA, O_AUTHOR } from './cascade-sheets.zena';
 import {
   expandInit, isShorthand, expandPick, cdProp, cdValue, cdSrc, cdCount, cdTruncate, CDV_INITIAL, P_ALL, P_COLOR,
-  P_DIRECTION, P_UNICODE_BIDI, pidOf,
+  P_DIRECTION, P_UNICODE_BIDI,
 } from './cascade-expand.zena';
 import {
   orderMatch, orderCollect, orderCandidate, orderSort, listCount, listEntry, listKey, listOrigin, listRule,
@@ -111,6 +109,10 @@ import {
   logicalInit, isLogical, isWritingModeProp, physicalOf, logicalFor, wmKey, wmMode, wmRtl, wmOrient, writingModeOf,
   directionOf, orientationOf, P_WRITING_MODE, P_DIRECTION_WM, P_TEXT_ORIENTATION,
 } from './cascade-logical.zena';
+import {
+  PID_ANIMATION_NAME, PID_TEXT_ALIGN_ALL, PID_TRANSITION_DELAY, PID_TRANSITION_DURATION,
+} from './values-data.zena';
+import { KW_CURRENTCOLOR } from './keywords.zena';
 
 // Node table flags (layout.zena's CN_*): the element reads a non-inherited property from its parent; it read an
 // ancestor beyond (a container query or container query units).
@@ -143,7 +145,7 @@ function init(): void {
   computeInit();
   logicalInit();
   if (resolve.length == 0) resolve = new FixedArray<i32>(propCount(), 0);
-  if (pAlignAll < 0) pAlignAll = pidOf('text-align-all');
+  if (pAlignAll < 0) pAlignAll = PID_TEXT_ALIGN_ALL;
 }
 
 // Asks the engine to resolve inherited property prop's inheritance into records (on 1) or leave it to the host (0).
@@ -502,9 +504,9 @@ function computeFor(el: i32, parent: i32): i32 {
   candTCount = 0;
   let base = computePass(el, parent);
   if (P_ANIM_NAME < 0) {
-    P_ANIM_NAME = pidOf('animation-name');
-    P_T_DURATION = pidOf('transition-duration');
-    P_T_DELAY = pidOf('transition-delay');
+    P_ANIM_NAME = PID_ANIMATION_NAME;
+    P_T_DURATION = PID_TRANSITION_DURATION;
+    P_T_DELAY = PID_TRANSITION_DELAY;
   }
   let css = pseudoTarget < 0 && (recValue(base, P_ANIM_NAME) >= 0 || (effectsAny() && ownsAny(el, AK_CSS_ANIMATION)));
   let trans = pseudoTarget < 0 && (recValue(base, P_T_DURATION) >= 0 || recValue(base, P_T_DELAY) >= 0 ||
@@ -856,17 +858,7 @@ function substituted(v: i32, src: i32, p: i32, e: i32): i32 {
 }
 
 function isCurrentColor(v: i32): boolean {
-  if (valKind(v) != V_KEYWORD) return false;
-  let a = valWord(v, 1);
-  if (atomLen(a) != 12) return false;
-  let s = 'currentcolor';
-  let p = atomAddr(a);
-  var k = 0;
-  while (k < 12) {
-    if (getU8(p + k) != s.getByteAt(k)) return false;
-    k = k + 1;
-  }
-  return true;
+  return valKind(v) == V_KEYWORD && valWord(v, 1) == KW_CURRENTCOLOR;
 }
 
 // Puts longhand p's decided value into the record being built.

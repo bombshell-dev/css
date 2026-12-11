@@ -3,8 +3,9 @@
 // (the range of <angle [-90deg, 90deg]>); an angle of 0 is `normal`.
 import { V_NUM, V_KEYWORD, V_LIST, U_DEG, valKind, valWord, valSetWord, valF64 } from './values-core.zena';
 import { mkNum, canon } from './values-math-simplify.zena';
-import { kwIs, compileWord } from './cascade-expand-core.zena';
+import { kwIs, compileWord, compileKeyword } from './cascade-expand-core.zena';
 import { mix } from './anim-values.zena';
+import { KW_NORMAL, KW_OBLIQUE } from './keywords.zena';
 
 let DEFAULT_ANGLE: f64 = 14.0;
 
@@ -12,11 +13,11 @@ let DEFAULT_ANGLE: f64 = 14.0;
 function angleOf(v: i32): f64 {
   let k = valKind(v);
   if (k == V_KEYWORD) {
-    if (kwIs(v, 'normal')) return 0.0;
-    if (kwIs(v, 'oblique')) return DEFAULT_ANGLE;
+    if (kwIs(v, KW_NORMAL)) return 0.0;
+    if (kwIs(v, KW_OBLIQUE)) return DEFAULT_ANGLE;
     return 0.0 / 0.0;
   }
-  if (k != V_LIST || valWord(v, 1) != 2 || !kwIs(valWord(v, 2), 'oblique')) return 0.0 / 0.0;
+  if (k != V_LIST || valWord(v, 1) != 2 || !kwIs(valWord(v, 2), KW_OBLIQUE)) return 0.0 / 0.0;
   let n = valWord(v, 3);
   if (n < 0 || valKind(n) != V_NUM) return 0.0 / 0.0;
   return valF64(canon(n), 8);
@@ -29,7 +30,7 @@ export function combineFontStyle(p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
   var r = mix(op, x, y, t);
   if (r > 90.0) r = 90.0;
   if (r < -90.0) r = -90.0;
-  if (r == 0.0) return compileWord(p, 'normal');
+  if (r == 0.0) return compileKeyword(p, KW_NORMAL);
   // `oblique 1deg`, with its angle replaced.
   let l = compileWord(p, 'oblique 1deg');
   if (l < 0) return -1;

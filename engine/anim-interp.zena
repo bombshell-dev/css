@@ -18,10 +18,10 @@ import {
   regOf, regUniversal, computeRegistered, animParse, animParsedKind, animParsedType, animParsedMult, animText,
   RK_VALUE, RK_LIST, RK_TRANSFORM,
 } from './cascade-property.zena';
-import { pidOf } from './cascade-expand.zena';
 import { fitRange, computeInit, computedValue } from './cascade-compute.zena';
 import { animType, combineSpecial, AT_NONE, AT_DISCRETE, AT_COMPUTED, AT_REPEATABLE, AT_TRANSFORM } from './anim-types.zena';
 import { combineValue, combineList, OP_INTERP } from './anim-values.zena';
+import { PID_TRANSFORM } from './values-data.zena';
 
 export function combine(p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
   if (a < 0 || b < 0) return -1;
@@ -105,7 +105,7 @@ export function combineCustom(name: i32, op: i32, a: i32, b: i32, t: f64): i32 {
   if (pb < 0 || animParsedType() != ty || animParsedMult() != mult) return -1;
   var v = -1;
   if (kind == RK_TRANSFORM) {
-    if (pTransform < 0) pTransform = pidOf('transform');
+    if (pTransform < 0) pTransform = PID_TRANSFORM;
     v = combineSpecial(AT_TRANSFORM, pTransform, op, pa, pb, t);
   } else if (kind == RK_LIST) {
     v = combineList(op, pa, pb, t, false);

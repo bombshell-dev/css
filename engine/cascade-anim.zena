@@ -6,7 +6,7 @@
 // creation order) for the animation origin. Each property's underlying value is its computed value in rec, or the
 // result of the effect below it. The results are computed values, which it writes to R_CDECL as declarations for the
 // cascade to put in the origin (engine/cascade.zena); it returns how many, and which properties in animProps.
-import { valKind, valSub, valWord, V_WIDE, V_UNPARSED } from './values-core.zena';
+import { valKind, valSub, valWord, valCopy, V_WIDE, V_UNPARSED } from './values-core.zena';
 import { W_INITIAL, W_INHERIT, W_UNSET, P_CUSTOM, propInherited } from './values.zena';
 import { emit, CDV_INITIAL } from './cascade-expand.zena';
 import { computeBegin, computedValue, computedInitial, fontSizeOf, lineHeightOf, lineHeightRecord, lhKind, lhValue, fontWeightOf,
@@ -14,7 +14,7 @@ import { computeBegin, computedValue, computedInitial, fontSizeOf, lineHeightOf,
 import { mkNum } from './values-math-simplify.zena';
 import { U_PX, U_NONE } from './values-core.zena';
 import { combine, combineCustom, customComputed } from './anim-interp.zena';
-import { OP_INTERP, OP_ADD, OP_ACCUM, combineSetContext, computedOn, flatParent, valImport } from './anim-values.zena';
+import { OP_INTERP, OP_ADD, OP_ACCUM, combineSetContext, computedOn, flatParent } from './anim-values.zena';
 import { recCustomFind, recCustomValue, recBody } from './cascade-record.zena';
 import { easingAt } from './anim-easing.zena';
 import { tProgress, tIteration, tActive, PH_BEFORE } from './anim-timing.zena';
@@ -27,7 +27,7 @@ import {
   animTimeline, animPlayState, animEffect, animRemove, AK_CSS_ANIMATION, AK_CSS_TRANSITION, AK_SCRIPT, KC_REPLACE,
   KC_ADD, KC_ACCUMULATE, KC_AUTO, RS_REMOVED, RS_ACTIVE, PS_FINISHED,
 } from './anim-store.zena';
-import { R_CNODE, R_CREC, CN_SIZE, CN_REC, CN_WM } from './layout.zena';
+import { R_VAL, R_CNODE, R_CREC, CN_SIZE, CN_REC, CN_WM } from './layout.zena';
 import { getI32 } from './mem.zena';
 import { regBase, regLen } from './region.zena';
 
@@ -221,7 +221,7 @@ function underlying(p: i32, name: i32): i32 {
   if (p == P_CUSTOM) {
     let i = recCustomFind(curRec, name);
     if (i < 0) return -1;
-    return valImport(R_CREC, recBody(curRec), recCustomValue(curRec, i));
+    return valCopy(R_CREC, recBody(curRec), recCustomValue(curRec, i), R_VAL, 0);
   }
   return computedOn(curEl, curRec, p);
 }

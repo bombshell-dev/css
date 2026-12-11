@@ -17,30 +17,35 @@
 // Addition and accumulation of images isn't defined, so it is -1 (the second value). A list of images (a comma list)
 // combines item by item, the shorter repeated to the least common multiple of the two lengths.
 import { divU } from './mem.zena';
-import { V_NUM, V_LIST, V_KEYWORD, U_DEG, valKind, valSub, valWord, stackCut } from './values-core.zena';
+import { V_NUM, V_LIST, V_KEYWORD, U_DEG, valKind, valSub, valWord, stackCut, valSame } from './values-core.zena';
 import { mkNum } from './values-math-simplify.zena';
 import { OP_INTERP, combineValue, combineNum, isColor } from './anim-values.zena';
 import {
-  begin, add, end, kw, kwIs, isKw, funcIs, isFunc, argCount, argAt, funcLike, funcNamed, itemCount, itemAt, same,
+  begin, add, end, kw, kwIs, isKw, funcIs, isFunc, argCount, argAt, funcLike, funcNamed, itemCount, itemAt,
   isLengthPercentage, percent, nonNegative,
 } from './anim-type-build.zena';
 import { positionOf, positionList } from './anim-type-shape.zena';
+import {
+  KW_AT, KW_BOTTOM, KW_CIRCLE, KW_CONIC_GRADIENT, KW_CROSS_FADE, KW_ELLIPSE, KW_FROM, KW_LEFT, KW_LINEAR_GRADIENT,
+  KW_RADIAL_GRADIENT, KW_REPEATING_CONIC_GRADIENT, KW_REPEATING_LINEAR_GRADIENT, KW_REPEATING_RADIAL_GRADIENT, KW_RIGHT,
+  KW_TO, KW_TOP,
+} from './keywords.zena';
 
 var GA: FixedArray<i32> = new FixedArray<i32>(8, -1);
 var GB: FixedArray<i32> = new FixedArray<i32>(8, -1);
 
 function isGradient(v: i32): boolean {
   return isFunc(v) && (
-    funcIs(v, 'linear-gradient') || funcIs(v, 'radial-gradient') || funcIs(v, 'conic-gradient') ||
-    funcIs(v, 'repeating-linear-gradient') || funcIs(v, 'repeating-radial-gradient') ||
-    funcIs(v, 'repeating-conic-gradient')
+    funcIs(v, KW_LINEAR_GRADIENT) || funcIs(v, KW_RADIAL_GRADIENT) || funcIs(v, KW_CONIC_GRADIENT) ||
+    funcIs(v, KW_REPEATING_LINEAR_GRADIENT) || funcIs(v, KW_REPEATING_RADIAL_GRADIENT) ||
+    funcIs(v, KW_REPEATING_CONIC_GRADIENT)
   );
 }
 
 // 0 for linear, 1 for radial, 2 for conic.
 function gradientKind(v: i32): i32 {
-  if (funcIs(v, 'linear-gradient') || funcIs(v, 'repeating-linear-gradient')) return 0;
-  if (funcIs(v, 'radial-gradient') || funcIs(v, 'repeating-radial-gradient')) return 1;
+  if (funcIs(v, KW_LINEAR_GRADIENT) || funcIs(v, KW_REPEATING_LINEAR_GRADIENT)) return 0;
+  if (funcIs(v, KW_RADIAL_GRADIENT) || funcIs(v, KW_REPEATING_RADIAL_GRADIENT)) return 1;
   return 2;
 }
 
@@ -78,10 +83,10 @@ function loadGradient(f: i32, kind: i32, s: FixedArray<i32>): i32 {
 }
 
 function sideAngle(k: i32): f64 {
-  if (kwIs(k, 'top')) return 0.0;
-  if (kwIs(k, 'right')) return 90.0;
-  if (kwIs(k, 'bottom')) return 180.0;
-  if (kwIs(k, 'left')) return 270.0;
+  if (kwIs(k, KW_TOP)) return 0.0;
+  if (kwIs(k, KW_RIGHT)) return 90.0;
+  if (kwIs(k, KW_BOTTOM)) return 180.0;
+  if (kwIs(k, KW_LEFT)) return 270.0;
   return -1.0;
 }
 
@@ -94,7 +99,7 @@ function loadLinear(cfgArg: i32, s: FixedArray<i32>): boolean {
     s[0] = cfg;
     return true;
   }
-  if (valKind(cfgArg) != V_LIST || itemCount(cfgArg) != 2 || !kwIs(itemAt(cfgArg, 0), 'to')) return false;
+  if (valKind(cfgArg) != V_LIST || itemCount(cfgArg) != 2 || !kwIs(itemAt(cfgArg, 0), KW_TO)) return false;
   let a = sideAngle(itemAt(cfgArg, 1));
   if (a < 0.0) return false;
   s[0] = mkNum(U_DEG, 0, a);
@@ -120,9 +125,9 @@ function loadConic(cfg: i32, s: FixedArray<i32>): boolean {
   var i = 0;
   while (i < n) {
     let it = itemAt(cfg, i);
-    if (kwIs(it, 'from') && i + 1 < n && isAngle(itemAt(cfg, i + 1))) {
+    if (kwIs(it, KW_FROM) && i + 1 < n && isAngle(itemAt(cfg, i + 1))) {
       s[0] = itemAt(cfg, i + 1);
-    } else if (!(kwIs(it, 'at') && i + 1 < n && loadCenter(itemAt(cfg, i + 1), s, 1))) {
+    } else if (!(kwIs(it, KW_AT) && i + 1 < n && loadCenter(itemAt(cfg, i + 1), s, 1))) {
       return false;
     }
     i = i + 2;
@@ -141,14 +146,14 @@ function loadRadial(cfg: i32, s: FixedArray<i32>): boolean {
   var i = 0;
   while (i < n) {
     let it = itemAt(cfg, i);
-    if (kwIs(it, 'circle')) {
+    if (kwIs(it, KW_CIRCLE)) {
       circle = true;
-    } else if (kwIs(it, 'ellipse')) {
+    } else if (kwIs(it, KW_ELLIPSE)) {
       ellipse = true;
     } else if (isLengthPercentage(it) && radii < 2) {
       s[1 + radii] = it;
       radii = radii + 1;
-    } else if (kwIs(it, 'at') && i + 1 < n && loadCenter(itemAt(cfg, i + 1), s, 3)) {
+    } else if (kwIs(it, KW_AT) && i + 1 < n && loadCenter(itemAt(cfg, i + 1), s, 3)) {
       i = i + 1;
     } else {
       return false;
@@ -176,9 +181,9 @@ function combineGeometry(op: i32, kind: i32, t: f64): i32 {
     let x = combineValue(op, GA[1], GB[1], t);
     let y = combineValue(op, GA[2], GB[2], t);
     if (x < 0 || y < 0) return -1;
-    add(kw('from'));
+    add(kw(KW_FROM));
     add(ang);
-    add(kw('at'));
+    add(kw(KW_AT));
     add(positionList(x, y));
     return end(m, 0);
   }
@@ -189,14 +194,14 @@ function combineGeometry(op: i32, kind: i32, t: f64): i32 {
   let y = combineValue(op, GA[4], GB[4], t);
   if (rx < 0 || ry < 0 || x < 0 || y < 0) return -1;
   if (GA[0] == 1) {
-    add(kw('circle'));
+    add(kw(KW_CIRCLE));
     add(nonNegative(rx));
   } else {
-    add(kw('ellipse'));
+    add(kw(KW_ELLIPSE));
     add(nonNegative(rx));
     add(nonNegative(ry));
   }
-  add(kw('at'));
+  add(kw(KW_AT));
   add(positionList(x, y));
   return end(m, 0);
 }
@@ -289,14 +294,14 @@ function crossFade(a: i32, b: i32, t: f64): i32 {
   add(b);
   add(percent(t * 100.0));
   add(end(mb, 0));
-  return funcNamed('cross-fade', end(m, 1));
+  return funcNamed(KW_CROSS_FADE, end(m, 1));
 }
 
 // One image of each.
 function combineItem(op: i32, a: i32, b: i32, t: f64): i32 {
   if (a < 0 || b < 0) return -1;
   if (op != OP_INTERP) return -1;
-  if (same(a, b)) return a;
+  if (valSame(a, b)) return a;
   if (isKw(a) || isKw(b)) return -1;
   if (isGradient(a) && isGradient(b)) {
     let g = combineGradient(op, a, b, t);

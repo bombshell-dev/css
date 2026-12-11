@@ -23,10 +23,31 @@
 // - list-style: a position, an image and a type; `none` sets whichever of the image and type is otherwise unset,
 //   both when neither is.
 import {
-  CDV_INITIAL, lhCount, lhAt, pidOf, put, putRest, outCount, itemsOf, layersOf, groupOf, isSlash, kwIs, kwAccepts,
-  isKeyword, isNumber, isFunc, funcIs, compileWord,
+  CDV_INITIAL, lhCount, lhAt, put, putRest, outCount, itemsOf, layersOf, groupOf, isSlash, kwIs, kwAccepts,
+  isKeyword, isNumber, isFunc, funcIs, compileWord, compileKeyword,
 } from './cascade-expand-core.zena';
 import { valKind, valWord, V_URL, push, stackTop, putList } from './values-core.zena';
+import {
+  PID_ALIGNMENT_BASELINE, PID_BASELINE_SHIFT, PID_BASELINE_SOURCE, PID_BLOCK_ELLIPSIS, PID_CONTINUE, PID_FONT_FAMILY,
+  PID_FONT_SIZE, PID_FONT_STYLE, PID_FONT_VARIANT_CAPS, PID_FONT_WEIGHT, PID_FONT_WIDTH, PID_LINE_HEIGHT,
+  PID_LIST_STYLE_IMAGE, PID_LIST_STYLE_POSITION, PID_LIST_STYLE_TYPE, PID_MAX_LINES, PID_TEXT_ALIGN_ALL,
+  PID_TEXT_ALIGN_LAST, PID_TEXT_AUTOSPACE, PID_TEXT_BOX_EDGE, PID_TEXT_BOX_TRIM, PID_TEXT_SPACING_TRIM,
+  PID_TEXT_WRAP_MODE, PID_WHITE_SPACE_COLLAPSE,
+  PID_WEBKIT_LINE_CLAMP,
+} from './values-data.zena';
+import {
+  KW_ALL_PETITE_CAPS, KW_ALL_SMALL_CAPS, KW_AUTO, KW_BOLD, KW_BOLDER, KW_CAPTION, KW_COLLAPSE, KW_COMMON_LIGATURES,
+  KW_CONDENSED, KW_CONTEXTUAL, KW_DIAGONAL_FRACTIONS, KW_DISCRETIONARY_LIGATURES, KW_ELLIPSIS, KW_EMOJI, KW_EXPANDED,
+  KW_EXTRA_CONDENSED, KW_EXTRA_EXPANDED, KW_FIRST, KW_HISTORICAL_FORMS, KW_HISTORICAL_LIGATURES, KW_ICON, KW_INSIDE,
+  KW_ITALIC, KW_JUSTIFY, KW_JUSTIFY_ALL, KW_LAST, KW_LEFT, KW_LIGHTER, KW_LINING_NUMS, KW_MATCH_PARENT, KW_MENU,
+  KW_MESSAGE_BOX, KW_NONE, KW_NORMAL, KW_NOWRAP, KW_NO_AUTOSPACE, KW_NO_COMMON_LIGATURES, KW_NO_CONTEXTUAL,
+  KW_NO_DISCRETIONARY_LIGATURES, KW_NO_HISTORICAL_LIGATURES, KW_NO_SKIP, KW_OBLIQUE, KW_OBLIQUE_ONLY, KW_OLDSTYLE_NUMS,
+  KW_ORDINAL, KW_OUTSIDE, KW_PETITE_CAPS, KW_POSITION, KW_PRE, KW_PRESERVE, KW_PRESERVE_BREAKS, KW_PRE_LINE,
+  KW_PRE_WRAP, KW_PROPORTIONAL_NUMS, KW_RIGHT, KW_SEMI_CONDENSED, KW_SEMI_EXPANDED, KW_SLASHED_ZERO, KW_SMALL_CAPS,
+  KW_SMALL_CAPTION, KW_SPACE_ALL, KW_STACKED_FRACTIONS, KW_STATUS_BAR, KW_STYLE, KW_SUB, KW_SUPER, KW_SYMBOLS,
+  KW_TABULAR_NUMS, KW_TEXT, KW_TITLING_CAPS, KW_TRIM_BOTH, KW_TRIM_END, KW_TRIM_START, KW_ULTRA_CONDENSED,
+  KW_ULTRA_EXPANDED, KW_UNICASE, KW_UNICODE, KW_WEIGHT, KW_WRAP, KW__WEBKIT_LEGACY,
+} from './keywords.zena';
 
 var ready: boolean = false;
 var pFontStyle: i32 = -1;
@@ -57,35 +78,42 @@ var pListType: i32 = -1;
 function init(): void {
   if (ready) return;
   ready = true;
-  pFontStyle = pidOf('font-style');
-  pFontCaps = pidOf('font-variant-caps');
-  pFontWeight = pidOf('font-weight');
-  pFontWidth = pidOf('font-width');
-  pFontSize = pidOf('font-size');
-  pLineHeight = pidOf('line-height');
-  pFontFamily = pidOf('font-family');
-  pWsCollapse = pidOf('white-space-collapse');
-  pWrapMode = pidOf('text-wrap-mode');
-  pAlignAll = pidOf('text-align-all');
-  pAlignLast = pidOf('text-align-last');
-  pAlignBaseline = pidOf('alignment-baseline');
-  pBaselineShift = pidOf('baseline-shift');
-  pBaselineSource = pidOf('baseline-source');
-  pBoxTrim = pidOf('text-box-trim');
-  pBoxEdge = pidOf('text-box-edge');
-  pSpacingTrim = pidOf('text-spacing-trim');
-  pAutospace = pidOf('text-autospace');
-  pMaxLines = pidOf('max-lines');
-  pBlockEllipsis = pidOf('block-ellipsis');
-  pContinue = pidOf('continue');
-  pListPosition = pidOf('list-style-position');
-  pListImage = pidOf('list-style-image');
-  pListType = pidOf('list-style-type');
+  pFontStyle = PID_FONT_STYLE;
+  pFontCaps = PID_FONT_VARIANT_CAPS;
+  pFontWeight = PID_FONT_WEIGHT;
+  pFontWidth = PID_FONT_WIDTH;
+  pFontSize = PID_FONT_SIZE;
+  pLineHeight = PID_LINE_HEIGHT;
+  pFontFamily = PID_FONT_FAMILY;
+  pWsCollapse = PID_WHITE_SPACE_COLLAPSE;
+  pWrapMode = PID_TEXT_WRAP_MODE;
+  pAlignAll = PID_TEXT_ALIGN_ALL;
+  pAlignLast = PID_TEXT_ALIGN_LAST;
+  pAlignBaseline = PID_ALIGNMENT_BASELINE;
+  pBaselineShift = PID_BASELINE_SHIFT;
+  pBaselineSource = PID_BASELINE_SOURCE;
+  pBoxTrim = PID_TEXT_BOX_TRIM;
+  pBoxEdge = PID_TEXT_BOX_EDGE;
+  pSpacingTrim = PID_TEXT_SPACING_TRIM;
+  pAutospace = PID_TEXT_AUTOSPACE;
+  pMaxLines = PID_MAX_LINES;
+  pBlockEllipsis = PID_BLOCK_ELLIPSIS;
+  pContinue = PID_CONTINUE;
+  pListPosition = PID_LIST_STYLE_POSITION;
+  pListImage = PID_LIST_STYLE_IMAGE;
+  pListType = PID_LIST_STYLE_TYPE;
 }
 
 // Longhand l's value written s, or its initial value when s isn't one.
 function word(l: i32, s: String): i32 {
   let r = compileWord(l, s);
+  if (r < 0) return CDV_INITIAL;
+  return r;
+}
+
+// Longhand l's value keyword w, or its initial value when w isn't one.
+function keywordValue(l: i32, w: i32): i32 {
+  let r = compileKeyword(l, w);
   if (r < 0) return CDV_INITIAL;
   return r;
 }
@@ -140,14 +168,14 @@ function bagOf(slot: i32): i32 {
 // ---- font ----
 
 function isSystemFont(v: i32): boolean {
-  return kwIs(v, 'caption') || kwIs(v, 'icon') || kwIs(v, 'menu') || kwIs(v, 'message-box') ||
-    kwIs(v, 'small-caption') || kwIs(v, 'status-bar');
+  return kwIs(v, KW_CAPTION) || kwIs(v, KW_ICON) || kwIs(v, KW_MENU) || kwIs(v, KW_MESSAGE_BOX) ||
+    kwIs(v, KW_SMALL_CAPTION) || kwIs(v, KW_STATUS_BAR);
 }
 
 function isWidthKeyword(v: i32): boolean {
-  return kwIs(v, 'ultra-condensed') || kwIs(v, 'extra-condensed') || kwIs(v, 'condensed') ||
-    kwIs(v, 'semi-condensed') || kwIs(v, 'semi-expanded') || kwIs(v, 'expanded') || kwIs(v, 'extra-expanded') ||
-    kwIs(v, 'ultra-expanded');
+  return kwIs(v, KW_ULTRA_CONDENSED) || kwIs(v, KW_EXTRA_CONDENSED) || kwIs(v, KW_CONDENSED) ||
+    kwIs(v, KW_SEMI_CONDENSED) || kwIs(v, KW_SEMI_EXPANDED) || kwIs(v, KW_EXPANDED) || kwIs(v, KW_EXTRA_EXPANDED) ||
+    kwIs(v, KW_ULTRA_EXPANDED);
 }
 
 export function expandFont(prop: i32, v: i32): void {
@@ -168,21 +196,21 @@ export function expandFont(prop: i32, v: i32): void {
   var size = -1;
   while (i < it.length && size < 0) {
     let x = it[i];
-    if (kwIs(x, 'normal')) {
+    if (kwIs(x, KW_NORMAL)) {
       i = i + 1;
-    } else if (kwIs(x, 'italic') || kwIs(x, 'left') || kwIs(x, 'right')) {
+    } else if (kwIs(x, KW_ITALIC) || kwIs(x, KW_LEFT) || kwIs(x, KW_RIGHT)) {
       style = x;
       i = i + 1;
-    } else if (kwIs(x, 'oblique')) {
+    } else if (kwIs(x, KW_OBLIQUE)) {
       var e = i + 1;
       // An angle after oblique belongs to it; a size is a length or percentage, never an angle.
       if (e < it.length - 1 && !isKeyword(it[e]) && kwAccepts(pFontStyle, x) && angleLike(it[e])) e = e + 1;
       style = groupOf(it, i, e);
       i = e;
-    } else if (kwIs(x, 'small-caps')) {
+    } else if (kwIs(x, KW_SMALL_CAPS)) {
       caps = x;
       i = i + 1;
-    } else if (kwIs(x, 'bold') || kwIs(x, 'bolder') || kwIs(x, 'lighter') || isNumber(x)) {
+    } else if (kwIs(x, KW_BOLD) || kwIs(x, KW_BOLDER) || kwIs(x, KW_LIGHTER) || isNumber(x)) {
       weight = x;
       i = i + 1;
     } else if (isWidthKeyword(x)) {
@@ -242,17 +270,17 @@ let FV_POS: i32 = 5;
 let FV_EMOJI: i32 = 6;
 
 function variantSlot(x: i32): i32 {
-  if (isFunc(x) || kwIs(x, 'historical-forms')) return FV_ALT;
-  if (kwIs(x, 'common-ligatures') || kwIs(x, 'no-common-ligatures') || kwIs(x, 'discretionary-ligatures') ||
-    kwIs(x, 'no-discretionary-ligatures') || kwIs(x, 'historical-ligatures') ||
-    kwIs(x, 'no-historical-ligatures') || kwIs(x, 'contextual') || kwIs(x, 'no-contextual')) return FV_LIG;
-  if (kwIs(x, 'small-caps') || kwIs(x, 'all-small-caps') || kwIs(x, 'petite-caps') ||
-    kwIs(x, 'all-petite-caps') || kwIs(x, 'unicase') || kwIs(x, 'titling-caps')) return FV_CAPS;
-  if (kwIs(x, 'lining-nums') || kwIs(x, 'oldstyle-nums') || kwIs(x, 'proportional-nums') ||
-    kwIs(x, 'tabular-nums') || kwIs(x, 'diagonal-fractions') || kwIs(x, 'stacked-fractions') ||
-    kwIs(x, 'ordinal') || kwIs(x, 'slashed-zero')) return FV_NUM;
-  if (kwIs(x, 'sub') || kwIs(x, 'super')) return FV_POS;
-  if (kwIs(x, 'text') || kwIs(x, 'emoji') || kwIs(x, 'unicode')) return FV_EMOJI;
+  if (isFunc(x) || kwIs(x, KW_HISTORICAL_FORMS)) return FV_ALT;
+  if (kwIs(x, KW_COMMON_LIGATURES) || kwIs(x, KW_NO_COMMON_LIGATURES) || kwIs(x, KW_DISCRETIONARY_LIGATURES) ||
+    kwIs(x, KW_NO_DISCRETIONARY_LIGATURES) || kwIs(x, KW_HISTORICAL_LIGATURES) ||
+    kwIs(x, KW_NO_HISTORICAL_LIGATURES) || kwIs(x, KW_CONTEXTUAL) || kwIs(x, KW_NO_CONTEXTUAL)) return FV_LIG;
+  if (kwIs(x, KW_SMALL_CAPS) || kwIs(x, KW_ALL_SMALL_CAPS) || kwIs(x, KW_PETITE_CAPS) ||
+    kwIs(x, KW_ALL_PETITE_CAPS) || kwIs(x, KW_UNICASE) || kwIs(x, KW_TITLING_CAPS)) return FV_CAPS;
+  if (kwIs(x, KW_LINING_NUMS) || kwIs(x, KW_OLDSTYLE_NUMS) || kwIs(x, KW_PROPORTIONAL_NUMS) ||
+    kwIs(x, KW_TABULAR_NUMS) || kwIs(x, KW_DIAGONAL_FRACTIONS) || kwIs(x, KW_STACKED_FRACTIONS) ||
+    kwIs(x, KW_ORDINAL) || kwIs(x, KW_SLASHED_ZERO)) return FV_NUM;
+  if (kwIs(x, KW_SUB) || kwIs(x, KW_SUPER)) return FV_POS;
+  if (kwIs(x, KW_TEXT) || kwIs(x, KW_EMOJI) || kwIs(x, KW_UNICODE)) return FV_EMOJI;
   return FV_EAST;
 }
 
@@ -260,11 +288,11 @@ export function expandFontVariant(prop: i32, v: i32): void {
   init();
   let mark = outCount();
   let it = itemsOf(v);
-  if (it.length == 1 && kwIs(it[0], 'normal')) {
+  if (it.length == 1 && kwIs(it[0], KW_NORMAL)) {
     putRest(prop, mark);
     return;
   }
-  if (it.length == 1 && kwIs(it[0], 'none')) {
+  if (it.length == 1 && kwIs(it[0], KW_NONE)) {
     put(lhAt(prop, FV_LIG), it[0]);
     putRest(prop, mark);
     return;
@@ -294,25 +322,25 @@ export function expandSynthesis(prop: i32, v: i32): void {
     var on = false;
     var i = 0;
     while (i < it.length) {
-      if ((s == 0 && kwIs(it[i], 'weight')) || (s == 1 && kwIs(it[i], 'style')) ||
-        (s == 2 && kwIs(it[i], 'small-caps')) || (s == 3 && kwIs(it[i], 'position'))) on = true;
+      if ((s == 0 && kwIs(it[i], KW_WEIGHT)) || (s == 1 && kwIs(it[i], KW_STYLE)) ||
+        (s == 2 && kwIs(it[i], KW_SMALL_CAPS)) || (s == 3 && kwIs(it[i], KW_POSITION))) on = true;
       i = i + 1;
     }
-    if (s == 1 && kwIn(it, 'oblique-only')) {
-      put(l, word(l, 'oblique-only'));
+    if (s == 1 && kwIn(it, KW_OBLIQUE_ONLY)) {
+      put(l, keywordValue(l, KW_OBLIQUE_ONLY));
     } else if (on) {
-      put(l, word(l, 'auto'));
+      put(l, keywordValue(l, KW_AUTO));
     } else {
-      put(l, word(l, 'none'));
+      put(l, keywordValue(l, KW_NONE));
     }
     s = s + 1;
   }
 }
 
-function kwIn(it: FixedArray<i32>, s: String): boolean {
+function kwIn(it: FixedArray<i32>, w: i32): boolean {
   var i = 0;
   while (i < it.length) {
-    if (kwIs(it[i], s)) return true;
+    if (kwIs(it[i], w)) return true;
     i = i + 1;
   }
   return false;
@@ -326,22 +354,22 @@ export function expandWhiteSpace(prop: i32, v: i32): void {
   let mark = outCount();
   if (it.length == 1) {
     let x = it[0];
-    if (kwIs(x, 'normal')) {
+    if (kwIs(x, KW_NORMAL)) {
       putRest(prop, mark);
       return;
     }
-    if (kwIs(x, 'pre')) {
-      put(pWsCollapse, word(pWsCollapse, 'preserve'));
-      put(pWrapMode, word(pWrapMode, 'nowrap'));
+    if (kwIs(x, KW_PRE)) {
+      put(pWsCollapse, keywordValue(pWsCollapse, KW_PRESERVE));
+      put(pWrapMode, keywordValue(pWrapMode, KW_NOWRAP));
       return;
     }
-    if (kwIs(x, 'pre-wrap')) {
-      put(pWsCollapse, word(pWsCollapse, 'preserve'));
+    if (kwIs(x, KW_PRE_WRAP)) {
+      put(pWsCollapse, keywordValue(pWsCollapse, KW_PRESERVE));
       put(pWrapMode, CDV_INITIAL);
       return;
     }
-    if (kwIs(x, 'pre-line')) {
-      put(pWsCollapse, word(pWsCollapse, 'preserve-breaks'));
+    if (kwIs(x, KW_PRE_LINE)) {
+      put(pWsCollapse, keywordValue(pWsCollapse, KW_PRESERVE_BREAKS));
       put(pWrapMode, CDV_INITIAL);
       return;
     }
@@ -349,7 +377,7 @@ export function expandWhiteSpace(prop: i32, v: i32): void {
   var i = 0;
   while (i < it.length) {
     let x = it[i];
-    if (kwIs(x, 'wrap') || kwIs(x, 'nowrap')) {
+    if (kwIs(x, KW_WRAP) || kwIs(x, KW_NOWRAP)) {
       put(pWrapMode, x);
     } else if (kwAccepts(pWsCollapse, x)) {
       put(pWsCollapse, x);
@@ -363,14 +391,14 @@ export function expandWhiteSpace(prop: i32, v: i32): void {
 
 export function expandTextAlign(prop: i32, v: i32): void {
   init();
-  if (kwIs(v, 'justify-all')) {
-    put(pAlignAll, word(pAlignAll, 'justify'));
-    put(pAlignLast, word(pAlignLast, 'justify'));
+  if (kwIs(v, KW_JUSTIFY_ALL)) {
+    put(pAlignAll, keywordValue(pAlignAll, KW_JUSTIFY));
+    put(pAlignLast, keywordValue(pAlignLast, KW_JUSTIFY));
     return;
   }
   put(pAlignAll, v);
-  if (kwIs(v, 'match-parent')) {
-    put(pAlignLast, word(pAlignLast, 'match-parent'));
+  if (kwIs(v, KW_MATCH_PARENT)) {
+    put(pAlignLast, keywordValue(pAlignLast, KW_MATCH_PARENT));
   } else {
     put(pAlignLast, CDV_INITIAL);
   }
@@ -385,7 +413,7 @@ export function expandVerticalAlign(prop: i32, v: i32): void {
   var i = 0;
   while (i < it.length) {
     let x = it[i];
-    if (kwIs(x, 'first') || kwIs(x, 'last')) {
+    if (kwIs(x, KW_FIRST) || kwIs(x, KW_LAST)) {
       put(pBaselineSource, x);
     } else if (isKeyword(x) && kwAccepts(pAlignBaseline, x)) {
       put(pAlignBaseline, x);
@@ -403,7 +431,7 @@ export function expandTextBox(prop: i32, v: i32): void {
   init();
   let mark = outCount();
   let it = itemsOf(v);
-  if (it.length == 1 && kwIs(it[0], 'normal')) {
+  if (it.length == 1 && kwIs(it[0], KW_NORMAL)) {
     putRest(prop, mark);
     return;
   }
@@ -413,7 +441,7 @@ export function expandTextBox(prop: i32, v: i32): void {
   var i = 0;
   while (i < it.length) {
     let x = it[i];
-    if (kwIs(x, 'none') || kwIs(x, 'trim-start') || kwIs(x, 'trim-end') || kwIs(x, 'trim-both')) {
+    if (kwIs(x, KW_NONE) || kwIs(x, KW_TRIM_START) || kwIs(x, KW_TRIM_END) || kwIs(x, KW_TRIM_BOTH)) {
       trim = x;
     } else {
       if (from < 0) from = i;
@@ -421,7 +449,7 @@ export function expandTextBox(prop: i32, v: i32): void {
     }
     i = i + 1;
   }
-  if (trim < 0) trim = word(pBoxTrim, 'trim-both');
+  if (trim < 0) trim = keywordValue(pBoxTrim, KW_TRIM_BOTH);
   put(pBoxTrim, trim);
   if (from >= 0) put(pBoxEdge, groupOf(it, from, to));
   putRest(prop, mark);
@@ -431,28 +459,28 @@ export function expandTextBox(prop: i32, v: i32): void {
 
 export function expandDecoSkip(prop: i32, v: i32): void {
   init();
-  let none = kwIs(v, 'none');
+  let none = kwIs(v, KW_NONE);
   var s = 0;
   while (s < lhCount(prop)) {
     let l = lhAt(prop, s);
     if (s == 0) {
       if (none) {
-        put(l, word(l, 'no-skip'));
+        put(l, keywordValue(l, KW_NO_SKIP));
       } else {
-        put(l, word(l, 'auto'));
+        put(l, keywordValue(l, KW_AUTO));
       }
     } else if (s == 1) {
-      put(l, word(l, 'none'));
+      put(l, keywordValue(l, KW_NONE));
     } else if (s == 2) {
       if (none) {
-        put(l, word(l, 'none'));
+        put(l, keywordValue(l, KW_NONE));
       } else {
         put(l, word(l, 'start end'));
       }
     } else if (none) {
-      put(l, word(l, 'none'));
+      put(l, keywordValue(l, KW_NONE));
     } else {
-      put(l, word(l, 'auto'));
+      put(l, keywordValue(l, KW_AUTO));
     }
     s = s + 1;
   }
@@ -463,21 +491,21 @@ export function expandDecoSkip(prop: i32, v: i32): void {
 export function expandTextSpacing(prop: i32, v: i32): void {
   init();
   let it = itemsOf(v);
-  if (it.length == 1 && kwIs(it[0], 'none')) {
-    put(pSpacingTrim, word(pSpacingTrim, 'space-all'));
-    put(pAutospace, word(pAutospace, 'no-autospace'));
+  if (it.length == 1 && kwIs(it[0], KW_NONE)) {
+    put(pSpacingTrim, keywordValue(pSpacingTrim, KW_SPACE_ALL));
+    put(pAutospace, keywordValue(pAutospace, KW_NO_AUTOSPACE));
     return;
   }
-  if (it.length == 1 && kwIs(it[0], 'auto')) {
-    put(pSpacingTrim, word(pSpacingTrim, 'auto'));
-    put(pAutospace, word(pAutospace, 'auto'));
+  if (it.length == 1 && kwIs(it[0], KW_AUTO)) {
+    put(pSpacingTrim, keywordValue(pSpacingTrim, KW_AUTO));
+    put(pAutospace, keywordValue(pAutospace, KW_AUTO));
     return;
   }
   nbag = 0;
   var i = 0;
   while (i < it.length) {
     let x = it[i];
-    if (kwIs(x, 'normal')) {
+    if (kwIs(x, KW_NORMAL)) {
       // Both longhands' initial value: it stands for whichever the value leaves out.
     } else if (kwAccepts(pSpacingTrim, x)) {
       bagAdd(0, x);
@@ -495,17 +523,17 @@ export function expandTextSpacing(prop: i32, v: i32): void {
 export function expandLineClamp(prop: i32, v: i32): void {
   init();
   let it = itemsOf(v);
-  if (it.length == 1 && kwIs(it[0], 'none')) {
+  if (it.length == 1 && kwIs(it[0], KW_NONE)) {
     put(pMaxLines, CDV_INITIAL);
     put(pBlockEllipsis, CDV_INITIAL);
     put(pContinue, CDV_INITIAL);
     return;
   }
   // -webkit-line-clamp: <integer>.
-  if (prop == pidOf('-webkit-line-clamp')) {
+  if (prop == PID_WEBKIT_LINE_CLAMP) {
     put(pMaxLines, it[0]);
-    put(pBlockEllipsis, word(pBlockEllipsis, 'ellipsis'));
-    put(pContinue, word(pContinue, '-webkit-legacy'));
+    put(pBlockEllipsis, keywordValue(pBlockEllipsis, KW_ELLIPSIS));
+    put(pContinue, keywordValue(pContinue, KW__WEBKIT_LEGACY));
     return;
   }
   nbag = 0;
@@ -515,11 +543,11 @@ export function expandLineClamp(prop: i32, v: i32): void {
   var i = 0;
   while (i < it.length) {
     let x = it[i];
-    if (kwIs(x, '-webkit-legacy')) {
+    if (kwIs(x, KW__WEBKIT_LEGACY)) {
       legacy = true;
     } else if (isNumber(x)) {
       bagAdd(0, x);
-    } else if (kwIs(x, 'auto')) {
+    } else if (kwIs(x, KW_AUTO)) {
       auto = x;
     } else {
       ellipsis = x;
@@ -529,12 +557,12 @@ export function expandLineClamp(prop: i32, v: i32): void {
   // max-lines in its grammar's order: the integer, then auto.
   if (auto >= 0) bagAdd(0, auto);
   put(pMaxLines, bagOf(0));
-  if (ellipsis < 0) ellipsis = word(pBlockEllipsis, 'ellipsis');
+  if (ellipsis < 0) ellipsis = keywordValue(pBlockEllipsis, KW_ELLIPSIS);
   put(pBlockEllipsis, ellipsis);
   if (legacy) {
-    put(pContinue, word(pContinue, '-webkit-legacy'));
+    put(pContinue, keywordValue(pContinue, KW__WEBKIT_LEGACY));
   } else {
-    put(pContinue, word(pContinue, 'collapse'));
+    put(pContinue, keywordValue(pContinue, KW_COLLAPSE));
   }
 }
 
@@ -552,12 +580,12 @@ export function expandListStyle(prop: i32, v: i32): void {
   var i = 0;
   while (i < it.length) {
     let x = it[i];
-    if (kwIs(x, 'none')) {
+    if (kwIs(x, KW_NONE)) {
       nones = nones + 1;
       noneRec = x;
-    } else if ((kwIs(x, 'inside') || kwIs(x, 'outside')) && position < 0) {
+    } else if ((kwIs(x, KW_INSIDE) || kwIs(x, KW_OUTSIDE)) && position < 0) {
       position = x;
-    } else if (valKind(x) == V_URL || (isFunc(x) && !funcIs(x, 'symbols'))) {
+    } else if (valKind(x) == V_URL || (isFunc(x) && !funcIs(x, KW_SYMBOLS))) {
       image = x;
     } else {
       kind = x;

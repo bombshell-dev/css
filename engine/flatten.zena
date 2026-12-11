@@ -115,6 +115,7 @@
 // `@layer a.b {}` makes layer b inside layer a. A named layer is found by its parent and name, so a second
 // `@layer a {}` reuses the first; every anonymous @layer block is a new layer. Ordering layers, and the @layer
 // statement that declares names ahead of use, are the cascade's.
+import { customName } from './conditions.zena';
 import { getU8, getI32, setI32, divU } from './mem.zena';
 import { regBase, regLen, regClear, regPush } from './region.zena';
 import {
@@ -136,8 +137,13 @@ import {
   compileMediaQueryList, compileContainer, evalSupports, evalImportSupports, compileCustomMedia, customMediaName,
 } from './conditions.zena';
 import { propertyId, compileValue, P_CUSTOM } from './values.zena';
-import { valMark, valReset, srcAddr, srcLen } from './values-core.zena';
-import { functionRule, fnField, FN_NEXT } from './flatten-function.zena';
+import { valMark, valReset, srcAddr, srcLen, tokIs } from './values-core.zena';
+import { functionRule, fnField, FN_NEXT, trimEnd } from './flatten-function.zena';
+import {
+  KW_CHARSET, KW_CONTAINER, KW_CUSTOM_MEDIA, KW_FALSE, KW_FUNCTION, KW_IMPORT, KW_INHERIT, KW_INHERITS, KW_INITIAL,
+  KW_INITIAL_VALUE, KW_KEYFRAMES, KW_LAYER, KW_MEDIA, KW_NAMESPACE, KW_NONE, KW_PROPERTY, KW_REVERT, KW_REVERT_LAYER,
+  KW_REVERT_RULE, KW_SCOPE, KW_SUPPORTS, KW_SYNTAX, KW_TO, KW_TRUE, KW_UNSET, KW_URL, KW__WEBKIT_KEYFRAMES,
+} from './keywords.zena';
 
 export let FH_FIRST: i32 = 0;
 export let FH_COUNT: i32 = 1;
@@ -390,8 +396,8 @@ function leaveZone(n: i32): void {
   if (cx[p + CX_ZONE] < 0 || cx[n * CX + CX_OWNER] == DROPPED) return;
   if (kindOf(n) == NK_AT) {
     let name = node(n, NODE_NAME);
-    if (nameIs(name, 'import') || nameIs(name, 'namespace') || nameIs(name, 'charset')) return;
-    if (nameIs(name, 'layer') && node(n, NODE_BLOCK) < 0) return;
+    if (tokIs(name, KW_IMPORT) || tokIs(name, KW_NAMESPACE) || tokIs(name, KW_CHARSET)) return;
+    if (tokIs(name, KW_LAYER) && node(n, NODE_BLOCK) < 0) return;
   } else if (kindOf(n) != NK_QUALIFIED) {
     return;
   }
@@ -466,25 +472,25 @@ function flattenAt(n: i32, owner: i32): void {
   if (!keep) {
     // A statement: `@layer a, b;` declares layers; `@import ...;` and the rest are skipped. One inside an @scope
     // (an at-rule owner) declares them as it does outside: the scope doesn't touch it.
-    if (nameIs(name, 'layer') && (owner < 0 || kindOf(owner) == NK_AT)) {
+    if (tokIs(name, KW_LAYER) && (owner < 0 || kindOf(owner) == NK_AT)) {
       layerStatement(first, end, cx[o + CX_LAYER], cx[o + CX_COND]);
     }
-    if (nameIs(name, 'custom-media') && owner < 0) customMedia(first, end);
-    if (nameIs(name, 'namespace')) namespaceRule(n, first, end);
-  } else if (nameIs(name, 'import')) {
+    if (tokIs(name, KW_CUSTOM_MEDIA) && owner < 0) customMedia(first, end);
+    if (tokIs(name, KW_NAMESPACE)) namespaceRule(n, first, end);
+  } else if (tokIs(name, KW_IMPORT)) {
     keep = owner < 0 && zoneOf(n) == ZONE_IMPORT && importBlock(n, first, end);
-  } else if (nameIs(name, 'media')) {
+  } else if (tokIs(name, KW_MEDIA)) {
     cx[o + CX_COND] = emit4(FCK_MEDIA, compileMediaQueryList(first, end), cx[o + CX_COND], 0);
-  } else if (nameIs(name, 'container')) {
+  } else if (tokIs(name, KW_CONTAINER)) {
     let c = compileContainer(first, end);
     if (c < 0) {
       keep = false;
     } else {
       cx[o + CX_COND] = emit4(FCK_CONTAINER, c, cx[o + CX_COND], 0);
     }
-  } else if (nameIs(name, 'supports')) {
+  } else if (tokIs(name, KW_SUPPORTS)) {
     keep = evalSupports(first, end) == K3_TRUE;
-  } else if (nameIs(name, 'scope')) {
+  } else if (tokIs(name, KW_SCOPE)) {
     let sc = scopeRecord(first, end, owner, cx[o + CX_SCOPE]);
     if (sc == DROPPED) {
       keep = false;
@@ -492,7 +498,7 @@ function flattenAt(n: i32, owner: i32): void {
       cx[o + CX_SCOPE] = sc;
       scoped = true;
     }
-  } else if (nameIs(name, 'layer')) {
+  } else if (tokIs(name, KW_LAYER)) {
     let l = layerBlock(first, end, cx[o + CX_LAYER]);
     if (l == DROPPED) {
       keep = false;
@@ -503,9 +509,9 @@ function flattenAt(n: i32, owner: i32): void {
   } else {
     // @property and @function are read here and keep nothing; @font-face, @keyframes, @page, @starting-style and
     // unknown at-rules are skipped with their contents.
-    if (nameIs(name, 'property') && owner < 0) property(n, first, end, cx[o + CX_COND], cx[o + CX_LAYER]);
-    if (nameIs(name, 'function') && owner < 0) customFunction(n, first, end, cx[o + CX_COND], cx[o + CX_LAYER]);
-    if ((nameIs(name, 'keyframes') || nameIs(name, '-webkit-keyframes')) && owner < 0) {
+    if (tokIs(name, KW_PROPERTY) && owner < 0) property(n, first, end, cx[o + CX_COND], cx[o + CX_LAYER]);
+    if (tokIs(name, KW_FUNCTION) && owner < 0) customFunction(n, first, end, cx[o + CX_COND], cx[o + CX_LAYER]);
+    if ((tokIs(name, KW_KEYFRAMES) || tokIs(name, KW__WEBKIT_KEYFRAMES)) && owner < 0) {
       keyframes(n, first, end, cx[o + CX_COND], cx[o + CX_LAYER]);
     }
     keep = false;
@@ -547,13 +553,13 @@ var impLayerEnd: i32 = -1;
 // token i starts none that is still allowed.
 function importStep(n: i32, i: i32, end: i32): i32 {
   let k = tokKind(i);
-  if ((impSeen & 1) == 0 && k == K_IDENT && nameIs(i, 'layer')) {
+  if ((impSeen & 1) == 0 && k == K_IDENT && tokIs(i, KW_LAYER)) {
     impSeen = impSeen | 1;
     impLayerFirst = i;
     impLayerEnd = i;
     return skipSpace(i + 1, end);
   }
-  if ((impSeen & 1) == 0 && k == K_FUNCTION && nameIs(i, 'layer')) {
+  if ((impSeen & 1) == 0 && k == K_FUNCTION && tokIs(i, KW_LAYER)) {
     impSeen = impSeen | 1;
     let close = closeOf(i, end);
     if (close < 0) return -1;
@@ -566,7 +572,7 @@ function importStep(n: i32, i: i32, end: i32): i32 {
     impSeen = impSeen | 2;
     return importScope(n, i, end);
   }
-  if ((impSeen & 4) == 0 && k == K_FUNCTION && nameIs(i, 'supports')) {
+  if ((impSeen & 4) == 0 && k == K_FUNCTION && tokIs(i, KW_SUPPORTS)) {
     impSeen = impSeen | 4;
     let close = closeOf(i, end);
     if (close < 0 || evalImportSupports(i + 1, close) != K3_TRUE) return -1;
@@ -612,7 +618,7 @@ function importBlock(n: i32, first: i32, end: i32): boolean {
 function isImportScope(i: i32, end: i32): boolean {
   if (i >= end) return false;
   let k = tokKind(i);
-  return (k == K_IDENT || k == K_FUNCTION) && nameIs(i, 'scope');
+  return (k == K_IDENT || k == K_FUNCTION) && tokIs(i, KW_SCOPE);
 }
 
 // An @import's `scope` or `scope(<scope-start>? [to <scope-end>]?)` at token i (CSS Cascade 6 §2.4): the imported
@@ -640,17 +646,10 @@ function importUrlEnd(i: i32, end: i32): i32 {
   if (i >= end) return -1;
   let k = tokKind(i);
   if (k == K_URL || k == K_STRING) return i + 1;
-  if (k != K_FUNCTION || !nameIs(i, 'url')) return -1;
+  if (k != K_FUNCTION || !tokIs(i, KW_URL)) return -1;
   let close = closeOf(i, end);
   if (close < 0) return -1;
   return close + 1;
-}
-
-// The end of [first, end) without its trailing whitespace.
-function trimEnd(first: i32, end: i32): i32 {
-  var e = end;
-  while (e > first && tokKind(e - 1) == K_WHITESPACE) e = e - 1;
-  return e;
 }
 
 // ---- @scope ----
@@ -676,7 +675,7 @@ function scopeRecord(first: i32, end: i32, owner: i32, parent: i32): i32 {
     start = outer;
   }
   if (i < end) {
-    if (tokKind(i) != K_IDENT || !nameIs(i, 'to')) return DROPPED;
+    if (tokKind(i) != K_IDENT || !tokIs(i, KW_TO)) return DROPPED;
     i = skipSpace(i + 1, end);
     if (i >= end || tokKind(i) != K_LPAREN) return DROPPED;
     let close = closeOf(i, end);
@@ -734,21 +733,6 @@ function closeOf(i: i32, end: i32): i32 {
     j = j + 1;
   }
   return -1;
-}
-
-// Whether at-keyword token i's name is s, ASCII case-insensitively (s is lowercase).
-function nameIs(i: i32, s: String): boolean {
-  let n = tokValLen(i);
-  if (n != s.length) return false;
-  let p = tokValAddr(i);
-  var k = 0;
-  while (k < n) {
-    var c = getU8(p + k);
-    if (c >= 65 && c <= 90) c = c + 32;
-    if (c != s.getByteAt(k)) return false;
-    k = k + 1;
-  }
-  return true;
 }
 
 // ---- Rules ----
@@ -860,8 +844,8 @@ function isDot(i: i32): boolean {
 
 // Whether ident token i is a CSS-wide keyword, which a <layer-name> can't use.
 function cssWide(i: i32): boolean {
-  return nameIs(i, 'initial') || nameIs(i, 'inherit') || nameIs(i, 'unset') || nameIs(i, 'revert') ||
-    nameIs(i, 'revert-layer') || nameIs(i, 'revert-rule');
+  return tokIs(i, KW_INITIAL) || tokIs(i, KW_INHERIT) || tokIs(i, KW_UNSET) || tokIs(i, KW_REVERT) ||
+    tokIs(i, KW_REVERT_LAYER) || tokIs(i, KW_REVERT_RULE);
 }
 
 // The layer an @layer block with prelude [first, end) opens inside layer parent: a new anonymous one for an empty
@@ -963,14 +947,6 @@ function layerStatement(first: i32, end: i32, parent: i32, cond: i32): void {
   }
 }
 
-// Whether token i is an ident of `--` and at least one more code point: a <custom-property-name>.
-function customName(i: i32): boolean {
-  if (tokKind(i) != K_IDENT) return false;
-  let n = tokValLen(i);
-  let p = tokValAddr(i);
-  return n >= 3 && getU8(p) == 45 && getU8(p + 1) == 45;
-}
-
 // @property rule n with prelude [first, end): writes its registration record when the prelude is one custom property
 // name. Its descriptors are read from the declarations in its block.
 function property(n: i32, first: i32, end: i32, cond: i32, inLayer: i32): void {
@@ -984,12 +960,12 @@ function property(n: i32, first: i32, end: i32, cond: i32, inLayer: i32): void {
       let nameTok = node(c, NODE_NAME);
       let vf = node(c, NODE_FIRST);
       let ve = node(c, NODE_END);
-      if (nameIs(nameTok, 'syntax')) {
+      if (tokIs(nameTok, KW_SYNTAX)) {
         if (ve == vf + 1 && tokKind(vf) == K_STRING) syntax = atom(tokValAddr(vf), tokValLen(vf));
-      } else if (nameIs(nameTok, 'inherits')) {
-        if (ve == vf + 1 && tokKind(vf) == K_IDENT && nameIs(vf, 'true')) inherits = 1;
-        if (ve == vf + 1 && tokKind(vf) == K_IDENT && nameIs(vf, 'false')) inherits = 0;
-      } else if (nameIs(nameTok, 'initial-value')) {
+      } else if (tokIs(nameTok, KW_INHERITS)) {
+        if (ve == vf + 1 && tokKind(vf) == K_IDENT && tokIs(vf, KW_TRUE)) inherits = 1;
+        if (ve == vf + 1 && tokKind(vf) == K_IDENT && tokIs(vf, KW_FALSE)) inherits = 0;
+      } else if (tokIs(nameTok, KW_INITIAL_VALUE)) {
         if (declarationValue(vf, ve)) initial = atom(srcAddr(vf), srcLen(vf, ve));
       }
     }
@@ -1018,7 +994,7 @@ function keyframes(n: i32, first: i32, end: i32, cond: i32, inLayer: i32): void 
   if (end != first + 1) return;
   let k = tokKind(first);
   if (k != K_IDENT && k != K_STRING) return;
-  if (k == K_IDENT && (nameIs(first, 'none') || cssWide(first))) return;
+  if (k == K_IDENT && (tokIs(first, KW_NONE) || cssWide(first))) return;
   let block = node(n, NODE_BLOCK);
   if (block < 0) return;
   var close = closeOf(block, tokCount());

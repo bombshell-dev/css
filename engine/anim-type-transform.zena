@@ -13,20 +13,25 @@
 //
 // `rotate`, `scale` and `translate` combine as the function they stand for, and their addition is that function's
 // concatenation as one value: translations add, scales multiply, rotations compose.
-import { getU8, setU8, setI32 } from './mem.zena';
-import { IN_BASE } from './layout.zena';
+import { setI32 } from './mem.zena';
 import {
-  V_NUM, V_KEYWORD, V_LIST, V_FUNC, V_MATH, U_NONE, U_PERCENT, U_PX, U_DEG, U_GRAD, U_RAD, U_TURN, valNew, valAddr,
+  V_NUM, V_KEYWORD, V_LIST, V_FUNC, V_MATH, U_NONE, U_PERCENT, U_PX, U_DEG, valNew, valAddr,
   header, valKind, valSub, valWord, valF64, putWord,
 } from './values-core.zena';
-import { atomLen, atomAddr, atomLower } from './atoms.zena';
-import { mkNum } from './values-math-simplify.zena';
-import { sqrt, abs, sin, cos, tan, atan2, PI } from './values-color-math.zena';
+import { mkNum, toCanon, canonUnit } from './values-math-simplify.zena';
+import {
+  fsqrt as sqrt, fabs as abs, fsin as sin, fcos as cos, ftan as tan, fatan2 as atan2, PI,
+} from './cascade-compute-math.zena';
 import { OP_INTERP, OP_ADD, OP_ACCUM, combineValue } from './anim-values.zena';
 import {
   D3, D2, mIdentity, mMul, mIs2D, decompose3, recompose3, interpDec3, accumDec3, decompose2, recompose2, interpDec2,
   slerp, quatMul,
 } from './anim-type-matrix.zena';
+import {
+  KW_MATRIX, KW_MATRIX3D, KW_NONE, KW_PERSPECTIVE, KW_ROTATE, KW_ROTATE3D, KW_ROTATEX, KW_ROTATEY, KW_ROTATEZ, KW_SCALE,
+  KW_SCALE3D, KW_SCALEX, KW_SCALEY, KW_SCALEZ, KW_SKEW, KW_SKEWX, KW_SKEWY, KW_TRANSLATE, KW_TRANSLATE3D, KW_TRANSLATEX,
+  KW_TRANSLATEY, KW_TRANSLATEZ, KW_X, KW_Y, KW_Z,
+} from './keywords.zena';
 
 // The exception for a pair that doesn't combine. One instance, so throwing allocates nothing.
 class NoCombine extends Error {
@@ -71,28 +76,28 @@ let K_MATRIX3D: i32 = 19;
 let K_PERSPECTIVE: i32 = 20;
 let K_COUNT: i32 = 21;
 
-function kindName(k: i32): String {
-  if (k == K_TRANSLATE) return 'translate';
-  if (k == K_TRANSLATEX) return 'translatex';
-  if (k == K_TRANSLATEY) return 'translatey';
-  if (k == K_TRANSLATEZ) return 'translatez';
-  if (k == K_TRANSLATE3D) return 'translate3d';
-  if (k == K_SCALE) return 'scale';
-  if (k == K_SCALEX) return 'scalex';
-  if (k == K_SCALEY) return 'scaley';
-  if (k == K_SCALEZ) return 'scalez';
-  if (k == K_SCALE3D) return 'scale3d';
-  if (k == K_ROTATE) return 'rotate';
-  if (k == K_ROTATEX) return 'rotatex';
-  if (k == K_ROTATEY) return 'rotatey';
-  if (k == K_ROTATEZ) return 'rotatez';
-  if (k == K_ROTATE3D) return 'rotate3d';
-  if (k == K_SKEW) return 'skew';
-  if (k == K_SKEWX) return 'skewx';
-  if (k == K_SKEWY) return 'skewy';
-  if (k == K_MATRIX) return 'matrix';
-  if (k == K_MATRIX3D) return 'matrix3d';
-  return 'perspective';
+function kindName(k: i32): i32 {
+  if (k == K_TRANSLATE) return KW_TRANSLATE;
+  if (k == K_TRANSLATEX) return KW_TRANSLATEX;
+  if (k == K_TRANSLATEY) return KW_TRANSLATEY;
+  if (k == K_TRANSLATEZ) return KW_TRANSLATEZ;
+  if (k == K_TRANSLATE3D) return KW_TRANSLATE3D;
+  if (k == K_SCALE) return KW_SCALE;
+  if (k == K_SCALEX) return KW_SCALEX;
+  if (k == K_SCALEY) return KW_SCALEY;
+  if (k == K_SCALEZ) return KW_SCALEZ;
+  if (k == K_SCALE3D) return KW_SCALE3D;
+  if (k == K_ROTATE) return KW_ROTATE;
+  if (k == K_ROTATEX) return KW_ROTATEX;
+  if (k == K_ROTATEY) return KW_ROTATEY;
+  if (k == K_ROTATEZ) return KW_ROTATEZ;
+  if (k == K_ROTATE3D) return KW_ROTATE3D;
+  if (k == K_SKEW) return KW_SKEW;
+  if (k == K_SKEWX) return KW_SKEWX;
+  if (k == K_SKEWY) return KW_SKEWY;
+  if (k == K_MATRIX) return KW_MATRIX;
+  if (k == K_MATRIX3D) return KW_MATRIX3D;
+  return KW_PERSPECTIVE;
 }
 
 // The primitive a function derives from: two functions match when they share one (CSS Transforms 2: translate,
@@ -143,28 +148,17 @@ function mkFn(k: i32): Fn {
 
 // ---- Reading records ----
 
-function nameIs(a: i32, s: String): boolean {
-  if (atomLen(a) != s.length) return false;
-  let p = atomAddr(a);
-  var i = 0;
-  while (i < s.length) {
-    if (getU8(p + i) != s.getByteAt(i)) return false;
-    i = i + 1;
-  }
-  return true;
-}
-
 function kindOf(a: i32): i32 {
   var k = 0;
   while (k < K_COUNT) {
-    if (nameIs(a, kindName(k))) return k;
+    if (a == kindName(k)) return k;
     k = k + 1;
   }
   return -1;
 }
 
 function isNone(v: i32): boolean {
-  return valKind(v) == V_KEYWORD && nameIs(valWord(v, 1), 'none');
+  return valKind(v) == V_KEYWORD && valWord(v, 1) == KW_NONE;
 }
 
 function numeric(r: i32): boolean {
@@ -186,10 +180,8 @@ function degOf(r: i32): f64 {
   if (r >= 0 && valKind(r) == V_NUM) {
     let u = valSub(r);
     let x = valF64(r, 8);
-    if (u == U_DEG) return x;
-    if (u == U_GRAD) return x * 0.9;
-    if (u == U_RAD) return x * 180.0 / PI;
-    if (u == U_TURN) return x * 360.0;
+    let d = toCanon(u, x);
+    if (canonUnit == U_DEG) return d;
     if (u == U_NONE && x == 0.0) return 0.0;
   }
   no();
@@ -333,7 +325,7 @@ function decodeFn(r: i32): Fn {
 
 // perspective()'s 1 / d: none is 0, and a distance under 1px is 1px.
 function reciprocal(r: i32): f64 {
-  if (r >= 0 && valKind(r) == V_KEYWORD && nameIs(valWord(r, 1), 'none')) return 0.0;
+  if (r >= 0 && valKind(r) == V_KEYWORD && valWord(r, 1) == KW_NONE) return 0.0;
   if (r >= 0 && valKind(r) == V_NUM && (valSub(r) == U_PX || (valSub(r) == U_NONE && valF64(r, 8) == 0.0))) {
     let d = valF64(r, 8);
     if (d < 1.0) return 1.0;
@@ -364,25 +356,6 @@ function decodeList(v: i32): FixedArray<Fn> {
 }
 
 // ---- Writing records ----
-
-function internName(s: String): i32 {
-  let n = s.length;
-  // The input's start is scratch here: put back what it held.
-  let saved = new FixedArray<i32>(n, 0);
-  var i = 0;
-  while (i < n) {
-    saved[i] = getU8(IN_BASE + i);
-    setU8(IN_BASE + i, s.getByteAt(i));
-    i = i + 1;
-  }
-  let a = atomLower(IN_BASE, n);
-  i = 0;
-  while (i < n) {
-    setU8(IN_BASE + i, saved[i]);
-    i = i + 1;
-  }
-  return a;
-}
 
 function px(x: f64): i32 {
   return mkNum(U_PX, 0, x);
@@ -415,7 +388,7 @@ function funcOf(k: i32, args: FixedArray<i32>, n: i32): i32 {
   if (n != 1) argList = listOf(args, n, 1);
   let off = valNew(12);
   setI32(valAddr(off), header(V_FUNC, 0, 0));
-  setI32(valAddr(off) + 4, internName(kindName(k)));
+  setI32(valAddr(off) + 4, kindName(k));
   setI32(valAddr(off) + 8, argList);
   return off;
 }
@@ -511,7 +484,7 @@ function encodeFn(f: Fn): i32 {
     n = 16;
   } else {
     if (f.v[0] <= 0.0) {
-      a[0] = putWord(V_KEYWORD, 0, internName('none'));
+      a[0] = putWord(V_KEYWORD, 0, KW_NONE);
     } else {
       a[0] = px(1.0 / f.v[0]);
     }
@@ -521,7 +494,7 @@ function encodeFn(f: Fn): i32 {
 }
 
 function encodeList(items: FixedArray<Fn>, n: i32): i32 {
-  if (n == 0) return putWord(V_KEYWORD, 0, internName('none'));
+  if (n == 0) return putWord(V_KEYWORD, 0, KW_NONE);
   let recs = new FixedArray<i32>(n, -1);
   var i = 0;
   while (i < n) {
@@ -921,11 +894,11 @@ function decodeRotate(v: i32): Fn {
     let kw = items[1 - ai];
     if (valKind(kw) != V_KEYWORD) no();
     let ax = valWord(kw, 1);
-    if (nameIs(ax, 'x')) {
+    if (ax == KW_X) {
       setAxis(f, 1.0, 0.0, 0.0, angle);
-    } else if (nameIs(ax, 'y')) {
+    } else if (ax == KW_Y) {
       setAxis(f, 0.0, 1.0, 0.0, angle);
-    } else if (nameIs(ax, 'z')) {
+    } else if (ax == KW_Z) {
       setAxis(f, 0.0, 0.0, 1.0, angle);
     } else {
       no();

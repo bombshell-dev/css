@@ -114,7 +114,7 @@ export function loadHtmlAtoms(): void {
   }
 }
 
-function htmlAtomAddr(id: i32): i32 {
+export function htmlAtomAddr(id: i32): i32 {
   return HA_TEXT + u16(HA_OFFS + id * 2);
 }
 

@@ -95,8 +95,8 @@ function hashAt(p: i32, n: i32): i32 {
   return h;
 }
 
-function hashOf(s: String, from: i32, to: i32): i32 {
-  var h = -2128831035;
+function hashOf(h0: i32, s: String, from: i32, to: i32): i32 {
+  var h = h0;
   var k = from;
   while (k < to) {
     h = (h ^ s.getByteAt(k)) * 16777619;
@@ -117,52 +117,46 @@ function buildNames(): void {
   }
 }
 
-// The id of the property named by bytes [from, to) of s, or -1.
-export function pidRange(s: String, from: i32, to: i32): i32 {
+// Whether the bytes at p + at are s's bytes [from, to).
+function nameHas(p: i32, at: i32, s: String, from: i32, to: i32): boolean {
+  var k = 0;
+  while (from + k < to) {
+    if (getU8(p + at + k) != s.getByteAt(from + k)) return false;
+    k = k + 1;
+  }
+  return true;
+}
+
+// The id of the property named by pre, then bytes [from, to) of s, then post, or -1.
+export function pidJoin(pre: String, s: String, from: i32, to: i32, post: String): i32 {
   if (nameIds.length == 0) buildNames();
-  let n = to - from;
-  var slot = hashOf(s, from, to) & (NAME_SLOTS - 1);
+  let a = pre.length;
+  let m = to - from;
+  var h = hashOf(-2128831035, pre, 0, a);
+  h = hashOf(h, s, from, to);
+  h = hashOf(h, post, 0, post.length);
+  var slot = h & (NAME_SLOTS - 1);
   while (nameIds[slot] != 0) {
     let id = nameIds[slot];
-    if (propLen(id, 0) == n) {
+    if (propLen(id, 0) == a + m + post.length) {
       let p = propAddr(id, 0);
-      var k = 0;
-      while (k < n && getU8(p + k) == s.getByteAt(from + k)) k = k + 1;
-      if (k == n) return id;
+      if (nameHas(p, 0, pre, 0, a) && nameHas(p, a, s, from, to) && nameHas(p, a + m, post, 0, post.length)) {
+        return id;
+      }
     }
     slot = (slot + 1) & (NAME_SLOTS - 1);
   }
   return -1;
 }
 
-export function pidOf(s: String): i32 {
-  return pidRange(s, 0, s.length);
-}
-
-// Records shorthand name of kind k with the space-separated longhands, in that order.
-export function def(k: i32, name: String, longhands: String): void {
-  let id = pidOf(name);
-  if (id < 0) return;
-  kinds[id] = k;
-  firsts[id] = nlh;
-  var i = 0;
-  let n = longhands.length;
-  while (i < n) {
-    var j = i;
-    while (j < n && longhands.getByteAt(j) != 32) j = j + 1;
-    let l = pidRange(longhands, i, j);
-    if (l > 0) addLonghand(l);
-    i = j + 1;
-  }
-  counts[id] = nlh - firsts[id];
-}
-
-// Records shorthand id of kind k with the longhands the property table's expansion field names (a kind byte, then
-// names).
+// Records shorthand id of kind k with the longhands the property table's expansion field names (a tag byte, an
+// optional kind byte, then a space and the names).
 export function defTable(k: i32, id: i32, p: i32, n: i32): void {
   kinds[id] = k;
   firsts[id] = nlh;
-  var i = 2;
+  var i = 1;
+  while (i < n && getU8(p + i) != 32) i = i + 1;
+  i = i + 1;
   while (i < n) {
     var j = i;
     while (j < n && getU8(p + j) != 32) j = j + 1;
@@ -338,19 +332,9 @@ export function isSlash(v: i32): boolean {
 
 // ---- Component tests ----
 
-// Whether value v is keyword s (keyword atoms are lowercase).
-export function kwIs(v: i32, s: String): boolean {
-  if (v < 0 || valKind(v) != V_KEYWORD) return false;
-  let a = valWord(v, 1);
-  let n = atomLen(a);
-  if (n != s.length) return false;
-  let p = atomAddr(a);
-  var k = 0;
-  while (k < n) {
-    if (getU8(p + k) != s.getByteAt(k)) return false;
-    k = k + 1;
-  }
-  return true;
+// Whether value v is keyword w.
+export function kwIs(v: i32, w: i32): boolean {
+  return v >= 0 && valKind(v) == V_KEYWORD && valWord(v, 1) == w;
 }
 
 // Whether longhand prop accepts keyword record v on its own. Overwrites the input and the token buffer.
@@ -454,18 +438,18 @@ export function compileWord(prop: i32, s: String): i32 {
   return compileValue(prop, 0, count - 1);
 }
 
-// Whether v is a function named s (lowercase).
-export function funcIs(v: i32, s: String): boolean {
-  if (v < 0 || valKind(v) != V_FUNC || valSub(v) != 0) return false;
-  let a = valWord(v, 1);
-  if (a < 0 || atomLen(a) != s.length) return false;
-  let p = atomAddr(a);
-  var k = 0;
-  while (k < s.length) {
-    if (getU8(p + k) != s.getByteAt(k)) return false;
-    k = k + 1;
-  }
-  return true;
+// Compiles keyword w as property prop's value; -1 when invalid. Overwrites the input and the token buffer.
+export function compileKeyword(prop: i32, w: i32): i32 {
+  let n = atomLen(w);
+  ensureInput(n);
+  memMove(IN_BASE, atomAddr(w), n);
+  let count = fillTokens(n);
+  return compileValue(prop, 0, count - 1);
+}
+
+// Whether v is a function named w.
+export function funcIs(v: i32, w: i32): boolean {
+  return v >= 0 && valKind(v) == V_FUNC && valSub(v) == 0 && valWord(v, 1) == w;
 }
 
 // Whether keyword v is a dashed ident (`--name`).

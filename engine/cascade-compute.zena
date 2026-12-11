@@ -37,6 +37,23 @@ import {
 import { setFontContext, setPercent, canon, mkNum, readViewport, clearViewportUse } from './values-math-simplify.zena';
 import { computeMath } from './cascade-compute-calc.zena';
 import { ffloor, isNaN } from './cascade-compute-math.zena';
+import {
+  PID_BORDER_BLOCK_END_STYLE, PID_BORDER_BLOCK_END_WIDTH, PID_BORDER_BLOCK_START_STYLE, PID_BORDER_BLOCK_START_WIDTH,
+  PID_BORDER_BOTTOM_STYLE, PID_BORDER_BOTTOM_WIDTH, PID_BORDER_INLINE_END_STYLE, PID_BORDER_INLINE_END_WIDTH,
+  PID_BORDER_INLINE_START_STYLE, PID_BORDER_INLINE_START_WIDTH, PID_BORDER_LEFT_STYLE, PID_BORDER_LEFT_WIDTH,
+  PID_BORDER_RIGHT_STYLE, PID_BORDER_RIGHT_WIDTH, PID_BORDER_TOP_STYLE, PID_BORDER_TOP_WIDTH, PID_COLUMN_RULE_STYLE,
+  PID_COLUMN_RULE_WIDTH, PID_DISPLAY, PID_FILL_OPACITY, PID_FLOOD_OPACITY, PID_FONT_SIZE, PID_FONT_STYLE,
+  PID_FONT_WEIGHT, PID_LETTER_SPACING, PID_LINE_HEIGHT, PID_OPACITY, PID_OUTLINE_WIDTH, PID_ROW_RULE_STYLE,
+  PID_ROW_RULE_WIDTH, PID_SCALE, PID_SHAPE_IMAGE_THRESHOLD, PID_STOP_OPACITY, PID_STROKE_OPACITY,
+  PID_TEXT_COMBINE_UPRIGHT, PID_TEXT_ORIENTATION, PID_WORD_SPACING, PID_WRITING_MODE,
+} from './values-data.zena';
+import {
+  KW_BLOCK, KW_BOLD, KW_BOLDER, KW_DIGITS, KW_FLEX, KW_FLOW, KW_FLOW_ROOT, KW_GRID, KW_HORIZONTAL_TB, KW_INLINE,
+  KW_INLINE_BLOCK, KW_INLINE_FLEX, KW_INLINE_GRID, KW_INLINE_TABLE, KW_LARGE, KW_LARGER, KW_LEFT, KW_LIGHTER,
+  KW_LIST_ITEM, KW_LR, KW_LR_TB, KW_MATCH_PARENT, KW_MEDIUM, KW_NORMAL, KW_RIGHT, KW_RL, KW_RL_TB, KW_RUBY, KW_RUN_IN,
+  KW_SIDEWAYS, KW_SIDEWAYS_RIGHT, KW_SMALL, KW_SMALLER, KW_START, KW_TABLE, KW_TB, KW_TB_RL, KW_THICK, KW_THIN,
+  KW_VERTICAL_RL, KW_XXX_LARGE, KW_XX_LARGE, KW_XX_SMALL, KW_X_LARGE, KW_X_SMALL,
+} from './keywords.zena';
 
 // Property classes.
 let C_GENERIC: i32 = 0;
@@ -75,34 +92,14 @@ let R_INT: i32 = 16;
 let R_HI1: i32 = 32;
 let R_HI1000: i32 = 64;
 
-function pid(s: String): i32 {
-  let n = s.length;
-  let count = propCount();
-  var id = 1;
-  while (id < count) {
-    if (propLen(id, 0) == n) {
-      let p = propAddr(id, 0);
-      var k = 0;
-      while (k < n && getU8(p + k) == s.getByteAt(k)) k = k + 1;
-      if (k == n) return id;
-    }
-    id = id + 1;
-  }
-  return -1;
-}
-
-function setCls(name: String, c: i32): i32 {
-  let p = pid(name);
-  if (p >= 0) cls[p] = c;
+function setCls(p: i32, c: i32): i32 {
+  cls[p] = c;
   return p;
 }
 
-function pair(width: String, style: String): void {
-  let w = setCls(width, C_BORDER_WIDTH);
-  let s = pid(style);
-  if (w < 0) return;
+function pair(w: i32, s: i32): void {
+  setCls(w, C_BORDER_WIDTH);
   pairStyle[w] = s;
-  if (s < 0) return;
   if (nWidthPairs * 2 == widthPairs.length) {
     let b = new FixedArray<i32>(widthPairs.length * 2 + 16, 0);
     var i = 0;
@@ -123,36 +120,36 @@ export function computeInit(): void {
   cls = new FixedArray<i32>(count, 0);
   pairStyle = new FixedArray<i32>(count, -1);
   ranges = new FixedArray<i32>(count * 8, 0);
-  P_FONT_SIZE = setCls('font-size', C_FONT_SIZE);
-  P_LINE_HEIGHT = setCls('line-height', C_LINE_HEIGHT);
-  P_FONT_WEIGHT = setCls('font-weight', C_FONT_WEIGHT);
-  setCls('font-style', C_FONT_STYLE);
-  setCls('display', C_DISPLAY);
-  setCls('writing-mode', C_WRITING_MODE);
-  setCls('text-orientation', C_TEXT_ORIENTATION);
-  setCls('text-combine-upright', C_COMBINE);
-  setCls('letter-spacing', C_SPACING);
-  setCls('word-spacing', C_SPACING);
-  setCls('opacity', C_OPACITY);
-  setCls('fill-opacity', C_OPACITY);
-  setCls('stroke-opacity', C_OPACITY);
-  setCls('flood-opacity', C_OPACITY);
-  setCls('stop-opacity', C_OPACITY);
-  setCls('shape-image-threshold', C_OPACITY);
-  setCls('scale', C_SCALE);
-  pair('border-top-width', 'border-top-style');
-  pair('border-right-width', 'border-right-style');
-  pair('border-bottom-width', 'border-bottom-style');
-  pair('border-left-width', 'border-left-style');
-  pair('border-block-start-width', 'border-block-start-style');
-  pair('border-block-end-width', 'border-block-end-style');
-  pair('border-inline-start-width', 'border-inline-start-style');
-  pair('border-inline-end-width', 'border-inline-end-style');
+  P_FONT_SIZE = setCls(PID_FONT_SIZE, C_FONT_SIZE);
+  P_LINE_HEIGHT = setCls(PID_LINE_HEIGHT, C_LINE_HEIGHT);
+  P_FONT_WEIGHT = setCls(PID_FONT_WEIGHT, C_FONT_WEIGHT);
+  setCls(PID_FONT_STYLE, C_FONT_STYLE);
+  setCls(PID_DISPLAY, C_DISPLAY);
+  setCls(PID_WRITING_MODE, C_WRITING_MODE);
+  setCls(PID_TEXT_ORIENTATION, C_TEXT_ORIENTATION);
+  setCls(PID_TEXT_COMBINE_UPRIGHT, C_COMBINE);
+  setCls(PID_LETTER_SPACING, C_SPACING);
+  setCls(PID_WORD_SPACING, C_SPACING);
+  setCls(PID_OPACITY, C_OPACITY);
+  setCls(PID_FILL_OPACITY, C_OPACITY);
+  setCls(PID_STROKE_OPACITY, C_OPACITY);
+  setCls(PID_FLOOD_OPACITY, C_OPACITY);
+  setCls(PID_STOP_OPACITY, C_OPACITY);
+  setCls(PID_SHAPE_IMAGE_THRESHOLD, C_OPACITY);
+  setCls(PID_SCALE, C_SCALE);
+  pair(PID_BORDER_TOP_WIDTH, PID_BORDER_TOP_STYLE);
+  pair(PID_BORDER_RIGHT_WIDTH, PID_BORDER_RIGHT_STYLE);
+  pair(PID_BORDER_BOTTOM_WIDTH, PID_BORDER_BOTTOM_STYLE);
+  pair(PID_BORDER_LEFT_WIDTH, PID_BORDER_LEFT_STYLE);
+  pair(PID_BORDER_BLOCK_START_WIDTH, PID_BORDER_BLOCK_START_STYLE);
+  pair(PID_BORDER_BLOCK_END_WIDTH, PID_BORDER_BLOCK_END_STYLE);
+  pair(PID_BORDER_INLINE_START_WIDTH, PID_BORDER_INLINE_START_STYLE);
+  pair(PID_BORDER_INLINE_END_WIDTH, PID_BORDER_INLINE_END_STYLE);
   // CSS UI 4: outline-width is not zeroed by outline-style.
-  setCls('outline-width', C_BORDER_WIDTH);
-  pair('column-rule-width', 'column-rule-style');
+  setCls(PID_OUTLINE_WIDTH, C_BORDER_WIDTH);
+  pair(PID_COLUMN_RULE_WIDTH, PID_COLUMN_RULE_STYLE);
   // CSS Gaps 1: row-rule-width computes as column-rule-width does.
-  pair('row-rule-width', 'row-rule-style');
+  pair(PID_ROW_RULE_WIDTH, PID_ROW_RULE_STYLE);
 }
 
 export function isWidthProp(p: i32): boolean {
@@ -168,29 +165,12 @@ function ensureInput(n: i32): void {
 
 // ---- Keywords ----
 
-function kwIs(v: i32, s: String): boolean {
-  if (v < 0 || valKind(v) != V_KEYWORD) return false;
-  let a = valWord(v, 1);
-  let n = atomLen(a);
-  if (n != s.length) return false;
-  let p = atomAddr(a);
-  var k = 0;
-  while (k < n) {
-    if (getU8(p + k) != s.getByteAt(k)) return false;
-    k = k + 1;
-  }
-  return true;
+function kwIs(v: i32, w: i32): boolean {
+  return v >= 0 && valKind(v) == V_KEYWORD && valWord(v, 1) == w;
 }
 
-function keyword(s: String): i32 {
-  let n = s.length;
-  ensureInput(n);
-  var k = 0;
-  while (k < n) {
-    setU8(IN_BASE + k, s.getByteAt(k));
-    k = k + 1;
-  }
-  return putWord(V_KEYWORD, 0, atomLower(IN_BASE, n));
+function keyword(w: i32): i32 {
+  return putWord(V_KEYWORD, 0, w);
 }
 
 // Whether the border style value at address a (a V_KEYWORD record anywhere) hides the border: none or hidden.
@@ -211,7 +191,7 @@ export function styleHidesAt(a: i32): boolean {
 
 // Whether specified value v is match-parent.
 export function isMatchParent(v: i32): boolean {
-  return kwIs(v, 'match-parent');
+  return kwIs(v, KW_MATCH_PARENT);
 }
 
 // The keyword the V_KEYWORD record at address a holds, as 1 for start, 2 for end and 0 for anything else.
@@ -228,20 +208,25 @@ export function sideKeywordAt(a: i32): i32 {
 
 // The computed keyword record `start`, `left` or `right`: what match-parent computes to.
 export function alignKeyword(side: i32): i32 {
-  if (side == 0) return keyword('start');
-  if (side == 1) return keyword('left');
-  return keyword('right');
+  if (side == 0) return keyword(KW_START);
+  if (side == 1) return keyword(KW_LEFT);
+  return keyword(KW_RIGHT);
 }
 
 // ---- Ranges from grammars ----
 
-// Whether property p accepts the text s on its own. Overwrites the input and the token buffer.
-function accepts(p: i32, s: String): boolean {
-  let n = s.length;
+// Whether property p accepts the number text num followed by unit u on its own. Overwrites the input and the token
+// buffer.
+function accepts(p: i32, num: String, u: String): boolean {
+  let n = num.length + u.length;
   ensureInput(n);
   var k = 0;
+  while (k < num.length) {
+    setU8(IN_BASE + k, num.getByteAt(k));
+    k = k + 1;
+  }
   while (k < n) {
-    setU8(IN_BASE + k, s.getByteAt(k));
+    setU8(IN_BASE + k, u.getByteAt(k - num.length));
     k = k + 1;
   }
   let count = fillTokens(n);
@@ -251,14 +236,15 @@ function accepts(p: i32, s: String): boolean {
   return r >= 0;
 }
 
-function probeWith(p: i32, neg: String, zero: String, one: String, two: String): i32 {
+// The range bits for property p's values of unit u: whether it takes -1, 0, 1 and 2 of them.
+function probeWith(p: i32, u: String): i32 {
   var bits = R_PROBED;
-  let takesOne = accepts(p, one);
-  let takesZero = accepts(p, zero);
-  let takesTwo = accepts(p, two);
+  let takesOne = accepts(p, '1', u);
+  let takesZero = accepts(p, '0', u);
+  let takesTwo = accepts(p, '2', u);
   if (!takesOne && !takesZero && !takesTwo) return bits;
   bits = bits | R_ACCEPTS;
-  if (!accepts(p, neg)) {
+  if (!accepts(p, '-1', u)) {
     if (takesZero) {
       bits = bits | R_LO0;
     } else if (takesOne) {
@@ -274,27 +260,27 @@ function rangeOf(p: i32, t: i32): i32 {
   var bits = ranges[at];
   if (bits != 0) return bits;
   if (t == T_NUMBER) {
-    bits = probeWith(p, '-1', '0', '1', '2');
+    bits = probeWith(p, '');
     if ((bits & R_ACCEPTS) != 0) {
-      let two = accepts(p, '2');
-      if (two && !accepts(p, '2.5')) bits = bits | R_INT;
-      if (!two && accepts(p, '1')) bits = bits | R_HI1;
-      if (accepts(p, '1000') && !accepts(p, '1001')) bits = bits | R_HI1000;
+      let two = accepts(p, '2', '');
+      if (two && !accepts(p, '2.5', '')) bits = bits | R_INT;
+      if (!two && accepts(p, '1', '')) bits = bits | R_HI1;
+      if (accepts(p, '1000', '') && !accepts(p, '1001', '')) bits = bits | R_HI1000;
     }
   } else if (t == T_LENGTH) {
-    bits = probeWith(p, '-1px', '0px', '1px', '2px');
+    bits = probeWith(p, 'px');
   } else if (t == T_ANGLE) {
-    bits = probeWith(p, '-1deg', '0deg', '1deg', '2deg');
+    bits = probeWith(p, 'deg');
   } else if (t == T_TIME) {
-    bits = probeWith(p, '-1s', '0s', '1s', '2s');
+    bits = probeWith(p, 's');
   } else if (t == T_FREQ) {
-    bits = probeWith(p, '-1hz', '0hz', '1hz', '2hz');
+    bits = probeWith(p, 'hz');
   } else if (t == T_RES) {
-    bits = probeWith(p, '-1dppx', '0dppx', '1dppx', '2dppx');
+    bits = probeWith(p, 'dppx');
   } else if (t == T_FLEX) {
-    bits = probeWith(p, '-1fr', '0fr', '1fr', '2fr');
+    bits = probeWith(p, 'fr');
   } else {
-    bits = probeWith(p, '-1%', '0%', '1%', '2%');
+    bits = probeWith(p, '%');
   }
   ranges[at] = bits;
   return bits;
@@ -392,14 +378,14 @@ export function viewportBegin(): void {
 
 // CSS Fonts 4's absolute-size scaling factors, medium being 16px.
 function absoluteSize(v: i32): f64 {
-  if (kwIs(v, 'xx-small')) return 16.0 * 3.0 / 5.0;
-  if (kwIs(v, 'x-small')) return 16.0 * 3.0 / 4.0;
-  if (kwIs(v, 'small')) return 16.0 * 8.0 / 9.0;
-  if (kwIs(v, 'medium')) return 16.0;
-  if (kwIs(v, 'large')) return 16.0 * 6.0 / 5.0;
-  if (kwIs(v, 'x-large')) return 16.0 * 3.0 / 2.0;
-  if (kwIs(v, 'xx-large')) return 32.0;
-  if (kwIs(v, 'xxx-large')) return 48.0;
+  if (kwIs(v, KW_XX_SMALL)) return 16.0 * 3.0 / 5.0;
+  if (kwIs(v, KW_X_SMALL)) return 16.0 * 3.0 / 4.0;
+  if (kwIs(v, KW_SMALL)) return 16.0 * 8.0 / 9.0;
+  if (kwIs(v, KW_MEDIUM)) return 16.0;
+  if (kwIs(v, KW_LARGE)) return 16.0 * 6.0 / 5.0;
+  if (kwIs(v, KW_X_LARGE)) return 16.0 * 3.0 / 2.0;
+  if (kwIs(v, KW_XX_LARGE)) return 32.0;
+  if (kwIs(v, KW_XXX_LARGE)) return 48.0;
   return -1.0;
 }
 
@@ -416,9 +402,9 @@ export function fontSizeOf(v: i32, pfs: f64, plh: f64, rfs: f64, rlh: f64): f64 
     let a = absoluteSize(v);
     if (a >= 0.0) {
       px = a;
-    } else if (kwIs(v, 'larger')) {
+    } else if (kwIs(v, KW_LARGER)) {
       px = pfs * 1.2;
-    } else if (kwIs(v, 'smaller')) {
+    } else if (kwIs(v, KW_SMALLER)) {
       px = pfs / 1.2;
     }
   } else if (k == V_NUM || k == V_MATH) {
@@ -482,21 +468,21 @@ export function lineHeightPx(kind: i32, value: f64, fs: f64): f64 {
 export function lineHeightRecord(kind: i32, value: f64): i32 {
   if (kind == 1) return mkNum(U_NONE, 0, value);
   if (kind == 2) return mkNum(U_PX, 0, value);
-  return keyword('normal');
+  return keyword(KW_NORMAL);
 }
 
 // The computed font-weight of specified value v, the parent's being pfw.
 export function fontWeightOf(v: i32, pfw: f64): f64 {
   computeInit();
-  if (kwIs(v, 'normal')) return 400.0;
-  if (kwIs(v, 'bold')) return 700.0;
-  if (kwIs(v, 'bolder')) {
+  if (kwIs(v, KW_NORMAL)) return 400.0;
+  if (kwIs(v, KW_BOLD)) return 700.0;
+  if (kwIs(v, KW_BOLDER)) {
     if (pfw < 350.0) return 400.0;
     if (pfw < 550.0) return 700.0;
     if (pfw < 900.0) return 900.0;
     return pfw;
   }
-  if (kwIs(v, 'lighter')) {
+  if (kwIs(v, KW_LIGHTER)) {
     if (pfw < 100.0) return pfw;
     if (pfw < 550.0) return 100.0;
     if (pfw < 750.0) return 400.0;
@@ -526,9 +512,9 @@ function snapWidth(r: i32): i32 {
 }
 
 function widthKeyword(v: i32): i32 {
-  if (kwIs(v, 'thin')) return mkNum(U_PX, 0, 1.0);
-  if (kwIs(v, 'medium')) return mkNum(U_PX, 0, 3.0);
-  if (kwIs(v, 'thick')) return mkNum(U_PX, 0, 5.0);
+  if (kwIs(v, KW_THIN)) return mkNum(U_PX, 0, 1.0);
+  if (kwIs(v, KW_MEDIUM)) return mkNum(U_PX, 0, 3.0);
+  if (kwIs(v, KW_THICK)) return mkNum(U_PX, 0, 5.0);
   return -1;
 }
 
@@ -573,7 +559,7 @@ function fontStyle(p: i32, v: i32): i32 {
   var r = walk(p, a);
   if (valKind(r) != V_NUM) return v;
   var d = valF64(r, 8);
-  if (d == 0.0) return keyword('normal');
+  if (d == 0.0) return keyword(KW_NORMAL);
   if (d > 90.0) d = 90.0;
   if (d < -90.0) d = -90.0;
   if (d != valF64(r, 8)) r = mkNum(U_DEG, 0, d);
@@ -598,13 +584,13 @@ export function computedValue(p: i32, v: i32): i32 {
     if (w >= 0) return w;
     return snapWidth(walk(p, v));
   }
-  if (c == C_SPACING && kwIs(v, 'normal')) return mkNum(U_PX, 0, 0.0);
+  if (c == C_SPACING && kwIs(v, KW_NORMAL)) return mkNum(U_PX, 0, 0.0);
   if (c == C_OPACITY) return opacity(v);
   if (c == C_SCALE) return scale(p, v);
   if (c == C_FONT_STYLE) return fontStyle(p, v);
   if (c == C_DISPLAY) return display(v);
   if (c == C_WRITING_MODE) return writingMode(v);
-  if (c == C_TEXT_ORIENTATION && kwIs(v, 'sideways-right')) return keyword('sideways');
+  if (c == C_TEXT_ORIENTATION && kwIs(v, KW_SIDEWAYS_RIGHT)) return keyword(KW_SIDEWAYS);
   if (c == C_COMBINE) return combine(v);
   return walk(p, v);
 }
@@ -612,17 +598,17 @@ export function computedValue(p: i32, v: i32): i32 {
 // ---- Writing modes (CSS Writing Modes 4) ----
 
 function writingMode(v: i32): i32 {
-  if (kwIs(v, 'lr') || kwIs(v, 'lr-tb') || kwIs(v, 'rl') || kwIs(v, 'rl-tb')) return keyword('horizontal-tb');
-  if (kwIs(v, 'tb') || kwIs(v, 'tb-rl')) return keyword('vertical-rl');
+  if (kwIs(v, KW_LR) || kwIs(v, KW_LR_TB) || kwIs(v, KW_RL) || kwIs(v, KW_RL_TB)) return keyword(KW_HORIZONTAL_TB);
+  if (kwIs(v, KW_TB) || kwIs(v, KW_TB_RL)) return keyword(KW_VERTICAL_RL);
   return v;
 }
 
 // text-combine-upright: the keyword, plus the integer for digits (2 when omitted).
 function combine(v: i32): i32 {
   var n = -1;
-  if (kwIs(v, 'digits')) {
+  if (kwIs(v, KW_DIGITS)) {
     n = mkNum(U_NONE, 0, 2.0);
-  } else if (valKind(v) == V_LIST && valWord(v, 1) == 2 && kwIs(valWord(v, 2), 'digits')) {
+  } else if (valKind(v) == V_LIST && valWord(v, 1) == 2 && kwIs(valWord(v, 2), KW_DIGITS)) {
     n = valWord(v, 3);
     if (valKind(n) == V_MATH) n = computeMath(n);
     if (valKind(n) != V_NUM) return v;
@@ -652,7 +638,7 @@ function combine(v: i32): i32 {
 // the legacy inline-* keywords for inline flow-root, table, flex and grid.
 function display(v: i32): i32 {
   if (valKind(v) != V_LIST) {
-    if (kwIs(v, 'flow')) return keyword('block');
+    if (kwIs(v, KW_FLOW)) return keyword(KW_BLOCK);
     return v;
   }
   let n = valWord(v, 1);
@@ -663,25 +649,25 @@ function display(v: i32): i32 {
   var i = 0;
   while (i < n) {
     let c = valWord(v, 2 + i);
-    if (kwIs(c, 'block')) {
+    if (kwIs(c, KW_BLOCK)) {
       outer = 1;
-    } else if (kwIs(c, 'inline')) {
+    } else if (kwIs(c, KW_INLINE)) {
       outer = 2;
-    } else if (kwIs(c, 'run-in')) {
+    } else if (kwIs(c, KW_RUN_IN)) {
       outer = 3;
-    } else if (kwIs(c, 'flow')) {
+    } else if (kwIs(c, KW_FLOW)) {
       inner = 1;
-    } else if (kwIs(c, 'flow-root')) {
+    } else if (kwIs(c, KW_FLOW_ROOT)) {
       inner = 2;
-    } else if (kwIs(c, 'table')) {
+    } else if (kwIs(c, KW_TABLE)) {
       inner = 3;
-    } else if (kwIs(c, 'flex')) {
+    } else if (kwIs(c, KW_FLEX)) {
       inner = 4;
-    } else if (kwIs(c, 'grid')) {
+    } else if (kwIs(c, KW_GRID)) {
       inner = 5;
-    } else if (kwIs(c, 'ruby')) {
+    } else if (kwIs(c, KW_RUBY)) {
       inner = 6;
-    } else if (kwIs(c, 'list-item')) {
+    } else if (kwIs(c, KW_LIST_ITEM)) {
       item = true;
     } else {
       inner = 7;
@@ -701,29 +687,29 @@ function display(v: i32): i32 {
       return phrase('run-in list-item');
     }
     if (inner == 2) return phrase('flow-root list-item');
-    return keyword('list-item');
+    return keyword(KW_LIST_ITEM);
   }
   if (outer == 2) {
-    if (inner == 0 || inner == 1) return keyword('inline');
-    if (inner == 2) return keyword('inline-block');
-    if (inner == 3) return keyword('inline-table');
-    if (inner == 4) return keyword('inline-flex');
-    if (inner == 5) return keyword('inline-grid');
-    return keyword('ruby');
+    if (inner == 0 || inner == 1) return keyword(KW_INLINE);
+    if (inner == 2) return keyword(KW_INLINE_BLOCK);
+    if (inner == 3) return keyword(KW_INLINE_TABLE);
+    if (inner == 4) return keyword(KW_INLINE_FLEX);
+    if (inner == 5) return keyword(KW_INLINE_GRID);
+    return keyword(KW_RUBY);
   }
   if (outer == 3) {
-    if (inner == 0 || inner == 1) return keyword('run-in');
+    if (inner == 0 || inner == 1) return keyword(KW_RUN_IN);
     if (inner == 2) return phrase('run-in flow-root');
     if (inner == 3) return phrase('run-in table');
     if (inner == 4) return phrase('run-in flex');
     if (inner == 5) return phrase('run-in grid');
     return phrase('run-in ruby');
   }
-  if (inner == 0 || inner == 1) return keyword('block');
-  if (inner == 2) return keyword('flow-root');
-  if (inner == 3) return keyword('table');
-  if (inner == 4) return keyword('flex');
-  if (inner == 5) return keyword('grid');
+  if (inner == 0 || inner == 1) return keyword(KW_BLOCK);
+  if (inner == 2) return keyword(KW_FLOW_ROOT);
+  if (inner == 3) return keyword(KW_TABLE);
+  if (inner == 4) return keyword(KW_FLEX);
+  if (inner == 5) return keyword(KW_GRID);
   return phrase('block ruby');
 }
 

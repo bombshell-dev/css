@@ -7,9 +7,10 @@
 //   one or two junction insets, which default to the caps.
 import {
   CDV_INITIAL, lhAt, put, itemsOf, layersOf, groupOf, commaOf, funcOf, slashIn, kwAccepts, isKeyword, isNumeric,
-  initial, pidOf,
+  initial,
 } from './cascade-expand-core.zena';
 import { V_FUNC, valKind, valWord, push, stackTop, putList } from './values-core.zena';
+import { PID_BORDER_TOP_STYLE, PID_BORDER_TOP_WIDTH } from './values-data.zena';
 
 var ready: boolean = false;
 var pLineWidth: i32 = -1;
@@ -18,8 +19,8 @@ var pLineStyle: i32 = -1;
 function init(): void {
   if (ready) return;
   ready = true;
-  pLineWidth = pidOf('border-top-width');
-  pLineStyle = pidOf('border-top-style');
+  pLineWidth = PID_BORDER_TOP_WIDTH;
+  pLineStyle = PID_BORDER_TOP_STYLE;
 }
 
 var rw: i32 = -1;

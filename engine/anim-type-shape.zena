@@ -25,15 +25,23 @@ import { setI32, getU8 } from './mem.zena';
 import { atomAddr, atomLen } from './atoms.zena';
 import {
   V_NUM, V_KEYWORD, V_LIST, V_DELIM, U_DEG, U_PERCENT, U_PX, valKind, valSub, valWord, valF64, valAddr, header, putWord, stackCut,
+  valSame,
 } from './values-core.zena';
 import { mkNum } from './values-math-simplify.zena';
 import { OP_INTERP, OP_ACCUM, combineValue } from './anim-values.zena';
 import { propName } from './values.zena';
 import {
-  kw, kwIs, isKw, atomIs, funcIs, isFunc, funcLike, funcNamed, argCount, argAt, begin, add, end, endOne, itemCount, itemAt,
-  percent, px, isLengthPercentage, nonNegative, same, flatten, addPair,
+  kw, kwIs, isKw, funcIs, isFunc, funcLike, funcNamed, argCount, argAt, begin, add, end, endOne, itemCount, itemAt,
+  percent, px, isLengthPercentage, nonNegative, flatten, addPair,
 } from './anim-type-build.zena';
 import { pathToShape, shapeToPath } from './anim-type-shape-path.zena';
+import {
+  KW_ARC, KW_AT, KW_AUTO, KW_BORDER_BOX, KW_BOTTOM, KW_BY, KW_CCW, KW_CENTER, KW_CIRCLE, KW_CLOSE, KW_CLOSEST_SIDE,
+  KW_CONTAIN, KW_CONTENT_BOX, KW_CW, KW_ELLIPSE, KW_END, KW_EVENODD, KW_FARTHEST_SIDE, KW_FILL_BOX, KW_FROM, KW_HLINE,
+  KW_INSET, KW_LARGE, KW_LEFT, KW_MARGIN_BOX, KW_NONZERO, KW_OBJECT_VIEW_BOX, KW_OF, KW_ORIGIN, KW_PADDING_BOX, KW_PATH,
+  KW_POLYGON, KW_RAY, KW_RECT, KW_RIGHT, KW_ROTATE, KW_ROUND, KW_SHAPE, KW_SHAPE_INSIDE, KW_SHAPE_OUTSIDE, KW_SMALL,
+  KW_START, KW_STROKE_BOX, KW_TOP, KW_VIEW_BOX, KW_VLINE, KW_WITH, KW_XYWH,
+} from './keywords.zena';
 
 // ---- The value: a function and a box ----
 
@@ -42,8 +50,8 @@ var shapeF: i32 = -1;
 var boxK: i32 = -1;
 
 function isBoxKeyword(v: i32): boolean {
-  return kwIs(v, 'border-box') || kwIs(v, 'padding-box') || kwIs(v, 'content-box') || kwIs(v, 'margin-box') ||
-    kwIs(v, 'fill-box') || kwIs(v, 'stroke-box') || kwIs(v, 'view-box');
+  return kwIs(v, KW_BORDER_BOX) || kwIs(v, KW_PADDING_BOX) || kwIs(v, KW_CONTENT_BOX) || kwIs(v, KW_MARGIN_BOX) ||
+    kwIs(v, KW_FILL_BOX) || kwIs(v, KW_STROKE_BOX) || kwIs(v, KW_VIEW_BOX);
 }
 
 // Splits value v into its shape function (shapeF, -1 when there is none) and its explicit reference box (boxK).
@@ -72,15 +80,15 @@ function split(v: i32): void {
 
 // The reference box of keyword k, or the property's default when k is omitted (-1): a number per box.
 function boxId(k: i32, p: i32): i32 {
-  if (kwIs(k, 'content-box')) return 1;
-  if (kwIs(k, 'padding-box')) return 2;
-  if (kwIs(k, 'border-box')) return 3;
-  if (kwIs(k, 'margin-box')) return 4;
-  if (kwIs(k, 'fill-box')) return 5;
-  if (kwIs(k, 'stroke-box')) return 6;
-  if (kwIs(k, 'view-box')) return 7;
+  if (kwIs(k, KW_CONTENT_BOX)) return 1;
+  if (kwIs(k, KW_PADDING_BOX)) return 2;
+  if (kwIs(k, KW_BORDER_BOX)) return 3;
+  if (kwIs(k, KW_MARGIN_BOX)) return 4;
+  if (kwIs(k, KW_FILL_BOX)) return 5;
+  if (kwIs(k, KW_STROKE_BOX)) return 6;
+  if (kwIs(k, KW_VIEW_BOX)) return 7;
   let name = propName(p);
-  if (atomIs(name, 'shape-outside') || atomIs(name, 'shape-inside')) return 4;
+  if (name == KW_SHAPE_OUTSIDE || name == KW_SHAPE_INSIDE) return 4;
   return 3;
 }
 
@@ -92,12 +100,12 @@ export function combineShape(p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
   let fb = shapeF;
   let bb = boxK;
   if (fa < 0 || fb < 0) {
-    if (op == OP_INTERP && fa < 0 && fb < 0 && same(a, b)) return a;
+    if (op == OP_INTERP && fa < 0 && fb < 0 && valSame(a, b)) return a;
     return -1;
   }
   if (boxId(ba, p) != boxId(bb, p)) return -1;
   var f = -1;
-  if (atomIs(propName(p), 'object-view-box') && same2(fa, fb)) {
+  if (propName(p) == KW_OBJECT_VIEW_BOX && same2(fa, fb)) {
     f = combineSameRect(op, fa, fb, t);
   } else {
     f = combineFunction(op, fa, fb, t);
@@ -115,7 +123,7 @@ export function combineShape(p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
 // rect() or xywh() of each on object-view-box, which keeps the function it was written with: its four numbers combine
 // as they are. -1 when either has a `round` or a value that isn't a <length-percentage>.
 function same2(fa: i32, fb: i32): boolean {
-  return (funcIs(fa, 'rect') && funcIs(fb, 'rect')) || (funcIs(fa, 'xywh') && funcIs(fb, 'xywh'));
+  return (funcIs(fa, KW_RECT) && funcIs(fb, KW_RECT)) || (funcIs(fa, KW_XYWH) && funcIs(fb, KW_XYWH));
 }
 
 function combineSameRect(op: i32, fa: i32, fb: i32, t: f64): i32 {
@@ -141,34 +149,34 @@ function combineSameRect(op: i32, fa: i32, fb: i32, t: f64): i32 {
 }
 
 function combineFunction(op: i32, fa: i32, fb: i32, t: f64): i32 {
-  let pa = funcIs(fa, 'path');
-  let pb = funcIs(fb, 'path');
+  let pa = funcIs(fa, KW_PATH);
+  let pb = funcIs(fb, KW_PATH);
   if (pa || pb) {
     var a = fa;
     var b = fb;
     if (pa) a = pathToShape(fa);
     if (pb) b = pathToShape(fb);
-    if (a < 0 || b < 0 || !funcIs(a, 'shape') || !funcIs(b, 'shape')) return -1;
+    if (a < 0 || b < 0 || !funcIs(a, KW_SHAPE) || !funcIs(b, KW_SHAPE)) return -1;
     let r = combineCommands(op, a, b, t);
     if (r < 0) return -1;
     if (pa && pb) return shapeToPath(r, fillOf(argAt(r, 0)));
     return r;
   }
-  if (funcIs(fa, 'circle') && funcIs(fb, 'circle')) return combineRound(op, fa, fb, t, false);
-  if (funcIs(fa, 'ellipse') && funcIs(fb, 'ellipse')) return combineRound(op, fa, fb, t, true);
+  if (funcIs(fa, KW_CIRCLE) && funcIs(fb, KW_CIRCLE)) return combineRound(op, fa, fb, t, false);
+  if (funcIs(fa, KW_ELLIPSE) && funcIs(fb, KW_ELLIPSE)) return combineRound(op, fa, fb, t, true);
   if (isInsetLike(fa) && isInsetLike(fb)) return combineInset(op, fa, fb, t);
-  if (funcIs(fa, 'polygon') && funcIs(fb, 'polygon')) return combinePolygon(op, fa, fb, t);
-  if (funcIs(fa, 'shape') && funcIs(fb, 'shape')) return combineCommands(op, fa, fb, t);
-  if (funcIs(fa, 'ray') && funcIs(fb, 'ray')) return combineRay(op, fa, fb, t);
+  if (funcIs(fa, KW_POLYGON) && funcIs(fb, KW_POLYGON)) return combinePolygon(op, fa, fb, t);
+  if (funcIs(fa, KW_SHAPE) && funcIs(fb, KW_SHAPE)) return combineCommands(op, fa, fb, t);
+  if (funcIs(fa, KW_RAY) && funcIs(fb, KW_RAY)) return combineRay(op, fa, fb, t);
   return -1;
 }
 
 function isInsetLike(f: i32): boolean {
-  return funcIs(f, 'inset') || funcIs(f, 'rect') || funcIs(f, 'xywh');
+  return funcIs(f, KW_INSET) || funcIs(f, KW_RECT) || funcIs(f, KW_XYWH);
 }
 
 function isFillRule(v: i32): boolean {
-  return kwIs(v, 'nonzero') || kwIs(v, 'evenodd');
+  return kwIs(v, KW_NONZERO) || kwIs(v, KW_EVENODD);
 }
 
 // The fill rule keyword in a shape()'s head group, or -1.
@@ -184,7 +192,7 @@ function fillOf(head: i32): i32 {
 
 // 1 for evenodd, 0 for nonzero or omitted.
 function fillRule(v: i32): i32 {
-  if (kwIs(v, 'evenodd')) return 1;
+  if (kwIs(v, KW_EVENODD)) return 1;
   return 0;
 }
 
@@ -237,7 +245,7 @@ function readPosition(pos: i32): boolean {
   }
   if (nc == 0) return false;
   if (nc == 1) {
-    ck1 = kw('center');
+    ck1 = kw(KW_CENTER);
     co1 = -1;
   }
   // Which axis each component is on: a keyword says, a bare offset or `center` takes what the other leaves.
@@ -262,22 +270,22 @@ function readPosition(pos: i32): boolean {
     yk = ck0;
     yo = co0;
   }
-  gx = offsetOf(xk, xo, 'left', 'right');
-  gy = offsetOf(yk, yo, 'top', 'bottom');
+  gx = offsetOf(xk, xo, KW_LEFT, KW_RIGHT);
+  gy = offsetOf(yk, yo, KW_TOP, KW_BOTTOM);
   return gx >= 0 && gy >= 0;
 }
 
 // 0 for left and right, 1 for top and bottom, -1 for `center` and a bare offset.
 function axisOf(k: i32): i32 {
-  if (kwIs(k, 'left') || kwIs(k, 'right')) return 0;
-  if (kwIs(k, 'top') || kwIs(k, 'bottom')) return 1;
+  if (kwIs(k, KW_LEFT) || kwIs(k, KW_RIGHT)) return 0;
+  if (kwIs(k, KW_TOP) || kwIs(k, KW_BOTTOM)) return 1;
   return -1;
 }
 
 // The offset from the top left of an edge keyword (or `center`, or none) and its offset.
-function offsetOf(k: i32, o: i32, near: String, far: String): i32 {
+function offsetOf(k: i32, o: i32, near: i32, far: i32): i32 {
   if (k < 0) return o;
-  if (kwIs(k, 'center')) return percent(50.0);
+  if (kwIs(k, KW_CENTER)) return percent(50.0);
   if (kwIs(k, near)) {
     if (o < 0) return percent(0.0);
     return o;
@@ -318,8 +326,8 @@ var CB: FixedArray<i32> = new FixedArray<i32>(8, -1);
 
 // Loads f into s: radii at 0 and 1 (a keyword record or a length-percentage), the position at 2 and 3.
 function loadRound(f: i32, s: FixedArray<i32>, ellipse: boolean): boolean {
-  s[0] = kw('closest-side');
-  s[1] = kw('closest-side');
+  s[0] = kw(KW_CLOSEST_SIDE);
+  s[1] = kw(KW_CLOSEST_SIDE);
   s[2] = percent(50.0);
   s[3] = percent(50.0);
   s[4] = 0;
@@ -330,7 +338,7 @@ function loadRound(f: i32, s: FixedArray<i32>, ellipse: boolean): boolean {
   var radii = 0;
   while (i < n) {
     let it = itemAt(g, i);
-    if (kwIs(it, 'at')) {
+    if (kwIs(it, KW_AT)) {
       if (i + 1 >= n) return false;
       if (!readPosition(itemAt(g, i + 1))) return false;
       s[2] = gx;
@@ -341,7 +349,7 @@ function loadRound(f: i32, s: FixedArray<i32>, ellipse: boolean): boolean {
     }
     if (radii >= 1 && !ellipse) return false;
     if (radii >= 2) return false;
-    if (!isLengthPercentage(it) && !kwIs(it, 'closest-side') && !kwIs(it, 'farthest-side')) return false;
+    if (!isLengthPercentage(it) && !kwIs(it, KW_CLOSEST_SIDE) && !kwIs(it, KW_FARTHEST_SIDE)) return false;
     s[radii] = it;
     radii = radii + 1;
     i = i + 1;
@@ -374,14 +382,14 @@ function combineRound(op: i32, fa: i32, fb: i32, t: f64, ellipse: boolean): i32 
   if (ellipse) add(ry);
   // A center both ends left out stays out; one that either wrote stays in.
   if (CA[4] == 1 || CB[4] == 1 || !isCenter(x) || !isCenter(y)) {
-    add(kw('at'));
+    add(kw(KW_AT));
     add(positionList(x, y));
   }
   let g = end(m, 0);
   let am = begin();
   add(g);
-  if (ellipse) return funcNamed('ellipse', end(am, 1));
-  return funcNamed('circle', end(am, 1));
+  if (ellipse) return funcNamed(KW_ELLIPSE, end(am, 1));
+  return funcNamed(KW_CIRCLE, end(am, 1));
 }
 
 // Two radii: both <length-percentage>, never a keyword. Raised to zero.
@@ -426,15 +434,15 @@ function loadInset(f: i32, s: FixedArray<i32>): boolean {
   if (argCount(f) != 1) return false;
   let g = argAt(f, 0);
   let n = itemCount(g);
-  let isInset = funcIs(f, 'inset');
-  let isRect = funcIs(f, 'rect');
+  let isInset = funcIs(f, KW_INSET);
+  let isRect = funcIs(f, KW_RECT);
   var i = 0;
   var cnt = 0;
   while (i < n) {
     let it = itemAt(g, i);
-    if (kwIs(it, 'round')) break;
+    if (kwIs(it, KW_ROUND)) break;
     if (cnt >= 4) return false;
-    if (!isLengthPercentage(it) && !(isRect && kwIs(it, 'auto'))) return false;
+    if (!isLengthPercentage(it) && !(isRect && kwIs(it, KW_AUTO))) return false;
     tmp[cnt] = it;
     cnt = cnt + 1;
     i = i + 1;
@@ -497,7 +505,7 @@ function isSlash(v: i32): boolean {
 
 // A rect() edge: 100% minus it for the far sides, or 0% for `auto`.
 function edgeOrZero(v: i32, far: boolean): i32 {
-  if (kwIs(v, 'auto')) return percent(0.0);
+  if (kwIs(v, KW_AUTO)) return percent(0.0);
   if (far) return fromEnd(v);
   return v;
 }
@@ -520,12 +528,12 @@ function combineInset(op: i32, fa: i32, fb: i32, t: f64): i32 {
   i = 4;
   while (i < 8) {
     if (!isZero(IR[i]) || !isZero(IR[i + 4])) allZero = false;
-    if (!same(IR[i], IR[i + 4])) vertSame = false;
+    if (!valSame(IR[i], IR[i + 4])) vertSame = false;
     i = i + 1;
   }
   // A radius that is a zero percentage (what a radius of 50% reaches) stays; a zero length is the default.
   if (!allZero || hasPercentRadius(IR)) {
-    add(kw('round'));
+    add(kw(KW_ROUND));
     emit4(IR, 4);
     if (!vertSame) {
       add(putWord(V_DELIM, 0, 47));
@@ -535,7 +543,7 @@ function combineInset(op: i32, fa: i32, fb: i32, t: f64): i32 {
   let g = endOne(m);
   let am = begin();
   add(g);
-  return funcNamed('inset', end(am, 1));
+  return funcNamed(KW_INSET, end(am, 1));
 }
 
 // Adds the 4 values at s[at..at+4) in the shortest form the shorthand rule allows.
@@ -554,9 +562,9 @@ function emit4(s: FixedArray<i32>, at: i32): void {
   let c = s[at + 2];
   let d = s[at + 3];
   add(a);
-  if (same(b, d)) {
-    if (same(a, c)) {
-      if (same(a, b)) return;
+  if (valSame(b, d)) {
+    if (valSame(a, c)) {
+      if (valSame(a, b)) return;
       add(b);
       return;
     }
@@ -591,7 +599,7 @@ function polygonHead(f: i32): i32 {
     while (i < n) {
       let it = valWord(g, 2 + i);
       if (isFillRule(it)) polyFill = it;
-      if (kwIs(it, 'round') && i + 1 < n) {
+      if (kwIs(it, KW_ROUND) && i + 1 < n) {
         polyRound = valWord(g, 3 + i);
         i = i + 1;
       }
@@ -630,7 +638,7 @@ function combinePolygon(op: i32, fa: i32, fb: i32, t: f64): i32 {
     let h = begin();
     if (fill >= 0) add(fill);
     if (round >= 0) {
-      add(kw('round'));
+      add(kw(KW_ROUND));
       add(round);
     }
     add(endOne(h));
@@ -645,7 +653,7 @@ function combinePolygon(op: i32, fa: i32, fb: i32, t: f64): i32 {
     add(v);
     i = i + 1;
   }
-  return funcNamed('polygon', end(outer, 1));
+  return funcNamed(KW_POLYGON, end(outer, 1));
 }
 
 // Two coordinate pairs, each a space list of two <length-percentage>.
@@ -683,7 +691,7 @@ function combineCommands(op: i32, fa: i32, fb: i32, t: f64): i32 {
     add(g);
     i = i + 1;
   }
-  return funcNamed('shape', end(outer, 1));
+  return funcNamed(KW_SHAPE, end(outer, 1));
 }
 
 // The head group [fill?, from, point]: the same fill rule, the points combined.
@@ -707,7 +715,7 @@ function combineHead(op: i32, a: i32, b: i32, t: f64): i32 {
   if (fill < 0) fill = fillOf(b);
   let m = begin();
   if (fill >= 0) add(fill);
-  add(kw('from'));
+  add(kw(KW_FROM));
   add(pt);
   return end(m, 0);
 }
@@ -745,15 +753,15 @@ var FB: FixedArray<i32> = new FixedArray<i32>(32, -1);
 // new length of f's n items.
 function dropDefaultOrigins(n: i32, f: FixedArray<i32>): i32 {
   if (n < 5) return n;
-  let by = kwIs(f[1], 'by');
+  let by = kwIs(f[1], KW_BY);
   var out = 0;
   var point = 0;
   var i = 0;
   while (i < n) {
-    if (kwIs(f[i], 'from') && i + 1 < n && isDefaultOrigin(f[i + 1], by, point - 1)) {
+    if (kwIs(f[i], KW_FROM) && i + 1 < n && isDefaultOrigin(f[i + 1], by, point - 1)) {
       i = i + 2;
     } else {
-      if (kwIs(f[i], 'with')) {
+      if (kwIs(f[i], KW_WITH)) {
         point = 1;
       } else if (valKind(f[i]) == V_DELIM) {
         point = point + 1;
@@ -767,14 +775,14 @@ function dropDefaultOrigins(n: i32, f: FixedArray<i32>): i32 {
 }
 
 function isDefaultOrigin(k: i32, by: boolean, idx: i32): boolean {
-  if (!by) return kwIs(k, 'origin');
-  if (idx <= 0) return kwIs(k, 'start');
-  return kwIs(k, 'end');
+  if (!by) return kwIs(k, KW_ORIGIN);
+  if (idx <= 0) return kwIs(k, KW_START);
+  return kwIs(k, KW_END);
 }
 
 function combineCommand(op: i32, a: i32, b: i32, t: f64): i32 {
-  if (kwIs(a, 'close') || kwIs(b, 'close')) {
-    if (kwIs(a, 'close') && kwIs(b, 'close')) return a;
+  if (kwIs(a, KW_CLOSE) || kwIs(b, KW_CLOSE)) {
+    if (kwIs(a, KW_CLOSE) && kwIs(b, KW_CLOSE)) return a;
     return -1;
   }
   if (valKind(a) != V_LIST || valKind(b) != V_LIST) return -1;
@@ -782,10 +790,10 @@ function combineCommand(op: i32, a: i32, b: i32, t: f64): i32 {
   let nb = dropDefaultOrigins(flatten(b, FB), FB);
   if (na < 3 || nb < 3) return -1;
   if (!sameWord(FA[0], FB[0]) || !sameWord(FA[1], FB[1])) return -1;
-  if (kwIs(FA[0], 'arc')) return combineArc(op, na, nb, t);
+  if (kwIs(FA[0], KW_ARC)) return combineArc(op, na, nb, t);
   if (na != nb) return -1;
-  let relative = kwIs(FA[1], 'by');
-  let single = kwIs(FA[0], 'hline') || kwIs(FA[0], 'vline');
+  let relative = kwIs(FA[1], KW_BY);
+  let single = kwIs(FA[0], KW_HLINE) || kwIs(FA[0], KW_VLINE);
   let m = begin();
   add(FA[0]);
   add(FA[1]);
@@ -829,7 +837,7 @@ function combineCommand(op: i32, a: i32, b: i32, t: f64): i32 {
 // Loads a flat arc (n items) into s: the point at 0 and 1, the radii at 2 and 3, sweep (1 cw) at 4, size (1 large) at 5,
 // the rotation angle at 6 (-1 for none). False when it isn't a well-formed arc.
 function loadArc(f: FixedArray<i32>, n: i32, s: FixedArray<i32>): boolean {
-  if (n < 6 || !kwIs(f[4], 'of')) return false;
+  if (n < 6 || !kwIs(f[4], KW_OF)) return false;
   s[0] = f[2];
   s[1] = f[3];
   s[2] = f[5];
@@ -846,14 +854,14 @@ function loadArc(f: FixedArray<i32>, n: i32, s: FixedArray<i32>): boolean {
   }
   while (i < n) {
     let it = f[i];
-    if (kwIs(it, 'cw')) {
+    if (kwIs(it, KW_CW)) {
       s[4] = 1;
-    } else if (kwIs(it, 'large')) {
+    } else if (kwIs(it, KW_LARGE)) {
       s[5] = 1;
-    } else if (kwIs(it, 'rotate') && i + 1 < n) {
+    } else if (kwIs(it, KW_ROTATE) && i + 1 < n) {
       s[6] = f[i + 1];
       i = i + 1;
-    } else if (!kwIs(it, 'ccw') && !kwIs(it, 'small')) {
+    } else if (!kwIs(it, KW_CCW) && !kwIs(it, KW_SMALL)) {
       return false;
     }
     i = i + 1;
@@ -895,14 +903,14 @@ function combineArc(op: i32, na: i32, nb: i32, t: f64): i32 {
   let m = begin();
   add(FA[0]);
   add(FA[1]);
-  addPair(x, y, kwIs(FA[1], 'by'));
-  add(kw('of'));
+  addPair(x, y, kwIs(FA[1], KW_BY));
+  add(kw(KW_OF));
   add(rx);
-  if (!same(rx, ry) || AA[7] == 1 || AB[7] == 1) add(ry);
-  if (sweep == 1) add(kw('cw'));
-  if (large == 1) add(kw('large'));
+  if (!valSame(rx, ry) || AA[7] == 1 || AB[7] == 1) add(ry);
+  if (sweep == 1) add(kw(KW_CW));
+  if (large == 1) add(kw(KW_LARGE));
   if (!isZero(rot)) {
-    add(kw('rotate'));
+    add(kw(KW_ROTATE));
     add(rot);
   }
   return end(m, 0);
@@ -929,9 +937,9 @@ function loadRay(f: i32, s: FixedArray<i32>): boolean {
     let it = itemAt(g, i);
     if (valKind(it) == V_NUM && valSub(it) == U_DEG) {
       s[0] = it;
-    } else if (kwIs(it, 'contain')) {
+    } else if (kwIs(it, KW_CONTAIN)) {
       s[2] = 1;
-    } else if (kwIs(it, 'at')) {
+    } else if (kwIs(it, KW_AT)) {
       if (i + 1 >= n || !positionOf(itemAt(g, i + 1), pos2)) return false;
       s[3] = pos2[0];
       s[4] = pos2[1];
@@ -954,13 +962,13 @@ function combineRay(op: i32, fa: i32, fb: i32, t: f64): i32 {
   var size = RA[1];
   if (size < 0) size = RB[1];
   if (RA[1] >= 0 && RB[1] >= 0 && !sameWord(RA[1], RB[1])) return -1;
-  if (size >= 0 && (RA[1] < 0 || RB[1] < 0) && !kwIs(size, 'closest-side')) return -1;
+  if (size >= 0 && (RA[1] < 0 || RB[1] < 0) && !kwIs(size, KW_CLOSEST_SIDE)) return -1;
   let angle = combineValue(op, RA[0], RB[0], t);
   if (angle < 0) return -1;
   let m = begin();
   add(angle);
   if (size >= 0) add(size);
-  if (RA[2] == 1) add(kw('contain'));
+  if (RA[2] == 1) add(kw(KW_CONTAIN));
   if (RA[3] >= 0) {
     let x = combineValue(op, RA[3], RB[3], t);
     let y = combineValue(op, RA[4], RB[4], t);
@@ -968,7 +976,7 @@ function combineRay(op: i32, fa: i32, fb: i32, t: f64): i32 {
       stackCut(m);
       return -1;
     }
-    add(kw('at'));
+    add(kw(KW_AT));
     add(positionList(x, y));
   }
   let g = end(m, 0);

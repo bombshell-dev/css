@@ -48,9 +48,9 @@ import {
   V_WIDE, V_UNPARSED, U_NONE, U_PERCENT, NUMF_INT, valKind, valWord, putNum, push, stackTop, putList,
 } from './values-core.zena';
 import {
-  CDV_INITIAL as CDV_INITIAL_CORE, tableReady, kindOf, setKind, lhCount, lhAt, lhIndex, pidOf as pidOfCore, def,
+  CDV_INITIAL as CDV_INITIAL_CORE, tableReady, kindOf, setKind, lhCount, lhAt, lhIndex,
   defTable, put, putRest, findOut, outCount, outPropAt, outValAt, outTruncate, itemsOf, groupOf, slashIn, kwIs,
-  kwAccepts, isKeyword, isNumeric, isNumber, funcIs, compileWord,
+  kwAccepts, isKeyword, isNumeric, isNumber, funcIs, compileWord, compileKeyword,
 } from './cascade-expand-core.zena';
 import {
   expandBackground, expandBgPosition, expandMask, expandAnimation, expandTransition, expandTimeline, expandRange,
@@ -62,6 +62,16 @@ import {
 } from './cascade-expand-text.zena';
 import { expandGridLine, expandGridArea, expandGridTemplate, expandGrid } from './cascade-expand-grid.zena';
 import { expandRule, expandRuleInset } from './cascade-expand-gaps.zena';
+import {
+  PID_ALIGN_CONTENT, PID_ALL, PID_BORDER_TOP_STYLE, PID_BORDER_TOP_WIDTH, PID_COLOR, PID_COLUMN_RULE,
+  PID_COLUMN_RULE_INSET, PID_COLUMN_RULE_INSET_CAP, PID_COLUMN_RULE_INSET_END, PID_COLUMN_RULE_INSET_JUNCTION,
+  PID_COLUMN_RULE_INSET_START, PID_DIRECTION, PID_FLEX_BASIS, PID_RULE, PID_RULE_INSET, PID_RULE_INSET_CAP,
+  PID_RULE_INSET_END, PID_RULE_INSET_JUNCTION, PID_RULE_INSET_START, PID_UNICODE_BIDI,
+} from './values-data.zena';
+import {
+  KW_AUTO, KW_BASELINE, KW_CENTER, KW_FIRST, KW_LAST, KW_LEFT, KW_LEGACY, KW_NONE, KW_RIGHT, KW_SAFE, KW_START,
+  KW_SUPERELLIPSE, KW_UNSAFE,
+} from './keywords.zena';
 
 export let CD_SIZE: i32 = 16;
 export let CD_PROP: i32 = 0;
@@ -127,184 +137,51 @@ var pAlignContent: i32 = -1;
 // Per mirror shorthand: the column shorthand it applies to rows too (`rule-inset` to `column-rule-inset`).
 var mirrorOf: FixedArray<i32> = new FixedArray<i32>(0, 0);
 
-// ---- Property names ----
-
-export function pidOf(s: String): i32 {
-  return pidOfCore(s);
-}
-
 // Fills the shorthand table on first use.
 export function expandInit(): void {
   if (tableReady()) return;
   let count = propCount();
   mirrorOf = new FixedArray<i32>(count, -1);
-  def(SK_BOX4, 'margin', 'margin-top margin-right margin-bottom margin-left');
-  def(SK_BOX4, 'padding', 'padding-top padding-right padding-bottom padding-left');
-  def(SK_BOX4, 'inset', 'top right bottom left');
-  def(SK_BOX4, 'border-width', 'border-top-width border-right-width border-bottom-width border-left-width');
-  def(SK_BOX4, 'border-style', 'border-top-style border-right-style border-bottom-style border-left-style');
-  def(SK_BOX4, 'border-color', 'border-top-color border-right-color border-bottom-color border-left-color');
-  def(SK_BOX2, 'margin-block', 'margin-block-start margin-block-end');
-  def(SK_BOX2, 'margin-inline', 'margin-inline-start margin-inline-end');
-  def(SK_BOX2, 'padding-block', 'padding-block-start padding-block-end');
-  def(SK_BOX2, 'padding-inline', 'padding-inline-start padding-inline-end');
-  def(SK_BOX2, 'inset-block', 'inset-block-start inset-block-end');
-  def(SK_BOX2, 'inset-inline', 'inset-inline-start inset-inline-end');
-  def(SK_BOX2, 'border-block-width', 'border-block-start-width border-block-end-width');
-  def(SK_BOX2, 'border-block-style', 'border-block-start-style border-block-end-style');
-  def(SK_BOX2, 'border-block-color', 'border-block-start-color border-block-end-color');
-  def(SK_BOX2, 'border-inline-width', 'border-inline-start-width border-inline-end-width');
-  def(SK_BOX2, 'border-inline-style', 'border-inline-start-style border-inline-end-style');
-  def(SK_BOX2, 'border-inline-color', 'border-inline-start-color border-inline-end-color');
-  def(SK_BOX2, 'gap', 'row-gap column-gap');
-  def(SK_BOX2, 'overflow', 'overflow-x overflow-y');
-  def(
-    SK_LINE, 'border',
-    'border-top-width border-top-style border-top-color border-right-width border-right-style border-right-color ' +
-      'border-bottom-width border-bottom-style border-bottom-color border-left-width border-left-style ' +
-      'border-left-color border-image-source border-image-slice border-image-width border-image-outset ' +
-      'border-image-repeat',
-  );
-  def(SK_LINE, 'border-top', 'border-top-width border-top-style border-top-color');
-  def(SK_LINE, 'border-right', 'border-right-width border-right-style border-right-color');
-  def(SK_LINE, 'border-bottom', 'border-bottom-width border-bottom-style border-bottom-color');
-  def(SK_LINE, 'border-left', 'border-left-width border-left-style border-left-color');
-  def(
-    SK_LINE, 'border-block',
-    'border-block-start-width border-block-start-style border-block-start-color border-block-end-width ' +
-      'border-block-end-style border-block-end-color',
-  );
-  def(
-    SK_LINE, 'border-inline',
-    'border-inline-start-width border-inline-start-style border-inline-start-color border-inline-end-width ' +
-      'border-inline-end-style border-inline-end-color',
-  );
-  def(SK_LINE, 'border-block-start', 'border-block-start-width border-block-start-style border-block-start-color');
-  def(SK_LINE, 'border-block-end', 'border-block-end-width border-block-end-style border-block-end-color');
-  def(
-    SK_LINE, 'border-inline-start', 'border-inline-start-width border-inline-start-style border-inline-start-color',
-  );
-  def(SK_LINE, 'border-inline-end', 'border-inline-end-width border-inline-end-style border-inline-end-color');
-  def(
-    SK_RADIUS, 'border-radius',
-    'border-top-left-radius border-top-right-radius border-bottom-right-radius border-bottom-left-radius',
-  );
-  def(SK_RADIUS2, 'border-top-radius', 'border-top-left-radius border-top-right-radius');
-  def(SK_RADIUS2, 'border-right-radius', 'border-top-right-radius border-bottom-right-radius');
-  def(SK_RADIUS2, 'border-bottom-radius', 'border-bottom-left-radius border-bottom-right-radius');
-  def(SK_RADIUS2, 'border-left-radius', 'border-top-left-radius border-bottom-left-radius');
-  def(SK_RADIUS2, 'border-block-start-radius', 'border-start-start-radius border-start-end-radius');
-  def(SK_RADIUS2, 'border-block-end-radius', 'border-end-start-radius border-end-end-radius');
-  def(SK_RADIUS2, 'border-inline-start-radius', 'border-start-start-radius border-end-start-radius');
-  def(SK_RADIUS2, 'border-inline-end-radius', 'border-start-end-radius border-end-end-radius');
-  def(SK_PLACE, 'place-content', 'align-content justify-content');
-  def(SK_PLACE, 'place-items', 'align-items justify-items');
-  def(SK_PLACE, 'place-self', 'align-self justify-self');
-  def(SK_FLEX, 'flex', 'flex-grow flex-shrink flex-basis');
-  def(SK_CIS, 'contain-intrinsic-size', 'contain-intrinsic-width contain-intrinsic-height');
-  def(SK_STROKE, '-webkit-text-stroke', '-webkit-text-stroke-width -webkit-text-stroke-color');
-  def(SK_BGPOS, 'background-position', 'background-position-x background-position-y');
-  def(SK_LIST, 'list-style', 'list-style-type list-style-position list-style-image');
-  def(
-    SK_RULE_INSET, 'column-rule-inset',
-    'column-rule-inset-cap-start column-rule-inset-cap-end column-rule-inset-junction-start ' +
-      'column-rule-inset-junction-end',
-  );
-  def(
-    SK_RULE_INSET, 'row-rule-inset',
-    'row-rule-inset-cap-start row-rule-inset-cap-end row-rule-inset-junction-start row-rule-inset-junction-end',
-  );
-  P_ALL = pidOf('all');
+  P_ALL = PID_ALL;
   if (P_ALL >= 0) setKind(P_ALL, SK_ALL);
   var id = 1;
   while (id < count) {
-    if (kindOf(id) == 0 && propExpandKind(id) != 0) {
+    if (propExpandKind(id) != 0) {
       defTable(tableKind(id), id, propAddr(id, PART_EXPANSION), propLen(id, PART_EXPANSION));
     }
     id = id + 1;
   }
-  mirror('rule', 'column-rule');
-  mirror('rule-inset', 'column-rule-inset');
-  mirror('rule-inset-cap', 'column-rule-inset-cap');
-  mirror('rule-inset-junction', 'column-rule-inset-junction');
-  mirror('rule-inset-start', 'column-rule-inset-start');
-  mirror('rule-inset-end', 'column-rule-inset-end');
-  P_COLOR = pidOf('color');
-  P_DIRECTION = pidOf('direction');
-  P_UNICODE_BIDI = pidOf('unicode-bidi');
-  pTopWidth = pidOf('border-top-width');
-  pTopStyle = pidOf('border-top-style');
-  pFlexBasis = pidOf('flex-basis');
-  pAlignContent = pidOf('align-content');
+  mirror(PID_RULE, PID_COLUMN_RULE);
+  mirror(PID_RULE_INSET, PID_COLUMN_RULE_INSET);
+  mirror(PID_RULE_INSET_CAP, PID_COLUMN_RULE_INSET_CAP);
+  mirror(PID_RULE_INSET_JUNCTION, PID_COLUMN_RULE_INSET_JUNCTION);
+  mirror(PID_RULE_INSET_START, PID_COLUMN_RULE_INSET_START);
+  mirror(PID_RULE_INSET_END, PID_COLUMN_RULE_INSET_END);
+  P_COLOR = PID_COLOR;
+  P_DIRECTION = PID_DIRECTION;
+  P_UNICODE_BIDI = PID_UNICODE_BIDI;
+  pTopWidth = PID_BORDER_TOP_WIDTH;
+  pTopStyle = PID_BORDER_TOP_STYLE;
+  pFlexBasis = PID_FLEX_BASIS;
+  pAlignContent = PID_ALIGN_CONTENT;
 }
 
-function mirror(name: String, column: String): void {
-  let id = pidOf(name);
-  let c = pidOf(column);
-  if (id < 0 || c < 0) return;
+function mirror(id: i32, c: i32): void {
   setKind(id, SK_MIRROR);
   mirrorOf[id] = c;
 }
 
-// The kind of shorthand id without a definition above: by name for the shorthands the families expand, else as the
-// property table's expansion says.
+// The kind of shorthand id: the kind byte the property table gives a shorthand expanded by hand (`64 + SK_*`, after
+// the expansion's tag), else as the tag says.
 function tableKind(id: i32): i32 {
-  let k = namedKind(id);
-  if (k != 0) return k;
+  let k = getU8(propAddr(id, PART_EXPANSION) + 1);
+  if (k != 32) return k - 64;
   let c = propExpandKind(id);
   if (c == 99) return SK_SLOTS;
   if (c == 52) return SK_BOX4;
   if (c == 50) return SK_BOX2;
   if (c == 61) return SK_SAME;
   return SK_WIDE;
-}
-
-function namedKind(id: i32): i32 {
-  if (id == pidOf('background')) return SK_BG;
-  if (id == pidOf('mask')) return SK_MASK;
-  if (id == pidOf('animation')) return SK_ANIM;
-  if (id == pidOf('transition')) return SK_TRANS;
-  if (id == pidOf('scroll-timeline') || id == pidOf('view-timeline') || id == pidOf('pointer-timeline')) {
-    return SK_TIMELINE;
-  }
-  if (id == pidOf('animation-range') || id == pidOf('timeline-trigger-activation-range') ||
-    id == pidOf('timeline-trigger-active-range')) return SK_RANGE;
-  if (id == pidOf('timeline-trigger-range')) return SK_TRIGGER_RANGE;
-  if (id == pidOf('timeline-trigger')) return SK_TRIGGER;
-  if (id == pidOf('environment')) return SK_ENV;
-  if (id == pidOf('font')) return SK_FONT;
-  if (id == pidOf('font-variant')) return SK_FVARIANT;
-  if (id == pidOf('font-synthesis')) return SK_SYNTH;
-  if (id == pidOf('white-space')) return SK_WS;
-  if (id == pidOf('text-align')) return SK_TALIGN;
-  if (id == pidOf('vertical-align')) return SK_VALIGN;
-  if (id == pidOf('text-box')) return SK_TEXTBOX;
-  if (id == pidOf('text-decoration-skip')) return SK_DECOSKIP;
-  if (id == pidOf('text-spacing')) return SK_TSPACING;
-  if (id == pidOf('line-clamp') || id == pidOf('-webkit-line-clamp')) return SK_CLAMP;
-  if (id == pidOf('grid-row') || id == pidOf('grid-column')) return SK_GRID_LINE;
-  if (id == pidOf('grid-area')) return SK_GRID_AREA;
-  if (id == pidOf('grid-template')) return SK_GRID_TEMPLATE;
-  if (id == pidOf('grid')) return SK_GRID;
-  if (id == pidOf('column-rule') || id == pidOf('row-rule')) return SK_RULE;
-  if (id == pidOf('column-rule-inset-cap') || id == pidOf('column-rule-inset-junction') ||
-    id == pidOf('row-rule-inset-cap') || id == pidOf('row-rule-inset-junction')) return SK_BOX2;
-  if (id == pidOf('column-rule-inset-start') || id == pidOf('column-rule-inset-end') ||
-    id == pidOf('row-rule-inset-start') || id == pidOf('row-rule-inset-end')) return SK_SAME;
-  if (cornerSide(id)) return SK_CORNER;
-  if (id == pidOf('overflow-clip-margin') || id == pidOf('overflow-clip-margin-block') ||
-    id == pidOf('overflow-clip-margin-inline') || id == pidOf('marker') || id == pidOf('border-block-clip') ||
-    id == pidOf('border-inline-clip')) return SK_SAME;
-  return 0;
-}
-
-// Whether id is one of the corner-* shorthands for one or two corners whose grammar names the top-left or top ones'
-// longhands (corner-top-right, corner-bottom, ...): its expansion says which of its own longhands they stand for.
-function cornerSide(id: i32): boolean {
-  if (propExpandKind(id) != 45) return false;
-  let p = propAddr(id, 0);
-  let n = propLen(id, 0);
-  return n > 7 && getU8(p) == 99 && getU8(p + 6) == 45 && getU8(p + 1) == 111 && getU8(p + 2) == 114;
 }
 
 // Whether prop is a shorthand (the cascade never stores one) or `all`.
@@ -608,12 +485,22 @@ function expandLine(prop: i32, v: i32): void {
   }
   let mark = outCount();
   var j = 0;
-  // Sides come in (width, style, color) triples; `border` has the border-image longhands after them, reset.
-  while (j + 2 < lhCount(prop) && j < 12) {
-    put(lhAt(prop, j), w);
-    put(lhAt(prop, j + 1), s);
-    put(lhAt(prop, j + 2), c);
-    j = j + 3;
+  // Sides come in (width, style, color) triples; `border` lists its four widths, then styles, then colors, then the
+  // border-image longhands, reset.
+  var step = 1;
+  var sides = lhCount(prop) / 3;
+  var stride = 3;
+  if (lhCount(prop) > 12) {
+    step = 4;
+    sides = 4;
+    stride = 1;
+  }
+  while (j < sides) {
+    let at = j * stride;
+    put(lhAt(prop, at), w);
+    put(lhAt(prop, at + step), s);
+    put(lhAt(prop, at + step * 2), c);
+    j = j + 1;
   }
   putRest(prop, mark);
 }
@@ -674,11 +561,11 @@ function pairs(it: FixedArray<i32>, i: i32): boolean {
   if (i + 1 >= it.length) return false;
   let a = it[i];
   let b = it[i + 1];
-  if ((kwIs(a, 'first') || kwIs(a, 'last')) && kwIs(b, 'baseline')) return true;
-  if (kwIs(a, 'safe') || kwIs(a, 'unsafe')) return true;
-  let side = kwIs(b, 'left') || kwIs(b, 'right') || kwIs(b, 'center');
-  if (kwIs(a, 'legacy') && side) return true;
-  if ((kwIs(a, 'left') || kwIs(a, 'right') || kwIs(a, 'center')) && kwIs(b, 'legacy')) return true;
+  if ((kwIs(a, KW_FIRST) || kwIs(a, KW_LAST)) && kwIs(b, KW_BASELINE)) return true;
+  if (kwIs(a, KW_SAFE) || kwIs(a, KW_UNSAFE)) return true;
+  let side = kwIs(b, KW_LEFT) || kwIs(b, KW_RIGHT) || kwIs(b, KW_CENTER);
+  if (kwIs(a, KW_LEGACY) && side) return true;
+  if ((kwIs(a, KW_LEFT) || kwIs(a, KW_RIGHT) || kwIs(a, KW_CENTER)) && kwIs(b, KW_LEGACY)) return true;
   return false;
 }
 
@@ -692,16 +579,16 @@ function expandPlace(prop: i32, v: i32): void {
   var justify = align;
   if (end < n) {
     justify = groupOf(it, end, n);
-  } else if (lhAt(prop, 0) == pAlignContent && kwIs(it[end - 1], 'baseline')) {
+  } else if (lhAt(prop, 0) == pAlignContent && kwIs(it[end - 1], KW_BASELINE)) {
     // Box Alignment 3: a lone <baseline-position> in place-content sets justify-content to start.
-    justify = compileWord(lhAt(prop, 1), 'start');
+    justify = compileKeyword(lhAt(prop, 1), KW_START);
   }
   putRun(prop, align, justify, -1, -1);
 }
 
 function expandFlex(prop: i32, v: i32): void {
   let it = itemsOf(v);
-  if (it.length == 1 && kwIs(it[0], 'none')) {
+  if (it.length == 1 && kwIs(it[0], KW_NONE)) {
     putRun(prop, putNum(U_NONE, 0, 0.0, NUMF_INT), putNum(U_NONE, 0, 0.0, NUMF_INT), initialValue(pFlexBasis), -1);
     return;
   }
@@ -731,7 +618,7 @@ function expandFlex(prop: i32, v: i32): void {
 function expandIntrinsic(prop: i32, v: i32): void {
   let it = itemsOf(v);
   var end = 1;
-  if (kwIs(it[0], 'auto') && it.length > 1) end = 2;
+  if (kwIs(it[0], KW_AUTO) && it.length > 1) end = 2;
   let w = groupOf(it, 0, end);
   var h = w;
   if (end < it.length) h = groupOf(it, end, it.length);
@@ -768,7 +655,7 @@ function expandCorner(prop: i32, v: i32): void {
   var i = 0;
   while (i < it.length) {
     let x = it[i];
-    if (isKeyword(x) || funcIs(x, 'superellipse')) {
+    if (isKeyword(x) || funcIs(x, KW_SUPERELLIPSE)) {
       if (s1 == CDV_INITIAL) {
         s1 = x;
         s2 = x;

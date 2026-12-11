@@ -1,7 +1,7 @@
-// Slice H: the f64 functions computed values need (CSS Values 4 §10's trigonometric and exponential functions). The
-// engine has no imports, so there is no host Math: these follow fdlibm (Sun's freely distributable libm, as musl
-// carries it), with its constants. Precision is within a few ulps, far below what CSSOM's six-decimal serialization
-// shows.
+// The engine's f64 elementary functions: CSS Values 4 §10's trigonometric and exponential functions, color space
+// conversion, and the transform and shape interpolation math. The engine has no imports, so there is no host Math:
+// these follow fdlibm (Sun's freely distributable libm, as musl carries it), with its constants. Precision is within a
+// few ulps, far below what CSSOM's six-decimal serialization shows.
 
 @intrinsic('f64.sqrt')
 export declare function fsqrt(x: f64): f64;
@@ -324,4 +324,13 @@ export function fpow(x: f64, y: f64): f64 {
     return r;
   }
   return fexp(y * flog(x));
+}
+
+// The real cube root, sign-matched like Math.cbrt: exp(log(|x|) / 3), then one Newton step to absorb their error.
+export function fcbrt(x: f64): f64 {
+  if (x == 0.0 || isNaN(x) || isInf(x)) return x;
+  let a = fabs(x);
+  var y = fexp(flog(a) / 3.0);
+  y = y - (y * y * y - a) / (3.0 * y * y);
+  return fcopysign(y, x);
 }

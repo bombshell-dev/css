@@ -21,16 +21,14 @@
 // The cascade calls containerFilter(el) between engine/cascade-order.zena's orderMatch and orderFinish, and
 // containerUnitsBegin(el) before computing values; containerRead and values-math-simplify.zena's containerUsed say
 // whether the element read an ancestor, for invalidation (engine/cascade.zena's F_READS_ANC).
-import { getU8, getI32, setI32, getF64 } from './mem.zena';
+import { getI32, setI32, getF64 } from './mem.zena';
 import { regBase, regLen, regClear, regPush } from './region.zena';
 import {
   R_CNODE, R_CREC, R_MOUT, CN_SIZE, CN_REC, CN_FS, CN_LHV, CN_RFS, CN_RLH, CN_LHK, K3_TRUE, K3_UNKNOWN,
 } from './layout.zena';
 import { NK_ELEMENT, kindOf, parentOf, nodeCount } from './source.zena';
-import { atomAddr, atomLen } from './atoms.zena';
 import { V_KEYWORD, V_LIST } from './values-core.zena';
 import { recValue, recBody } from './cascade-record.zena';
-import { pidOf } from './cascade-expand.zena';
 import { ruleFlat, ruleContained } from './cascade-sheets.zena';
 import { ruleCondition, condKind, condRecord, condParent, FCK_CONTAINER } from './flatten.zena';
 import {
@@ -47,6 +45,15 @@ import { styleQueryOn } from './cascade-var.zena';
 import { computeBegin, lineHeightPx } from './cascade-compute.zena';
 import { setElementContext } from './cascade-compute-calc.zena';
 import { setContainerUnits } from './values-math-simplify.zena';
+import {
+  PID_CONTAINER_NAME, PID_CONTAINER_TYPE, PID_DIRECTION, PID_DISPLAY, PID_WRITING_MODE,
+} from './values-data.zena';
+import {
+  KW_CONTENTS, KW_FLEX, KW_FLOW_ROOT, KW_GRID, KW_HORIZONTAL_TB, KW_INLINE, KW_INLINE_SIZE, KW_INLINE_TABLE, KW_NONE,
+  KW_RTL, KW_RUBY, KW_RUBY_BASE, KW_RUBY_BASE_CONTAINER, KW_RUBY_TEXT, KW_RUBY_TEXT_CONTAINER, KW_SCROLL_STATE, KW_SIZE,
+  KW_TABLE, KW_TABLE_CELL, KW_TABLE_COLUMN, KW_TABLE_COLUMN_GROUP, KW_TABLE_FOOTER_GROUP, KW_TABLE_HEADER_GROUP,
+  KW_TABLE_ROW, KW_TABLE_ROW_GROUP,
+} from './keywords.zena';
 
 // ---- What the host reported ----
 
@@ -139,11 +146,11 @@ var P_DISPLAY: i32 = -1;
 
 function props(): void {
   if (P_CONTAINER_TYPE != -2) return;
-  P_CONTAINER_TYPE = pidOf('container-type');
-  P_CONTAINER_NAME = pidOf('container-name');
-  P_WRITING_MODE = pidOf('writing-mode');
-  P_DIRECTION = pidOf('direction');
-  P_DISPLAY = pidOf('display');
+  P_CONTAINER_TYPE = PID_CONTAINER_TYPE;
+  P_CONTAINER_NAME = PID_CONTAINER_NAME;
+  P_WRITING_MODE = PID_WRITING_MODE;
+  P_DIRECTION = PID_DIRECTION;
+  P_DISPLAY = PID_DISPLAY;
 }
 
 function recOf(n: i32): i32 {
@@ -167,18 +174,6 @@ function valueAt(rec: i32, prop: i32): i32 {
   let off = recValue(rec, prop);
   if (off < 0) return -1;
   return regBase(R_CREC) + recBody(rec) + off;
-}
-
-function atomIs(a: i32, s: String): boolean {
-  let n = atomLen(a);
-  if (n != s.length) return false;
-  let p = atomAddr(a);
-  var k = 0;
-  while (k < n) {
-    if (getU8(p + k) != s.getByteAt(k)) return false;
-    k = k + 1;
-  }
-  return true;
 }
 
 // The container-type bits of record rec: T_SIZE, T_INLINE, T_SCROLL.
@@ -205,20 +200,20 @@ function typeBits(rec: i32): i32 {
 }
 
 function typeWord(w: i32): i32 {
-  if (atomIs(w, 'size')) return T_SIZE;
-  if (atomIs(w, 'inline-size')) return T_INLINE;
-  if (atomIs(w, 'scroll-state')) return T_SCROLL;
+  if (w == KW_SIZE) return T_SIZE;
+  if (w == KW_INLINE_SIZE) return T_INLINE;
+  if (w == KW_SCROLL_STATE) return T_SCROLL;
   return 0;
 }
 
 // Whether display keyword w gives no box that size containment applies to (CSS Containment 2 §size-containment:
 // not internal table boxes, internal ruby boxes or non-atomic inline-level boxes) or no box at all.
 function noContainingBox(w: i32): boolean {
-  return atomIs(w, 'none') || atomIs(w, 'contents') || atomIs(w, 'table') || atomIs(w, 'table-cell') ||
-    atomIs(w, 'table-row') || atomIs(w, 'table-row-group') || atomIs(w, 'table-header-group') ||
-    atomIs(w, 'table-footer-group') || atomIs(w, 'table-column') || atomIs(w, 'table-column-group') ||
-    atomIs(w, 'inline-table') || atomIs(w, 'ruby') || atomIs(w, 'ruby-base') || atomIs(w, 'ruby-text') ||
-    atomIs(w, 'ruby-base-container') || atomIs(w, 'ruby-text-container');
+  return w == KW_NONE || w == KW_CONTENTS || w == KW_TABLE || w == KW_TABLE_CELL ||
+    w == KW_TABLE_ROW || w == KW_TABLE_ROW_GROUP || w == KW_TABLE_HEADER_GROUP ||
+    w == KW_TABLE_FOOTER_GROUP || w == KW_TABLE_COLUMN || w == KW_TABLE_COLUMN_GROUP ||
+    w == KW_INLINE_TABLE || w == KW_RUBY || w == KW_RUBY_BASE || w == KW_RUBY_TEXT ||
+    w == KW_RUBY_BASE_CONTAINER || w == KW_RUBY_TEXT_CONTAINER;
 }
 
 // Whether record rec's display makes its element unable to accept container size queries: no box, a box size
@@ -229,7 +224,7 @@ function sizeIneligible(rec: i32): boolean {
   let kind = getI32(a) & 0xff;
   if (kind == V_KEYWORD) {
     let w = getI32(a + 4);
-    return atomIs(w, 'inline') || noContainingBox(w);
+    return w == KW_INLINE || noContainingBox(w);
   }
   if (kind != V_LIST) return false;
   let n = getI32(a + 4);
@@ -242,8 +237,8 @@ function sizeIneligible(rec: i32): boolean {
     if ((getI32(item) & 0xff) == V_KEYWORD) {
       let w = getI32(item + 4);
       if (noContainingBox(w)) return true;
-      if (atomIs(w, 'inline')) inlineLevel = true;
-      if (atomIs(w, 'flow-root') || atomIs(w, 'flex') || atomIs(w, 'grid')) flow = false;
+      if (w == KW_INLINE) inlineLevel = true;
+      if (w == KW_FLOW_ROOT || w == KW_FLEX || w == KW_GRID) flow = false;
     }
     i = i + 1;
   }
@@ -255,7 +250,7 @@ function hasName(rec: i32, name: i32): boolean {
   let a = valueAt(rec, P_CONTAINER_NAME);
   if (a < 0) return false;
   let kind = getI32(a) & 0xff;
-  if (kind == V_KEYWORD) return getI32(a + 4) == name && !atomIs(name, 'none');
+  if (kind == V_KEYWORD) return getI32(a + 4) == name && !(name == KW_NONE);
   if (kind != V_LIST) return false;
   let n = getI32(a + 4);
   let body = regBase(R_CREC) + recBody(rec);
@@ -286,12 +281,12 @@ function inheritedWord(n: i32, prop: i32): i32 {
 function vertical(n: i32): boolean {
   let w = inheritedWord(n, P_WRITING_MODE);
   if (w < 0) return false;
-  return !atomIs(w, 'horizontal-tb');
+  return !(w == KW_HORIZONTAL_TB);
 }
 
 function rtl(n: i32): boolean {
   let w = inheritedWord(n, P_DIRECTION);
-  return w >= 0 && atomIs(w, 'rtl');
+  return w >= 0 && w == KW_RTL;
 }
 
 // Whether element n is a container that supports what needs asks for.

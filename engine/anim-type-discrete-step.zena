@@ -12,6 +12,7 @@
 // accumulation are discrete (-1: interpolation flips at 0.5, the others take b).
 import { kwIs } from './cascade-expand-core.zena';
 import { OP_INTERP } from './anim-values.zena';
+import { KW_HIDDEN, KW_NONE, KW_VISIBLE } from './keywords.zena';
 
 // The value at t when h holds throughout (0, 1).
 function held(a: i32, b: i32, t: f64, h: i32): i32 {
@@ -22,21 +23,21 @@ function held(a: i32, b: i32, t: f64, h: i32): i32 {
 
 export function combineVisibility(p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
   if (op != OP_INTERP) return -1;
-  if (kwIs(a, 'visible')) return held(a, b, t, a);
-  if (kwIs(b, 'visible')) return held(a, b, t, b);
+  if (kwIs(a, KW_VISIBLE)) return held(a, b, t, a);
+  if (kwIs(b, KW_VISIBLE)) return held(a, b, t, b);
   return -1;
 }
 
 export function combineDisplay(p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
-  return heldAgainst(op, a, b, t, 'none');
+  return heldAgainst(op, a, b, t, KW_NONE);
 }
 
 export function combineContentVisibility(p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
-  return heldAgainst(op, a, b, t, 'hidden');
+  return heldAgainst(op, a, b, t, KW_HIDDEN);
 }
 
 // Pairs where one endpoint is the keyword k hold the other value in (0, 1).
-function heldAgainst(op: i32, a: i32, b: i32, t: f64, k: String): i32 {
+function heldAgainst(op: i32, a: i32, b: i32, t: f64, k: i32): i32 {
   if (op != OP_INTERP) return -1;
   let ka = kwIs(a, k);
   let kb = kwIs(b, k);

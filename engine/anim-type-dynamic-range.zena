@@ -9,8 +9,9 @@ import { V_KEYWORD, V_LIST, V_FUNC, U_PERCENT, valKind, valWord, valNew, valAddr
 import { mkNum } from './values-math-simplify.zena';
 import { ffloor } from './cascade-compute-math.zena';
 import { setI32 } from './mem.zena';
-import { kwIs, compileWord } from './cascade-expand-core.zena';
+import { kwIs, compileWord, compileKeyword } from './cascade-expand-core.zena';
 import { OP_INTERP } from './anim-values.zena';
+import { KW_CONSTRAINED, KW_NO_LIMIT, KW_STANDARD } from './keywords.zena';
 
 // The weights being collected, in the order of the result's parameters.
 var wStd: f64 = 0.0;
@@ -22,11 +23,11 @@ function collect(v: i32, w: f64): boolean {
   if (v < 0) return false;
   let k = valKind(v);
   if (k == V_KEYWORD) {
-    if (kwIs(v, 'standard')) {
+    if (kwIs(v, KW_STANDARD)) {
       wStd = wStd + w;
-    } else if (kwIs(v, 'constrained')) {
+    } else if (kwIs(v, KW_CONSTRAINED)) {
       wCon = wCon + w;
-    } else if (kwIs(v, 'no-limit')) {
+    } else if (kwIs(v, KW_NO_LIMIT)) {
       wNo = wNo + w;
     } else {
       return false;
@@ -89,9 +90,9 @@ function result(p: i32, s: f64, c: f64, n: f64): i32 {
   let ps = pct(s);
   let pc = pct(c);
   let pn = pct(n);
-  if (ps == 100.0) return compileWord(p, 'standard');
-  if (pc == 100.0) return compileWord(p, 'constrained');
-  if (pn == 100.0) return compileWord(p, 'no-limit');
+  if (ps == 100.0) return compileKeyword(p, KW_STANDARD);
+  if (pc == 100.0) return compileKeyword(p, KW_CONSTRAINED);
+  if (pn == 100.0) return compileKeyword(p, KW_NO_LIMIT);
   // A mix with every parameter, whose items and function this copies.
   let f = compileWord(p, 'dynamic-range-limit-mix(standard 1%, constrained 1%, no-limit 1%)');
   if (f < 0) return -1;

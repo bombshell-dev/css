@@ -1,5 +1,5 @@
 // Value records in R_VAL, and the token helpers every value parser shares. engine/values.zena documents the layout.
-import { getU8, setU8, getI32, setI32, setF64, getF64 } from './mem.zena';
+import { getU8, setU8, getI32, setI32, setF64, getF64, memMove } from './mem.zena';
 import { regBase, regLen, regClear, regPush } from './region.zena';
 import { R_VAL, IN_BASE } from './layout.zena';
 import { tokKind, tokFlags, tokStart, tokEnd, tokValAddr, tokValLen, inputLen } from './tokens.zena';
@@ -8,6 +8,7 @@ import {
   K_FUNCTION, K_LPAREN, K_RPAREN, K_LBRACKET, K_RBRACKET, K_LBRACE, K_RBRACE, K_WHITESPACE, K_STRING, F_UNCLOSED,
   F_EOF_ESCAPE,
 } from './tokenizer.zena';
+import { spellsWordCi } from './atoms.zena';
 
 // Record kinds, the low byte of a record's first word.
 export let V_NUM: i32 = 1;
@@ -200,6 +201,116 @@ export function valFlags(off: i32): i32 {
   return valWord(off, 0) >>> 16;
 }
 
+// ---- Walking records ----
+
+// Records laid out as a header, a count n and n child offsets (-1 for an absent child).
+export function hasKids(kind: i32): boolean {
+  return kind == V_LIST || kind == V_MATH || kind == V_MIX || kind == V_LIGHT_DARK || kind == V_CFN ||
+    kind == V_CONTRAST || kind == V_LAYERS;
+}
+
+// The bytes a value with no references holds (its size without padding).
+export function sizeOf(a: i32): i32 {
+  let kind = getI32(a) & 0xff;
+  if (kind == V_NUM) return 16;
+  if (kind == V_COLOR) return 40;
+  if (kind == V_STRING || kind == V_URL || kind == V_UNPARSED) return 8 + getI32(a + 4);
+  return 8;
+}
+
+// The references a record at address a holds, from its third word: a hasKids record's children, a V_FUNC's arguments;
+// -1 for a record with none.
+function refsOf(a: i32): i32 {
+  let kind = getI32(a) & 0xff;
+  if (hasKids(kind)) return getI32(a + 4);
+  if (kind == V_FUNC) return 1;
+  return -1;
+}
+
+// Reserves n bytes at the end of region r, rounded up to 8 and zeroed, so equal values have equal bytes; returns
+// their offset in r.
+export function regNewZeroed(r: i32, n: i32): i32 {
+  let off = regLen(r);
+  let m = (n + 7) & -8;
+  regPush(r, m);
+  var k = 0;
+  while (k < m) {
+    setI32(regBase(r) + off + k, 0);
+    k = k + 4;
+  }
+  return off;
+}
+
+// Copies the value at base + off of region src, whose references are relative to base, to the end of region dst, its
+// references made relative to dstBase; returns its offset from dstBase. Growing dst may move src, so its address is
+// read again after every write.
+export function valCopy(src: i32, base: i32, off: i32, dst: i32, dstBase: i32): i32 {
+  let n = refsOf(regBase(src) + base + off);
+  if (n < 0) {
+    let size = sizeOf(regBase(src) + base + off);
+    let d = regNewZeroed(dst, size);
+    memMove(regBase(dst) + d, regBase(src) + base + off, size);
+    return d - dstBase;
+  }
+  var kids = new FixedArray<i32>(n, -1);
+  var i = 0;
+  while (i < n) {
+    let c = getI32(regBase(src) + base + off + 8 + i * 4);
+    if (c >= 0) kids[i] = valCopy(src, base, c, dst, dstBase);
+    i = i + 1;
+  }
+  let d = regNewZeroed(dst, 8 + n * 4);
+  let a = regBase(dst) + d;
+  let s = regBase(src) + base + off;
+  setI32(a, getI32(s));
+  setI32(a + 4, getI32(s + 4));
+  i = 0;
+  while (i < n) {
+    setI32(a + 8 + i * 4, kids[i]);
+    i = i + 1;
+  }
+  return d - dstBase;
+}
+
+// Whether the values at offset a from address baseA and at offset b from baseB are equal through their references
+// (-1, an absent child, equals only -1). exact compares every byte; otherwise numbers compare by unit and value, so
+// the flag saying how one was written doesn't matter and 0 equals -0.
+export function valEqual(baseA: i32, a: i32, baseB: i32, b: i32, exact: boolean): boolean {
+  if (a < 0 || b < 0) return a == b;
+  if (a == b && baseA == baseB) return true;
+  let pa = baseA + a;
+  let pb = baseB + b;
+  let head = getI32(pa);
+  if (!exact && (head & 0xff) == V_NUM) {
+    return (head & 0xffff) == (getI32(pb) & 0xffff) && getI32(pa + 4) == getI32(pb + 4) &&
+      getF64(pa + 8) == getF64(pb + 8);
+  }
+  if (head != getI32(pb)) return false;
+  let n = refsOf(pa);
+  if (n < 0) {
+    // The second word is a text record's length, so a shorter b differs before its end is passed.
+    let size = sizeOf(pa);
+    var k = 4;
+    while (k < size) {
+      if (getU8(pa + k) != getU8(pb + k)) return false;
+      k = k + 1;
+    }
+    return true;
+  }
+  if (getI32(pa + 4) != getI32(pb + 4)) return false;
+  var i = 0;
+  while (i < n) {
+    if (!valEqual(baseA, getI32(pa + 8 + i * 4), baseB, getI32(pb + 8 + i * 4), exact)) return false;
+    i = i + 1;
+  }
+  return true;
+}
+
+// Whether R_VAL records a and b are the same value.
+export function valSame(a: i32, b: i32): boolean {
+  return valEqual(regBase(R_VAL), a, regBase(R_VAL), b, false);
+}
+
 // ---- The item stack: record offsets collected for a list, popped into one V_LIST ----
 
 var stack: FixedArray<i32> = new FixedArray<i32>(256, 0);
@@ -299,17 +410,9 @@ export function skipWS(i: i32, end: i32): i32 {
   return j;
 }
 
-// Whether token i's value is s, ASCII case-insensitively. s is lowercase.
-export function tokIs(i: i32, s: String): boolean {
-  let n = tokValLen(i);
-  if (n != s.length) return false;
-  let p = tokValAddr(i);
-  var j = 0;
-  while (j < n) {
-    if (lower(getU8(p + j)) != s.getByteAt(j)) return false;
-    j = j + 1;
-  }
-  return true;
+// Whether token i's value is keyword w, ASCII case-insensitively.
+export function tokIs(i: i32, w: i32): boolean {
+  return spellsWordCi(tokValAddr(i), tokValLen(i), w);
 }
 
 export function lower(c: i32): i32 {

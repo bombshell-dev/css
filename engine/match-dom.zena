@@ -12,14 +12,22 @@ import {
   attrNameLen, attrValueAddr, attrValueLen, hasValue, valueAddr, valueLen, hostOf, shadowRootOf, nameAddr, nameLen,
   isLive, manualSlots, manualSlotOf,
 } from './source.zena';
-import { nameHasUpper } from './source-names.zena';
+import { nameHasUpper, htmlAtomAddr } from './source-names.zena';
 import {
   HA_A, HA_AREA, HA_TYPE, HA_CHECKED, HA_SELECTED, HA_INPUT, HA_OPTION, HA_LANG, HA_XML_LANG, HA_DIR, HA_BDI,
   HA_SCRIPT, HA_STYLE, HA_TEXTAREA, HA_H1, HA_H6, HA_BUTTON, HA_SELECT, HA_FIELDSET, HA_LEGEND, HA_OPTGROUP,
   HA_DISABLED, HA_READONLY, HA_REQUIRED, HA_PLACEHOLDER, HA_VALUE, HA_FORM, HA_DETAILS, HA_DIALOG, HA_OPEN,
   HA_CONTENTEDITABLE, HA_PROGRESS, HA_NAME, HA_SLOT, HA_MULTIPLE, HA_MIN, HA_MAX, HA_HREF, HA_DATALIST, HA_HR,
-  HA_XLINK_HREF,
+  HA_XLINK_HREF, HA_LENS,
 } from './source-atoms.zena';
+import { spellsWordCi } from './atoms.zena';
+import {
+  KW_ANNOTATION_XML, KW_AUTO, KW_BUTTON, KW_CHECKBOX, KW_COLOR, KW_COLOR_PROFILE, KW_DATE, KW_DATETIME_LOCAL, KW_EMAIL,
+  KW_EXPORTPARTS, KW_FALSE, KW_FILE, KW_FONT_FACE, KW_FONT_FACE_FORMAT, KW_FONT_FACE_NAME, KW_FONT_FACE_SRC,
+  KW_FONT_FACE_URI, KW_HEADINGOFFSET, KW_HEADINGRESET, KW_HIDDEN, KW_IMAGE, KW_LTR, KW_MISSING_GLYPH, KW_MONTH,
+  KW_NUMBER, KW_PART, KW_PASSWORD, KW_PLAINTEXT_ONLY, KW_RADIO, KW_RANGE, KW_RESET, KW_RTL, KW_SEARCH, KW_SIZE,
+  KW_SUBMIT, KW_TEL, KW_TEXT, KW_TIME, KW_TRUE, KW_URL, KW_WEEK,
+} from './keywords.zena';
 
 // ---- Bytes ----
 
@@ -48,12 +56,13 @@ export function eq(p: i32, n: i32, q: i32, m: i32, ci: boolean): boolean {
   return n == m && same(p, q, n, ci);
 }
 
-// Whether the n bytes at p are s (lowercase ASCII), ASCII case-insensitively.
-export function isLiteral(p: i32, n: i32, s: String): boolean {
-  if (n != s.length) return false;
+// Whether the n bytes at p are html atom id's name, ASCII case-insensitively.
+function isAtomName(p: i32, n: i32, id: i32): boolean {
+  if (n != getU8(HA_LENS + id)) return false;
+  let t = htmlAtomAddr(id);
   var i = 0;
   while (i < n) {
-    if (lower(getU8(p + i)) != s.getByteAt(i)) return false;
+    if (lower(getU8(p + i)) != getU8(t + i)) return false;
     i = i + 1;
   }
   return true;
@@ -140,9 +149,9 @@ export function following(n: i32, root: i32): i32 {
 
 // ---- Attributes ----
 
-// The first attribute of el without a namespace named n (an html atom id), whose lowercase spelling is s: HTML
-// elements compare it ASCII case-insensitively. -1 when there is none.
-export function findAttr(el: i32, n: i32, s: String): i32 {
+// The first attribute of el without a namespace named n (an html atom id): HTML elements compare it ASCII
+// case-insensitively against the atom's lowercase spelling. -1 when there is none.
+export function findAttr(el: i32, n: i32): i32 {
   let html = isHtml(el);
   let count = attrCount(el);
   var i = 0;
@@ -151,32 +160,32 @@ export function findAttr(el: i32, n: i32, s: String): i32 {
     if ((q >> 16) == 0) {
       let a = q & 0xffff;
       if (a == n) return i;
-      if (html && nameHasUpper(a) && isLiteral(attrNameAddr(el, i), attrNameLen(el, i), s)) return i;
+      if (html && nameHasUpper(a) && isAtomName(attrNameAddr(el, i), attrNameLen(el, i), n)) return i;
     }
     i = i + 1;
   }
   return -1;
 }
 
-// The first attribute of el without a namespace whose name is s (lowercase), compared ASCII case-insensitively: for
+// The first attribute of el without a namespace whose name is keyword w, compared ASCII case-insensitively: for
 // names that aren't html atoms.
-export function findAttrNamed(el: i32, s: String): i32 {
+export function findAttrNamed(el: i32, w: i32): i32 {
   let count = attrCount(el);
   var i = 0;
   while (i < count) {
-    if ((attrQ(el, i) >> 16) == 0 && isLiteral(attrNameAddr(el, i), attrNameLen(el, i), s)) return i;
+    if ((attrQ(el, i) >> 16) == 0 && spellsWordCi(attrNameAddr(el, i), attrNameLen(el, i), w)) return i;
     i = i + 1;
   }
   return -1;
 }
 
-function has(el: i32, n: i32, s: String): boolean {
-  return findAttr(el, n, s) >= 0;
+function has(el: i32, n: i32): boolean {
+  return findAttr(el, n) >= 0;
 }
 
-// Whether attribute i of el is s (lowercase), ASCII case-insensitively.
-function attrIs(el: i32, i: i32, s: String): boolean {
-  return i >= 0 && isLiteral(attrValueAddr(el, i), attrValueLen(el, i), s);
+// Whether attribute i of el is keyword w, ASCII case-insensitively.
+function attrIs(el: i32, i: i32, w: i32): boolean {
+  return i >= 0 && spellsWordCi(attrValueAddr(el, i), attrValueLen(el, i), w);
 }
 
 // ---- Shadow trees and slots ----
@@ -193,7 +202,7 @@ export function assignedSlot(n: i32): i32 {
   var np = 0;
   var nn = 0;
   if (kindOf(n) == NK_ELEMENT) {
-    let a = findAttr(n, HA_SLOT, 'slot');
+    let a = findAttr(n, HA_SLOT);
     if (a >= 0) {
       np = attrValueAddr(n, a);
       nn = attrValueLen(n, a);
@@ -204,7 +213,7 @@ export function assignedSlot(n: i32): i32 {
   var c = following(sr, sr);
   while (c >= 0) {
     if (isElement(c) && isA(c, HA_SLOT)) {
-      let a = findAttr(c, HA_NAME, 'name');
+      let a = findAttr(c, HA_NAME);
       var sn = 0;
       var sp = 0;
       if (a >= 0) {
@@ -246,7 +255,7 @@ function hasToken(p: i32, n: i32, q: i32, m: i32): boolean {
 export function inPartMap(el: i32, sr: i32, q: i32, m: i32): boolean {
   let t = treeRoot(el);
   if (t == sr) {
-    let a = findAttrNamed(el, 'part');
+    let a = findAttrNamed(el, KW_PART);
     return a >= 0 && hasToken(attrValueAddr(el, a), attrValueLen(el, a), q, m);
   }
   var h = hostOf(t);
@@ -294,7 +303,7 @@ function partMapping(p: i32, e: i32): boolean {
 // Whether host h forwards, through its exportparts attribute, a name under the outer name of m bytes at q that el
 // has in h's shadow root's part element map.
 function forwards(el: i32, h: i32, q: i32, m: i32): boolean {
-  let a = findAttrNamed(h, 'exportparts');
+  let a = findAttrNamed(h, KW_EXPORTPARTS);
   let inner = shadowRootOf(h);
   if (a < 0 || inner < 0) return false;
   let p = attrValueAddr(h, a);
@@ -347,7 +356,7 @@ export function findLang(el: i32): boolean {
         i = i + 1;
       }
       if (isHtml(c)) {
-        let a = findAttr(c, HA_LANG, 'lang');
+        let a = findAttr(c, HA_LANG);
         if (a >= 0) {
           langAt = c;
           langIndex = a;
@@ -438,11 +447,11 @@ let DIR_AUTO: i32 = 3;
 // The state of el's dir attribute: 0 undefined (absent or invalid), DIR_LTR, DIR_RTL or DIR_AUTO.
 function dirState(el: i32): i32 {
   if (!isHtml(el)) return 0;
-  let a = findAttr(el, HA_DIR, 'dir');
+  let a = findAttr(el, HA_DIR);
   if (a < 0) return 0;
-  if (attrIs(el, a, 'ltr')) return DIR_LTR;
-  if (attrIs(el, a, 'rtl')) return DIR_RTL;
-  if (attrIs(el, a, 'auto')) return DIR_AUTO;
+  if (attrIs(el, a, KW_LTR)) return DIR_LTR;
+  if (attrIs(el, a, KW_RTL)) return DIR_RTL;
+  if (attrIs(el, a, KW_AUTO)) return DIR_AUTO;
   return 0;
 }
 
@@ -538,19 +547,20 @@ let IT_RESET: i32 = 20;
 let IT_BUTTON: i32 = 21;
 
 let INPUT_TYPES = [
-  'text', 'hidden', 'search', 'tel', 'url', 'email', 'password', 'date', 'month', 'week', 'time', 'datetime-local',
-  'number', 'range', 'color', 'checkbox', 'radio', 'file', 'submit', 'image', 'reset', 'button',
+  KW_TEXT, KW_HIDDEN, KW_SEARCH, KW_TEL, KW_URL, KW_EMAIL, KW_PASSWORD, KW_DATE, KW_MONTH, KW_WEEK, KW_TIME,
+  KW_DATETIME_LOCAL, KW_NUMBER, KW_RANGE, KW_COLOR, KW_CHECKBOX, KW_RADIO, KW_FILE, KW_SUBMIT, KW_IMAGE, KW_RESET,
+  KW_BUTTON,
 ];
 
 // An input element's type state (HTML §4.10.5): missing and invalid values are text.
 function inputType(el: i32): i32 {
-  let a = findAttr(el, HA_TYPE, 'type');
+  let a = findAttr(el, HA_TYPE);
   if (a < 0) return IT_TEXT;
   let p = attrValueAddr(el, a);
   let n = attrValueLen(el, a);
   var t = 0;
   while (t < INPUT_TYPES.length) {
-    if (isLiteral(p, n, INPUT_TYPES[t])) return t;
+    if (spellsWordCi(p, n, INPUT_TYPES[t])) return t;
     t = t + 1;
   }
   return IT_TEXT;
@@ -590,7 +600,7 @@ function controlValue(el: i32): void {
     }
     return;
   }
-  let a = findAttr(el, HA_VALUE, 'value');
+  let a = findAttr(el, HA_VALUE);
   if (a >= 0) {
     valP = attrValueAddr(el, a);
     valN = attrValueLen(el, a);
@@ -708,12 +718,12 @@ export function headingLevel(el: i32): i32 {
   var c = el;
   while (c >= 0) {
     if (isElement(c) && isHtml(c)) {
-      let a = findAttrNamed(c, 'headingoffset');
+      let a = findAttrNamed(c, KW_HEADINGOFFSET);
       if (a >= 0) {
         let v = nonNegative(c, a);
         if (v > 0) level = level + v;
       }
-      if (findAttrNamed(c, 'headingreset') >= 0) break;
+      if (findAttrNamed(c, KW_HEADINGRESET) >= 0) break;
     }
     if (level > 9) return 9;
     c = parentElementIncl(c);
@@ -731,9 +741,9 @@ let ANS_XLINK: i32 = 1;
 // §16.2).
 export function isLink(el: i32): boolean {
   let a = qOf(el);
-  if (a == HA_A || a == HA_AREA) return findAttr(el, HA_HREF, 'href') >= 0;
+  if (a == HA_A || a == HA_AREA) return findAttr(el, HA_HREF) >= 0;
   if (a != (HA_A | (NS_SVG << 16))) return false;
-  if (findAttr(el, HA_HREF, 'href') >= 0) return true;
+  if (findAttr(el, HA_HREF) >= 0) return true;
   let count = attrCount(el);
   var i = 0;
   while (i < count) {
@@ -757,7 +767,7 @@ function inDisabledFieldset(el: i32): boolean {
   var child = el;
   var p = parentOf(el);
   while (isElement(p)) {
-    if (isA(p, HA_FIELDSET) && has(p, HA_DISABLED, 'disabled')) {
+    if (isA(p, HA_FIELDSET) && has(p, HA_DISABLED)) {
       // The fieldset's first legend child.
       var first = firstChild(p);
       while (first >= 0 && !(isElement(first) && isA(first, HA_LEGEND))) first = nextSibling(first);
@@ -789,17 +799,17 @@ function disabledState(el: i32): i32 {
   if (!isElement(el) || !isHtml(el)) return -1;
   let q = qOf(el);
   if (q == HA_OPTGROUP) {
-    if (has(el, HA_DISABLED, 'disabled')) return 1;
+    if (has(el, HA_DISABLED)) return 1;
     return if (selectDisabled(el)) 1 else 0;
   }
   if (q == HA_OPTION) {
-    if (has(el, HA_DISABLED, 'disabled')) return 1;
+    if (has(el, HA_DISABLED)) return 1;
     let p = parentOf(el);
-    if (isElement(p) && isA(p, HA_OPTGROUP) && has(p, HA_DISABLED, 'disabled')) return 1;
+    if (isElement(p) && isA(p, HA_OPTGROUP) && has(p, HA_DISABLED)) return 1;
     return if (selectDisabled(el)) 1 else 0;
   }
   if (!disablable(el)) return -1;
-  if (has(el, HA_DISABLED, 'disabled')) return 1;
+  if (has(el, HA_DISABLED)) return 1;
   return if (inDisabledFieldset(el)) 1 else 0;
 }
 
@@ -822,10 +832,10 @@ function editable(el: i32): boolean {
   var c = el;
   while (isElement(c)) {
     if (isHtml(c)) {
-      let a = findAttr(c, HA_CONTENTEDITABLE, 'contenteditable');
+      let a = findAttr(c, HA_CONTENTEDITABLE);
       if (a >= 0) {
-        if (attrIs(c, a, 'false')) return false;
-        if (attrValueLen(c, a) == 0 || attrIs(c, a, 'true') || attrIs(c, a, 'plaintext-only')) return true;
+        if (attrIs(c, a, KW_FALSE)) return false;
+        if (attrValueLen(c, a) == 0 || attrIs(c, a, KW_TRUE) || attrIs(c, a, KW_PLAINTEXT_ONLY)) return true;
       }
     }
     c = parentOf(c);
@@ -837,9 +847,9 @@ function editable(el: i32): boolean {
 export function isReadWrite(el: i32): boolean {
   if (isInput(el)) {
     if (!readonlyApplies(inputType(el))) return false;
-    return !has(el, HA_READONLY, 'readonly') && !isDisabled(el);
+    return !has(el, HA_READONLY) && !isDisabled(el);
   }
-  if (isA(el, HA_TEXTAREA)) return !has(el, HA_READONLY, 'readonly') && !isDisabled(el);
+  if (isA(el, HA_TEXTAREA)) return !has(el, HA_READONLY) && !isDisabled(el);
   return isHtml(el) && editable(el);
 }
 
@@ -854,7 +864,7 @@ function placeholderApplies(el: i32): boolean {
 
 export function placeholderShown(el: i32): boolean {
   if (!placeholderApplies(el)) return false;
-  if (findAttr(el, HA_PLACEHOLDER, 'placeholder') < 0) return false;
+  if (findAttr(el, HA_PLACEHOLDER) < 0) return false;
   controlValue(el);
   return valN == 0;
 }
@@ -868,7 +878,7 @@ function requiredState(el: i32): i32 {
   } else if (!isA(el, HA_SELECT) && !isA(el, HA_TEXTAREA)) {
     return -1;
   }
-  return if (has(el, HA_REQUIRED, 'required')) 1 else 0;
+  return if (has(el, HA_REQUIRED)) 1 else 0;
 }
 
 export function isRequired(el: i32): boolean {
@@ -901,7 +911,7 @@ function selectOf(opt: i32): i32 {
 function ownSelected(el: i32): boolean {
   let st = stateOf(el);
   if ((st & ST_CHECKED_SET) != 0) return (st & ST_CHECKED) != 0;
-  return has(el, HA_SELECTED, 'selected');
+  return has(el, HA_SELECTED);
 }
 
 // The options of select s in tree order: the first after option o (o -1 for the first), or -1.
@@ -935,8 +945,8 @@ function selectedOption(s: i32): i32 {
 }
 
 function isMultiple(s: i32): boolean {
-  if (has(s, HA_MULTIPLE, 'multiple')) return true;
-  let a = findAttrNamed(s, 'size');
+  if (has(s, HA_MULTIPLE)) return true;
+  let a = findAttrNamed(s, KW_SIZE);
   return a >= 0 && nonNegative(s, a) > 1;
 }
 
@@ -944,7 +954,7 @@ function isMultiple(s: i32): boolean {
 function checkedness(el: i32): boolean {
   let st = stateOf(el);
   if ((st & ST_CHECKED_SET) != 0) return (st & ST_CHECKED) != 0;
-  return has(el, HA_CHECKED, 'checked');
+  return has(el, HA_CHECKED);
 }
 
 // :checked: a checked checkbox or radio button, or a selected option.
@@ -965,7 +975,7 @@ var radioP: i32 = 0;
 var radioN: i32 = 0;
 
 function radioName(el: i32): boolean {
-  let a = findAttr(el, HA_NAME, 'name');
+  let a = findAttr(el, HA_NAME);
   if (a < 0 || attrValueLen(el, a) == 0) return false;
   radioP = attrValueAddr(el, a);
   radioN = attrValueLen(el, a);
@@ -983,7 +993,7 @@ function groupChecked(el: i32): boolean {
   var c = following(root, root);
   while (c >= 0) {
     if (c != el && isElement(c) && isInput(c) && inputType(c) == IT_RADIO && formOwner(c) == owner) {
-      let a = findAttr(c, HA_NAME, 'name');
+      let a = findAttr(c, HA_NAME);
       if (a >= 0 && eq(attrValueAddr(c, a), attrValueLen(c, a), p, n, false) && checkedness(c)) return true;
     }
     c = following(c, root);
@@ -1001,7 +1011,7 @@ export function isIndeterminate(el: i32): boolean {
     if (t == IT_RADIO) return !groupChecked(el);
     return false;
   }
-  if (isA(el, HA_PROGRESS)) return findAttr(el, HA_VALUE, 'value') < 0;
+  if (isA(el, HA_PROGRESS)) return findAttr(el, HA_VALUE) < 0;
   return false;
 }
 
@@ -1013,18 +1023,18 @@ function isSubmit(el: i32): boolean {
     return t == IT_SUBMIT || t == IT_IMAGE;
   }
   if (!isA(el, HA_BUTTON)) return false;
-  let a = findAttr(el, HA_TYPE, 'type');
-  return a < 0 || !(attrIs(el, a, 'reset') || attrIs(el, a, 'button'));
+  let a = findAttr(el, HA_TYPE);
+  return a < 0 || !(attrIs(el, a, KW_RESET) || attrIs(el, a, KW_BUTTON));
 }
 
 // :default: its form's default button (the first submit button it owns), a checkbox or radio button with `checked`,
 // an option with `selected`.
 export function isDefault(el: i32): boolean {
   if (!isHtml(el)) return false;
-  if (isA(el, HA_OPTION)) return has(el, HA_SELECTED, 'selected');
+  if (isA(el, HA_OPTION)) return has(el, HA_SELECTED);
   if (isInput(el)) {
     let t = inputType(el);
-    if (t == IT_CHECKBOX || t == IT_RADIO) return has(el, HA_CHECKED, 'checked');
+    if (t == IT_CHECKBOX || t == IT_RADIO) return has(el, HA_CHECKED);
   }
   if (!isSubmit(el)) return false;
   let form = formOwner(el);
@@ -1039,7 +1049,7 @@ export function isDefault(el: i32): boolean {
 
 // :open: details and dialog elements with `open`.
 export function isOpen(el: i32): boolean {
-  return (isA(el, HA_DETAILS) || isA(el, HA_DIALOG)) && has(el, HA_OPEN, 'open');
+  return (isA(el, HA_DETAILS) || isA(el, HA_DIALOG)) && has(el, HA_OPEN);
 }
 
 // The number in the n bytes at p by HTML's rules for floating-point numbers, loosely; NaN when it isn't one.
@@ -1073,8 +1083,8 @@ function number(p: i32, n: i32): f64 {
   return v;
 }
 
-function attrNumber(el: i32, n: i32, s: String): f64 {
-  let a = findAttr(el, n, s);
+function attrNumber(el: i32, n: i32): f64 {
+  let a = findAttr(el, n);
   if (a < 0) return 0.0 / 0.0;
   return number(attrValueAddr(el, a), attrValueLen(el, a));
 }
@@ -1087,13 +1097,13 @@ function candidate(el: i32): boolean {
   if (isInput(el)) {
     let t = inputType(el);
     if (t == IT_HIDDEN || t == IT_RESET || t == IT_BUTTON) return false;
-    if (readonlyApplies(t) && has(el, HA_READONLY, 'readonly')) return false;
+    if (readonlyApplies(t) && has(el, HA_READONLY)) return false;
   } else if (isA(el, HA_BUTTON)) {
     if (!isSubmit(el)) return false;
   } else if (!isA(el, HA_SELECT) && !isA(el, HA_TEXTAREA)) {
     return false;
   }
-  if (isA(el, HA_TEXTAREA) && has(el, HA_READONLY, 'readonly')) return false;
+  if (isA(el, HA_TEXTAREA) && has(el, HA_READONLY)) return false;
   return !isDisabled(el);
 }
 
@@ -1103,8 +1113,8 @@ export function rangeState(el: i32): i32 {
   if (!isInput(el) || !candidate(el)) return -1;
   let t = inputType(el);
   if (t != IT_NUMBER && t != IT_RANGE) return -1;
-  let lo = attrNumber(el, HA_MIN, 'min');
-  let hi = attrNumber(el, HA_MAX, 'max');
+  let lo = attrNumber(el, HA_MIN);
+  let hi = attrNumber(el, HA_MAX);
   if (t == IT_RANGE) return 1;
   if (lo != lo && hi != hi) return -1;
   controlValue(el);
@@ -1138,7 +1148,7 @@ function invalidControl(el: i32): boolean {
   if ((stateOf(el) & ST_VALIDITY_FAILED) != 0) return true;
   if (isInput(el)) {
     let t = inputType(el);
-    if (has(el, HA_REQUIRED, 'required') && requiredState(el) == 1) {
+    if (has(el, HA_REQUIRED) && requiredState(el) == 1) {
       if (t == IT_CHECKBOX) {
         if (!checkedness(el)) return true;
       } else if (t == IT_RADIO) {
@@ -1155,12 +1165,12 @@ function invalidControl(el: i32): boolean {
     return rangeState(el) == 0;
   }
   if (isA(el, HA_TEXTAREA)) {
-    if (!has(el, HA_REQUIRED, 'required')) return false;
+    if (!has(el, HA_REQUIRED)) return false;
     controlValue(el);
     return valN == 0;
   }
   if (isA(el, HA_SELECT)) {
-    if (!has(el, HA_REQUIRED, 'required')) return false;
+    if (!has(el, HA_REQUIRED)) return false;
     if (isMultiple(el)) {
       var o = nextOption(el, -1);
       while (o >= 0) {
@@ -1173,7 +1183,7 @@ function invalidControl(el: i32): boolean {
     if (s < 0) return true;
     controlValue(s);
     // An option's value is its value attribute, else its text; only an empty value attribute is "no value" here.
-    return findAttr(s, HA_VALUE, 'value') >= 0 && valN == 0;
+    return findAttr(s, HA_VALUE) >= 0 && valN == 0;
   }
   return false;
 }
@@ -1208,9 +1218,10 @@ export function isCustomName(el: i32): boolean {
     i = i + 1;
   }
   if (!dash) return false;
-  return !(isLiteral(p, n, 'annotation-xml') || isLiteral(p, n, 'color-profile') || isLiteral(p, n, 'font-face') ||
-    isLiteral(p, n, 'font-face-src') || isLiteral(p, n, 'font-face-uri') || isLiteral(p, n, 'font-face-format') ||
-    isLiteral(p, n, 'font-face-name') || isLiteral(p, n, 'missing-glyph'));
+  return !(spellsWordCi(p, n, KW_ANNOTATION_XML) || spellsWordCi(p, n, KW_COLOR_PROFILE) ||
+    spellsWordCi(p, n, KW_FONT_FACE) || spellsWordCi(p, n, KW_FONT_FACE_SRC) || spellsWordCi(p, n, KW_FONT_FACE_URI) ||
+    spellsWordCi(p, n, KW_FONT_FACE_FORMAT) || spellsWordCi(p, n, KW_FONT_FACE_NAME) ||
+    spellsWordCi(p, n, KW_MISSING_GLYPH));
 }
 
 export function isDocumentNode(n: i32): boolean {

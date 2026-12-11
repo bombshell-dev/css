@@ -13,48 +13,17 @@
 // A result always lists every length (three for text-shadow and drop-shadow(), four for box-shadow, which has a
 // spread), its color first and `inset` last. The blur radius can't be negative: an interpolation clamps it to 0.
 // Addition and accumulation don't, since an effect's endpoints are combined before they interpolate.
-import { getU8, getI32, setI32, setU8 } from './mem.zena';
-import { regBase, regLen, regPush, regTruncate } from './region.zena';
-import { R_TOK } from './layout.zena';
+import { getI32, setI32 } from './mem.zena';
 import { V_NUM, V_KEYWORD, V_LIST, V_MATH, U_PX, valNew, valAddr, header, valKind, valSub, valWord, valF64 } from './values-core.zena';
 import { mkNum } from './values-math-simplify.zena';
 import { putColor, COLORF_LEGACY, CS_SRGB } from './values-color.zena';
-import { atomAddr, atomLen, atomLower } from './atoms.zena';
 import { propName } from './values.zena';
 import { OP_INTERP, OP_ADD, combineValue, combineColor, combineComputed, isColor } from './anim-values.zena';
 import { P_COLOR } from './cascade-expand.zena';
+import { KW_BOX_SHADOW, KW_CURRENTCOLOR, KW_INSET, KW_NONE } from './keywords.zena';
 
-// The atom of s, with its bytes staged where atomLower requires them (values-image.zena does the same).
-export function atomOfText(s: String): i32 {
-  let n = s.length;
-  let len = regLen(R_TOK);
-  regPush(R_TOK, n);
-  let p = regBase(R_TOK) + len;
-  var i = 0;
-  while (i < n) {
-    setU8(p + i, s.getByteAt(i));
-    i = i + 1;
-  }
-  let a = atomLower(regBase(R_TOK) + len, n);
-  regTruncate(R_TOK, len);
-  return a;
-}
-
-// Whether atom a is the text s.
-export function atomIs(a: i32, s: String): boolean {
-  let n = atomLen(a);
-  if (n != s.length) return false;
-  let p = atomAddr(a);
-  var i = 0;
-  while (i < n) {
-    if (getU8(p + i) != s.getByteAt(i)) return false;
-    i = i + 1;
-  }
-  return true;
-}
-
-function keywordIs(off: i32, s: String): boolean {
-  return valKind(off) == V_KEYWORD && atomIs(valWord(off, 1), s);
+function keywordIs(off: i32, w: i32): boolean {
+  return valKind(off) == V_KEYWORD && valWord(off, 1) == w;
 }
 
 // A list record of n items with separator sep (0 spaces, 1 commas).
@@ -70,22 +39,19 @@ export function mkList(sep: i32, items: FixedArray<i32>, n: i32): i32 {
   return out;
 }
 
-var currentColorAtom: i32 = -1;
-
 // The color currentcolor stands for: the sampled element's computed color, or outside sampling the keyword, which
 // resolves against the color context.
 function currentColor(): i32 {
   let v = combineComputed(P_COLOR);
   if (v >= 0) return v;
-  if (currentColorAtom < 0) currentColorAtom = atomOfText('currentcolor');
   let off = valNew(8);
   setI32(valAddr(off), header(V_KEYWORD, 0, 0));
-  setI32(valAddr(off) + 4, currentColorAtom);
+  setI32(valAddr(off) + 4, KW_CURRENTCOLOR);
   return off;
 }
 
 function withCurrent(c: i32): i32 {
-  if (keywordIs(c, 'currentcolor')) return currentColor();
+  if (keywordIs(c, KW_CURRENTCOLOR)) return currentColor();
   return c;
 }
 
@@ -115,7 +81,7 @@ function shColor(s: i32): i32 {
   var i = 0;
   while (i < n) {
     let it = valWord(s, 2 + i);
-    if (!isLength(it) && !keywordIs(it, 'inset')) return it;
+    if (!isLength(it) && !keywordIs(it, KW_INSET)) return it;
     i = i + 1;
   }
   return -1;
@@ -143,7 +109,7 @@ function shInset(s: i32): i32 {
   var i = 0;
   while (i < n) {
     let it = valWord(s, 2 + i);
-    if (keywordIs(it, 'inset')) return it;
+    if (keywordIs(it, KW_INSET)) return it;
     i = i + 1;
   }
   return -1;
@@ -237,7 +203,7 @@ function listItem(v: i32, i: i32): i32 {
 }
 
 function isNone(v: i32): boolean {
-  return valKind(v) == V_KEYWORD && atomIs(valWord(v, 1), 'none');
+  return valKind(v) == V_KEYWORD && valWord(v, 1) == KW_NONE;
 }
 
 // A list of the n shadows, or its only one.
@@ -253,7 +219,7 @@ function wellFormed(v: i32): boolean {
 // The shadow lists a and b of longhand p. -1 when they don't combine.
 export function combineShadow(p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
   if (!wellFormed(a) || !wellFormed(b)) return -1;
-  let spread = atomIs(propName(p), 'box-shadow');
+  let spread = propName(p) == KW_BOX_SHADOW;
   let na = listCount(a);
   let nb = listCount(b);
   if (na == 0 && nb == 0) {

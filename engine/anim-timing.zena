@@ -4,7 +4,7 @@
 // timingAt(...) computes everything at once into the t* globals below, since callers read several results: the
 // phase, active time, overall progress, simple iteration progress, current iteration, directed progress and
 // transformed progress; timingActiveDuration and timingEndTime are the effect's.
-import { floor as ffloor } from './values-color-math.zena';
+import { ffloor } from './cascade-compute-math.zena';
 import { easingAt } from './anim-easing.zena';
 
 // Phases.

@@ -5,8 +5,9 @@
 // The hash is FNV-1a, which is not collision-resistant: a hostile stylesheet can make lookups slow. html hardened
 // its name table with SipHash; this one should follow once the engine sees untrusted input.
 import { getU8, setU8, getI32, setI32, divU } from './mem.zena';
-import { regBase, regLen, regClear, regPush } from './region.zena';
-import { R_ASTR, R_ATOM, R_AIDX } from './layout.zena';
+import { regBase, regLen, regClear, regPush, regTruncate } from './region.zena';
+import { R_TOK, R_ASTR, R_ATOM, R_AIDX } from './layout.zena';
+import { KEYWORDS } from './keywords.zena';
 import { tokValAddr, tokValLen } from './tokens.zena';
 
 let ATOM_SIZE: i32 = 12;
@@ -136,4 +137,55 @@ export function atomTok(i: i32): i32 {
 
 export function atomTokLower(i: i32): i32 {
   return intern(tokValAddr(i), tokValLen(i), true);
+}
+
+// Interns the engine's keywords (engine/keywords.zena) as atoms 0 to KEYWORD_COUNT - 1, so each KW_* id is its word's
+// atom. Runs once, at instantiation, after the regions are placed and before anything else interns. The text is
+// staged past the token records, below the atom text, as intern requires, and dropped again.
+export function loadKeywords(): void {
+  let n = KEYWORDS.length;
+  let len = regLen(R_TOK);
+  let p = regPush(R_TOK, n);
+  var i = 0;
+  while (i < n) {
+    setU8(p + i, KEYWORDS.getByteAt(i));
+    i = i + 1;
+  }
+  var s = 0;
+  while (s < n) {
+    var e = s;
+    while (getU8(p + e) != 32) e = e + 1;
+    intern(p + s, e - s, false);
+    s = e + 1;
+  }
+  regTruncate(R_TOK, len);
+}
+
+// Whether the n bytes at p spell keyword w exactly.
+export function spellsWord(p: i32, n: i32, w: i32): boolean {
+  if (n != atomLen(w)) return false;
+  let t = atomAddr(w);
+  var i = 0;
+  while (i < n) {
+    if (getU8(p + i) != getU8(t + i)) return false;
+    i = i + 1;
+  }
+  return true;
+}
+
+// Whether the n bytes at p spell keyword w, ASCII case-insensitively (keywords are lowercase).
+export function spellsWordCi(p: i32, n: i32, w: i32): boolean {
+  if (n != atomLen(w)) return false;
+  let t = atomAddr(w);
+  var i = 0;
+  while (i < n) {
+    if (fold(getU8(p + i), true) != getU8(t + i)) return false;
+    i = i + 1;
+  }
+  return true;
+}
+
+// Whether atom a is keyword w, ASCII case-insensitively.
+export function atomIsCi(a: i32, w: i32): boolean {
+  return a == w || spellsWordCi(atomAddr(a), atomLen(a), w);
 }

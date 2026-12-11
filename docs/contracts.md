@@ -35,7 +35,7 @@ slice's report so the integrator can accept it and update this page.
 131072           IN_BASE  input, then the decoded-value arena (3 bytes per input byte)
 ...           regions  R_TOK, R_RULE, R_ASTR, R_ATOM, R_AIDX, R_SEL, R_COND, R_VAL, R_FLAT, R_NODE, R_NATTR,
                        R_NSTR, R_AMAP, R_RENT, R_RHASH, R_MOUT, R_NREC, R_NBYTES, R_NHASH, R_RDEP, R_CRULE,
-                       R_CENT, R_CDECL, R_CNODE, R_CREC, R_CHASH, R_CSCR, R_CMEMO, R_CPACK, R_CBUILD
+                       R_CENT, R_CDECL, R_CNODE, R_CREC, R_CHASH, R_CSCR, R_CMEMO, R_CPACK, R_AVAL, R_CBUILD
 ```
 
 The static tables span two memory pages; `loadValueTables` grows memory to `T_END` (= `IN_BASE`) before it copies
@@ -63,6 +63,7 @@ one.
 | `R_CNODE`, `R_CREC`, `R_CHASH` | persistent | H (`cascade.zena`, `cascade-record.zena`) | per node: record, flags, font size, line height, root font size and line height, font weight, writing mode; computed style records; their hash table |
 | `R_CSCR`, `R_CMEMO`, `R_CBUILD` | scratch | H | var() substitution output, an element's computed custom values, the record being built |
 | `R_CPACK` | scratch | H (`pack.zena`) | a record packed as tty property groups |
+| `R_AVAL` | persistent | `anim-store.zena` | keyframe, easing and transition values, copies of `R_VAL` records that outlive a sheet change |
 
 ### Static tables
 
@@ -776,7 +777,7 @@ animatable (`interpolate-size` is not, CSS Sizing 4) has its final value there, 
 
 **Scratch buffers.** `combine` may overwrite the input buffer and the token buffer (a per-type module may compile a
 word with `compileWord`, as `cascade-expand.zena` does). Callers hold nothing in either across a `combine` call:
-`cascade-anim.zena` keeps keyframe values in the animation store's value heap and loads them into `R_VAL` before
+`cascade-anim.zena` keeps keyframe values in `R_AVAL`, the animation store's region, and loads them into `R_VAL` before
 combining.
 
 **Extrapolated colors.** When `t` is outside [0, 1], an interpolated alpha is clamped to [0, 1] before the

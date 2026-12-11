@@ -7,9 +7,9 @@
 // simplified (CSS Values 4 §10.10), colors resolved (CSS Color 4: legacy sRGB forms as rgb()), strings and urls quoted.
 // Numbers follow CSSOM's <number> serialization: at most six decimals, no exponent.
 import { getU8, setU8 } from './mem.zena';
-import { regBase, regLen, regPush } from './region.zena';
+import { regLen, regPush } from './region.zena';
 import { R_CSCR } from './layout.zena';
-import { atomAddr, atomLen } from './atoms.zena';
+import { atomAddr, atomLen, spellsWord } from './atoms.zena';
 import { UNITS, FNS, ROUNDING, SPACES, HUES } from './values-data.zena';
 import {
   V_NUM, V_KEYWORD, V_WIDE, V_STRING, V_URL, V_UNPARSED, V_COLOR, V_LIST, V_FUNC, V_MATH, V_MIX, V_LIGHT_DARK,
@@ -21,6 +21,7 @@ import { M_CALC, M_SUM, M_NEGATE, M_PRODUCT, M_INVERT, M_ROUND } from './values-
 import { ffloor, isNaN, isInf } from './cascade-compute-math.zena';
 import { COLORF_LEGACY, CS_SRGB } from './values-color.zena';
 import { CS_HSL, CS_HWB, CS_LAB, CS_OKLCH } from './values-color-space.zena';
+import { KW_INFINITY, KW_NONE, KW_ROTATE, KW_SCALE, KW_SKEW, KW_TRANSLATE } from './keywords.zena';
 
 @intrinsic('i64.trunc_sat_f64_s')
 declare function toI64(x: f64): i64;
@@ -55,7 +56,8 @@ export function textBytes(p: i32, n: i32): void {
   }
 }
 
-function textAtom(a: i32): void {
+// Appends atom a's text (a keyword's, say).
+export function textAtom(a: i32): void {
   textBytes(atomAddr(a), atomLen(a));
 }
 
@@ -88,7 +90,7 @@ export function textNumber(v: f64): void {
   }
   if (isInf(v)) {
     if (v < 0.0) textByte(45);
-    textStr('infinity');
+    textAtom(KW_INFINITY);
     return;
   }
   var x = v;
@@ -293,8 +295,8 @@ function funcName(a: i32): void {
   if (n >= 6) {
     let last = getU8(p + n - 1);
     if (last == 120 || last == 121 || last == 122) {
-      axis = spellsPrefix(p, n - 1, 'translate') || spellsPrefix(p, n - 1, 'scale') ||
-        spellsPrefix(p, n - 1, 'rotate') || spellsPrefix(p, n - 1, 'skew');
+      axis = spellsWord(p, n - 1, KW_TRANSLATE) || spellsWord(p, n - 1, KW_SCALE) ||
+        spellsWord(p, n - 1, KW_ROTATE) || spellsWord(p, n - 1, KW_SKEW);
     }
   }
   if (!axis) {
@@ -303,16 +305,6 @@ function funcName(a: i32): void {
   }
   textBytes(p, n - 1);
   textByte(getU8(p + n - 1) - 32);
-}
-
-function spellsPrefix(p: i32, n: i32, s: String): boolean {
-  if (n != s.length) return false;
-  var i = 0;
-  while (i < n) {
-    if (getU8(p + i) != s.getByteAt(i)) return false;
-    i = i + 1;
-  }
-  return true;
 }
 
 // Writes record off as specified: keywords, strings, urls, delimiters and unparsed text.
@@ -423,7 +415,7 @@ function mathText(off: i32, top: boolean): void {
     if (i > 0) textStr(', ');
     let c = valWord(off, 2 + i);
     if (c < 0) {
-      textStr('none');
+      textAtom(KW_NONE);
     } else {
       mathText(c, false);
     }
@@ -554,7 +546,7 @@ function colorText(off: i32): void {
 
 function channel(v: f64, none: i32, i: i32, pct: boolean): void {
   if ((none & (1 << i)) != 0) {
-    textStr('none');
+    textAtom(KW_NONE);
     return;
   }
   textNumber(v);

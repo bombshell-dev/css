@@ -413,7 +413,7 @@ function emit(n) {
 	const group = (k, parent) => {
 		const s = emit(k);
 		const p = PRECEDENCE[k.t];
-		return p && p <= parent ? `[ ${s} ]` : s;
+		return p && p <= parent ? `[${s}]` : s;
 	};
 	switch (n.t) {
 		case 'kw':
@@ -437,11 +437,11 @@ function emit(n) {
 			return n.child ? `'${n.c}' ${emit(n.child)} '${close}'` : `'${n.c}' '${close}'`;
 		}
 		case 'func':
-			return n.child ? `${n.name}( ${emit(n.child)} )` : `${n.name}( )`;
+			return n.child ? `${n.name}(${emit(n.child)})` : `${n.name}()`;
 		case 'req':
-			return `[ ${emit(n.child)} ]!`;
+			return `[${emit(n.child)}]!`;
 		case 'mult': {
-			const inner = PRECEDENCE[n.child.t] ? `[ ${emit(n.child)} ]` : emit(n.child);
+			const inner = PRECEDENCE[n.child.t] ? `[${emit(n.child)}]` : emit(n.child);
 			const hi = n.max === Infinity ? '' : String(n.max);
 			let suffix;
 			if (n.hash) suffix = n.min === 1 && n.max === Infinity ? '#' : `#{${n.min},${hi}}`;
@@ -453,7 +453,7 @@ function emit(n) {
 			return inner + suffix;
 		}
 		default: {
-			const sep = { seq: ' ', all: ' && ', any: ' || ', alt: ' | ' }[n.t];
+			const sep = { seq: ' ', all: '&&', any: '||', alt: '|' }[n.t];
 			return n.kids.map((k) => group(k, PRECEDENCE[n.t])).join(sep);
 		}
 	}
@@ -774,8 +774,123 @@ function expansionKind(r, { rowOf, single }) {
 	return ok && r.longhands.flatMap(leavesOf).every((l) => refs.has(l)) ? 'c' : '-';
 }
 
+/**
+ * The shorthands whose expansion the engine writes by hand, by the SK_* kind cascade-expand.zena gives them (a
+ * shorthand missing here expands as its expansion tag says). The property table carries the kind as the byte after
+ * the tag, `64 + SK_*`.
+ */
+const SHORTHAND_KINDS = {
+	SK_BOX4: ['inset'],
+	SK_BOX2: ['column', 'row'].flatMap((d) => [`${d}-rule-inset-cap`, `${d}-rule-inset-junction`]),
+	SK_LINE: [
+		'border',
+		...['top', 'right', 'bottom', 'left', 'block', 'inline', 'block-start', 'block-end'].map(
+			(s) => `border-${s}`,
+		),
+		'border-inline-start',
+		'border-inline-end',
+	],
+	SK_RADIUS: ['border-radius'],
+	SK_RADIUS2: [
+		'top',
+		'right',
+		'bottom',
+		'left',
+		'block-start',
+		'block-end',
+		'inline-start',
+		'inline-end',
+	].map((s) => `border-${s}-radius`),
+	SK_PLACE: ['place-content', 'place-items', 'place-self'],
+	SK_FLEX: ['flex'],
+	SK_BG: ['background'],
+	SK_FONT: ['font'],
+	SK_TRANS: ['transition'],
+	SK_MASK: ['mask'],
+	SK_ANIM: ['animation'],
+	SK_TIMELINE: ['scroll-timeline', 'view-timeline', 'pointer-timeline'],
+	SK_RANGE: [
+		'animation-range',
+		'timeline-trigger-activation-range',
+		'timeline-trigger-active-range',
+	],
+	SK_TRIGGER_RANGE: ['timeline-trigger-range'],
+	SK_TRIGGER: ['timeline-trigger'],
+	SK_FVARIANT: ['font-variant'],
+	SK_SYNTH: ['font-synthesis'],
+	SK_WS: ['white-space'],
+	SK_TALIGN: ['text-align'],
+	SK_VALIGN: ['vertical-align'],
+	SK_TEXTBOX: ['text-box'],
+	SK_DECOSKIP: ['text-decoration-skip'],
+	SK_TSPACING: ['text-spacing'],
+	SK_CLAMP: ['line-clamp', '-webkit-line-clamp'],
+	SK_STROKE: ['-webkit-text-stroke'],
+	SK_CIS: ['contain-intrinsic-size'],
+	SK_RULE: ['column-rule', 'row-rule'],
+	SK_RULE_INSET: ['column-rule-inset', 'row-rule-inset'],
+	SK_GRID_LINE: ['grid-row', 'grid-column'],
+	SK_GRID_AREA: ['grid-area'],
+	SK_GRID_TEMPLATE: ['grid-template'],
+	SK_GRID: ['grid'],
+	SK_BGPOS: ['background-position'],
+	SK_LIST: ['list-style'],
+	SK_ENV: ['environment'],
+	SK_SAME: [
+		...['column', 'row'].flatMap((d) => [`${d}-rule-inset-start`, `${d}-rule-inset-end`]),
+		'overflow-clip-margin',
+		'overflow-clip-margin-block',
+		'overflow-clip-margin-inline',
+		'marker',
+		'border-block-clip',
+		'border-inline-clip',
+	],
+};
+
+/**
+ * The kind byte of each shorthand in SHORTHAND_KINDS, by name, from the SK_* numbers cascade-expand.zena declares.
+ * The corner-* shorthands for one or two corners that expand by hand (tag `-`) are SK_CORNER.
+ */
+function kindBytes(expand) {
+	const num = (sk) => {
+		const m = expand.match(new RegExp(`let ${sk}: i32 = (\\d+);`));
+		if (!m) throw new GeneratorError(GENERATOR, `engine/cascade-expand.zena has no ${sk}`);
+		return Number(m[1]);
+	};
+	const byName = new Map();
+	for (const [sk, names] of Object.entries(SHORTHAND_KINDS)) {
+		for (const name of names) byName.set(name, 64 + num(sk));
+	}
+	return (r) =>
+		byName.get(r.name) ??
+		(r.name.startsWith('corner-') && r.kind === '-' ? 64 + num('SK_CORNER') : 0);
+}
+
+/**
+ * The types a table line can do without: each one that exactly one grammar refers to, with no bounds or exclusions,
+ * is written where it is used. The engine looks up `calc-size()` by name, and a SOURCE_ORDER type keeps its written
+ * order through its line, so those keep one. Name to tree.
+ */
+function inlinedTypes(t) {
+	const uses = new Map();
+	const keep = new Set(['calc-size()', ...LISTS.SOURCE_ORDER.split(' ')]);
+	const count = (tree) =>
+		walk(tree, (n) => {
+			if (n.t !== 'type' || !t.reached.has(n.name)) return;
+			uses.set(n.name, (uses.get(n.name) ?? 0) + 1);
+			if (n.range || n.not) keep.add(n.name);
+		});
+	for (const r of t.rows) count(r.tree);
+	for (const tree of t.reached.values()) count(tree);
+	const out = new Map();
+	for (const [name, tree] of t.reached) {
+		if (uses.get(name) === 1 && !keep.has(name)) out.set(name, tree);
+	}
+	return out;
+}
+
 /** values-props.txt's text: the header, then one line per property and per type. */
-function propsText(t) {
+function propsText(t, kindByte) {
 	const lines = [
 		'# GENERATED by scripts/gen/values.mjs from @webref/css and values-overrides.txt. Do not edit by hand.',
 		'#',
@@ -785,26 +900,44 @@ function propsText(t) {
 		"# grammars refer to. The grammar is CSS's value definition syntax (CSS Values 4 §2) as values-grammar.zena",
 		'# reads it:',
 		'#',
-		'#   a b       both, in order         a | b    one of them (the longer match wins)',
-		'#   a || b    one or more, any order a && b   all, any order',
-		'#   [ a ]     group                  a? a* a+ a{m,n} a# a#{m,n}   multipliers (`#`: comma-separated)',
-		'#   [ a ]!    a group that must match at least one token',
+		'#   a b       both, in order         a|b      one of them (the longer match wins)',
+		'#   a||b      one or more, any order a&&b     all, any order',
+		'#   [a]       group                  a? a* a+ a{m,n} a# a#{m,n}   multipliers (`#`: comma-separated)',
+		'#   [a]!      a group that must match at least one token',
 		'#   <type>    a built-in type or a `<name>` line; `<type [min,max]>` bounds a number (`inf` for none), and',
 		'#             `<custom-ident !a !b>` excludes keywords',
 		"#   <'prop'>  another property's grammar",
-		"#   name( a ) a function with arguments a     ',' '/' 'c'   a comma, slash or other delimiter",
+		"#   name(a)   a function with arguments a     ',' '/' 'c'   a comma, slash or other delimiter",
 		"#   '[' a ']' a `[]` block holding a",
+		'#',
+		'# Only a sequence needs a blank, between its parts; the other operators and brackets sit against their operands.',
+		'# A `<name>` line exists only for a type that more than one grammar uses (or that code looks up); a type used once is',
+		'# written where it is used.',
 		'#',
 		'# Built-in types are TYPES in values.mjs. The initial value is empty for shorthands, which list how the engine',
 		'# expands them from the grammar (`c`, `4`, `2` or `-`, see expansionKind in values.mjs) and the longhands they',
-		"# set. A shorthand's grammar accepts what it accepts; cascade-expand.zena expands it into longhands.",
+		"# set. A shorthand's grammar accepts what it accepts; cascade-expand.zena expands it into longhands. Right after",
+		'# the tag, a shorthand the engine expands by hand has one more byte, `64 + SK_*` (SHORTHAND_KINDS in values.mjs).',
 		'--;-;;;',
 	];
+	const inline = inlinedTypes(t);
+	const subst = (n) => {
+		if (n.t === 'type' && inline.has(n.name) && !n.range && !n.not)
+			return subst(inline.get(n.name));
+		const c = { ...n };
+		if (n.kids) c.kids = n.kids.map(subst);
+		if (n.child) c.child = subst(n.child);
+		return c;
+	};
 	for (const r of t.rows) {
-		const exp = r.shorthand ? `${r.kind} ${r.leaves.join(' ')}` : '';
-		lines.push(`${r.name};${r.inherited ? 'i' : '-'};${r.initial};${exp};${emit(r.tree)}`);
+		const k = r.shorthand ? kindByte(r) : 0;
+		const exp = r.shorthand
+			? `${r.kind}${k ? String.fromCharCode(k) : ''} ${r.leaves.join(' ')}`
+			: '';
+		lines.push(`${r.name};${r.inherited ? 'i' : '-'};${r.initial};${exp};${emit(subst(r.tree))}`);
 	}
-	for (const [name, tree] of t.reached) lines.push(`<${name}>;;;;${emit(tree)}`);
+	for (const [name, tree] of t.reached)
+		if (!inline.has(name)) lines.push(`<${name}>;;;;${emit(subst(tree))}`);
 	for (const name of t.missing.keys()) if (!name.endsWith('[]')) lines.push(`<${name}>;;;;`);
 	return `${lines.join('\n')}\n`;
 }
@@ -853,6 +986,20 @@ function gapsDoc(doc, section) {
 	return `${doc.slice(0, a + GAPS_START.length)}\n\n${section}\n\n${doc.slice(b)}`;
 }
 
+/**
+ * One `PID_<NAME>` constant per property (`animation-name` is PID_ANIMATION_NAME, `-webkit-line-clamp`
+ * PID_WEBKIT_LINE_CLAMP), its id in the table. Engine code names the properties it handles by these instead of looking
+ * their names up at run time.
+ */
+function idConstants(t) {
+	return t.rows
+		.map(
+			(r, i) =>
+				`export let PID_${r.name.replace(/^-/, '').replaceAll('-', '_').toUpperCase()}: i32 = ${i + 1};\n`,
+		)
+		.join('');
+}
+
 /** The area values-data.zena's tables must fit in, read from engine/layout.zena. */
 function area(layout) {
 	const at = (name) => {
@@ -887,7 +1034,7 @@ function load() {
 /** Every generated file: [URL, text]. */
 export function generate() {
 	const t = load();
-	const props = propsText(t);
+	const props = propsText(t, kindBytes(read('../../engine/cascade-expand.zena')));
 	const { base, limit } = area(read('../../engine/layout.zena'));
 	const body = props
 		.split('\n')
@@ -929,6 +1076,7 @@ import { T_END } from './layout.zena';
 		zena += `export let ${name}: i32 = ${at};\n`;
 		at += bytes.length;
 	}
+	zena += `\n// Property ids, in the order of values-props.txt.\n${idConstants(t)}`;
 	zena += zenaTable({
 		generator: GENERATOR,
 		name: 'ValueBytes',

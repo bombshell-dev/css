@@ -10,6 +10,7 @@ import { loadChartable } from './chartable.zena';
 import { loadValueTables } from './values-data.zena';
 import {
   atom as atomImpl, atomLower as atomLowerImpl, atomTokLower, atomAddr as atomAddrImpl, atomLen as atomLenImpl,
+  loadKeywords,
 } from './atoms.zena';
 import { parseStylesheet, parseDeclarationList } from './parser.zena';
 import {
@@ -122,6 +123,8 @@ function init(): boolean {
   loadValueTables();
   loadHtmlAtoms();
   envDefaults();
+  inbufImpl(0);
+  loadKeywords();
   return true;
 }
 

@@ -19,8 +19,9 @@ import { M_CALC, M_SUM, M_NEGATE, M_PRODUCT, M_CALC_SIZE, M_SIZE } from './value
 import { mkNum, simplifySpecified } from './values-math-simplify.zena';
 import { setI32 } from './mem.zena';
 import { kwIs, compileWord } from './cascade-expand-core.zena';
-import { pidOf } from './cascade-expand.zena';
 import { OP_INTERP, combineValue, combineCalc, combineComputed } from './anim-values.zena';
+import { PID_INTERPOLATE_SIZE } from './values-data.zena';
+import { KW_ALLOW_KEYWORDS, KW_ANY, KW_NONE } from './keywords.zena';
 
 // ---- The pieces of a calc-size() ----
 
@@ -50,7 +51,7 @@ function isNumeric(v: i32): boolean {
 
 // A sizing keyword: auto, min-content, max-content, fit-content, stretch, contain or content.
 function isSizeKeyword(v: i32): boolean {
-  return valKind(v) == V_KEYWORD && !kwIs(v, 'none') && !kwIs(v, 'any');
+  return valKind(v) == V_KEYWORD && !kwIs(v, KW_NONE) && !kwIs(v, KW_ANY);
 }
 
 function node(op: i32, flags: i32, n: i32): i32 {
@@ -155,7 +156,7 @@ function prepare(v: i32): boolean {
 }
 
 function isAny(basis: i32): boolean {
-  return valKind(basis) == V_KEYWORD && kwIs(basis, 'any');
+  return valKind(basis) == V_KEYWORD && kwIs(basis, KW_ANY);
 }
 
 // The basis two prepared calc-size()s share, -1 when they have none.
@@ -271,9 +272,9 @@ var interpolateSize: i32 = -1;
 
 // Whether the element being sampled allows keywords to interpolate with lengths.
 function allowKeywords(): boolean {
-  if (interpolateSize < 0) interpolateSize = pidOf('interpolate-size');
+  if (interpolateSize < 0) interpolateSize = PID_INTERPOLATE_SIZE;
   let v = combineComputed(interpolateSize);
-  return v >= 0 && kwIs(v, 'allow-keywords');
+  return v >= 0 && kwIs(v, KW_ALLOW_KEYWORDS);
 }
 
 export function combineCalcSize(p: i32, op: i32, a: i32, b: i32, t: f64): i32 {

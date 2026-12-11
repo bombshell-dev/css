@@ -53,8 +53,9 @@ import { tokKind, tokStart, tokEnd, tokValAddr, tokValLen } from './tokens.zena'
 import { atom, atomTok } from './atoms.zena';
 import { compileMediaQueryList, compileContainer, evalSupports } from './conditions.zena';
 import { compileValue, P_CUSTOM } from './values.zena';
-import { valMark, valReset } from './values-core.zena';
+import { valMark, valReset, tokIs } from './values-core.zena';
 import { typeCheck } from './cascade-property.zena';
+import { KW_CONTAINER, KW_MEDIA, KW_RESULT, KW_RETURNS, KW_SUPPORTS, KW_TYPE } from './keywords.zena';
 
 export let FN_NEXT: i32 = 0;
 export let FN_NAME: i32 = 1;
@@ -121,7 +122,7 @@ function skipSpace(i: i32, end: i32): i32 {
   return j;
 }
 
-function trimEnd(first: i32, end: i32): i32 {
+export function trimEnd(first: i32, end: i32): i32 {
   var e = end;
   while (e > first && tokKind(e - 1) == K_WHITESPACE) e = e - 1;
   return e;
@@ -149,21 +150,6 @@ function closeOf(i: i32, end: i32): i32 {
     j = j + 1;
   }
   return -1;
-}
-
-// Whether token i's value is s, ASCII case-insensitively (s is lowercase).
-function nameIs(i: i32, s: String): boolean {
-  let n = tokValLen(i);
-  if (n != s.length) return false;
-  let p = tokValAddr(i);
-  var k = 0;
-  while (k < n) {
-    var c = getU8(p + k);
-    if (c >= 65 && c <= 90) c = c + 32;
-    if (c != s.getByteAt(k)) return false;
-    k = k + 1;
-  }
-  return true;
 }
 
 // Whether token i's value starts with `--` and has at least one more code point.
@@ -202,7 +188,7 @@ var typeEnd: i32 = 0;
 // Sets typeAtom (-1 for the universal type(*)) and typeEnd. False when it isn't one.
 function cssType(i: i32, end: i32): boolean {
   if (i >= end) return false;
-  if (tokKind(i) == K_FUNCTION && nameIs(i, 'type')) {
+  if (tokKind(i) == K_FUNCTION && tokIs(i, KW_TYPE)) {
     let close = closeOf(i, end);
     if (close < 0) return false;
     let a = skipSpace(i + 1, close);
@@ -326,7 +312,7 @@ export function functionPrelude(first: i32, end: i32): boolean {
   }
   var r = skipSpace(close + 1, e);
   if (r < e) {
-    if (tokKind(r) != K_IDENT || !nameIs(r, 'returns')) return false;
+    if (tokKind(r) != K_IDENT || !tokIs(r, KW_RETURNS)) return false;
     r = skipSpace(r + 1, e);
     if (!cssType(r, e)) return false;
     fpReturn = typeAtom;
@@ -364,11 +350,11 @@ function body(n: i32, cond: i32): void {
       let name = node(c, NODE_NAME);
       let first = node(c, NODE_FIRST);
       let end = node(c, NODE_END);
-      if (nameIs(name, 'media')) {
+      if (tokIs(name, KW_MEDIA)) {
         body(c, condRecord(FCK_MEDIA, compileMediaQueryList(first, end), cond));
-      } else if (nameIs(name, 'supports')) {
+      } else if (tokIs(name, KW_SUPPORTS)) {
         if (evalSupports(first, end) == K3_TRUE) body(c, cond);
-      } else if (nameIs(name, 'container')) {
+      } else if (tokIs(name, KW_CONTAINER)) {
         let q = compileContainer(first, end);
         if (q >= 0) body(c, condRecord(FCK_CONTAINER, q, cond));
       }
@@ -384,7 +370,7 @@ function descriptor(d: i32, cond: i32): void {
   var name = -1;
   if (dashed(nameTok)) {
     name = atomTok(nameTok);
-  } else if (!nameIs(nameTok, 'result')) {
+  } else if (!tokIs(nameTok, KW_RESULT)) {
     return;
   }
   let v = compileValue(P_CUSTOM, node(d, NODE_FIRST), node(d, NODE_END));

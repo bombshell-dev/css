@@ -13,22 +13,21 @@ import { getU8, getI32, getF64 } from './mem.zena';
 import { regBase } from './region.zena';
 import { atomAddr, atomLen } from './atoms.zena';
 import {
-  V_NUM, V_KEYWORD, V_COLOR, V_MATH, V_MIX, V_LIGHT_DARK, V_CFN, V_CONTRAST, NUMF_CONST, U_NONE, U_PERCENT, U_DEG,
-  U_GRAD, U_RAD, U_TURN, T_NUMBER, T_ANGLE, T_PERCENT, unitType, lower,
+  V_NUM, V_KEYWORD, V_COLOR, V_MATH, V_MIX, V_LIGHT_DARK, V_CFN, V_CONTRAST, NUMF_CONST, U_NONE, U_PERCENT,
+  T_NUMBER, T_ANGLE, T_PERCENT, unitType, lower,
 } from './values-core.zena';
 import {
-  M_CALC, M_SUM, M_NEGATE, M_PRODUCT, M_INVERT, M_MIN, M_MAX, M_CLAMP, M_ROUND, M_MOD, M_REM, M_ABS, M_SIGN, M_SIN,
-  M_COS, M_TAN, M_ASIN, M_ACOS, M_ATAN, M_ATAN2, M_POW, M_SQRT, M_HYPOT, M_LOG, M_EXP, M_PROGRESS, M_CALC_SIZE,
+  M_CALC, M_SUM, M_NEGATE, M_PRODUCT, M_INVERT, M_MIN, M_MAX, M_CLAMP, M_ROUND, M_HYPOT, M_EXP, M_PROGRESS,
+  M_CALC_SIZE,
 } from './values-math-ops.zena';
-import { simplify } from './values-math-simplify.zena';
+import { simplify, toCanon, foldScalar } from './values-math-simplify.zena';
 import { R_VAL } from './layout.zena';
-import {
-  sqrt, abs, floor, exp, log, pow, sin, cos, tan, asin, acos, atan, atan2, PI,
-} from './values-color-math.zena';
+import { fsqrt as sqrt } from './cascade-compute-math.zena';
 import {
   Col, col, copyCol, convert, convertCarry, getC, setC, isPolar, hueIndex, normHue, CS_SRGB, CS_HSL, CS_HWB, CS_LAB,
   CS_LCH, CS_OKLAB, CS_OKLCH, CS_XYZ_D65,
 } from './values-color-space.zena';
+import { KW_CURRENTCOLOR } from './keywords.zena';
 
 // Col.none's bit for a legacy sRGB color, which serializes as rgb() (values-color.zena's COLORF_LEGACY).
 export let LEGACY: i32 = 16;
@@ -110,18 +109,9 @@ function typeAt(off: i32): i32 {
   return -1;
 }
 
-// Whether the keyword record at off is the n-byte word s.
-function keywordIs(off: i32, s: String): boolean {
-  let a = rw(off, 1);
-  let n = atomLen(a);
-  if (n != s.length) return false;
-  let p = atomAddr(a);
-  var i = 0;
-  while (i < n) {
-    if (getU8(p + i) != s.getByteAt(i)) return false;
-    i = i + 1;
-  }
-  return true;
+// Whether the keyword record at off is keyword w.
+function keywordIs(off: i32, w: i32): boolean {
+  return rw(off, 1) == w;
 }
 
 // ---- Context ----
@@ -179,21 +169,6 @@ function evalAt(off: i32): f64 {
   return ev(off);
 }
 
-// Lengths: absolute units to px (values-core.zena's U_PX to U_PC, then em and rem).
-function lengthPx(u: i32, v: f64): f64 {
-  if (u == 2) return v;
-  if (u == 3) return v * 96.0 / 2.54;
-  if (u == 4) return v * 96.0 / 25.4;
-  if (u == 5) return v * 96.0 / 101.6;
-  if (u == 6) return v * 96.0;
-  if (u == 7) return v * 4.0 / 3.0;
-  if (u == 8) return v * 16.0;
-  if (u == 9 && emPx == emPx) return v * emPx;
-  if (u == 10 && remPx == remPx) return v * remPx;
-  bad = true;
-  return 0.0;
-}
-
 function kid(off: i32, i: i32): i32 {
   return rw(off, 2 + i);
 }
@@ -221,11 +196,12 @@ function ev(off: i32): f64 {
   if (k == V_NUM) {
     let u = subOf(off);
     let v = rf(off, 8);
-    if ((flagsOf(off) & NUMF_CONST) != 0 || u == U_NONE || u == U_PERCENT || u == U_DEG) return v;
-    if (u == U_GRAD) return v * 0.9;
-    if (u == U_RAD) return v * 180.0 / PI;
-    if (u == U_TURN) return v * 360.0;
-    if (u >= 2 && u <= 10) return lengthPx(u, v);
+    if ((flagsOf(off) & NUMF_CONST) != 0 || u == U_NONE || u == U_PERCENT) return v;
+    // Angles in degrees; lengths in px, the absolute ones (values-core.zena's U_PX to U_PC) and em and rem against
+    // the context's font sizes.
+    if (u == 9 && emPx == emPx) return v * emPx;
+    if (u == 10 && remPx == remPx) return v * remPx;
+    if (u <= 8 || unitType(u) == T_ANGLE) return toCanon(u, v);
     bad = true;
     return 0.0;
   }
@@ -294,56 +270,14 @@ function ev(off: i32): f64 {
     }
     return v;
   }
+  if (op < M_ROUND || op > M_EXP) {
+    bad = true;
+    return 0.0;
+  }
   let a = ev(kid(off, 0));
-  if (op == M_ABS) return abs(a);
-  if (op == M_SIGN) {
-    if (a > 0.0) return 1.0;
-    if (a < 0.0) return -1.0;
-    return a;
-  }
-  if (op == M_SIN || op == M_COS || op == M_TAN) {
-    var r = a;
-    if (typeAt(kid(off, 0)) == T_ANGLE) r = a * PI / 180.0;
-    if (op == M_SIN) return sin(r);
-    if (op == M_COS) return cos(r);
-    return tan(r);
-  }
-  if (op == M_ASIN) return asin(a) * 180.0 / PI;
-  if (op == M_ACOS) return acos(a) * 180.0 / PI;
-  if (op == M_ATAN) return atan(a) * 180.0 / PI;
-  if (op == M_SQRT) return sqrt(a);
-  if (op == M_EXP) return exp(a);
-  if (op == M_LOG) {
-    if (n == 1) return log(a);
-    return log(a) / log(ev(kid(off, 1)));
-  }
-  var b = 1.0;
+  var b = 0.0;
   if (n > 1) b = ev(kid(off, 1));
-  if (op == M_ATAN2) return atan2(a, b) * 180.0 / PI;
-  if (op == M_POW) return pow(a, b);
-  if (op == M_MOD || op == M_REM) {
-    if (b == 0.0) return 0.0 / 0.0;
-    let q = a / b;
-    var t = floor(q);
-    if (op == M_REM && q < 0.0) t = -floor(-q);
-    return a - b * t;
-  }
-  if (op == M_ROUND) {
-    if (b == 0.0) return 0.0 / 0.0;
-    let q = a / b;
-    let s = (flagsOf(off) >> 8) & 3;
-    var t = floor(q);
-    if (s == 0) {
-      t = floor(q + 0.5);
-    } else if (s == 1) {
-      t = -floor(-q);
-    } else if (s == 3) {
-      if (q < 0.0) t = -floor(-q);
-    }
-    return t * b;
-  }
-  bad = true;
-  return 0.0;
+  return foldScalar(op, (flagsOf(off) >> 8) & 3, n, a, b, typeAt(kid(off, 0)) == T_ANGLE);
 }
 
 // ---- Resolving ----
@@ -361,7 +295,7 @@ function srgbBytes(v: i32): Col {
 }
 
 function keywordCol(off: i32): Col {
-  if (keywordIs(off, 'currentcolor')) {
+  if (keywordIs(off, KW_CURRENTCOLOR)) {
     if (!hasCurrent) return failCol();
     return copyCol(current);
   }

@@ -233,11 +233,11 @@ function sameType(x: i32, y: i32): boolean {
 
 // The index of el's class and id attributes, as matching reads them, or -1.
 export function classAttr(el: i32): i32 {
-  return findAttr(el, HA_CLASS, 'class');
+  return findAttr(el, HA_CLASS);
 }
 
 export function idAttr(el: i32): i32 {
-  return findAttr(el, HA_ID, 'id');
+  return findAttr(el, HA_ID);
 }
 
 // ---- Simple selectors ----
@@ -354,7 +354,7 @@ function attrInNamespace(el: i32, i: i32, flags: i32, uri: i32): boolean {
 
 function classMatches(s: i32, el: i32): boolean {
   let a = w(s + SS_A);
-  let i = findAttr(el, HA_CLASS, 'class');
+  let i = findAttr(el, HA_CLASS);
   if (i < 0) return false;
   if (((w(s) >> 8) & SF_PREFIX) != 0) {
     return listHasPrefix(attrValueAddr(el, i), attrValueLen(el, i), atomAddr(a), atomLen(a), quirky);
@@ -363,7 +363,7 @@ function classMatches(s: i32, el: i32): boolean {
 }
 
 function idMatches(a: i32, el: i32): boolean {
-  let i = findAttr(el, HA_ID, 'id');
+  let i = findAttr(el, HA_ID);
   if (i < 0) return false;
   return eq(attrValueAddr(el, i), attrValueLen(el, i), atomAddr(a), atomLen(a), quirky);
 }

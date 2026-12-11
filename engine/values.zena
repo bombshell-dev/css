@@ -37,7 +37,7 @@ import { WIDE, SUBSTITUTIONS, NAMED_SUBSTITUTIONS } from './values-data.zena';
 import { parseNumber as numberImpl } from './values-number.zena';
 import {
   V_WIDE, V_UNPARSED, V_KEYWORD, U_NONE, NUMF_INT, putWord, putText, putNum, valMark, valReset, wordIndex,
-  putUnparsed, unitAt, closeOf, skipWS,
+  putUnparsed, unitAt, closeOf, skipWS, tokIs,
 } from './values-core.zena';
 import { putColor, CS_SRGB, COLORF_LEGACY, COLORF_NAMED } from './values-color.zena';
 import { setMathDeclaration } from './values-math.zena';
@@ -45,6 +45,7 @@ import {
   matchProperty, propByName, propCount as countImpl, propInherited as inheritedImpl, propAddr, propLen, aliasCount
   as aliasCountImpl, aliasWord, aliasWordLen, PART_NAME, PART_INITIAL,
 } from './values-grammar.zena';
+import { KW_RANDOM_ITEM } from './keywords.zena';
 
 // A custom property (`--*`): any value is valid, and it is case-sensitive.
 export let P_CUSTOM: i32 = 0;
@@ -376,15 +377,7 @@ function envOk(i: i32, close: i32): boolean {
 
 // Whether function token i is random-item(), ASCII case-insensitively.
 function isRandomItem(i: i32): boolean {
-  if (tokValLen(i) != 11) return false;
-  let p = tokValAddr(i);
-  let name = 'random-item';
-  var k = 0;
-  while (k < 11) {
-    if ((getU8(p + k) | 32) != (name.getByteAt(k) | 32)) return false;
-    k = k + 1;
-  }
-  return true;
+  return tokIs(i, KW_RANDOM_ITEM);
 }
 
 // Whether the arguments of the random-item() at token i, closed at token close, are CSS Values 5's
