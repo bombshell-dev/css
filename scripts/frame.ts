@@ -40,11 +40,13 @@ const CSS = `
 .sidebar { width: 20%; border-right: 1px solid rgb(60 60 60) }
 .sidebar .item { padding-left: 1px; color: color-mix(in srgb, var(--fg) 70%, black) }
 .sidebar .item.active { color: var(--accent); font-weight: bold }
+.sidebar .item:focus-visible { outline: 1px solid var(--accent) }
 .table { flex: 1; display: grid; grid-template-columns: 8ch 1fr 10ch 6ch }
 .row { display: contents }
 .row:nth-child(even) > .cell { background-color: rgb(25 25 30) }
 .row.selected > .cell { background-color: var(--accent); color: black; transition: background-color 150ms ease-out }
 .row.hover > .cell { text-decoration: underline }
+.row:hover > .cell { color: var(--accent) }
 .cell { padding: 0 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .cell.num { text-align: right; font-variant-numeric: tabular-nums }
 .cell.ok { color: rgb(80 200 120) }
@@ -64,7 +66,7 @@ interface Result {
 
 async function worker(dir: string): Promise<Result> {
 	const t0 = performance.now();
-	const { StyleDocument, Dirty } = await import(`${dir}/index.ts`);
+	const { StyleDocument, Dirty, State } = await import(`${dir}/index.ts`);
 	const importMs = performance.now() - t0;
 	const attr = (localName: string, value: string) => ({
 		name: localName,
@@ -90,7 +92,8 @@ async function worker(dir: string): Promise<Result> {
 	el(header, 'spinner');
 	const main = el(app, 'main');
 	const side = el(main, 'sidebar');
-	for (let i = 0; i < 20; i++) el(side, i === 0 ? 'item active' : 'item');
+	const items: number[] = [];
+	for (let i = 0; i < 20; i++) items.push(el(side, i === 0 ? 'item active' : 'item'));
 	const table = el(main, 'table');
 	const rows: number[] = [];
 	for (let i = 0; i < ROWS; i++) {
@@ -152,6 +155,26 @@ async function worker(dir: string): Promise<Result> {
 	run('select', { step: (i) => swap(i, 'selected') });
 	// Hover moves one row: two class changes, no transition.
 	run('hover', { step: (i) => swap(i, 'hover') });
+	// The pointer moves one row, as a host sets :hover: the row and its ancestors, of which only the rows change. The
+	// pointer entering (the ancestors' hover) restyles the table under .row:hover > .cell, before the timed frames.
+	for (const a of [html, app, main, table]) doc.tree.setState(a, State.Hover);
+	frame((now += 16));
+	run('pointer', {
+		step: (i) => {
+			doc.tree.setState(rows[(i + ROWS - 1) % ROWS]!, 0);
+			doc.tree.setState(rows[i % ROWS]!, State.Hover);
+		},
+	});
+	// Keyboard focus moves one sidebar item: :focus and :focus-visible on the item, :focus-within on its ancestors.
+	for (const a of [html, app, main]) doc.tree.setState(a, State.Hover | State.FocusWithin);
+	doc.tree.setState(side, State.FocusWithin);
+	frame((now += 16));
+	run('focus', {
+		step: (i) => {
+			doc.tree.setState(items[(i + 19) % 20]!, 0);
+			doc.tree.setState(items[i % 20]!, State.Focus | State.FocusVisible | State.FocusWithin);
+		},
+	});
 	// One inline custom property changes, which a calc() and a transition read.
 	run('progress', {
 		step: (i) => doc.tree.setAttribute(progress, attr('style', `--p: ${i % 100}`)),

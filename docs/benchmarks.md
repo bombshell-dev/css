@@ -43,6 +43,8 @@ returns, as a renderer would.
 | `idle` | none: only the spinner's animation runs | almost nothing |
 | `select` | the selected row moves: two class changes, a transition starts on four cells | the rows touched, not the tree |
 | `hover` | the hovered row moves: two class changes | the rows touched, not the tree |
+| `pointer` | the hovered row moves as `:hover`: two state changes | the rows touched, not the tree |
+| `focus` | keyboard focus moves one sidebar item: `:focus` and `:focus-visible` | the items touched, not the tree |
 | `progress` | one inline custom property changes | one element |
 | `widen` | the viewport grows by a column, crossing no media query | almost nothing |
 | `resize` | the viewport crosses a media query | a full restyle |
@@ -55,7 +57,7 @@ Measured 2026-12-10 on an Apple Silicon Mac, Node 22.23.
 
 | | Result |
 | --- | --- |
-| css.wasm | 429,292 B; gzip -9 159,995; brotli -11 135,150 |
+| css.wasm | 429,652 B; gzip -9 158,816; brotli -11 135,189 |
 | code section | about 320 KB raw, 81% of brotli |
 | data section | 97,518 B, mostly the property table |
 | import, then build + first frame (1,029 elements) | ~30 ms, then ~33 ms |
@@ -67,6 +69,8 @@ Frame p50 in ms (p95 within 0.2 ms of p50 except `resize`):
 | `idle` | 0.02 | 0.02 | 0.01 |
 | `select` | 0.22 | 0.23 | 0.22 |
 | `hover` | 0.07 | 0.07 | 0.09 |
+| `pointer` | 0.10 | 0.07 | 0.09 |
+| `focus` | 0.06 | 0.04 | 0.04 |
 | `progress` | 0.07 | 0.08 | 0.08 |
 | `widen` | 0.03 | 0.03 | 0.04 |
 | `resize` | 1.0 | 3.3 | 13.7 |
@@ -74,7 +78,9 @@ Frame p50 in ms (p95 within 0.2 ms of p50 except `resize`):
 A local change costs the same at any tree size. Before restyle invalidation was scoped (`023c610`), `select` cost 2.8,
 6.6 and 27 ms and `hover` 2.4, 7.7 and 36 ms at these sizes: a class change restyled the whole document whenever any
 selector read `class`, every element's restyle scanned every animation in the document, and finished animations
-marked their targets for restyle on every frame. `resize` across a media query still restyles every element, at
+marked their targets for restyle on every frame. Until `:hover` and `:focus` changes were scoped the same way,
+`pointer` and `focus` cost 3.3 and 14 ms at the larger sizes: a state change any selector read restyled everything.
+`resize` across a media query still restyles every element, at
 about 3.4 µs each.
 
 ## Baseline: the Rust/lexbor spike

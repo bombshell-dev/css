@@ -197,6 +197,9 @@ var changes: i32 = 0;
 var epoch: i32 = 0;
 var stateChanges: i32 = 0;
 let LOG_CAP: i32 = 64;
+var changedStateEls: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var changedStateBits: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var nChangedStates: i32 = 0;
 var changedAttrs: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var changedAttrEls: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var nChangedAttrs: i32 = 0;
@@ -994,7 +997,26 @@ export function setState(node: i32, bits: i32): void {
   let old = get(node, N_STATE);
   if (old == bits) return;
   put(node, N_STATE, bits);
-  if (touch(node)) stateChanges = stateChanges | (old ^ bits);
+  if (touch(node)) logState(node, old ^ bits);
+}
+
+function logState(el: i32, flipped: i32): void {
+  stateChanges = stateChanges | flipped;
+  var i = 0;
+  while (i < nChangedStates) {
+    if (changedStateEls[i] == el) {
+      changedStateBits[i] = changedStateBits[i] | flipped;
+      return;
+    }
+    i = i + 1;
+  }
+  if (nChangedStates == LOG_CAP) {
+    changes = changes | CHG_OVERFLOW;
+    return;
+  }
+  changedStateEls[nChangedStates] = el;
+  changedStateBits[nChangedStates] = flipped;
+  nChangedStates = nChangedStates + 1;
 }
 
 // Sets element el's custom states (its CustomStateSet, for :state()) to dataLen input bytes at dataOff: the states,
@@ -1081,9 +1103,21 @@ export function changesOf(): i32 {
   return changes;
 }
 
-// The ST_* bits that flipped on connected elements since changesReset.
+// The ST_* bits that flipped on connected elements since changesReset, all together and as (element, bits) pairs.
 export function stateChangesOf(): i32 {
   return stateChanges;
+}
+
+export function changedStateCount(): i32 {
+  return nChangedStates;
+}
+
+export function changedStateEl(i: i32): i32 {
+  return changedStateEls[i];
+}
+
+export function changedStateBitsOf(i: i32): i32 {
+  return changedStateBits[i];
 }
 
 // The attributes set or removed on connected elements since changesReset, as (element, name id) pairs: the local
@@ -1112,6 +1146,7 @@ export function freedId(i: i32): i32 {
 export function changesReset(): void {
   changes = 0;
   stateChanges = 0;
+  nChangedStates = 0;
   nChangedAttrs = 0;
   nFreed = 0;
 }

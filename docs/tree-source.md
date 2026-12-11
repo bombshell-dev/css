@@ -163,10 +163,11 @@ The rule index keeps a dependency summary of every selector added to it: the att
 features (`:nth-*`, `:first`/`:last`/`:only`, `:empty`, the `+` and `~` combinators, and `:has()`). Pseudo-classes
 that read other elements (`:lang()`, `:dir()`, the form ones) add `DEP_TREE`, those that read text or a value
 `DEP_TEXT`, and those that read attributes the summary can't name (`:heading()`, `::part()`) `DEP_ATTRS`. `riDeps()`
-returns the flags; `riAttrReach(name)` answers for one name without interning it, with how far a change can reach (the
-element, its descendants, its parent's descendants, or anywhere). The cascade's policy: an attribute change marks what
-it can reach, from the element the change log names; a state or tree change marks the whole document `Style` dirty
-when any selector depends on that feature.
+returns the flags; `riAttrReach(name)` answers for one name without interning it, and `riStateReach(bits)` for state
+bits, with how far a change can reach (the element, its descendants, its parent's descendants, or anywhere). State
+pseudo-classes that read other elements' state (`:target-within`, `:checked` and the form ones) reach anywhere. The
+cascade's policy: an attribute or state change marks what it can reach, from the element the change log names; a tree
+change marks the whole document `Style` dirty when any selector depends on that feature.
 `test/match-mutation.test.ts` checks the bits against it through random mutations: every element whose match result
 changes is either marked by the store or covered by the summary.
 
@@ -180,9 +181,11 @@ module: html's addresses are compile-time constants from its `scripts/gen/layout
 
 ## Open questions
 
-- **Keyed invalidation sets.** Attribute changes are scoped by how far selectors reading the attribute reach. The
-  next steps are keying by class value (only the classes that changed) and scoping state changes (`:hover`, `:focus`)
-  the same way. Measure each step with `scripts/frame.ts`.
+- **Keyed invalidation sets.** Attribute and state changes are scoped by how far selectors reading them reach. The
+  next step is keying by the rest of the compound: a hover change under `.row:hover > .cell` matters only on a
+  `.row`, but now marks the descendants of any element whose hover flips (the pointer entering the document restyles
+  every hovered ancestor's subtree once). Class changes could likewise key by class value. Measure each step with
+  `scripts/frame.ts`.
 - **Cost per call across the JS↔wasm boundary, and batching.** Each DOM mutation is one call plus string encoding. A
   host that mutates in bursts may want a command buffer that wasm replays, like the op log.
 - **Releasing nodes JavaScript has dropped.** `release` is explicit. A `FinalizationRegistry` on ui's node wrappers

@@ -58,7 +58,7 @@ let KEY_CLASS: i32 = 2;
 let KEY_TAG: i32 = 3;
 
 var entries: i32 = 0;
-// How far an attribute change on an element can reach, the widest over every selector that reads the attribute. A
+// How far an attribute or state change on an element can reach, the widest over every selector that reads the attribute. A
 // class, ID or attribute selector in the subject compound reaches the element; one left of a descendant or child
 // combinator, its descendants; one left of a sibling combinator or in :nth-child(of S), its parent's descendants.
 // Inside :has() and the pseudo-classes that read other elements' attributes, anywhere.
@@ -70,8 +70,8 @@ export let REACH_ALL: i32 = 4;
 var reach: i32 = REACH_ALL;
 // The DEP_* flags of the selectors added since riReset (the dependency summary, below).
 var deps: i32 = 0;
-// The ST_* bits they read.
-var stateDeps: i32 = 0;
+// The ST_* bits they read, by reach: stateAt[r] holds the bits some selector reads at reach r or wider.
+var stateAt: FixedArray<i32> = new FixedArray<i32>(5, 0);
 var buckets: i32 = 0;
 // Buckets the current lookup merges: each slot holds an entry index, the next one to take from that bucket.
 var cursors: FixedArray<i32> = new FixedArray<i32>(16, 0);
@@ -146,7 +146,11 @@ export function riReset(): void {
   regClear(R_RHASH);
   regClear(R_RDEP);
   deps = 0;
-  stateDeps = 0;
+  var r = 0;
+  while (r < 5) {
+    stateAt[r] = 0;
+    r = r + 1;
+  }
   entries = 0;
   buckets = 0;
   capacity = 0;
@@ -349,7 +353,7 @@ export function riMatches(node: i32, scope: i32): i32 {
 //
 // What any indexed selector reads, for invalidation: a host that changes something no selector reads can skip it,
 // and one that changes something a selector reads escalates as its policy says (docs/tree-source.md). DEP_* flags
-// cover the structural features, riStateDeps the state bits (ST_*); R_RDEP holds one REACH_* byte per css lowercase
+// cover the structural features, riStateDeps and riStateReach the state bits (ST_*); R_RDEP holds one REACH_* byte per css lowercase
 // atom: how far a change of that attribute on an element can change what selectors match. Class and ID selectors count as reading the `class` and `id` attributes, :any-link and
 // :link `href`, and :checked `checked`, `selected` and `type`. The pseudo-classes the matcher derives from the tree
 // (:lang(), :dir(), the form ones, :heading()) read their attributes on other elements too, so they add DEP_TREE;
@@ -393,12 +397,20 @@ function depName(htmlAtom: i32, at: i32): void {
   depAttrAtom(atomLower(nameAddrOf(htmlAtom), nameLenOf(htmlAtom)), at);
 }
 
+function depState(bits: i32, at: i32): void {
+  var r = REACH_SELF;
+  while (r <= at) {
+    stateAt[r] = stateAt[r] | bits;
+    r = r + 1;
+  }
+}
+
 function depPseudo(id: i32): void {
-  if (id == PS_HOVER) stateDeps = stateDeps | ST_HOVER;
-  if (id == PS_ACTIVE) stateDeps = stateDeps | ST_ACTIVE;
-  if (id == PS_FOCUS) stateDeps = stateDeps | ST_FOCUS;
-  if (id == PS_FOCUS_VISIBLE) stateDeps = stateDeps | ST_FOCUS_VISIBLE;
-  if (id == PS_FOCUS_WITHIN) stateDeps = stateDeps | ST_FOCUS_WITHIN;
+  if (id == PS_HOVER) depState(ST_HOVER, reach);
+  if (id == PS_ACTIVE) depState(ST_ACTIVE, reach);
+  if (id == PS_FOCUS) depState(ST_FOCUS, reach);
+  if (id == PS_FOCUS_VISIBLE) depState(ST_FOCUS_VISIBLE, reach);
+  if (id == PS_FOCUS_WITHIN) depState(ST_FOCUS_WITHIN, reach);
   if (id == PS_EMPTY) deps = deps | DEP_EMPTY;
   if (
     id == PS_FIRST_CHILD || id == PS_LAST_CHILD || id == PS_ONLY_CHILD || id == PS_FIRST_OF_TYPE ||
@@ -415,27 +427,28 @@ function depPseudo(id: i32): void {
     depName(HA_SELECTED, REACH_ALL);
     depName(HA_TYPE, REACH_ALL);
     deps = deps | DEP_TREE;
-    stateDeps = stateDeps | ST_CHECKED_SET | ST_CHECKED;
+    depState(ST_CHECKED_SET | ST_CHECKED, REACH_ALL);
   }
-  if (id == PS_TARGET || id == PS_TARGET_WITHIN) stateDeps = stateDeps | ST_TARGET;
-  if (id == PS_MODAL) stateDeps = stateDeps | ST_MODAL;
-  if (id == PS_FULLSCREEN) stateDeps = stateDeps | ST_FULLSCREEN;
-  if (id == PS_POPOVER_OPEN) stateDeps = stateDeps | ST_POPOVER_OPEN;
-  if (id == PS_DEFINED) stateDeps = stateDeps | ST_DEFINED;
-  if (id == PS_PLAYING) stateDeps = stateDeps | ST_PLAYING;
-  if (id == PS_PAUSED) stateDeps = stateDeps | ST_PAUSED;
-  if (id == PS_SEEKING) stateDeps = stateDeps | ST_SEEKING;
-  if (id == PS_BUFFERING) stateDeps = stateDeps | ST_BUFFERING;
-  if (id == PS_STALLED) stateDeps = stateDeps | ST_STALLED;
-  if (id == PS_MUTED) stateDeps = stateDeps | ST_MUTED;
-  if (id == PS_VOLUME_LOCKED) stateDeps = stateDeps | ST_VOLUME_LOCKED;
-  if (id == PS_AUTOFILL) stateDeps = stateDeps | ST_AUTOFILL;
-  if (id == PS_PICTURE_IN_PICTURE) stateDeps = stateDeps | ST_PICTURE_IN_PICTURE;
+  if (id == PS_TARGET) depState(ST_TARGET, reach);
+  if (id == PS_TARGET_WITHIN) depState(ST_TARGET, REACH_ALL);
+  if (id == PS_MODAL) depState(ST_MODAL, reach);
+  if (id == PS_FULLSCREEN) depState(ST_FULLSCREEN, reach);
+  if (id == PS_POPOVER_OPEN) depState(ST_POPOVER_OPEN, reach);
+  if (id == PS_DEFINED) depState(ST_DEFINED, reach);
+  if (id == PS_PLAYING) depState(ST_PLAYING, reach);
+  if (id == PS_PAUSED) depState(ST_PAUSED, reach);
+  if (id == PS_SEEKING) depState(ST_SEEKING, reach);
+  if (id == PS_BUFFERING) depState(ST_BUFFERING, reach);
+  if (id == PS_STALLED) depState(ST_STALLED, reach);
+  if (id == PS_MUTED) depState(ST_MUTED, reach);
+  if (id == PS_VOLUME_LOCKED) depState(ST_VOLUME_LOCKED, reach);
+  if (id == PS_AUTOFILL) depState(ST_AUTOFILL, reach);
+  if (id == PS_PICTURE_IN_PICTURE) depState(ST_PICTURE_IN_PICTURE, reach);
   if (id == PS_STATE) deps = deps | DEP_CUSTOM_STATE;
   if (id == PS_OPEN || id == PS_CLOSED) {
     depName(HA_OPEN, REACH_ALL);
     depName(HA_TYPE, REACH_ALL);
-    stateDeps = stateDeps | ST_PICKER_OPEN;
+    depState(ST_PICKER_OPEN, reach);
   }
   if (id == PS_LANG) {
     depName(HA_LANG, REACH_ALL);
@@ -471,7 +484,7 @@ function depPseudo(id: i32): void {
     depName(HA_FORM, REACH_ALL);
     depName(HA_SLOT, REACH_ALL);
     deps = deps | DEP_TREE | DEP_TEXT;
-    stateDeps = stateDeps | ST_CHECKED_SET | ST_CHECKED | ST_INDETERMINATE | ST_USER_INTERACTED | ST_VALIDITY_FAILED;
+    depState(ST_CHECKED_SET | ST_CHECKED | ST_INDETERMINATE | ST_USER_INTERACTED | ST_VALIDITY_FAILED, REACH_ALL);
   }
 }
 
@@ -539,7 +552,17 @@ export function riDeps(): i32 {
 
 // The ST_* bits every selector added since riReset reads.
 export function riStateDeps(): i32 {
-  return stateDeps;
+  return stateAt[REACH_SELF];
+}
+
+// How far a change of the ST_* bits in `bits` on an element can reach: the widest REACH_* among them, 0 for none.
+export function riStateReach(bits: i32): i32 {
+  var r = REACH_ALL;
+  while (r >= REACH_SELF) {
+    if ((stateAt[r] & bits) != 0) return r;
+    r = r - 1;
+  }
+  return 0;
 }
 
 // Whether any indexed selector reads the attribute named by the n bytes at p (compared ASCII case-insensitively).

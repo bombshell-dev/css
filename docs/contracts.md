@@ -343,8 +343,9 @@ has checked; the host does, and tells it with `setState(el, bits)` (`Tree.setSta
 
 The host sets each bit where the pseudo-class holds, ancestors included: `:focus-within` on every shadow-including
 ancestor of the focused element, `:focus` on a shadow host whose tree holds the focus. A change is logged like an
-attribute change (`stateChangesOf()` holds the bits that flipped), and the cascade restyles what reads
-them: `riStateDeps()` is the state bits some rule reads. A custom element's states (`:state()`, CustomStateSet) are a
+attribute change (`stateChangesOf()` holds the bits that flipped, `changedStateEl(i)` and `changedStateBitsOf(i)`
+the bits per element), and the cascade restyles what reads them: `riStateDeps()` is the state bits some rule reads,
+`riStateReach(bits)` how far a change of them can reach. A custom element's states (`:state()`, CustomStateSet) are a
 separate run, `setCustomStates(el, off, len)`: the states' bytes, NUL-separated. A change logs `CHG_CUSTOM_STATE`,
 and rules with `:state()` set `DEP_CUSTOM_STATE`. `setValue(el, off, len)` sets a form control's current value (`len < 0` drops it, so
 the `value` attribute or a `textarea`'s text applies); `:placeholder-shown`, `:dir(auto)` on controls and the validity
@@ -371,8 +372,8 @@ flat tree.
 are numbered in insertion order), `riComplex(e)`, `riPayload(e)`, and `riCandidates(node)` / `riMatches(node, scope)`,
 which write entry indices to `R_MOUT` in insertion order. Each complex selector is bucketed by its subject compound:
 ID, else class, else type, else universal; keys are lowercased, and lookups from a node's attributes intern nothing.
-`riDeps()` and `riAttrReach(p, n)` are the dependency summary for invalidation: `DEP_*` flags, and for each
-attribute name how far a change of it can reach (`REACH_SELF` the element, `REACH_DESC` its descendants, `REACH_SIB`
+`riDeps()`, `riAttrReach(p, n)` and `riStateReach(bits)` are the dependency summary for invalidation: `DEP_*` flags,
+and for each attribute name and state bit how far a change of it can reach (`REACH_SELF` the element, `REACH_DESC` its descendants, `REACH_SIB`
 its parent's descendants, `REACH_ALL` anywhere).
 
 **Slice B records:** `SK_TYPE`'s `SS_B` and `SK_ATTR`'s `SS_C` hold the name as written (`atom`), for elements outside
@@ -465,8 +466,8 @@ the root and recomputes Style elements, children of an element whose inheritable
 resolved properties), and children reading a changed parent through `inherit`. It clears Style and ChildStyle and sets
 Build, up the ancestors, on every element whose record changed. Everything is recomputed after a sheet change, an
 `ENV` change that flips a condition, a change to the resolved set, and a store change some selector depends on (the
-store's change log against `riDeps()`). An attribute change instead restyles what `riAttrReach` says it can reach,
-from the element the change log names, unless that is `REACH_ALL`. `cascadeCompute(node)` brings one element and its
+store's change log against `riDeps()`). An attribute or state change instead restyles what `riAttrReach` or
+`riStateReach` says it can reach, from the element the change log names, unless that is `REACH_ALL`. `cascadeCompute(node)` brings one element and its
 ancestors up to date (getComputedStyle). `cascadeFull()` recomputes everything. `cascadeViewport()` says whether any
 rule's conditions read the viewport. Call `cascadeReset()` after `storeReset`.
 

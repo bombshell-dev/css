@@ -58,7 +58,7 @@ import {
 } from './values.zena';
 import { V_WIDE, V_UNPARSED, V_KEYWORD, valKind, valSub, valWord, valMark, valReset } from './values-core.zena';
 import {
-  NK_ELEMENT, NK_FREE, D_STYLE, D_CHILD, D_BUILD, CHG_TREE, CHG_TEXT, CHG_OVERFLOW, CHG_CUSTOM_STATE, stateChangesOf, nodeCount,
+  NK_ELEMENT, NK_FREE, D_STYLE, D_CHILD, D_BUILD, CHG_TREE, CHG_TEXT, CHG_OVERFLOW, CHG_CUSTOM_STATE, stateChangesOf, changedStateCount, changedStateEl, changedStateBitsOf, nodeCount,
   kindOf, parentOf, firstChild, nextSibling, dirtyOf, markDirty, clearDirty, changesOf, changedAttrCount,
   changedAttr, changedAttrEl, freedCount, freedId, changesReset, shadowRootOf, hostOf, qOf,
 } from './source.zena';
@@ -67,7 +67,7 @@ import { assignedSlot } from './match-dom.zena';
 import { peAllows } from './match-pseudo.zena';
 import { nameAddrOf, nameLenOf } from './source-names.zena';
 import {
-  riDeps, riStateDeps, riAttrReach, REACH_DESC, REACH_SIB, REACH_ALL, DEP_NTH, DEP_EDGE, DEP_EMPTY, DEP_SIBLING, DEP_HAS, DEP_TREE, DEP_TEXT,
+  riDeps, riStateDeps, riStateReach, riAttrReach, REACH_DESC, REACH_SIB, REACH_ALL, DEP_NTH, DEP_EDGE, DEP_EMPTY, DEP_SIBLING, DEP_HAS, DEP_TREE, DEP_TEXT,
   DEP_ATTRS, DEP_CUSTOM_STATE,
 } from './ruleindex.zena';
 import { sheetsRebuild, sheetsEnvRefresh, sheetsViewport, entryTree, O_UA, O_AUTHOR } from './cascade-sheets.zena';
@@ -1029,24 +1029,22 @@ function escalate(): void {
     allPending = true;
   }
   if ((chg & CHG_TEXT) != 0 && (deps & (DEP_HAS | DEP_TEXT)) != 0) allPending = true;
-  if ((stateChangesOf() & riStateDeps()) != 0) allPending = true;
   if ((chg & CHG_CUSTOM_STATE) != 0 && (deps & DEP_CUSTOM_STATE) != 0) allPending = true;
   if (changedAttrCount() > 0 && (deps & DEP_ATTRS) != 0) allPending = true;
-  // The store marked each changed element Style. A selector that reads the attribute further left reaches its
-  // descendants, or behind a sibling combinator its parent's.
+  // The store marked each changed element Style. A selector that reads the attribute or state further left reaches
+  // its descendants, or behind a sibling combinator its parent's.
   var a = 0;
   while (a < changedAttrCount() && !allPending) {
     let id = changedAttr(a);
-    let el = changedAttrEl(a);
-    let r = riAttrReach(nameAddrOf(id), nameLenOf(id));
-    if (r == REACH_ALL) {
-      allPending = true;
-    } else if (r >= REACH_DESC && kindOf(el) != NK_FREE) {
-      let p = if (r == REACH_SIB) parentOf(el) else el;
-      if (p < 0) allPending = true;
-      else markBelow(p, true);
-    }
+    reachFrom(changedAttrEl(a), riAttrReach(nameAddrOf(id), nameLenOf(id)));
     a = a + 1;
+  }
+  if ((stateChangesOf() & riStateDeps()) != 0) {
+    var s = 0;
+    while (s < changedStateCount() && !allPending) {
+      reachFrom(changedStateEl(s), riStateReach(changedStateBitsOf(s)));
+      s = s + 1;
+    }
   }
   var f = 0;
   while (f < freedCount()) {
@@ -1069,6 +1067,17 @@ function escalate(): void {
       n = n + 1;
     }
     recCompactFinish();
+  }
+}
+
+// Marks what a change on el at reach r can restyle beyond el itself.
+function reachFrom(el: i32, r: i32): void {
+  if (r == REACH_ALL) {
+    allPending = true;
+  } else if (r >= REACH_DESC && kindOf(el) != NK_FREE) {
+    let p = if (r == REACH_SIB) parentOf(el) else el;
+    if (p < 0) allPending = true;
+    else markBelow(p, true);
   }
 }
 
