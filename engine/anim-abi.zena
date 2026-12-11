@@ -23,7 +23,7 @@ import {
   animSetRate, animSetCurrentTime, animSetStartTime, animCurrentTime, animStartTime, animRate, animEffectiveRate,
   animPlayState, animPending, animPendingTask, animReplaceState, animKind, animEffect, animOwner, animName,
   animIndex, animOrder, animTimeline, animRelevant, animCount, animSetTime, animRunning, animSetOverride,
-  logCount, logAnim, logKind, logClear, effectRawFill, effectRawDuration, AK_SCRIPT, ST_ANIM_STATE,
+  logCount, logAnim, logKind, logClear, logSetOn, effectRawFill, effectRawDuration, AK_SCRIPT, ST_ANIM_STATE,
   effectAnimation, effectKfEasing, kfSpecifiedOffset, kfComposite, kfEasingBlob, kfDeclCount, kfDeclProp, kfDeclName,
   kfDeclBlob, blobLoad, BLOB_INITIAL, animHold, animSetHoldNew,
 } from './anim-store.zena';
@@ -383,6 +383,12 @@ export function animBaseValueImpl(node: i32, p: i32, name: i32): i32 {
 }
 
 // ---- Lists ----
+
+// With on = 1, the engine logs from now on for animLog; with 0 it stops and drops what it logged.
+export function animLogOnImpl(on: i32): i32 {
+  logSetOn(on != 0);
+  return 0;
+}
 
 // Writes the log's (animation, AL_*) pairs to R_MOUT and clears it; returns the pair count.
 export function animLogImpl(): i32 {

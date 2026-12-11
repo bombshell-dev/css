@@ -66,7 +66,7 @@ import {
   packSetBorderSide, packSetClip, packSetFloating, packSetTransition, packSetCursor, packGroups,
 } from './pack.zena';
 import {
-  animAnimatableImpl, animTimeImpl, animRunningImpl, animEffectNewImpl, animEffectFreeImpl, animEffectTargetImpl, animEffectTimingImpl, animEffectCompositeImpl, animKeyframesClearImpl, animKeyframeAddImpl, animKeyframeOffsetImpl, animKeyframeReadImpl, animKeyframeDeclReadImpl, animKeyframeEasingImpl, animReplaceImpl, animCommitImpl, animBaseValueImpl, animEffectComputedImpl, animEffectReadImpl, animNewImpl, animFreeImpl, animHoldImpl, animHoldNewImpl, animSetEffectImpl, animSetTimelineImpl, animPlayImpl, animPauseImpl, animFinishImpl, animCancelImpl, animReverseImpl, animPersistImpl, animUpdateRateImpl, animSetRateImpl, animSetCurrentTimeImpl, animSetStartTimeImpl, animOverrideImpl, animReadImpl, animLogImpl, animListImpl,
+  animAnimatableImpl, animTimeImpl, animRunningImpl, animEffectNewImpl, animEffectFreeImpl, animEffectTargetImpl, animEffectTimingImpl, animEffectCompositeImpl, animKeyframesClearImpl, animKeyframeAddImpl, animKeyframeOffsetImpl, animKeyframeReadImpl, animKeyframeDeclReadImpl, animKeyframeEasingImpl, animReplaceImpl, animCommitImpl, animBaseValueImpl, animEffectComputedImpl, animEffectReadImpl, animNewImpl, animFreeImpl, animHoldImpl, animHoldNewImpl, animSetEffectImpl, animSetTimelineImpl, animPlayImpl, animPauseImpl, animFinishImpl, animCancelImpl, animReverseImpl, animPersistImpl, animUpdateRateImpl, animSetRateImpl, animSetCurrentTimeImpl, animSetStartTimeImpl, animOverrideImpl, animReadImpl, animLogImpl, animLogOnImpl, animListImpl,
 } from './anim-abi.zena';
 
 // ---- Shared ----
@@ -1645,6 +1645,14 @@ export function animOverride(a: i32, bits: i32): i32 {
 export function animRead(a: i32): i32 {
   return try {
     animReadImpl(a)
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function animLogOn(on: i32): i32 {
+  return try {
+    animLogOnImpl(on)
   } catch (e) {
     -statusOf(e)
   };

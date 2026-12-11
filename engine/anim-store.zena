@@ -1042,8 +1042,16 @@ export function animPlayState(a: i32): i32 {
 var logA: FixedArray<i32> = new FixedArray<i32>(32, 0);
 var logK: FixedArray<i32> = new FixedArray<i32>(32, 0);
 var nLog: i32 = 0;
+// Whether the log records anything: only a host that reads it turns it on (docs/contracts.md#the-animation-log).
+var logOn: boolean = false;
+
+export function logSetOn(on: boolean): void {
+  logOn = on;
+  if (!on) nLog = 0;
+}
 
 export function logAdd(a: i32, kind: i32): void {
+  if (!logOn) return;
   logA = growI(logA, nLog, 0);
   logK = growI(logK, nLog, 0);
   logA[nLog] = a;

@@ -52,6 +52,7 @@ interface AnimExports extends EngineExports {
 	animSetStartTime(a: number): number;
 	animOverride(a: number, bits: number): number;
 	animRead(a: number): number;
+	animLogOn(on: number): number;
 	animLog(): number;
 	animList(node: number, subtree: number): number;
 }
@@ -699,6 +700,8 @@ export class AnimationHost {
 		// The engine frees a CSS animation style let go of only once this host lets go of its id (docs/contracts.md
 		// #lifetime-of-css-animations): each one starts held for its track, and every wrapper holds its id.
 		this.x.animHoldNew(1);
+		// The engine logs events only for a host that reads them (docs/contracts.md#the-animation-log).
+		this.x.animLogOn(1);
 		this.time = now;
 		this.writeTime(now);
 		this.timeline = adopt(this, 0, () => new DocumentTimeline());

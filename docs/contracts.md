@@ -710,6 +710,25 @@ Limit: the CSSOM layer makes a wrapper for each CSS animation it sends an event 
 holds the id, so under that layer such ids stay, as they did before this rule. To release them, the wrapper table
 would need weak references plus the strong reference above.
 
+### The animation log
+
+The engine writes the log (`animLog`) only while a host has asked for it with `animLogOn(1)`. `animLogOn(0)` stops it
+and drops what it held. Off is the default.
+
+- `StyleDocument` (tty) never reads the log, so it never turns it on. A TUI that runs transitions for hours keeps an
+  empty log.
+- The CSSOM layer calls `animLogOn(1)` in its constructor, next to `animHoldNew(1)`, before any frame runs. The WPT
+  runner makes that layer when it makes the document, so no event comes before it. It drains the log each frame and
+  after script acts on an animation, in the order the engine wrote it.
+
+Decision (2026-12-11). The log is a list of what JavaScript has to act on, so an engine with no reader has nothing to
+record. The alternatives were a cap on the log's length and clearing it in `animSetTime`.
+
+- A cap drops events from a host that reads the log but reads late, and which ones it drops depends on load.
+- Clearing on each frame would drop the events script causes between frames, such as `AL_READY` after `play()`,
+  before the CSSOM layer reads them.
+- Reusing `animHoldNew` for both would tie two contracts together. A host could want holds without events.
+
 ### Keyframes
 
 A script effect's keyframes are what JavaScript processed (Web Animations 1 §6.6.3 "Processing a keyframes

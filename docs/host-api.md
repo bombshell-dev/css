@@ -340,7 +340,8 @@ the style IR is meant to cross into tty's module, and that crossing is the case 
   - style: `animCommit(a)` (commitStyles: the effect stack of a's target up to and including a, over its base style,
     as (longhand id, custom property name atom, R_VAL offset) i32 triples in `results()`, flow-relative longhands as
     physical ones), `animBaseValue(node, p, name)` (the R_VAL offset of a base computed value)
-  - lists: `animLog` (pairs of animation id and `AL_*` to `results()`, then cleared), `animList(node, subtree)` (the
+  - lists: `animLog` (pairs of animation id and `AL_*` to `results()`, then cleared; recorded only after
+    `animLogOn(1)`: docs/contracts.md#the-animation-log), `animList(node, subtree)` (the
     relevant animations targeting node, or its subtree, or every one for node 0, in composite order)
 
 The store's names match `engine/probe.zena`'s, so `Tree` drives either engine. The one exception is `storeReset`,

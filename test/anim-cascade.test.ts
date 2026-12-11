@@ -25,6 +25,7 @@ interface AnimProbe {
 	animCancel(a: number): number;
 	animSetCurrentTime(a: number): number;
 	animRead(a: number): number;
+	animLogOn(on: number): number;
 	animLog(): number;
 	animList(node: number, subtree: number): number;
 	animHold(a: number, delta: number): number;
@@ -75,6 +76,7 @@ interface Keyframe {
 /** `<body><div><p/></div></body>` under sheet, with helpers over the animation ABI. */
 function setup(sheet = '') {
 	const e = new CascadeEngine();
+	(e.x as unknown as AnimProbe).animLogOn(1);
 	e.env({});
 	if (sheet) e.sheet('author', sheet);
 	const p = el('p');
