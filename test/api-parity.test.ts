@@ -1,12 +1,14 @@
-// The shipped engine (build/css.wasm through src/engine.ts) and the test engine (build/probe.wasm) agree: on random
+// The shipped ABI (build/full.wasm through src/engine.ts) and the test engine (build/probe.wasm) agree: on random
 // cascade cases, every element's record bytes and packed bytes are the same, and so are the results of random
-// selectors. The probe is what every slice's tests check, so this carries their coverage over to what ships.
+// selectors. The probe is what every slice's tests check, so this carries their coverage over to the shipped ABI;
+// test/subset.test.ts carries it on to the engine that ships, which has fewer features.
 import { describe, expect, it } from 'vitest';
-import { instantiate, write, type Exports } from '../src/engine.ts';
+import { write, type Exports } from '../src/engine.ts';
 import { loadTree, Tree } from '../src/tree-source.ts';
 import { CascadeEngine, CascadeEngineError, elementsOf } from './cascade.ts';
 import { randomCase, type Case } from './cascade-fuzz.ts';
 import { DEFAULT_ENV } from './conditions.ts';
+import { instantiate } from './full.ts';
 import { rng, selector } from './match-fuzz.ts';
 import { refSource, R_MOUT } from './match.ts';
 import { input } from './probe.ts';
@@ -19,7 +21,7 @@ function check(r: number, call: string): number {
 	return r;
 }
 
-/** The shipped engine set up as CascadeEngine sets up the probe, so atoms intern in the same order. */
+/** The shipped ABI set up as CascadeEngine sets up the probe, so atoms intern in the same order. */
 function shipped(c: Case) {
 	const x = instantiate();
 	const count = x.propertyCount();
@@ -57,7 +59,7 @@ const packed = (x: Exports, rec: number) => {
 	return Buffer.from(new Uint8Array(x.memory.buffer, x.packed(), n)).toString('hex');
 };
 
-describe('shipped engine and probe', () => {
+describe('shipped ABI and probe', () => {
 	it(`agree on records, packed bytes and queries over ${CASES} random cases`, () => {
 		const r = rng(1729);
 		let elements = 0;

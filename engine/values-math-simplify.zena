@@ -19,7 +19,7 @@
 // resolve as Container Queries says without an eligible query container (container queries never apply yet): as
 // the small viewport units. While the viewport is unknown (NaN), viewport units stay as written.
 //
-// The tree context (setTreeContext) gives sibling-index() and sibling-count() their values and random() its element
+// The element context (setElementContext) gives sibling-index() and sibling-count() their values and random() its element
 // for `element-scoped` keys. random()'s base value is a hash of its random cache name (CSS Values 5 §9.4: the
 // dashed ident, the ua ident's text, the element when element-scoped): deterministic, as the spec allows, and equal
 // for equal names. A random() that can't fold at computed-value time keeps its arguments with `fixed` and that base.
@@ -30,6 +30,7 @@ import { getU8, getF64, setI32, divU } from './mem.zena';
 import { ENV, ENV_WIDTH, ENV_HEIGHT } from './layout.zena';
 import { atomAddr, atomLen } from './atoms.zena';
 import { seedWord } from './source-names.zena';
+import { isLive, parentOf, firstChild, nextSibling, kindOf, NK_ELEMENT } from './source.zena';
 import { UNITS } from './values-data.zena';
 import {
   V_NUM, V_MATH, V_KEYWORD, U_NONE, U_PERCENT, U_OTHER, U_PX, U_DEG, U_S, T_LENGTH, T_ANGLE, T_TIME, T_FREQ, T_RES,
@@ -141,12 +142,11 @@ export function setPercent(mode: i32, base: f64): void {
 
 // Whether the tree is simplified as a specified value: nothing relative to the element resolves.
 var cSpecified: boolean = false;
-// The element (-1 for none), its 1-based index among its parent's element children and their count (0 when unknown).
+// The element (-1 for none), its 1-based index among its parent's element children and their count (0 until
+// findPosition counts them).
 var cNode: i32 = -1;
 var cSibIndex: i32 = 0;
 var cSibCount: i32 = 0;
-// Set when sibling-index() or sibling-count() was resolved since the last clearTreeUse.
-export var treeUsed: boolean = false;
 
 // The element an element-scoped random() keys on when it isn't cNode: a custom function's hypothetical element
 // (CSS Functions and Mixins §3.1), -1 for none.
@@ -156,14 +156,32 @@ export function setRandomNode(node: i32): void {
   cRandomNode = node;
 }
 
-export function setTreeContext(node: i32, index: i32, count: i32): void {
+// Sets the element whose values compute next (-1 for none, as for initial values): its node, for random()'s
+// element-scoped keys and for its position among its siblings. Every element sets this and few read their position,
+// so it isn't counted here: counting visits every sibling.
+export function setElementContext(node: i32): void {
   cNode = node;
-  cSibIndex = index;
-  cSibCount = count;
+  cSibIndex = 0;
+  cSibCount = 0;
 }
 
-export function clearTreeUse(): void {
-  treeUsed = false;
+// Counts the element's position among its parent's element children (CSS Values 5 §10). A parentless element is the
+// only one.
+function findPosition(): void {
+  let parent = parentOf(cNode);
+  if (parent < 0) {
+    cSibIndex = 1;
+    cSibCount = 1;
+    return;
+  }
+  var c = firstChild(parent);
+  while (c >= 0) {
+    if (kindOf(c) == NK_ELEMENT) {
+      cSibCount = cSibCount + 1;
+      if (c == cNode) cSibIndex = cSibCount;
+    }
+    c = nextSibling(c);
+  }
 }
 
 // The simplification of the numeric record off in a context of its own: font size, root font size, line height and
@@ -1116,8 +1134,12 @@ function fn(op: i32, from: i32, flags: i32): i32 {
 
 // sibling-index() and sibling-count(): the element's position, once it is known.
 function sibling(op: i32, off: i32): i32 {
-  if (cSpecified || cSibIndex <= 0) return off;
-  treeUsed = true;
+  if (cSpecified) return off;
+  if (cSibIndex == 0) {
+    // The context outlives the compute that set it, so its node can have been released since.
+    if (!isLive(cNode)) return off;
+    findPosition();
+  }
   if (op == M_SIBLING_INDEX) return mkNum(U_NONE, 0, cSibIndex as f64);
   return mkNum(U_NONE, 0, cSibCount as f64);
 }

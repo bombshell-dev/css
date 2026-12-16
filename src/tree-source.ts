@@ -228,11 +228,12 @@ const STATUS: Record<number, string> = {
 	1: 'out of memory',
 	2: 'input too large',
 	3: 'no such node or tree',
+	5: 'this engine has no shadow trees or custom states',
 };
 
 /** A store call failed: memory ran out, or a writer was given a dead node or a tree the store doesn't allow. */
 export class StoreError extends Error {
-	/** The engine's status: 1 memory, 2 input, 3 node. */
+	/** The engine's status: 1 memory, 2 input, 3 node, 5 unsupported. */
 	readonly status: number;
 	constructor(status: number, what: string) {
 		super(`css: the tree store could not ${what} (${STATUS[status] ?? `status ${status}`})`);

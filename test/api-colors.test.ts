@@ -3,6 +3,7 @@
 // CanvasText from OSC 10/11), which mixes, relative colors and transitions then read.
 import { describe, expect, it } from 'vitest';
 import { Dirty, StyleDocument, SystemColorError } from '../src/index.ts';
+import { full } from './full.ts';
 
 const HTML = 'http://www.w3.org/1999/xhtml';
 const attr = (localName: string, value: string) => ({
@@ -13,8 +14,8 @@ const attr = (localName: string, value: string) => ({
 	value,
 });
 
-function setup(css: string) {
-	const doc = new StyleDocument();
+function setup(css: string, Document = StyleDocument) {
+	const doc = new Document();
 	doc.addStyleSheet(css);
 	const html = doc.tree.createElement('html', HTML, []);
 	doc.tree.insert(0, html, null);
@@ -49,7 +50,10 @@ describe('computed color-mix() and relative colors', () => {
 	});
 
 	it('computes a relative color from an absolute origin', () => {
-		const { frame, text, words } = setup('.a { color: rgb(from rgb(255 0 0) r g 128 / 50%) }');
+		const { frame, text, words } = setup(
+			'.a { color: rgb(from rgb(255 0 0) r g 128 / 50%) }',
+			full.StyleDocument,
+		);
 		frame(0);
 		expect(text('color')).toBe('color(srgb 1 0 0.501961 / 0.5)');
 		expect(words()).toEqual([PROP_COLOR, 0x80ff0080]);
@@ -58,6 +62,7 @@ describe('computed color-mix() and relative colors', () => {
 	it('computes mixes nested in a relative color, and inside lists', () => {
 		const { frame, text } = setup(
 			'.a { color: hsl(from color-mix(in srgb, red, blue) h s l); box-shadow: 1px 1px color-mix(in srgb, red 50%, blue) }',
+			full.StyleDocument,
 		);
 		frame(0);
 		expect(text('color')).toBe('color(srgb 0.5 0 0.5)');

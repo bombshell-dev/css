@@ -71,6 +71,7 @@ call, because a DOM's `style` attribute and its `element.style` are the same sta
   additionally need `State.UserInteracted`, which the host sets when HTML's user-interacted flag is set (the user
   edited the control and it lost focus, the user checked or unchecked it, or a submission attempt validated the
   form) and clears when the form resets.
+- Shadow trees and custom states, which the engine that ships doesn't have: these four calls throw a `StoreError` on it.
 - `setCustomStates(el, states)`: a custom element's CustomStateSet, which `:state()` reads. A state holding NUL is
   left out.
 - `setSlotAssignment(root, 'named' | 'manual')` and `assignSlot(node, slot | null)`: a shadow root's slot assignment
@@ -328,13 +329,10 @@ the style IR is meant to cross into tty's module, and that crossing is the case 
   `nodeContent`, `nodeAttrCount`, `nodeAttrQ`, `nodeAttrValueAddr`, `nodeAttrValueLen`, `nodeAttrPrefix`,
   `nodeAttrUri`, `nameLookup`, `nameText`, `nameTextLen`
 - selectors: `selectorMatches`, `selectorClosest`, `selectorQuery`, `selectorQueryAll`, `results`
-- sheets: `sheetAdd`, `sheetReplace`, `sheetRemove`, `sheetSetScope` (the shadow root a sheet belongs to), `sheetSetOwner`
-  (the `<style>` or `<link>` node that owns it, which roots its implicit `@scope` at the owner's parent element; a sheet
-  without one is constructed, so its implicit scope is rooted at its shadow host or the document)
-- environment: `env`, `envSet` (env() variables), `viewportDependent`, `resolveInherited`
+- sheets: `sheetAdd`, `sheetReplace`, `sheetRemove`
+- environment: `env`, `viewportDependent`, `resolveInherited`
 - query containers: `containerSize` (a container's content box: two f64 at `inbuf`), `containerScroll` (its scroll
   state as bits), `containers` (the elements to measure, to `results()`)
-- registration: `registerProperty` (CSS.registerProperty)
 - lifecycle and records: `update`, `compute`, `recordOf`, `recordAddr`, `recordSize`
 - used lengths: `usedLength(frame, off, prop)`: the computed `<length-percentage>` at offset `off` from address
   `frame` (a record body at `recordAddr`, `values()` for an initial value, or a copy of either in the input), with
@@ -343,9 +341,26 @@ the style IR is meant to cross into tty's module, and that crossing is the case 
 - properties and atoms: `propertyCount`, `propertyName`, `propertyInherited`, `propertyInitial`, `values`,
   `atomAddr`, `atomLen`
 - packing: `pack`, `packed`
-- animations (status 7: the operation is invalid in the animation's state, an `InvalidStateError`); f64 arguments
+- the animation timeline: `animTime` (f64 ms at `inbuf`, NaN inactive), `animRunning` (1 when an animation is running or
+  pending). CSS animations and transitions need nothing else
+
+The store's names match `engine/probe.zena`'s, so `Tree` drives either engine. The one exception is `storeReset`,
+which also forgets computed styles (the probe's `storeResetProbe` doesn't). The other names are new. Queries return a
+count and write node ids to `results()`, so "none" never collides with a negative status.
+
+### What only the CSSOM calls
+
+`StyleDocument` never calls these, and an export keeps its code in the binary, so `css.wasm` leaves them out (2.6 KB
+brotli, measured 2026-12-14). `engine/probe.zena` exports them, and `src/cssom/` runs on that engine. A CSSOM entry point
+of this package would ship an engine of its own with them, so that a host that doesn't import it doesn't pay for it.
+
+- sheets: `cascadeSheetScope` (the shadow root a sheet belongs to), `cascadeSheetOwner` (the `<style>` or `<link>` node
+  that owns it, which roots its implicit `@scope` at the owner's parent element; a sheet without one is constructed, so
+  its implicit scope is rooted at its shadow host or the document)
+- `cascadeEnvSet` (env() variables), `cascadeRegisterProperty` (CSS.registerProperty), `cascadeComputePseudoProbe` (a
+  pseudo-element's record)
+- Web Animations (status 7: the operation is invalid in the animation's state, an `InvalidStateError`); f64 arguments
   and results go through `inbuf`:
-  - the timeline: `animTime` (f64 ms, NaN inactive), `animRunning` (1 when an animation is running or pending)
   - effects: `animEffectNew`, `animEffectFree`, `animEffectTarget(e, node, pe)`, `animEffectTiming(e)` (f64 delay,
     end delay, iteration start, iterations, duration with NaN for `auto`; i32 fill, direction, easing length; the
     easing's bytes; status 2 for an invalid easing), `animEffectComposite(e, composite, iterationComposite)`,
@@ -368,10 +383,6 @@ the style IR is meant to cross into tty's module, and that crossing is the case 
   - lists: `animLog` (pairs of animation id and `AL_*` to `results()`, then cleared; recorded only after
     `animLogOn(1)`: docs/contracts.md#the-animation-log), `animList(node, subtree)` (the
     relevant animations targeting node, or its subtree, or every one for node 0, in composite order)
-
-The store's names match `engine/probe.zena`'s, so `Tree` drives either engine. The one exception is `storeReset`,
-which also forgets computed styles (the probe's `storeResetProbe` doesn't). The other names are new. Queries return a
-count and write node ids to `results()`, so "none" never collides with a negative status.
 
 ## Open questions
 

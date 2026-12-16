@@ -233,7 +233,7 @@ Left:
   achromatic color) still count, and `light-dark()` isn't resolved per `color-scheme`.
 - `scroll-state()` reads physical sides only: `block-start` and the other logical ones aren't mapped through the
   container's writing mode.
-- `@scope`: a host that doesn't call `sheetSetOwner` for a `<style>` or `<link>` sheet gets the rules of a constructed
+- `@scope`: a host that doesn't call `cascadeSheetOwner` for a `<style>` or `<link>` sheet gets the rules of a constructed
   stylesheet, whose implicit scope is rooted at the document (`:scope` matches no element) or the shadow host; a
   scoping root's attribute changes aren't in the dependency summary.
 - `@import ... scope(<scope-start>? [to <scope-end>]?)` and bare `scope` (CSS Cascade 6) scope the inlined sheet's

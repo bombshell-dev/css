@@ -9,9 +9,10 @@ slice's report so the integrator can accept it and update this page.
 
 ## Conventions
 
-- Every module is Zena in `engine/`, built by `scripts/build.sh` into two engines. `build/css.wasm` ships and holds
-  only what the public API reaches. `build/probe.wasm` is the test engine (`engine/probe.zena`), which exposes every
-  slice's entry points. Neither engine has imports, and the build fails if one does.
+- Every module is Zena in `engine/`, built by `scripts/build.sh` into three engines. `build/css.wasm` ships and holds
+  only what the public API reaches, less the features `scripts/cuts.mjs` lists (docs/subset.md). `build/full.wasm` is
+  the same ABI with those features. `build/probe.wasm` is the test engine (`engine/probe.zena`), which exposes every
+  slice's entry points. This page describes the full engine. No engine has imports, and the build fails if one does.
 - There is no `.wat`: everything is Zena, built with `zena build` and `wasm-opt`, as in `@bomb.sh/html` after its
   PR 7. Zena gaps the engine works around: no ternary, `/` is float division (use `divU`), an imported `var` can't
   be assigned, no `memory.copy`/`memory.fill` (use `memMove`), and no data segments (see static tables below). The
@@ -445,8 +446,8 @@ through the probe's `probeExpand`, `probeLonghandCount` and `probeLonghandAt`.
 
 Gaps: `@layer` statements (wave 3); an `@layer` block inside an `@media` that doesn't apply still takes its place in
 layer order; a scoped rule matches in its sheet's tree and styles pseudo-elements, and an implicit `@scope` is rooted
-at the parent of the sheet's owner node (`sheetSetOwner`), else at the shadow host or the document (`:scope` matches no
-element there); a scoping root's attributes aren't in the rule index's dependency summary; typed
+at the parent of the sheet's owner node (`cascadeSheetOwner`), else at the shadow host or the document (`:scope`
+matches no element there); a scoping root's attributes aren't in the rule index's dependency summary; typed
 `attr()`, `inherit()` and `if()` are invalid. Values are computed values (`engine/cascade-compute.zena`): lengths in px
 against the element's font size, line height and the root's (each node keeps them in `R_CNODE`) and the viewport
 (`ENV`), math simplified by CSS Values 4 §10.10 with percentages kept, integers rounded and values clamped to the
@@ -742,8 +743,8 @@ would need weak references plus the strong reference above.
 The engine writes the log (`animLog`) only while a host has asked for it with `animLogOn(1)`. `animLogOn(0)` stops it
 and drops what it held. Off is the default.
 
-- `StyleDocument` (tty) never reads the log, so it never turns it on. A TUI that runs transitions for hours keeps an
-  empty log.
+- `StyleDocument` (tty) never reads the log, and its engine (`css.wasm`) doesn't export `animLogOn`, so it stays off. A
+  TUI that runs transitions for hours keeps an empty log.
 - The CSSOM layer calls `animLogOn(1)` in its constructor, next to `animHoldNew(1)`, before any frame runs. The WPT
   runner makes that layer when it makes the document, so no event comes before it. It drains the log each frame and
   after script acts on an animation, in the order the engine wrote it.

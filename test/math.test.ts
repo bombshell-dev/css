@@ -89,6 +89,46 @@ describe('computed math', () => {
 		expect(computed('z-index: sibling-count()', 'z-index', { siblings: 3, index: 1 })).toBe('3');
 	});
 
+	it('counts each element among its own element siblings, again after the tree changes', () => {
+		const doc = createHTMLDocument();
+		const win = Window.init(Object.create(Window.prototype) as Window, doc);
+		const style = doc.createElement('style');
+		style.textContent = 'p { z-index: calc(10 * sibling-index() + sibling-count()) }';
+		doc.head!.appendChild(style);
+		const z = (el: Element) => win.getComputedStyle(el).getPropertyValue('z-index');
+		const add = () => {
+			doc.body!.appendChild(doc.createTextNode('text'));
+			return doc.body!.appendChild(doc.createElement('p'));
+		};
+		const [a, b] = [add(), add()];
+		const inner = b.appendChild(doc.createElement('p'));
+		expect([a, b, inner].map(z)).toEqual(['12', '22', '11']);
+		const c = add();
+		expect([a, b, inner, c].map(z)).toEqual(['13', '23', '11', '33']);
+		a.remove();
+		expect([b, inner, c].map(z)).toEqual(['12', '11', '22']);
+	});
+
+	it("restores the element's position after a container query reads the container's", () => {
+		const doc = createHTMLDocument();
+		const win = Window.init(Object.create(Window.prototype) as Window, doc);
+		const style = doc.createElement('style');
+		style.textContent =
+			'div { --n: 1 } @container style(--n: 1) { p { z-index: sibling-index(); order: sibling-count() } }';
+		doc.head!.appendChild(style);
+		const div = doc.body!.appendChild(doc.createElement('div'));
+		const ps = Array.from({ length: 3 }, () => div.appendChild(doc.createElement('p')));
+		const read = (el: Element) => {
+			const cs = win.getComputedStyle(el);
+			return [cs.getPropertyValue('z-index'), cs.getPropertyValue('order')];
+		};
+		expect(ps.map(read)).toEqual([
+			['1', '3'],
+			['2', '3'],
+			['3', '3'],
+		]);
+	});
+
 	it('keys random() as §9.4 says', () => {
 		const fixed = computed('width: random(fixed 0.5, 0px, 100px, 3px)', 'width');
 		expect(fixed).toBe('51px');

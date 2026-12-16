@@ -1,4 +1,6 @@
-// The shipping engine's ABI (build/css.wasm), which src/engine.ts drives. engine/probe.zena is the test engine, with
+// The shipping engine's ABI (build/css.wasm), which src/engine.ts drives: only what StyleDocument calls, since every
+// export keeps its code in the binary. What only the CSSOM calls (the Web Animations calls, property registration,
+// env() variables, sheet scopes and owners, pseudo-elements) is exported by engine/probe.zena, the test engine, with
 // every slice's entry points; the names both export mean the same thing. Strings are UTF-8 at offsets from inbuf's
 // address. Every call that can fail returns a negative status: region.zena's ST_MEMORY 1 and ST_INPUT 2,
 // source.zena's ST_NODE 3, or ST_SELECTOR 4 for a selector that doesn't parse. docs/host-api.md is the host side.
@@ -26,22 +28,18 @@ import { loadHtmlAtoms, nameSeed, nameFind, nameIntern, nameAddrOf, nameLenOf } 
 import { matches, closest, querySelectorAll } from './match.zena';
 import { propCount, propInherited, propName } from './values.zena';
 import {
-  sheetAdd as sheetAddImpl, sheetReplace as sheetReplaceImpl, sheetRemove as sheetRemoveImpl, sheetScope, sheetOwner,
+  sheetAdd as sheetAddImpl, sheetReplace as sheetReplaceImpl, sheetRemove as sheetRemoveImpl,
 } from './cascade-sheets.zena';
 import {
-  cascadeResolve, cascadeUpdate, cascadeCompute, cascadeComputePseudo, cascadeReset, cascadeViewport, recOf,
+  cascadeResolve, cascadeUpdate, cascadeCompute, cascadeReset, cascadeViewport, recOf,
   cascadeInitial, cascadeContainerSize, cascadeContainerScroll,
 } from './cascade.zena';
 import { containerList } from './cascade-container.zena';
 import { recBody, recSize } from './cascade-record.zena';
-import { propertyRegisterInput } from './cascade-property.zena';
-import { customsEnvSetInput } from './cascade-var.zena';
 import { packRecord } from './pack.zena';
 import { setSystemColor as setSysColor, evalLength } from './values-color-compute.zena';
 import { fitLength } from './cascade-compute.zena';
-import {
-  animAnimatableImpl, animTimeImpl, animRunningImpl, animEffectNewImpl, animEffectFreeImpl, animEffectTargetImpl, animEffectTimingImpl, animEffectCompositeImpl, animKeyframesClearImpl, animKeyframeAddImpl, animKeyframeOffsetImpl, animKeyframeReadImpl, animKeyframeDeclReadImpl, animKeyframeEasingImpl, animReplaceImpl, animCommitImpl, animBaseValueImpl, animEffectComputedImpl, animEffectReadImpl, animNewImpl, animFreeImpl, animHoldImpl, animHoldNewImpl, animSetEffectImpl, animSetTimelineImpl, animPlayImpl, animPauseImpl, animFinishImpl, animCancelImpl, animReverseImpl, animPersistImpl, animUpdateRateImpl, animSetRateImpl, animSetCurrentTimeImpl, animSetStartTimeImpl, animOverrideImpl, animReadImpl, animLogImpl, animLogOnImpl, animListImpl,
-} from './anim-abi.zena';
+import { animTimeImpl, animRunningImpl } from './anim-abi.zena';
 
 let ST_SELECTOR: i32 = 4;
 
@@ -555,53 +553,11 @@ export function sheetRemove(s: i32): i32 {
   return 0;
 }
 
-// Makes sheet s belong to the tree whose root is node root (a shadow root, or 0 for the document).
-export function sheetSetScope(s: i32, root: i32): i32 {
-  sheetScope(s, root);
-  return 0;
-}
-
-// Gives sheet s the node that owns it (a <style> or <link> element), which roots its implicit @scope rules at the owner's
-// parent element. Without it (-1) the sheet is constructed: the root is its tree's shadow host, or the document.
-export function sheetSetOwner(s: i32, node: i32): i32 {
-  sheetOwner(s, node);
-  return 0;
-}
-
 // ---- The environment ----
 
 // The environment record's address (layout.zena's ENV_*). The host writes it; the next update reads it.
 export function env(): i32 {
   return ENV;
-}
-
-// CSS.registerProperty: the input holds the name's nameLen bytes, then the syntax's synLen and the initial value's
-// iniLen (-1: absent); inherits 1 or 0. Returns 0, 1 when the definition is invalid (a SyntaxError), 2 when the name
-// is already registered (an InvalidModificationError).
-export function registerProperty(nameLen: i32, synLen: i32, inherits: i32, iniLen: i32): i32 {
-  var n = nameLen;
-  if (synLen > 0) n = n + synLen;
-  if (iniLen > 0) n = n + iniLen;
-  if (!inputFits(n)) return -ST_INPUT;
-  return try {
-    propertyRegisterInput(nameLen, synLen, inherits, iniLen)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-// Sets env() variable name (the input's first nameLen bytes, indices after it separated by single spaces) to the
-// next valueLen bytes, or removes it (valueLen -1). The next update restyles what reads it.
-export function envSet(nameLen: i32, valueLen: i32): i32 {
-  var n = nameLen;
-  if (valueLen > 0) n = n + valueLen;
-  if (!inputFits(n)) return -ST_INPUT;
-  return try {
-    customsEnvSetInput(nameLen, valueLen);
-    0
-  } catch (e) {
-    -statusOf(e)
-  };
 }
 
 // Whether any live sheet's conditions read the viewport, so a resize may restyle.
@@ -705,17 +661,6 @@ export function compute(node: i32): i32 {
   if (!isLive(node) || kindOf(node) != NK_ELEMENT) return -ST_NODE;
   return try {
     cascadeCompute(node)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-// Computes element node's pseudo-element pe (a PS_* id from engine/selectors.zena) and returns its record, which
-// lives until the next call.
-export function computePseudo(node: i32, pe: i32): i32 {
-  if (!isLive(node) || kindOf(node) != NK_ELEMENT) return -ST_NODE;
-  return try {
-    cascadeComputePseudo(node, pe)
   } catch (e) {
     -statusOf(e)
   };
@@ -839,310 +784,6 @@ export function animTime(): i32 {
 export function animRunning(): i32 {
   return try {
     animRunningImpl()
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animEffectNew(): i32 {
-  return try {
-    animEffectNewImpl()
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animEffectFree(e: i32): i32 {
-  return try {
-    animEffectFreeImpl(e)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animEffectTarget(e: i32, node: i32, pe: i32): i32 {
-  return try {
-    animEffectTargetImpl(e, node, pe)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animEffectTiming(e: i32): i32 {
-  return try {
-    animEffectTimingImpl(e)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animEffectComposite(e: i32, c: i32, ic: i32): i32 {
-  return try {
-    animEffectCompositeImpl(e, c, ic)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animKeyframesClear(e: i32): i32 {
-  return try {
-    animKeyframesClearImpl(e)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animKeyframeAdd(e: i32): i32 {
-  return try {
-    animKeyframeAddImpl(e)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animKeyframeOffset(e: i32, k: i32): i32 {
-  return try {
-    animKeyframeOffsetImpl(e, k)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animEffectComputed(e: i32): i32 {
-  return try {
-    animEffectComputedImpl(e)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animEffectRead(e: i32): i32 {
-  return try {
-    animEffectReadImpl(e)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animNew(e: i32, timeline: i32): i32 {
-  return try {
-    animNewImpl(e, timeline)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animFree(a: i32): i32 {
-  return try {
-    animFreeImpl(a)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animHold(a: i32, delta: i32): i32 {
-  return try {
-    animHoldImpl(a, delta)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animHoldNew(on: i32): i32 {
-  return try {
-    animHoldNewImpl(on)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animSetEffect(a: i32, e: i32): i32 {
-  return try {
-    animSetEffectImpl(a, e)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animSetTimeline(a: i32, t: i32): i32 {
-  return try {
-    animSetTimelineImpl(a, t)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animPlay(a: i32, autoRewind: i32): i32 {
-  return try {
-    animPlayImpl(a, autoRewind)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animPause(a: i32): i32 {
-  return try {
-    animPauseImpl(a)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animFinish(a: i32): i32 {
-  return try {
-    animFinishImpl(a)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animCancel(a: i32): i32 {
-  return try {
-    animCancelImpl(a)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animReverse(a: i32): i32 {
-  return try {
-    animReverseImpl(a)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animPersist(a: i32): i32 {
-  return try {
-    animPersistImpl(a)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animKeyframeRead(e: i32, k: i32): i32 {
-  return try {
-    animKeyframeReadImpl(e, k)
-  } catch (err) {
-    -statusOf(err)
-  };
-}
-
-export function animKeyframeDeclRead(e: i32, k: i32, i: i32): i32 {
-  return try {
-    animKeyframeDeclReadImpl(e, k, i)
-  } catch (err) {
-    -statusOf(err)
-  };
-}
-
-export function animKeyframeEasing(e: i32, k: i32): i32 {
-  return try {
-    animKeyframeEasingImpl(e, k)
-  } catch (err) {
-    -statusOf(err)
-  };
-}
-
-export function animReplace(): i32 {
-  return try {
-    animReplaceImpl()
-  } catch (err) {
-    -statusOf(err)
-  };
-}
-
-export function animCommit(a: i32): i32 {
-  return try {
-    animCommitImpl(a)
-  } catch (err) {
-    -statusOf(err)
-  };
-}
-
-export function animBaseValue(node: i32, p: i32, name: i32): i32 {
-  return try {
-    animBaseValueImpl(node, p, name)
-  } catch (err) {
-    -statusOf(err)
-  };
-}
-
-export function animUpdateRate(a: i32): i32 {
-  return try {
-    animUpdateRateImpl(a)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animSetRate(a: i32): i32 {
-  return try {
-    animSetRateImpl(a)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animSetCurrentTime(a: i32): i32 {
-  return try {
-    animSetCurrentTimeImpl(a)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animSetStartTime(a: i32): i32 {
-  return try {
-    animSetStartTimeImpl(a)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animOverride(a: i32, bits: i32): i32 {
-  return try {
-    animOverrideImpl(a, bits)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animRead(a: i32): i32 {
-  return try {
-    animReadImpl(a)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animLogOn(on: i32): i32 {
-  return try {
-    animLogOnImpl(on)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animLog(): i32 {
-  return try {
-    animLogImpl()
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animList(node: i32, subtree: i32): i32 {
-  return try {
-    animListImpl(node, subtree)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-export function animAnimatable(p: i32): i32 {
-  return try {
-    animAnimatableImpl(p)
   } catch (e) {
     -statusOf(e)
   };

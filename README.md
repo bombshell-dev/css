@@ -39,7 +39,8 @@ doc.computedStyle(card).getPropertyValue('padding-left'); // '2px'
 doc.querySelectorAll(0, 'div.card'); // [card]
 ```
 
-[docs/host-api.md](docs/host-api.md) is the full reference.
+[docs/host-api.md](docs/host-api.md) is the full reference. The engine supports the CSS a terminal can use;
+[docs/subset.md](docs/subset.md) lists what it leaves out.
 
 ## Documentation
 

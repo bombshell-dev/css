@@ -102,8 +102,7 @@ import {
   lineHeightRecord, fontWeightOf, isWidthProp, styleHidesAt, mediumWidth, lhKind, lhValue, widthPairs, nWidthPairs,
   P_FONT_SIZE, P_LINE_HEIGHT, P_FONT_WEIGHT, defaultInitial, isMatchParent, sideKeywordAt, alignKeyword,
 } from './cascade-compute.zena';
-import { mkNum, viewportUsed, containerUsed } from './values-math-simplify.zena';
-import { setElementContext } from './cascade-compute-calc.zena';
+import { mkNum, viewportUsed, containerUsed, setElementContext } from './values-math-simplify.zena';
 import { U_NONE, U_PX } from './values-core.zena';
 import {
   logicalInit, isLogical, isWritingModeProp, physicalOf, logicalFor, wmKey, wmMode, wmRtl, wmOrient, writingModeOf,
