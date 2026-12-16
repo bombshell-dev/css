@@ -2,12 +2,13 @@
 // host does once it knows the containing block.
 import { describe, expect, it } from 'vitest';
 import { StyleDocument } from '../src/index.ts';
+import { full } from './full.ts';
 
 const HTML = 'http://www.w3.org/1999/xhtml';
 
 /** The computed style of a div styled by `css`, in a 80x24 viewport. */
-function styleOf(css: string) {
-	const d = new StyleDocument({ environment: { width: 80, height: 24 } });
+function styleOf(css: string, Document = StyleDocument) {
+	const d = new Document({ environment: { width: 80, height: 24 } });
 	d.addStyleSheet(`div { display: block; font-size: 20px; ${css} }`);
 	const html = d.tree.createElement('html', HTML, []);
 	d.tree.insert(0, html, null);
@@ -57,6 +58,8 @@ describe('usedLength', () => {
 	});
 
 	it('resolves the CSS Values 5 functions computed values keep', () => {
+		const used = (decl: string, basis: number) =>
+			styleOf(decl, full.StyleDocument).usedLength('width', basis);
 		expect(used('width: calc(progress(50px, 0px, 100%) * 100px)', 200)).toBe(25);
 		expect(used('width: calc-mix(100% 25%, 20px)', 200)).toBe(65);
 		expect(used('width: random(fixed 0.5, 0%, 100%)', 200)).toBe(100);

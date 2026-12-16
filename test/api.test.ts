@@ -11,6 +11,7 @@ import {
 	StyleSheetError,
 	type Attribute,
 } from '../src/index.ts';
+import { full } from './full.ts';
 import { doc as refDoc, el as refEl, refSource } from './match.ts';
 import { pack, type OpenElement } from './tty/ops.ts';
 
@@ -190,7 +191,7 @@ describe('StyleDocument', () => {
 	});
 
 	it('evaluates container queries against the sizes and scroll states the host reports', () => {
-		const d = new StyleDocument();
+		const d = new full.StyleDocument();
 		const html = add(d, { parent: 0, name: 'html' });
 		const card = add(d, { parent: html, name: 'div', attrs: { class: 'card' } });
 		const text = add(d, { parent: card, name: 'p' });
@@ -209,7 +210,7 @@ describe('StyleDocument', () => {
 		expect(d.computedStyle(text).getPropertyValue('color')).toBe('blue');
 		expect(d.computedStyle(text).getPropertyValue('width')).toBe('40px');
 		expect(d.computedStyle(text).getPropertyValue('height')).toBe('1px');
-		expect(() => d.setContainerSize(9999, { width: 1, height: 1 })).toThrow(StoreError);
+		expect(() => d.setContainerSize(9999, { width: 1, height: 1 })).toThrow(full.StoreError);
 	});
 
 	it('spreads inherited properties into records only for the set the environment names', () => {

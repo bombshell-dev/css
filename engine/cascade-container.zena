@@ -43,8 +43,7 @@ import {
 } from './cascade-function.zena';
 import { styleQueryOn } from './cascade-var.zena';
 import { computeBegin, lineHeightPx } from './cascade-compute.zena';
-import { setElementContext } from './cascade-compute-calc.zena';
-import { setContainerUnits } from './values-math-simplify.zena';
+import { setContainerUnits, setElementContext } from './values-math-simplify.zena';
 import {
   PID_CONTAINER_NAME, PID_CONTAINER_TYPE, PID_DIRECTION, PID_DISPLAY, PID_WRITING_MODE,
 } from './values-data.zena';

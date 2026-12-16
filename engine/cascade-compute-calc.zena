@@ -1,38 +1,10 @@
 // Slice H: math functions at computed-value time (CSS Values 4 §10.11, CSS Values 5). values-math-simplify.zena
-// simplifies the tree against the element's context; this file sets the tree part of that context and censors the
-// top-level result.
-import { parentOf, firstChild, nextSibling, kindOf, NK_ELEMENT } from './source.zena';
+// simplifies the tree against the element's context; this file censors the top-level result.
 import { setI32 } from './mem.zena';
 import { V_NUM, V_MATH, valKind, valSub, valFlags, valWord, valF64, valNew, valAddr, header } from './values-core.zena';
 import { M_CALC, M_SUM, M_NEGATE, M_PRODUCT, M_INVERT } from './values-math-ops.zena';
-import { simplify, mkNum, setTreeContext } from './values-math-simplify.zena';
+import { simplify, mkNum } from './values-math-simplify.zena';
 import { isNaN } from './cascade-compute-math.zena';
-
-// Sets the element whose values compute next (-1 for none, as for initial values): its node, for random()'s
-// element-scoped keys, and its position among its parent's element children (CSS Values 5 §10's sibling-index() and
-// sibling-count()).
-export function setElementContext(node: i32): void {
-  if (node < 0) {
-    setTreeContext(-1, 0, 0);
-    return;
-  }
-  var index = 0;
-  var count = 0;
-  let parent = parentOf(node);
-  if (parent < 0) {
-    setTreeContext(node, 1, 1);
-    return;
-  }
-  var c = firstChild(parent);
-  while (c >= 0) {
-    if (kindOf(c) == NK_ELEMENT) {
-      count = count + 1;
-      if (c == node) index = count;
-    }
-    c = nextSibling(c);
-  }
-  setTreeContext(node, index, count);
-}
 
 // Censors a top-level result: NaN acts as 0, an infinity as the largest finite value (CSS Values 4 §10.9). The
 // range stops at f32's, the precision browsers keep computed values in.
