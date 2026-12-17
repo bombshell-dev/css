@@ -67,7 +67,6 @@ export const FEATURES = {
 			'values-color-compute': 'fiveLength calcMix',
 		},
 	},
-	'anchor() and anchor-size()': { rules: 'anchor() anchor-size()' },
 	'calc-size()': {
 		rules: 'calc-size()',
 		stub: {
@@ -85,14 +84,12 @@ export const FEATURES = {
 	},
 
 	// Colors and images
-	'relative colors, color(), lab(), lch(), alpha(), contrast-color() and color-layers()': {
+	'relative colors, color(), alpha(), contrast-color() and color-layers()': {
 		off: {
 			'values-color': {
 				color: [
 					'tokIs(i, KW_CONTRAST_COLOR)',
 					'tokIs(i, KW_COLOR_LAYERS)',
-					'tokIs(i, KW_LAB)',
-					'tokIs(i, KW_LCH)',
 					'tokIs(i, KW_COLOR)',
 					'tokIs(i, KW_ALPHA)',
 				],
@@ -107,12 +104,12 @@ export const FEATURES = {
 			'values-color-compute': { contrast: 'return failCol();' },
 		},
 	},
-	'color spaces other than srgb, srgb-linear, hsl, hwb, oklab, oklch and xyz': {
+	'color spaces other than srgb, srgb-linear, hsl, hwb, lab, lch, oklab, oklch and xyz': {
 		edit: {
 			'values-color': [
 				[
 					"'srgb hsl hwb lab lch oklab oklch srgb-linear display-p3 a98-rgb prophoto-rgb rec2020 xyz-d50 xyz-d65 ' +\n  'display-p3-linear xyz '",
-					"'srgb hsl hwb - - oklab oklch srgb-linear - - - - - xyz-d65 - xyz '",
+					"'srgb hsl hwb lab lch oklab oklch srgb-linear - - - - - xyz-d65 - xyz '",
 				],
 			],
 		},
@@ -124,15 +121,11 @@ export const FEATURES = {
 					'tokIs(q, KW_A98_RGB)',
 					'tokIs(q, KW_PROPHOTO_RGB)',
 					'tokIs(q, KW_REC2020)',
-					'tokIs(q, KW_LAB)',
 					'tokIs(q, KW_XYZ_D50)',
 				],
-				polar: ['tokIs(q, KW_LCH)'],
 			},
 			'values-color-space': {
 				toXyz: [
-					's == CS_LCH',
-					's == CS_LAB',
 					's == CS_P3 || s == CS_P3_LINEAR',
 					's == CS_A98',
 					's == CS_PROPHOTO',
@@ -140,7 +133,6 @@ export const FEATURES = {
 					's == CS_XYZ_D50',
 				],
 				fromXyz: [
-					's == CS_LAB || s == CS_LCH',
 					's == CS_P3 || s == CS_P3_LINEAR',
 					's == CS_A98',
 					's == CS_PROPHOTO',
@@ -307,7 +299,7 @@ export const PROPERTIES = `
 
 	*-trigger* trigger-scope *timeline* animation-range* animation-delay-* view-transition-*
 	environment* portal-* spatial* interest-* interactivity inset-front inset-back front-limit frame-sizing z-align*
-	slider-orientation position-anchor position-area position-context position-try* position-visibility anchor-*
+	slider-orientation position-context
 	image-animation image-orientation image-resolution color-adjust print-color-adjust forced-color-adjust
 	link-parameters window-drag zoom nav-* reading-*
 	scroll-snap* scroll-margin* scroll-padding* scroll-initial-target scroll-marker* scroll-target* scroll-axis*

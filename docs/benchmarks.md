@@ -54,14 +54,14 @@ returns, as a renderer would.
 
 ## Current state
 
-Sizes measured 2026-12-15, frames 2026-12-10, on an Apple Silicon Mac, Node 22.23.
+Sizes measured 2026-12-17, frames 2026-12-10, on an Apple Silicon Mac, Node 22.23.
 
 | | Result |
 | --- | --- |
-| css.wasm | 280,909 B; gzip -9 109,568; brotli -11 94,593 |
+| css.wasm | 284,025 B; gzip -9 110,567; brotli -11 95,486 |
 | full.wasm, with what docs/subset.md leaves out | 422,124 B; gzip -9 156,129; brotli -11 133,472 |
-| code section | 220,689 B raw, about 83% of brotli |
-| data section | 52,164 B, mostly the property table |
+| code section | 221,573 B raw, about 83% of brotli |
+| data section | 54,347 B, mostly the property table |
 | import, then build + first frame (1,029 elements) | ~30 ms, then ~33 ms |
 
 Frame p50 in ms (p95 within 0.2 ms of p50 except `resize`):

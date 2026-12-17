@@ -10,12 +10,12 @@ invalid and dropped, so an earlier declaration still applies and `@supports` say
 
 | | |
 | --- | --- |
-| Values | `env()`, `attr()`, `inherit()`, `if()`, `ident()`, `random-item()`, custom functions (`--f()`), trigonometric functions, `progress()`, `calc-mix()`, `random()`, `sibling-index()`, `sibling-count()`, `calc-size()`, `anchor()`, `anchor-size()` |
-| Colors | `lab()`, `lch()`, `color()`, relative colors (`rgb(from …)`), `alpha()`, `contrast-color()`, `color-layers()`; mixing or interpolating in a space other than `srgb`, `srgb-linear`, `hsl`, `hwb`, `oklab`, `oklch` and `xyz` |
+| Values | `env()`, `attr()`, `inherit()`, `if()`, `ident()`, `random-item()`, custom functions (`--f()`), trigonometric functions, `progress()`, `calc-mix()`, `random()`, `sibling-index()`, `sibling-count()`, `calc-size()` |
+| Colors | `color()`, relative colors (`rgb(from …)`), `alpha()`, `contrast-color()`, `color-layers()`; mixing or interpolating in a space other than `srgb`, `srgb-linear`, `hsl`, `hwb`, `lab`, `lch`, `oklab`, `oklch` and `xyz` |
 | Images | `image()`, `image-set()`, `cross-fade()`, `element()`, `light-dark()` of images |
 | Rules | `@function`, `@property`, `@scope`, `@custom-media`, `@namespace`, `style()` and `scroll-state()` container queries, `selector()` and the other functions of `@supports` |
 | Selectors | `:lang()`, `:dir()`, `:heading` |
-| Properties | 464 of 779: print, speech, ruby, math, SVG painting, masks, `font-variant-*` and other font features, scroll snapping, scroll-driven animations, view transitions, anchor positioning, motion paths, writing modes |
+| Properties | 456 of 779: print, speech, ruby, math, SVG painting, masks, `font-variant-*` and other font features, scroll snapping, scroll-driven animations, view transitions, motion paths, writing modes |
 
 Three parts are there in a smaller form:
 
@@ -28,7 +28,7 @@ Three parts are there in a smaller form:
 
 Nesting, `@layer`, `revert-layer`, `@import` blocks with a layer and conditions (how a host inlines an imported sheet,
 docs/contracts.md#imported-sheets), media queries, size container queries, `:has()`,
-`:nth-child(… of …)`, form states such as `:invalid` and `:placeholder-shown`, `var()`, gradients, grid, `color-mix()`, `light-dark()` colors, CSS animations and transitions are
+`:nth-child(… of …)`, form states such as `:invalid` and `:placeholder-shown`, `var()`, gradients, grid, anchor positioning, `color-mix()`, `light-dark()` colors, CSS animations and transitions are
 all in.
 
 ## How it is built

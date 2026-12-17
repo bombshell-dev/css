@@ -124,9 +124,9 @@ const VALUES = `
 /** The functions, color spaces and syntax in values that scripts/cuts.mjs leaves out. */
 const CUT = new RegExp(
 	[
-		'(?<![\\w-])(?:env|attr|inherit|if|ident|random-item|anchor|anchor-size|sin|cos|tan|asin|acos|atan|atan2|sibling-index|sibling-count|progress|calc-mix|random|calc-size|color|lab|lch|alpha|contrast-color|color-layers|image|(?:-webkit-)?image-set|(?:-webkit-)?cross-fade|element|--[\\w-]*)\\(',
+		'(?<![\\w-])(?:env|attr|inherit|if|ident|random-item|sin|cos|tan|asin|acos|atan|atan2|sibling-index|sibling-count|progress|calc-mix|random|calc-size|color|alpha|contrast-color|color-layers|image|(?:-webkit-)?image-set|(?:-webkit-)?cross-fade|element|--[\\w-]*)\\(',
 		'\\(\\s*from\\s+(?!-?[\\d.])',
-		'\\bin (?:lab|lch|a98-rgb|display-p3|display-p3-linear|prophoto-rgb|rec2020|xyz-d50)\\b',
+		'\\bin (?:a98-rgb|display-p3|display-p3-linear|prophoto-rgb|rec2020|xyz-d50)\\b',
 		'light-dark\\((?:url|none)',
 	].join('|'),
 	'i',
@@ -156,6 +156,7 @@ describe('what ships against the full engine', () => {
 			'box-shadow',
 			'transform',
 			'corner-top-left-shape',
+			'position-anchor',
 			'line-clamp',
 		])
 			expect(PROPERTIES, name).toContain(name);
@@ -231,6 +232,31 @@ describe('what ships against the full engine', () => {
 			).toEqual([]);
 		}
 	}, 300_000);
+
+	it('packs the same for tty, from any color space it takes', () => {
+		const r = rng(91);
+		const num = (lo: number, hi: number) => (lo + r.int(hi - lo + 1)).toString();
+		const color = () => {
+			const a = r.chance(0.5) ? ` / ${num(0, 100)}%` : '';
+			return r.pick([
+				`lab(${num(0, 100)} ${num(-125, 125)} ${num(-125, 125)}${a})`,
+				`lch(${num(0, 100)} ${num(0, 150)} ${num(0, 360)}${a})`,
+				`oklab(${num(0, 100)}% ${num(-100, 100)}% ${num(-100, 100)}%${a})`,
+				`oklch(${num(0, 100)}% ${num(0, 100)}% ${num(0, 360)}${a})`,
+				`hsl(${num(0, 360)} ${num(0, 100)}% ${num(0, 100)}%${a})`,
+			]);
+		};
+		const css = Array.from({ length: 300 }, (_, i) => {
+			const mix = `color-mix(in ${r.pick(['lab', 'lch', 'oklab', 'srgb'])}, ${color()} ${num(0, 100)}%, ${color()})`;
+			return `.x${i} { color: ${color()}; background-color: ${mix}; border: 1px solid ${color()} }`;
+		}).join('\n');
+		const [ships, whole] = Object.values(ENGINES).map((Engine) => {
+			const { d, els } = page(Engine, { css, count: 300 });
+			return els.map((el) => Buffer.from(d.packedStyle(el)).toString('hex'));
+		});
+		expect(ships).toEqual(whole);
+		expect(new Set(ships).size).toBeGreaterThan(290);
+	});
 
 	it('answers random selectors the same, or rejects one that uses a cut pseudo-class', () => {
 		const r = rng(77);
@@ -404,25 +430,19 @@ const CASES: Record<keyof typeof FEATURES, Case[]> = {
 		['.x { width: 1px; width: calc-mix(1px 50%, 3px) }', 'width', '1px', '2px'],
 		['.x { width: 1px; width: random(2px, 2px) }', 'width', '1px', '2px'],
 	],
-	'anchor() and anchor-size()': [
-		['.x { top: 1px; top: anchor(bottom) }', 'top', '1px', 'anchor(bottom)'],
-		['.x { width: 1px; width: anchor-size(width) }', 'width', '1px', 'anchor-size(width)'],
-	],
 	'calc-size()': [
 		['.x { width: 1px; width: calc-size(any, 2px) }', 'width', '1px', 'calc-size(any, 2px)'],
 	],
-	'relative colors, color(), lab(), lch(), alpha(), contrast-color() and color-layers()': [
+	'relative colors, color(), alpha(), contrast-color() and color-layers()': [
 		['.x { color: red; color: rgb(from blue r g b) }', 'color', 'red', 'color(srgb 0 0 1)'],
 		['.x { color: red; color: color(srgb 0 0 1) }', 'color', 'red', 'color(srgb 0 0 1)'],
-		['.x { color: red; color: lab(50 1 2) }', 'color', 'red', 'lab(50 1 2)'],
-		['.x { color: red; color: lch(50 1 2) }', 'color', 'red', 'lch(50 1 2)'],
 	],
-	'color spaces other than srgb, srgb-linear, hsl, hwb, oklab, oklch and xyz': [
+	'color spaces other than srgb, srgb-linear, hsl, hwb, lab, lch, oklab, oklch and xyz': [
 		[
-			'.x { color: red; color: color-mix(in lab, blue, blue) }',
+			'.x { color: red; color: color-mix(in xyz-d50, blue, blue) }',
 			'color',
 			'red',
-			'lab(29.568302 68.287365 -112.02971)',
+			'color(xyz-d50 0.143078 0.06062 0.714099)',
 		],
 	],
 	'images other than url() and gradients': [
@@ -516,8 +536,8 @@ describe('cut features', () => {
 
 	it('answers @supports for what ships', () => {
 		const css = `
-			@supports (color: lab(50 1 2)) or (width: env(a)) or (top: anchor(top)) or (speak: auto) { .x { width: 1px } }
-			@supports (color: oklch(0.5 0.1 20)) and (display: grid) and (width: calc(1px * pow(2, 2))) { .x { height: 1px } }
+			@supports (color: color(srgb 1 0 0)) or (width: env(a)) or (speak: auto) { .x { width: 1px } }
+			@supports (color: lab(50 1 2)) and (top: anchor(top)) and (display: grid) and (width: calc(1px * pow(2, 2))) { .x { height: 1px } }
 		`;
 		const { d, els } = page(ENGINES.ships, { css });
 		const style = d.computedStyle(els[0]!);
@@ -528,7 +548,7 @@ describe('cut features', () => {
 	it('applies an inlined @import under its layer and conditions, and drops a scoped one', () => {
 		const css = `
 			@import "a.css" layer(a) supports(display: grid) screen { .x { width: 1px; height: 1px } }
-			@import "b.css" supports(color: lab(50 1 2)) { .x { height: 2px !important } }
+			@import "b.css" supports(color: color(srgb 1 0 0)) { .x { height: 2px !important } }
 			@import "c.css" scope(main) { .x { height: 3px !important } }
 			.x { width: 4px }
 		`;
