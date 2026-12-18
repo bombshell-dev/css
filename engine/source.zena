@@ -213,6 +213,8 @@ var epoch: i32 = 0;
 var buildGen: i32 = 1;
 // Whether a shadow root was attached since the store was reset.
 var shadows: boolean = false;
+// Bumped by every attribute write.
+var attrs: i32 = 0;
 var stateChanges: i32 = 0;
 let LOG_CAP: i32 = 64;
 var changedStateEls: FixedArray<i32> = new FixedArray<i32>(64, 0);
@@ -414,6 +416,7 @@ function writeAttr(el: i32, q: i32, x: i32, off: i32, n: i32, replace: boolean):
     setI32(r + A_X, x);
     put(el, N_NATTR, count + 1);
   }
+  attrs = attrs + 1;
   if (touch(el)) logAttr(el, q);
   return true;
 }
@@ -424,6 +427,7 @@ function dropAttr(el: i32, i: i32): void {
   strWaste = strWaste + getI32(attrRec(el, i) + A_VLEN);
   memMove(attrRec(el, i), attrRec(el, i + 1), (count - i - 1) * ATTR_SIZE);
   put(el, N_NATTR, count - 1);
+  attrs = attrs + 1;
   if (touch(el)) logAttr(el, q);
 }
 
@@ -1133,6 +1137,16 @@ export function storeCompact(): void {
 // no shadow tree.
 export function underDocument(id: i32): boolean {
   return !shadows && connected(id);
+}
+
+// Whether the store has had a shadow tree since its reset.
+export function hasShadows(): boolean {
+  return shadows;
+}
+
+// The attribute epoch: it changes whenever an attribute is written or removed.
+export function attrEpoch(): i32 {
+  return attrs;
 }
 
 // The tree epoch: it changes whenever sibling order or a node's kind does.

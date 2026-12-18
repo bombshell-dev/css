@@ -1,0 +1,139 @@
+// The ancestor filter: a Bloom filter of the type names, ids and classes on an element's ancestors, as browsers keep
+// one, so the matcher (engine/match.zena) can tell that no ancestor has a name a compound asks for without walking
+// to the root. It never says a name is absent when an ancestor has it; it may say one is present when none does, and
+// the matcher then walks as before.
+//
+// Names are hashed ASCII-lowercased, on both sides, so the filter holds whatever case rules a match follows.
+//
+// The filter is a stack, one level per ancestor from the root element down, each level the bits of that element and
+// everything above it. A cascade and querySelectorAll ask for elements in document order, where the next element's
+// parent is the last one's parent, the last element, or an ancestor already on the stack: a step, not a walk. Any
+// other element rebuilds the stack from its own ancestors. A change to the tree or to any attribute empties it.
+import { hash } from './atoms.zena';
+import { getU8 } from './mem.zena';
+import {
+  NK_ELEMENT, parentOf, kindOf, nameAddr, nameLen, attrValueAddr, attrValueLen, treeEpoch, attrEpoch,
+} from './source.zena';
+import { HA_CLASS, HA_ID } from './source-atoms.zena';
+import { isSpace, findAttr } from './match-dom.zena';
+
+// i32 words per level: 512 bits, two per name.
+let WORDS: i32 = 16;
+
+var nodes: FixedArray<i32> = new FixedArray<i32>(0, 0);
+var bits: FixedArray<i32> = new FixedArray<i32>(0, 0);
+var depth: i32 = 0;
+var atTree: i32 = -1;
+var atAttr: i32 = -1;
+
+function grown(a: FixedArray<i32>, n: i32): FixedArray<i32> {
+  if (n <= a.length) return a;
+  var size = a.length * 2;
+  if (size < 64) size = 64;
+  while (size < n) size = size * 2;
+  let b = new FixedArray<i32>(size, 0);
+  var i = 0;
+  while (i < a.length) {
+    b[i] = a[i];
+    i = i + 1;
+  }
+  return b;
+}
+
+function elementParent(n: i32): i32 {
+  let p = parentOf(n);
+  if (p < 0 || kindOf(p) != NK_ELEMENT) return -1;
+  return p;
+}
+
+function add(base: i32, p: i32, n: i32): void {
+  let h = hash(p, n, true);
+  let a = h & 511;
+  let b = (h >> 9) & 511;
+  bits[base + (a >> 5)] = bits[base + (a >> 5)] | (1 << (a & 31));
+  bits[base + (b >> 5)] = bits[base + (b >> 5)] | (1 << (b & 31));
+}
+
+// Adds element x, a child of the top level's element, as a level.
+function push(x: i32): void {
+  nodes = grown(nodes, depth + 1);
+  bits = grown(bits, (depth + 1) * WORDS);
+  let base = depth * WORDS;
+  var i = 0;
+  while (i < WORDS) {
+    var v = 0;
+    if (depth > 0) v = bits[base - WORDS + i];
+    bits[base + i] = v;
+    i = i + 1;
+  }
+  add(base, nameAddr(x), nameLen(x));
+  let id = findAttr(x, HA_ID);
+  if (id >= 0) add(base, attrValueAddr(x, id), attrValueLen(x, id));
+  let c = findAttr(x, HA_CLASS);
+  if (c >= 0) {
+    let p = attrValueAddr(x, c);
+    let n = attrValueLen(x, c);
+    var k = 0;
+    while (k < n) {
+      while (k < n && isSpace(getU8(p + k))) k = k + 1;
+      let start = k;
+      while (k < n && !isSpace(getU8(p + k))) k = k + 1;
+      if (k > start) add(base, p + start, k - start);
+    }
+  }
+  nodes[depth] = x;
+  depth = depth + 1;
+}
+
+// Makes the filter that of element el's ancestors.
+export function filterSeek(el: i32): void {
+  if (atTree != treeEpoch() || atAttr != attrEpoch()) {
+    atTree = treeEpoch();
+    atAttr = attrEpoch();
+    depth = 0;
+  }
+  let p = elementParent(el);
+  if (p < 0) {
+    depth = 0;
+    return;
+  }
+  var top = -1;
+  if (depth > 0) top = nodes[depth - 1];
+  if (top == p) return;
+  if (elementParent(p) == top) {
+    push(p);
+    return;
+  }
+  var d = depth - 1;
+  while (d >= 0 && nodes[d] != p) d = d - 1;
+  if (d >= 0) {
+    depth = d + 1;
+    return;
+  }
+  var count = 0;
+  var x = p;
+  while (x >= 0) {
+    count = count + 1;
+    x = elementParent(x);
+  }
+  nodes = grown(nodes, count);
+  x = p;
+  var i = count - 1;
+  while (x >= 0) {
+    nodes[i] = x;
+    i = i - 1;
+    x = elementParent(x);
+  }
+  depth = 0;
+  while (depth < count) push(nodes[depth]);
+}
+
+// Whether an ancestor may have the n bytes at p as its type name, its id or a class.
+export function filterHas(p: i32, n: i32): boolean {
+  if (depth == 0) return false;
+  let base = (depth - 1) * WORDS;
+  let h = hash(p, n, true);
+  let a = h & 511;
+  let b = (h >> 9) & 511;
+  return (bits[base + (a >> 5)] & (1 << (a & 31))) != 0 && (bits[base + (b >> 5)] & (1 << (b & 31))) != 0;
+}

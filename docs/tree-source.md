@@ -161,8 +161,13 @@ No write walks to the root more than it must, so a tree costs the same to build 
 records whether it is connected. Propagation stops at the first ancestor that already carries the bit: for `ChildStyle`
 always, since only a cascade clears it and it clears top-down; for `Build` only while no `Build` bit has been cleared
 since that ancestor was reached, since a host clears `Build` node by node in any order. Inserting a node checks for a
-cycle only when the node has children. A descendant selector that matches nothing still looks at every ancestor of each
-element it is tried on.
+cycle only when the node has children.
+
+Matching keeps an ancestor filter (`engine/match-filter.zena`), as browsers do: a Bloom filter of the type names, ids
+and classes on the ancestors of the element being matched. A compound reached through a descendant or child combinator
+that asks for a name none of them has fails without a walk. The filter is a stack that follows document order, so a
+cascade or `querySelectorAll` moves it one step per element; a tree change or an attribute write empties it. It is not
+used inside `:has()`, or once the store has a shadow tree.
 
 The rule index keeps a dependency summary of every selector added to it: the attribute names any selector reads
 (class and ID selectors count as `class` and `id`, `:link` as `href`, `:checked` as `checked`, `selected` and

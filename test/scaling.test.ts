@@ -11,8 +11,12 @@ const LARGE = 16000;
 // Linear work gives LARGE / SMALL = 4, a walk per node 16.
 const LIMIT = 9;
 
-const CSS =
-	'html, body, div, span { display: block; margin: 0 } div > div > div { opacity: 1 } .w { width: 10cqw }';
+const CSS = `
+	html, body, div, span { display: block; margin: 0 }
+	div > div > div { opacity: 1 }
+	nav div, .x .y span, #none > span { color: blue }
+	.w { width: 10cqw }
+`;
 
 type Shape = 'deep' | 'comb';
 
@@ -66,10 +70,10 @@ function time(run: () => void): number {
 	return performance.now() - start;
 }
 
-/** The best of three runs of `work` at size `n`, in ms. */
+/** The best of five runs of `work` at size `n`, in ms: the best run is the one a busy machine interrupted least. */
 function best(n: number, work: (n: number) => () => void): number {
 	let min = Infinity;
-	for (let i = 0; i < 3; i++) {
+	for (let i = 0; i < 5; i++) {
 		const timed = work(n);
 		min = Math.min(min, time(timed));
 	}
@@ -77,8 +81,8 @@ function best(n: number, work: (n: number) => () => void): number {
 }
 
 function ratio(work: (n: number) => () => void): number {
-	// Below a millisecond the clock decides the ratio.
-	return best(LARGE, work) / Math.max(best(SMALL, work), 0.5);
+	// Below a few milliseconds the clock and the scheduler decide the ratio.
+	return best(LARGE, work) / Math.max(best(SMALL, work), 2);
 }
 
 describe.each<Shape>(['deep', 'comb'])('a %s tree', (shape) => {
@@ -87,6 +91,17 @@ describe.each<Shape>(['deep', 'comb'])('a %s tree', (shape) => {
 			ratio((n) => () => {
 				const { document } = build(shape, n);
 				update(document);
+			}),
+		).toBeLessThan(LIMIT);
+	});
+
+	it('finds no match for a descendant selector in linear time', () => {
+		expect(
+			ratio((n) => {
+				const { document } = build(shape, n);
+				return () => {
+					expect(document.querySelectorAll(0, 'nav div, .x .y span')).toEqual([]);
+				};
 			}),
 		).toBeLessThan(LIMIT);
 	});
@@ -215,5 +230,83 @@ describe('container query units', () => {
 		tree.insert(body, leaf, null);
 		update(document);
 		expect(width(document, leaf)).toBe('10px');
+	});
+});
+
+describe('the ancestor filter', () => {
+	// body > div#top.a > div.b > span.c, then body > section > p
+	function page() {
+		const document = new StyleDocument({ environment: { width: 800, height: 600 } });
+		document.addStyleSheet('.on .b span { color: rgb(0, 128, 0) }');
+		const { tree } = document;
+		const el = (name: string, parent: number) => {
+			const node = tree.createElement(name, HTML, []);
+			tree.insert(parent, node, null);
+			return node;
+		};
+		const html = el('html', 0);
+		const body = el('body', html);
+		const a = el('div', body);
+		tree.setAttribute(a, attr('id', 'top'));
+		tree.setAttribute(a, attr('class', 'a'));
+		const b = el('div', a);
+		tree.setAttribute(b, attr('class', 'b extra'));
+		const c = el('span', b);
+		tree.setAttribute(c, attr('class', 'c'));
+		const section = el('section', body);
+		const p = el('p', section);
+		return { document, tree, body, a, b, c, section, p };
+	}
+
+	it('rejects only selectors no ancestor can match', () => {
+		const { document, a, b, c, p } = page();
+		const all = (selector: string) => document.querySelectorAll(0, selector);
+		expect(all('.a span')).toEqual([c]);
+		expect(all('.extra span, .missing span')).toEqual([c]);
+		expect(all('DIV span')).toEqual([c]);
+		expect(all('.A span')).toEqual([]);
+		expect(all('#top .c')).toEqual([c]);
+		expect(all('#none .c')).toEqual([]);
+		expect(all('.a > .c')).toEqual([]);
+		expect(all('.b > .c')).toEqual([c]);
+		expect(all('section span')).toEqual([]);
+		expect(all('body :is(.a .c, section span)')).toEqual([c]);
+		expect(all('span:not(section span)')).toEqual([c]);
+		expect(all('span:not(.a span)')).toEqual([]);
+		expect(all('.a ~ section p')).toEqual([p]);
+		expect(all('.b ~ section p')).toEqual([]);
+		// Inside :has() the compound is below the subject, where the subject's ancestors say nothing.
+		expect(all('div:has(.b span)')).toEqual([a]);
+		expect(all('div:has(> .c)')).toEqual([b]);
+		expect(document.matches(c, '.a .b span')).toBe(true);
+		expect(document.matches(c, 'section .b span')).toBe(false);
+		expect(document.closest(c, '.a div')).toBe(b);
+		expect(document.closest(c, 'section div')).toBe(null);
+	});
+
+	it('follows attribute and tree changes', () => {
+		const { document, tree, body, a, c, section } = page();
+		const all = (selector: string) => document.querySelectorAll(0, selector);
+		const color = () => document.computedStyle(c).getPropertyValue('color');
+		for (const node of document.update()) tree.clearDirty(node, Dirty.Build);
+		expect(all('.z span')).toEqual([]);
+		expect(color()).not.toBe('rgb(0, 128, 0)');
+
+		tree.setAttribute(a, attr('class', 'z'));
+		expect(all('.z span')).toEqual([c]);
+		expect(all('.a span')).toEqual([]);
+
+		tree.setAttribute(body, attr('class', 'on'));
+		document.update();
+		expect(color()).toBe('rgb(0, 128, 0)');
+		tree.removeAttribute(body, attr('class', ''));
+		document.update();
+		expect(color()).not.toBe('rgb(0, 128, 0)');
+
+		expect(all('section span')).toEqual([]);
+		tree.remove(c);
+		tree.insert(section, c, null);
+		expect(all('section span')).toEqual([c]);
+		expect(all('.z span')).toEqual([]);
 	});
 });

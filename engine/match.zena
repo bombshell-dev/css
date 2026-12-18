@@ -59,8 +59,9 @@ import {
   parentOf, firstChild, prevSibling, nextSibling, kindOf, qOf, stateOf, nameAddr, nameLen, dataLen, nsUriOf,
   attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen, quirksMode, xmlMode, hostOf, shadowRootOf, attrUri,
   ST_PLAYING, ST_PAUSED, ST_SEEKING, ST_BUFFERING, ST_STALLED, ST_MUTED, ST_VOLUME_LOCKED, ST_AUTOFILL,
-  ST_PICTURE_IN_PICTURE, customStatesAddr, customStatesLen, lastChild, treeEpoch,
+  ST_PICTURE_IN_PICTURE, customStatesAddr, customStatesLen, lastChild, treeEpoch, hasShadows,
 } from './source.zena';
+import { filterSeek, filterHas } from './match-filter.zena';
 import { nameFind, nameHasUpper, nameEnd, namesEpoch } from './source-names.zena';
 import { HA_CLASS, HA_ID, HA_CI, HA_SLOT } from './source-atoms.zena';
 import {
@@ -82,6 +83,12 @@ var xmlDoc: boolean = false;
 // The tree the selector matches in (its root node) and, for a shadow tree, its host (featureless), else -1.
 var ctxTree: i32 = -1;
 var ctxHost: i32 = -1;
+// The element whose ancestors the ancestor filter (engine/match-filter.zena) may answer for, -1 for none, and whether
+// the filter was moved to it yet. Every compound a match reaches leftward is tried on that element's ancestors, their
+// siblings or its own, which all have ancestors among its own; :has() looks below instead, and a shadow tree's
+// selectors cross to hosts and slots, so neither uses the filter.
+var filterEl: i32 = -1;
+var filterAt: boolean = false;
 // The names R_AMAP's ids were looked up in: a reset or a new name makes a cached miss stale.
 var cachedEpoch: i32 = -1;
 var cachedEnd: i32 = -1;
@@ -124,6 +131,37 @@ function prepare(scope: i32): void {
 function inTree(root: i32): void {
   ctxTree = root;
   ctxHost = hostOf(root);
+  filterEl = -1;
+}
+
+// Lets the match of element el, which follows, use the ancestor filter.
+function filtered(el: i32): void {
+  if (hasShadows()) return;
+  filterEl = el;
+  filterAt = false;
+}
+
+// Whether compound p can match an ancestor of the filter's element: false when it asks for a type name, an id or a
+// class that none of them has.
+function mayBeAbove(p: i32): boolean {
+  if (filterEl < 0) return true;
+  var s = p + SP_SIZE;
+  let e = s + w(p + SP_COUNT) * SS_SIZE;
+  while (s < e) {
+    let head = w(s);
+    let kind = head & 255;
+    if (kind == SK_PSEUDO_ELEMENT) return true;
+    if (kind == SK_TYPE || kind == SK_ID || (kind == SK_CLASS && ((head >> 8) & SF_PREFIX) == 0)) {
+      if (!filterAt) {
+        filterSeek(filterEl);
+        filterAt = true;
+      }
+      let a = w(s + SS_A);
+      if (!filterHas(atomAddr(a), atomLen(a))) return false;
+    }
+    s = s + SS_SIZE;
+  }
+  return true;
 }
 
 // Whether the n bytes at p are a word of HTML's case-insensitive attribute list.
@@ -654,7 +692,9 @@ function pseudoMatches(s: i32, el: i32): boolean {
 // host's descendants are its shadow tree's.
 function hasMatches(rel: i32, el: i32): boolean {
   let saved = anchor;
+  let filter = filterEl;
   anchor = el;
+  filterEl = -1;
   var found = false;
   var c = w(rel + SL_FIRST);
   let host = el == ctxHost;
@@ -687,6 +727,7 @@ function hasMatches(rel: i32, el: i32): boolean {
     c = w(c + SC_NEXT);
   }
   anchor = saved;
+  filterEl = filter;
   return found;
 }
 
@@ -925,6 +966,7 @@ function leftMatches(p: i32, el: i32): boolean {
     if (comb == COMB_NONE) return true;
     return relatedToAnchor(el, comb);
   }
+  if ((comb == COMB_CHILD || comb == COMB_DESC) && !mayBeAbove(left)) return false;
   if (comb == COMB_CHILD) {
     let e = ctxParent(el);
     if (e < 0) return scopeIsDocument() && parentOf(el) == ctxTree && documentMatches(left);
@@ -1073,6 +1115,7 @@ export function matches(list: i32, node: i32, scope: i32): boolean {
   if (!isElement(node)) return false;
   prepare(scope);
   inTree(treeRoot(node));
+  filtered(node);
   return matchList(list, node);
 }
 
@@ -1081,6 +1124,7 @@ export function matchesComplex(c: i32, node: i32, scope: i32): boolean {
   if (!isElement(node)) return false;
   prepare(scope);
   inTree(treeRoot(node));
+  filtered(node);
   return complexMatches(c, node);
 }
 
@@ -1091,6 +1135,7 @@ export function matchesListIn(list: i32, node: i32, scope: i32, tree: i32): bool
   prepare(scope);
   inTree(tree);
   if (node != ctxHost && treeRoot(node) != tree) return false;
+  filtered(node);
   return matchList(list, node);
 }
 
@@ -1112,6 +1157,7 @@ export function matchesIn(c: i32, node: i32, scope: i32, tree: i32): boolean {
     return false;
   }
   if (node != ctxHost && treeRoot(node) != tree) return false;
+  filtered(node);
   return chainMatches(p, node);
 }
 
@@ -1152,6 +1198,7 @@ export function closest(list: i32, node: i32, scope: i32): i32 {
   if (!isElement(n)) n = parentOf(n);
   while (n >= 0 && !isElement(n)) n = -1;
   while (n >= 0) {
+    filtered(n);
     if (matchList(list, n)) return n;
     let p = parentOf(n);
     if (isElement(p)) {
@@ -1172,6 +1219,7 @@ export function querySelectorAll(list: i32, root: i32): i32 {
   var count = 0;
   var n = following(root, root);
   while (n >= 0) {
+    filtered(n);
     if (kindOf(n) == NK_ELEMENT && matchList(list, n)) {
       setI32(regPush(R_MOUT, 4), n);
       count = count + 1;
