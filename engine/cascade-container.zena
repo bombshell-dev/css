@@ -26,7 +26,7 @@ import { regBase, regLen, regClear, regPush } from './region.zena';
 import {
   R_CNODE, R_CREC, R_MOUT, CN_SIZE, CN_REC, CN_FS, CN_LHV, CN_RFS, CN_RLH, CN_LHK, K3_TRUE, K3_UNKNOWN,
 } from './layout.zena';
-import { NK_ELEMENT, kindOf, parentOf, nodeCount } from './source.zena';
+import { NK_ELEMENT, kindOf, parentOf, nodeCount, treeEpoch } from './source.zena';
 import { V_KEYWORD, V_LIST } from './values-core.zena';
 import { recValue, recBody } from './cascade-record.zena';
 import { ruleFlat, ruleContained } from './cascade-sheets.zena';
@@ -85,6 +85,9 @@ function same(a: f64, b: f64): boolean {
   return a == b || (a != a && b != b);
 }
 
+// Bumped whenever a reported size or a container's record changes: what container query units resolve against.
+var unitsGen: i32 = 1;
+
 // Sets node n's content box size in CSS px (NaN: unknown). Returns whether it changed.
 export function containerSetSize(n: i32, w: f64, h: f64): boolean {
   if (n < 0) return false;
@@ -92,6 +95,7 @@ export function containerSetSize(n: i32, w: f64, h: f64): boolean {
   if (same(sizeW[n], w) && same(sizeH[n], h)) return false;
   sizeW[n] = w;
   sizeH[n] = h;
+  unitsGen = unitsGen + 1;
   return true;
 }
 
@@ -127,12 +131,14 @@ export function containerForget(n: i32): void {
   sizeW[n] = 0.0 / 0.0;
   sizeH[n] = 0.0 / 0.0;
   scroll[n] = 0;
+  unitsGen = unitsGen + 1;
 }
 
 export function containerReset(): void {
   sizeW = new FixedArray<f64>(0, 0.0);
   sizeH = new FixedArray<f64>(0, 0.0);
   scroll = new FixedArray<i32>(0, 0);
+  unitsGen = unitsGen + 1;
 }
 
 // ---- Computed values the selection reads ----
@@ -348,42 +354,91 @@ var uH: f64 = 0.0;
 var uI: f64 = 0.0;
 var uB: f64 = 0.0;
 
+// Per node, its nearest ancestor-or-self that container query units can resolve against (-1: none), good while
+// nearAt holds unitsGen. A cascade asks for every element, and the walk to the root it saves is the tree's depth.
+var nearC: FixedArray<i32> = new FixedArray<i32>(0, 0);
+var nearAt: FixedArray<i32> = new FixedArray<i32>(0, 0);
+var unitsEpoch: i32 = -1;
+
+function nearest(n: i32): i32 {
+  var found = -1;
+  var c = n;
+  while (c >= 0) {
+    if (nearAt[c] == unitsGen) {
+      found = nearC[c];
+      break;
+    }
+    let rec = recOf(c);
+    // A container that can't accept size queries is skipped (CSS Conditional 5 §container-lengths).
+    if ((typeBits(rec) & (T_SIZE | T_INLINE)) != 0 && !sizeIneligible(rec)) {
+      found = c;
+      break;
+    }
+    c = elementParent(c);
+  }
+  var y = n;
+  while (y >= 0) {
+    nearC[y] = found;
+    nearAt[y] = unitsGen;
+    if (y == c) break;
+    y = elementParent(y);
+  }
+  return found;
+}
+
+// Every element's record was dropped.
+export function containerRecordsCleared(): void {
+  unitsGen = unitsGen + 1;
+}
+
+// An element's record went from old to made: the container units below it are stale when either is a container's.
+export function containerRecordChanged(old: i32, made: i32): void {
+  if (typeBits(old) != 0 || typeBits(made) != 0) unitsGen = unitsGen + 1;
+}
+
 function unitSizes(el: i32): void {
   uW = 0.0 / 0.0;
   uH = 0.0 / 0.0;
   uI = 0.0 / 0.0;
   uB = 0.0 / 0.0;
+  // Until the host reports a container's size, every axis is NaN whatever the ancestors are.
+  if (sizeW.length == 0) return;
+  if (unitsEpoch != treeEpoch()) {
+    unitsEpoch = treeEpoch();
+    unitsGen = unitsGen + 1;
+  }
+  if (nearAt.length < nodeCount()) {
+    nearC = new FixedArray<i32>(nodeCount() * 2, 0);
+    nearAt = new FixedArray<i32>(nodeCount() * 2, 0);
+  }
   var want = 15;
-  var x = elementParent(el);
+  var x = nearest(elementParent(el));
   while (x >= 0 && want != 0) {
     let t = typeBits(recOf(x));
-    // A container that can't accept size queries is skipped (CSS Conditional 5 §container-lengths).
-    if ((t & (T_SIZE | T_INLINE)) != 0 && !sizeIneligible(recOf(x))) {
-      let v = vertical(x);
-      // Physical axes this container answers for: width and height, inline and block.
-      var has = 0;
-      if ((t & T_SIZE) != 0) {
-        has = 15;
-      } else if (v) {
-        has = 2 | 4;
-      } else {
-        has = 1 | 4;
-      }
-      let w = containerWidth(x);
-      let h = containerHeight(x);
-      if ((want & has & 1) != 0) uW = w;
-      if ((want & has & 2) != 0) uH = h;
-      if ((want & has & 4) != 0) {
-        uI = w;
-        if (v) uI = h;
-      }
-      if ((want & has & 8) != 0) {
-        uB = h;
-        if (v) uB = w;
-      }
-      want = want & (has ^ 15);
+    let v = vertical(x);
+    // Physical axes this container answers for: width and height, inline and block.
+    var has = 0;
+    if ((t & T_SIZE) != 0) {
+      has = 15;
+    } else if (v) {
+      has = 2 | 4;
+    } else {
+      has = 1 | 4;
     }
-    x = elementParent(x);
+    let w = containerWidth(x);
+    let h = containerHeight(x);
+    if ((want & has & 1) != 0) uW = w;
+    if ((want & has & 2) != 0) uH = h;
+    if ((want & has & 4) != 0) {
+      uI = w;
+      if (v) uI = h;
+    }
+    if ((want & has & 8) != 0) {
+      uB = h;
+      if (v) uB = w;
+    }
+    want = want & (has ^ 15);
+    x = nearest(elementParent(x));
   }
 }
 

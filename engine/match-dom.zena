@@ -10,7 +10,7 @@ import {
   ST_VALIDITY_FAILED,
   parentOf, firstChild, nextSibling, kindOf, qOf, stateOf, dataAddr, dataLen, attrCount, attrQ, attrNameAddr,
   attrNameLen, attrValueAddr, attrValueLen, hasValue, valueAddr, valueLen, hostOf, shadowRootOf, nameAddr, nameLen,
-  isLive, manualSlots, manualSlotOf,
+  isLive, manualSlots, manualSlotOf, underDocument, treeEpoch,
 } from './source.zena';
 import { nameHasUpper, htmlAtomAddr } from './source-names.zena';
 import {
@@ -103,9 +103,26 @@ export function parentElementIncl(el: i32): i32 {
 }
 
 // The root of n's tree: the document (node 0), a shadow root, a fragment or a detached node's top.
+// Matching asks for every element it styles, so it doesn't walk when it needn't: a connected node's root is node 0
+// when there are no shadow trees, and a node shares its root with the last node asked about when that node's parent
+// is among its ancestors (its siblings and their descendants, in the order a cascade visits them).
+var rootEpoch: i32 = -1;
+var rootUnder: i32 = -1;
+var rootIs: i32 = -1;
+
 export function treeRoot(n: i32): i32 {
+  if (underDocument(n)) return 0;
+  if (rootEpoch != treeEpoch()) {
+    rootEpoch = treeEpoch();
+    rootUnder = -1;
+  }
+  let first = parentOf(n);
   var c = n;
-  while (parentOf(c) >= 0) c = parentOf(c);
+  while (c != rootUnder && parentOf(c) >= 0) c = parentOf(c);
+  if (c == rootUnder) c = rootIs;
+  rootIs = c;
+  rootUnder = first;
+  if (first < 0) rootUnder = n;
   return c;
 }
 
