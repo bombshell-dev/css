@@ -27,7 +27,8 @@
 //   N_ATTR N_NATTR N_ACAP                   element: its attribute run (first record, count, capacity); doctype:
 //                                           system id (N_ATTR offset, N_ACAP length)
 //   N_STATE                                 ST_* bits the host sets
-//   N_DIRTY                                 D_* invalidation bits
+//   N_DIRTY                                 D_* invalidation bits, and D_CONNECTED
+//   N_BUILT                                 the build generation its D_BUILD was last propagated in
 //   N_VALUE N_VLEN                          element: the form control value the host set (N_VLEN -1 for none)
 //   N_SHADOW                                element: its shadow root; shadow root: its host; otherwise -1
 //   N_SLOT                                  element or text: the slot it is manually assigned to (-1 for none);
@@ -51,6 +52,13 @@
 // text changes on the node and a text node's parent (:empty), tree changes on the parent, the siblings either side,
 // and every node of an inserted subtree. Quirks changes mark everything. Removing a subtree clears its bits. D_BUILD
 // is only stored and propagated: markDirty sets it on a node and its ancestors.
+//
+// No write walks to the root more than it has to. D_CONNECTED, kept beside the D_* bits and never shown to the host,
+// says a node is under node 0: an inserted subtree gets it and a removed one loses it with its bits. Propagation stops
+// at an ancestor that already carries the bit, since that ancestor's own ancestors do: D_CHILD always, because only a
+// cascade clears it, top-down, entering every branch that carries it; D_BUILD only while no D_BUILD bit was cleared
+// since that ancestor was last walked (N_BUILT against buildGen), because the host clears it node by node in any
+// order.
 //
 // The change log tells a cascade what kind of change marked those bits, so it can apply a policy wider than the bits
 // (@bomb.sh/ui's style RFC: a change some selector depends on restyles the whole document). Writers that mark a
@@ -146,7 +154,7 @@ export let CHG_CUSTOM_STATE: i32 = 8;
 // cycle, a child under a text node, a ref that isn't the parent's child).
 export let ST_NODE: i32 = 3;
 
-let NODE_SIZE: i32 = 88;
+let NODE_SIZE: i32 = 92;
 let N_PARENT: i32 = 0;
 let N_FIRST: i32 = 4;
 let N_LAST: i32 = 8;
@@ -169,6 +177,11 @@ let N_SHADOW: i32 = 72;
 let N_SLOT: i32 = 76;
 let N_CSTATE: i32 = 80;
 let N_CSLEN: i32 = 84;
+let N_BUILT: i32 = 88;
+
+// Under node 0. Lives in N_DIRTY above the host's bits.
+let D_CONNECTED: i32 = 0x40000000;
+let D_HOST: i32 = 7;
 
 let ATTR_SIZE: i32 = 16;
 let A_Q: i32 = 0;
@@ -195,6 +208,11 @@ var attrWaste: i32 = 0;
 var changes: i32 = 0;
 // Bumped by every change to sibling order or node kinds, so caches of sibling positions know when they're stale.
 var epoch: i32 = 0;
+// Bumped whenever a D_BUILD bit is cleared: a node's ancestors are known to carry D_BUILD only when its N_BUILT
+// equals it.
+var buildGen: i32 = 1;
+// Whether a shadow root was attached since the store was reset.
+var shadows: boolean = false;
 var stateChanges: i32 = 0;
 let LOG_CAP: i32 = 64;
 var changedStateEls: FixedArray<i32> = new FixedArray<i32>(64, 0);
@@ -442,26 +460,35 @@ function up(id: i32): i32 {
 }
 
 function connected(id: i32): boolean {
-  var c = id;
-  while (true) {
-    let p = up(c);
-    if (p < 0) return c == 0;
-    c = p;
-  }
-  return false;
+  return (get(id, N_DIRTY) & D_CONNECTED) != 0;
 }
 
-function orUp(id: i32, bits: i32): void {
+// Sets D_CHILD on id and its ancestors, up to the first that carries it.
+function childUp(id: i32): void {
   var c = id;
   while (c >= 0) {
-    put(c, N_DIRTY, get(c, N_DIRTY) | bits);
+    let d = get(c, N_DIRTY);
+    if ((d & D_CHILD) != 0) return;
+    put(c, N_DIRTY, d | D_CHILD);
+    c = up(c);
+  }
+}
+
+// Sets D_BUILD on id and its ancestors, up to the first that carries it and was walked in this build generation.
+function buildUp(id: i32): void {
+  var c = id;
+  while (c >= 0) {
+    let d = get(c, N_DIRTY);
+    if ((d & D_BUILD) != 0 && get(c, N_BUILT) == buildGen) return;
+    put(c, N_DIRTY, d | D_BUILD);
+    put(c, N_BUILT, buildGen);
     c = up(c);
   }
 }
 
 function markStyle(id: i32): void {
   put(id, N_DIRTY, get(id, N_DIRTY) | D_STYLE);
-  orUp(up(id), D_CHILD);
+  childUp(up(id));
 }
 
 // Marks a connected node D_STYLE and its ancestors D_CHILD; a disconnected node gets nothing. Whether it was connected.
@@ -506,11 +533,11 @@ function shadowOf(c: i32): i32 {
   return get(c, N_SHADOW);
 }
 
-// Marks every node of the subtree, shadow trees included, D_STYLE, and those with children D_CHILD.
+// Marks every node of a connected subtree, shadow trees included, D_STYLE, and those with children D_CHILD.
 function markSubtree(root: i32): void {
   var c = root;
   while (c >= 0) {
-    var bits = get(c, N_DIRTY) | D_STYLE;
+    var bits = get(c, N_DIRTY) | D_STYLE | D_CONNECTED;
     let sr = shadowOf(c);
     if (get(c, N_FIRST) >= 0 || sr >= 0) bits = bits | D_CHILD;
     put(c, N_DIRTY, bits);
@@ -564,6 +591,7 @@ function newNode(kind: i32): i32 {
   setI32(r + N_SLOT, -1);
   setI32(r + N_CSTATE, 0);
   setI32(r + N_CSLEN, 0);
+  setI32(r + N_BUILT, 0);
   return id;
 }
 
@@ -689,10 +717,11 @@ export function storeReset(rootKind: i32): void {
   attrWaste = 0;
   quirks = QM_NO_QUIRKS;
   xmlDoc = 0;
+  shadows = false;
   changesReset();
   var k = rootKind;
   if (k != NK_FRAGMENT) k = NK_DOCUMENT;
-  newNode(k);
+  put(newNode(k), N_DIRTY, D_CONNECTED);
 }
 
 // Sets the document's quirks mode (QM_*); a change marks the whole tree.
@@ -799,9 +828,10 @@ export function attachShadow(host: i32): i32 {
   put(sr, N_Q, -1);
   put(sr, N_SHADOW, host);
   put(host, N_SHADOW, sr);
+  shadows = true;
   if (connected(host)) {
     markSubtree(host);
-    orUp(host, D_CHILD);
+    childUp(host);
     changes = changes | CHG_TREE;
   }
   return sr;
@@ -822,10 +852,14 @@ export function insertAt(child: i32, parent: i32, ref: i32): void {
     if (get(before, N_PARENT) != parent) fail(ST_NODE);
     if (before == child) before = get(child, N_NEXT);
   }
-  var c = parent;
-  while (c >= 0) {
-    if (c == child) fail(ST_NODE);
-    c = up(c);
+  if (child == parent) fail(ST_NODE);
+  // Only a node with children or a shadow tree can be an ancestor of parent.
+  if (get(child, N_FIRST) >= 0 || shadowOf(child) >= 0) {
+    var c = up(parent);
+    while (c >= 0) {
+      if (c == child) fail(ST_NODE);
+      c = up(c);
+    }
   }
   detach(child);
   epoch = epoch + 1;
@@ -849,7 +883,7 @@ export function insertAt(child: i32, parent: i32, ref: i32): void {
     if (prev >= 0) markStyle(prev);
     if (before >= 0) markStyle(before);
     markStyle(parent);
-    orUp(parent, D_CHILD);
+    childUp(parent);
     // Slot assignment follows the host's children: its shadow tree restyles.
     let sr = shadowOf(parent);
     if (sr >= 0) markSubtree(sr);
@@ -1066,7 +1100,7 @@ function slotsChanged(host: i32): void {
   }
   let sr = get(host, N_SHADOW);
   if (sr >= 0) markSubtree(sr);
-  orUp(host, D_CHILD);
+  childUp(host);
   changes = changes | CHG_TREE;
 }
 
@@ -1075,14 +1109,16 @@ export function markDirty(node: i32, bits: i32): void {
   need(node);
   if (!connected(node)) return;
   if ((bits & D_STYLE) != 0) markStyle(node);
-  if ((bits & D_CHILD) != 0) orUp(node, D_CHILD);
-  if ((bits & D_BUILD) != 0) orUp(node, D_BUILD);
+  if ((bits & D_CHILD) != 0) childUp(node);
+  if ((bits & D_BUILD) != 0) buildUp(node);
 }
 
 // Clears D_* bits on node only.
 export function clearDirty(node: i32, bits: i32): void {
   need(node);
-  put(node, N_DIRTY, get(node, N_DIRTY) & (bits ^ -1));
+  let d = get(node, N_DIRTY);
+  if ((d & bits & D_BUILD) != 0) buildGen = buildGen + 1;
+  put(node, N_DIRTY, d & ((bits & D_HOST) ^ -1));
 }
 
 // Compacts the string arena and the attribute runs now.
@@ -1092,6 +1128,12 @@ export function storeCompact(): void {
 }
 
 // ---- The change log ----
+
+// Whether node 0 is the root of id's tree, when that is known without walking: id is connected and the store has had
+// no shadow tree.
+export function underDocument(id: i32): boolean {
+  return !shadows && connected(id);
+}
 
 // The tree epoch: it changes whenever sibling order or a node's kind does.
 export function treeEpoch(): i32 {
@@ -1204,7 +1246,7 @@ export function stateOf(id: i32): i32 {
 }
 
 export function dirtyOf(id: i32): i32 {
-  return get(id, N_DIRTY);
+  return get(id, N_DIRTY) & D_HOST;
 }
 
 // An element's local name, a doctype's name or a PI's target: its address (good until the next write) and length.

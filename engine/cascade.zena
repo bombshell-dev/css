@@ -85,6 +85,7 @@ import { effectsOn, ownsAny, animReset, AK_CSS_ANIMATION, AK_CSS_TRANSITION } fr
 import { easingReset } from './anim-easing.zena';
 import {
   containerFilter, functionContainers, containerRead, containerUnitsBegin, containerSetSize, containerSetScroll, containerForget,
+  containerRecordChanged, containerRecordsCleared,
   containerReset, containerViewportRead, clearContainerViewportRead,
 } from './cascade-container.zena';
 import {
@@ -1145,6 +1146,7 @@ function recompute(el: i32): i32 {
     return 0;
   }
   setRec(el, made);
+  containerRecordChanged(old, made);
   markDirty(el, D_BUILD);
   var result = 1;
   if (moved || inheritableDiffers(old, made)) result = 2;
@@ -1271,6 +1273,7 @@ export function cascadeUpdate(): i32 {
 export function cascadeFull(): i32 {
   escalate();
   ensureNodes();
+  containerRecordsCleared();
   var id = 0;
   while (id < nodeCount()) {
     setRec(id, -1);

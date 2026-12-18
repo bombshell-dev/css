@@ -157,6 +157,13 @@ Removing a subtree clears its bits. `markDirty(node, bits)` sets bits with the s
 clears them on one node, so a cascade walks only `ChildStyle` branches and clears as it goes. The store only stores
 and propagates `Build`; the host or the cascade sets and clears it.
 
+No write walks to the root more than it must, so a tree costs the same to build and mark however deep it is. Each node
+records whether it is connected. Propagation stops at the first ancestor that already carries the bit: for `ChildStyle`
+always, since only a cascade clears it and it clears top-down; for `Build` only while no `Build` bit has been cleared
+since that ancestor was reached, since a host clears `Build` node by node in any order. Inserting a node checks for a
+cycle only when the node has children. A descendant selector that matches nothing still looks at every ancestor of each
+element it is tried on.
+
 The rule index keeps a dependency summary of every selector added to it: the attribute names any selector reads
 (class and ID selectors count as `class` and `id`, `:link` as `href`, `:checked` as `checked`, `selected` and
 `type`, the form pseudo-classes as the attributes they read), the state bits per pseudo-class, and the structural
