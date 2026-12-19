@@ -184,7 +184,8 @@ let N_BUILT: i32 = 88;
 
 // Under node 0. Lives in N_DIRTY above the host's bits.
 let D_CONNECTED: i32 = 0x40000000;
-let D_HOST: i32 = 7;
+// The host's bits: D_STYLE, D_CHILD and D_BUILD, and the merged engine's D_LAYOUT and D_PAINT.
+let D_HOST: i32 = 31;
 
 let ATTR_SIZE: i32 = 16;
 let A_Q: i32 = 0;
