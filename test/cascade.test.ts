@@ -418,9 +418,14 @@ describe('inlined @import', () => {
 		expect(color('p { @import url(x.css) { color: red } }')).toBe('canvastext');
 	});
 
-	// Known bug: an @import in a conditional or layer block applies.
-	it.fails('drops an @import nested in a block', () => {
-		expect(color('@media all { @import url(x.css) { p { color: red } } }')).toBe('canvastext');
+	it.each([
+		'@media all',
+		'@layer a',
+		'@supports (display: grid)',
+		'@import url(y.css) { @media all',
+	])('drops an @import nested in %s', (block) => {
+		const close = block.includes('{') ? '}}' : '}';
+		expect(color(`${block} { @import url(x.css) { p { color: red } } ${close}`)).toBe('canvastext');
 	});
 });
 

@@ -349,7 +349,8 @@ function run(): i32 {
     cx[o + CX_COND] = cx[p + CX_COND];
     cx[o + CX_LAYER] = cx[p + CX_LAYER];
     cx[o + CX_SCOPE] = cx[p + CX_SCOPE];
-    enterNamespaces(n);
+    // Only importBlock makes a node a container.
+    cx[o + CX_ZONE] = -1;
     if (owner != DROPPED) {
       let k = kindOf(n);
       if (k == NK_QUALIFIED) {
@@ -371,13 +372,6 @@ function run(): i32 {
   }
   selNamespaceClear();
   return rd(base + FH_COUNT);
-}
-
-// Sets node n's namespace container, and when it differs from the table's, empties the table: an imported sheet's
-// @namespace rules apply only inside it, and its container's come after every @import, so they aren't declared yet
-// when it starts.
-function enterNamespaces(n: i32): void {
-  
 }
 
 // After node n, a child of a container, was flattened: a kept style rule or at-rule other than @import, @namespace,
