@@ -61,6 +61,31 @@ describe('serializeDeclarations', () => {
 		}
 	});
 
+	it('closes what the end of the input closed', () => {
+		expect(css('--x: 5px; width: var(--x')).toBe('--x: 5px; width: var(--x);');
+		expect(css('--x: {[(')).toBe('--x: {[()]};');
+		expect(css('--x: ("(" url(a[b) \\(')).toBe('--x: ("(" url(a[b) \\();');
+		expect(css('--x: url("a"')).toBe('--x: url("a");');
+	});
+
+	it('writes sRGB colors with none as rgb()', () => {
+		for (const text of [
+			'color: rgb(none 1 2);',
+			'color: rgb(1 2 3 / none);',
+			'color: light-dark(rgb(none 1 2), red);',
+			'color: color-mix(in srgb, rgb(none 1 2), red);',
+			'background: linear-gradient(rgb(none 1 2), red);',
+		]) {
+			expect(css(text)).toBe(text);
+		}
+	});
+
+	it('drops what all overrides', () => {
+		expect(css('--a: 1; color: red; all: unset')).toBe('--a: 1; all: unset;');
+		expect(css('color: red !important; all: unset')).toBe('color: red !important; all: unset;');
+		expect(css('all: unset !important; padding: var(--x)')).toBe('all: unset !important;');
+	});
+
 	it('escapes identifiers and strings', () => {
 		for (const text of [
 			'--a\\:b: 1;',

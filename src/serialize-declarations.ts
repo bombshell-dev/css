@@ -3,7 +3,56 @@
 // longhands folded back into the shorthands that set them.
 import { shorthandCandidates } from './shorthands.ts';
 import { parseStyleAttribute, sharedProperties, type Declaration } from './style-attribute.ts';
-import { serializeIdent, serializeValue } from './values.ts';
+import { serializeIdent, serializeValue, type CssValue } from './values.ts';
+
+/** Text with the brackets it leaves open closed, as the end of the input closed them. */
+function closeBrackets(text: string): string {
+	const open: string[] = [];
+	// Escapes, strings, comments and unquoted URLs hold brackets that open nothing.
+	const tokens =
+		/\\[^]|"(?:\\[^]|[^"\\])*"|'(?:\\[^]|[^'\\])*'|\/\*[^]*?\*\/|(?<![\w\\-]|[^\0-\x7f])url\(\s*(?!["'\s])(?:\\[^]|[^)\\])*\)|[([{}\])]/gi;
+	for (const [token] of text.matchAll(tokens)) {
+		if (token === '(') open.push(')');
+		else if (token === '[') open.push(']');
+		else if (token === '{') open.push('}');
+		else if (token.length === 1) open.pop();
+	}
+	return text + open.reverse().join('');
+}
+
+/**
+ * A value whose text can stand in a declaration: serializeValue writes unclosed brackets as they were, and an sRGB
+ * color with a `none` channel as color(), which the engine doesn't parse.
+ */
+function writable(v: CssValue): CssValue {
+	switch (v.type) {
+		case 'unparsed':
+			return { ...v, value: closeBrackets(v.value) };
+		case 'color': {
+			if (v.space !== 'srgb' || v.legacy) return v;
+			const number = (value: number): CssValue => ({
+				type: 'number',
+				value,
+				unit: '',
+				integer: false,
+			});
+			const [r, g, b] = v.channels.map((c) => (c === null ? null : number(c * 255)));
+			let alpha: CssValue | null = { type: 'keyword', value: 'none' };
+			if (v.alpha !== null) alpha = v.alpha === 1 ? null : number(v.alpha);
+			return { type: 'color-function', space: 'srgb', channels: [r!, g!, b!], alpha };
+		}
+		case 'list':
+			return { ...v, items: v.items.map(writable) };
+		case 'function':
+			return { ...v, args: v.args.map(writable) };
+		case 'light-dark':
+			return { ...v, light: writable(v.light), dark: writable(v.dark) };
+		case 'color-mix':
+			return { ...v, items: v.items.map((i) => ({ ...i, color: writable(i.color) })) };
+		default:
+			return v;
+	}
+}
 
 const WIDE = new Set(['initial', 'inherit', 'unset', 'revert', 'revert-layer', 'revert-rule']);
 
@@ -72,7 +121,7 @@ function sets(name: string, text: string, values: Map<string, string>): boolean 
 		again.every(
 			(d) =>
 				!d.shorthand &&
-				sameValue(d.property, values.get(d.property) ?? '', serializeValue(d.value)),
+				sameValue(d.property, values.get(d.property) ?? '', serializeValue(writable(d.value))),
 		)
 	);
 }
@@ -136,17 +185,15 @@ function reorders(declarations: readonly Declaration[], set: readonly string[]):
 	});
 }
 
-/** The declarations a later `all` doesn't override. It leaves custom properties, direction and unicode-bidi alone. */
+/** The declarations `all` doesn't override. It leaves custom properties alone. */
 function effective(declarations: readonly Declaration[]): readonly Declaration[] {
 	const at = declarations.findIndex((d) => d.property === 'all');
 	if (at < 0) return declarations;
 	const all = declarations[at]!;
-	return declarations.filter(
-		(d, i) =>
-			i >= at ||
-			(d.important && !all.important) ||
-			/^(--.*|direction|unicode-bidi)$/s.test(d.property),
-	);
+	return declarations.filter((d, i) => {
+		if (i === at || d.property.startsWith('--')) return true;
+		return d.important === all.important ? i > at : d.important;
+	});
 }
 
 const write = (name: string, text: string, important: boolean) =>
@@ -158,7 +205,7 @@ const write = (name: string, text: string, important: boolean) =>
  * most one declaration of each property.
  */
 export function serializeDeclarations(input: readonly Declaration[]): string {
-	const declarations = effective(input);
+	const declarations = effective(input).map((d) => ({ ...d, value: writable(d.value) }));
 	const { longhands, shorthands } = shorthandTable();
 	const byName = new Map(declarations.map((d) => [d.property, d]));
 	const done = new Set<string>();
