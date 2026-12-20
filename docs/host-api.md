@@ -1,6 +1,6 @@
 # Host API
 
-`@bomb.sh/css` exports one stateful document class, `StyleDocument`, along with `tokenize`, `parseStyleAttribute`, `loadTree`, `serializeValue`, `SYSTEM_COLORS`, `Dirty`, `NodeType`, `State`, and typed error classes. A `StyleDocument` owns one WebAssembly engine instance and holds everything that instance styles: the tree, the style sheets, the environment, and the computed styles.
+`@bomb.sh/css` exports one stateful document class, `StyleDocument`, along with `tokenize`, `parseStyleAttribute`, `serializeDeclarations`, `loadTree`, `serializeValue`, `SYSTEM_COLORS`, `Dirty`, `NodeType`, `State`, and typed error classes. A `StyleDocument` owns one WebAssembly engine instance and holds everything that instance styles: the tree, the style sheets, the environment, and the computed styles.
 
 ```ts
 import { Dirty, StyleDocument } from '@bomb.sh/css';
@@ -153,6 +153,20 @@ for (const { property, value, important } of parseStyleAttribute('gap: 1px; colo
 - `shorthand` is set only when a shorthand's value holds `var()`. Its longhands can't be told apart until `var()` is substituted, so each one's `value` is the whole shorthand's text.
 
 Invalid declarations, unknown properties, nested rules, and at-rules are dropped. Each property appears once, in the place of the declaration that won: the last `!important` one, or the last one if none is important.
+
+### `serializeDeclarations(declarations)`
+
+`serializeDeclarations(declarations)` turns what `parseStyleAttribute` returns back into CSS text, as a browser's `style.cssText` does: longhands are folded into the shorthands that can express them.
+
+```ts
+serializeDeclarations(parseStyleAttribute('padding: 1px; padding-top: 2px')); // 'padding: 2px 1px 1px;'
+serializeDeclarations(parseStyleAttribute('color: #f00; gap: 3px')); // 'color: rgb(255, 0, 0); gap: 3px;'
+```
+
+The text is normalized, not the original. It sets the same styles, with two choices where browsers differ or lose information:
+
+- Declarations keep their order. Some browsers move `!important` ones last.
+- When a longhand overrides part of a shorthand that holds `var()`, as in `gap: var(--x); row-gap: 1px`, the shorthand is kept. Browsers write its other longhands with no value.
 
 ### Errors
 
