@@ -1,6 +1,6 @@
 # Host API
 
-`@bomb.sh/css` exports one stateful document class, `StyleDocument`, along with `tokenize`, `loadTree`, `serializeValue`, `SYSTEM_COLORS`, `Dirty`, `NodeType`, `State`, and typed error classes. A `StyleDocument` owns one WebAssembly engine instance and holds everything that instance styles: the tree, the style sheets, the environment, and the computed styles.
+`@bomb.sh/css` exports one stateful document class, `StyleDocument`, along with `tokenize`, `parseStyleAttribute`, `loadTree`, `serializeValue`, `SYSTEM_COLORS`, `Dirty`, `NodeType`, `State`, and typed error classes. A `StyleDocument` owns one WebAssembly engine instance and holds everything that instance styles: the tree, the style sheets, the environment, and the computed styles.
 
 ```ts
 import { Dirty, StyleDocument } from '@bomb.sh/css';
@@ -131,6 +131,28 @@ Computed styles are available in three forms:
 ### `tokenize(css)`
 
 `tokenize(css)` tokenizes a CSS string per CSS Syntax Level 3 and returns an array of `Token` objects with UTF-16 `start` and `end` offsets. Comments and EOF are not emitted as tokens.
+
+### `parseStyleAttribute(css)`
+
+`parseStyleAttribute(css)` parses the text of a `style` attribute without a document and returns an array of `Declaration` objects. It is the parser the cascade uses for the `style` attribute, so both accept the same declarations.
+
+```ts
+import { parseStyleAttribute, serializeValue } from '@bomb.sh/css';
+
+for (const { property, value, important } of parseStyleAttribute('gap: 1px; color: red !important')) {
+	console.log(property, serializeValue(value), important);
+}
+// row-gap 1px false
+// column-gap 1px false
+// color red true
+```
+
+- `property` is a longhand, a custom property, or `all`. Shorthands are expanded, and a longhand the shorthand leaves out has its initial value.
+- `value` is a `CssValue` as declared, not computed: `2em` stays `2em`.
+- `important` is whether the declaration is `!important`.
+- `shorthand` is set only when a shorthand's value holds `var()`. Its longhands can't be told apart until `var()` is substituted, so each one's `value` is the whole shorthand's text.
+
+Invalid declarations, unknown properties, nested rules, and at-rules are dropped. Each property appears once, in the place of the declaration that won: the last `!important` one, or the last one if none is important.
 
 ### Errors
 

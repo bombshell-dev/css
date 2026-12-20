@@ -14,16 +14,16 @@
 // The list is what both cascades walk: a property's value is its first entry that isn't excluded by revert or
 // revert-layer. Each list item carries its candidate's key, which is also its revert-layer group (one origin,
 // importance and layer, or the style attribute), and its origin.
-import { getU8, setU8, getI32 } from './mem.zena';
+import { getU8, setU8, getI32, setI32 } from './mem.zena';
 import { strIndex } from './values-color-compute.zena';
-import { regBase } from './region.zena';
+import { regBase, regClear, regPush } from './region.zena';
 import { R_MOUT, R_RULE, IN_BASE, NODE_SIZE, NODE_KIND, NODE_CHILD, NODE_NEXT, NODE_NAME, NODE_FIRST, NODE_END,
   NK_DECL, NF_IMPORTANT } from './layout.zena';
 import { memMove } from './mem.zena';
 import { fillTokens } from './tokens.zena';
 import { parseDeclarationList } from './parser.zena';
 import { atomTok, atomTokLower } from './atoms.zena';
-import { propertyId, compileValue, P_CUSTOM } from './values.zena';
+import { propertyId, compileValue, initialValue, P_CUSTOM } from './values.zena';
 import { riCandidates, riComplex } from './ruleindex.zena';
 import { matchesIn, matchesPseudo } from './match.zena';
 import { treeRoot, treeRank } from './match-dom.zena';
@@ -34,7 +34,9 @@ import {
   entryRule, ruleFlat, ruleOn, ruleOrigin, ruleNormalFirst, ruleNormalCount, ruleImportantFirst, ruleImportantCount,
   ruleNormalKey, ruleImportantKey, ruleOrder, ruleTreeScope, ruleOwner, O_AUTHOR,
 } from './cascade-sheets.zena';
-import { expandDecl, ensureInput, cdCount } from './cascade-expand.zena';
+import {
+  expandDecl, ensureInput, cdCount, cdProp, cdValue, cdName, cdSrc, CDV_INITIAL,
+} from './cascade-expand.zena';
 
 // The pseudo rule records of the style attribute and of a presentation hint.
 export let RULE_STYLE: i32 = -2;
@@ -318,6 +320,9 @@ export function styleAttr(el: i32): i32 {
   return -1;
 }
 
+// The size of a styleList entry.
+let SD_SIZE: i32 = 20;
+
 // Compiled declarations of the style attribute: prop, value, name, important.
 var dProp: FixedArray<i32> = new FixedArray<i32>(32, 0);
 var dVal: FixedArray<i32> = new FixedArray<i32>(32, 0);
@@ -393,12 +398,11 @@ function presentationDecls(el: i32): void {
   
 }
 
-// Compiles the declaration list in the input's first len bytes and adds its candidates: the style attribute's, or a
-// presentation hint's.
-function declsFromInput(len: i32, hint: boolean): void {
+// Compiles the declaration list in the input's first len bytes into dProp, dVal, dName and dImp, dropping what is
+// invalid, and returns the count. Expanding a shorthand reuses the token buffer, so all of it compiles first.
+function compileDecls(len: i32): i32 {
   fillTokens(len);
   parseDeclarationList();
-  // Compile everything first: expanding a shorthand reuses the token buffer.
   var nd = 0;
   var d = nodeWord(0, NODE_CHILD);
   while (d >= 0) {
@@ -425,6 +429,42 @@ function declsFromInput(len: i32, hint: boolean): void {
     }
     d = nodeWord(d, NODE_NEXT);
   }
+  return nd;
+}
+
+// Compiles the len input bytes as a style attribute for the host: writes each longhand declaration to R_MOUT in source
+// order, as SD_SIZE bytes: property id (0: custom), R_VAL value, custom name atom or -1, 1 when important, and the
+// shorthand whose var() the value waits on or -1. Returns the count. Its values and R_CDECL entries are the caller's to
+// drop.
+export function styleList(len: i32): i32 {
+  let nd = compileDecls(len);
+  regClear(R_MOUT);
+  var e = cdCount();
+  let start = e;
+  var i = 0;
+  while (i < nd) {
+    expandDecl(dProp[i], dVal[i], dName[i]);
+    let end = cdCount();
+    while (e < end) {
+      var v = cdValue(e);
+      if (v == CDV_INITIAL) v = initialValue(cdProp(e));
+      let p = regPush(R_MOUT, SD_SIZE);
+      setI32(p, cdProp(e));
+      setI32(p + 4, v);
+      setI32(p + 8, cdName(e));
+      setI32(p + 12, dImp[i]);
+      setI32(p + 16, cdSrc(e));
+      e = e + 1;
+    }
+    i = i + 1;
+  }
+  return e - start;
+}
+
+// Adds the candidates of the declaration list in the input's first len bytes: the style attribute's, or a
+// presentation hint's.
+function declsFromInput(len: i32, hint: boolean): void {
+  let nd = compileDecls(len);
   var pass = 0;
   while (pass < 2) {
     let first = cdCount();

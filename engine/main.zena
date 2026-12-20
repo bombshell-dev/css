@@ -30,6 +30,9 @@ import {
   cascadeResolve, cascadeUpdate, cascadeCompute, cascadeReset, cascadeViewport, recOf,
   cascadeInitial, cascadeContainerSize,
 } from './cascade.zena';
+import { styleList } from './cascade-order.zena';
+import { cdCount, cdTruncate } from './cascade-expand.zena';
+import { valMark, valReset } from './values-core.zena';
 import { containerList } from './cascade-container.zena';
 import { recBody, recSize } from './cascade-record.zena';
 import { packRecord } from './pack.zena';
@@ -497,6 +500,23 @@ export function sheetReplace(s: i32, len: i32): i32 {
 export function sheetRemove(s: i32): i32 {
   sheetRemoveImpl(s);
   return 0;
+}
+
+// Parses the len input bytes as a style attribute, shorthands expanded. Writes the declarations to results()
+// (cascade-order.zena's styleList) and returns how many. Their values, at offsets from values(), are dropped but stay
+// readable until the next call that writes.
+export function styleParse(len: i32): i32 {
+  if (!inputFits(len)) return -ST_INPUT;
+  let vals = valMark();
+  let decls = cdCount();
+  let r = try {
+    styleList(len)
+  } catch (e) {
+    -statusOf(e)
+  };
+  cdTruncate(decls);
+  valReset(vals);
+  return r;
 }
 
 // ---- The environment ----

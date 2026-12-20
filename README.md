@@ -39,7 +39,7 @@ doc.querySelectorAll(0, 'div.card'); // [card]
 
 ## Documentation
 
-- [docs/host-api.md](docs/host-api.md) documents `StyleDocument`, `Tree`, `ComputedStyle`, `tokenize`, and the error types.
+- [docs/host-api.md](docs/host-api.md) documents `StyleDocument`, `Tree`, `ComputedStyle`, `tokenize`, `parseStyleAttribute`, and the error types.
 - [docs/subset.md](docs/subset.md) lists what CSS the engine supports and what it leaves out.
 - [docs/benchmarks.md](docs/benchmarks.md) covers payload size and per-frame benchmark scripts.
 - [examples/animation.ts](examples/animation.ts) drives CSS animations and transitions from a host frame loop.

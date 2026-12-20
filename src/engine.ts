@@ -31,6 +31,8 @@ export interface Exports extends StoreExports {
 	sheetAdd(len: number, origin: number): number;
 	sheetReplace(sheet: number, len: number): number;
 	sheetRemove(sheet: number): number;
+	/** Parses a style attribute: entries of 5 i32 at `results`, values at offsets from `values`. */
+	styleParse(len: number): number;
 	env(): number;
 	viewportDependent(): number;
 	resolveInherited(prop: number, on: number): number;
@@ -67,7 +69,8 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 let engine: Exports | undefined;
 
-function instance(): Exports {
+/** The instance the document-free functions share. */
+export function instance(): Exports {
 	engine ??= instantiate();
 	return engine;
 }

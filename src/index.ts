@@ -11,6 +11,7 @@ export {
 	type StyleSheetOptions,
 } from './document.ts';
 export type { ComputedStyle } from './computed.ts';
+export { parseStyleAttribute, type Declaration } from './style-attribute.ts';
 export { serializeValue, type ColorSpace, type CssValue } from './values.ts';
 export {
 	Dirty,
