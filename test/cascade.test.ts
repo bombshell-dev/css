@@ -80,6 +80,14 @@ describe('cascade order', () => {
 		expect(text('p', 'margin-top')).toBe('3px');
 	});
 
+	it('orders a layer by a block only where its conditions hold', () => {
+		expect(
+			color(
+				'@media print { @layer b {} } @layer a { p { color: red } } @layer b { p { color: green } }',
+			),
+		).toBe('green');
+	});
+
 	it('puts layers above specificity, and orders them by a @layer statement', () => {
 		expect(
 			color('@layer a, b; @layer b { p { color: green } } @layer a { #p { color: red } }'),
@@ -325,6 +333,7 @@ describe('conditional rules', () => {
 			@container (height > 300px) { p { width: 1px } }
 			@container outer (width > 300px) { p { height: 1px } }
 			@container inner (width > 300px) { p { top: 1px } }
+			@container inner (block-size > 10px) { p { left: 1px } }
 		`);
 		document.update();
 		expect(document.containers).toEqual([id('body'), id('d')]);
@@ -336,6 +345,7 @@ describe('conditional rules', () => {
 		expect(text('p', 'width')).toBe('1px');
 		expect(text('p', 'height')).toBe('1px');
 		expect(text('p', 'top')).toBe('auto');
+		expect(text('p', 'left')).toBe('auto');
 		document.setContainerSize(id('d'), { width: 50, height: 50 });
 		document.update();
 		expect(text('p', 'color')).toBe('canvastext');
@@ -343,7 +353,7 @@ describe('conditional rules', () => {
 
 	it('resolves container units against the reported size, and small viewport units without one', () => {
 		const { document, id, text } = small(
-			'#d { container-type: size } p { width: 10cqw; height: 50cqh }',
+			'#d { container-type: size } p { width: 10cqw; height: 50cqh; left: 10cqi; top: 10cqb }',
 		);
 		expect(text('p', 'width')).toBe('80px');
 		expect(text('p', 'height')).toBe('300px');
@@ -351,6 +361,8 @@ describe('conditional rules', () => {
 		document.update();
 		expect(text('p', 'width')).toBe('20px');
 		expect(text('p', 'height')).toBe('50px');
+		expect(text('p', 'left')).toBe('20px');
+		expect(text('p', 'top')).toBe('10px');
 	});
 });
 
@@ -416,6 +428,29 @@ describe('inlined @import', () => {
 		expect(color('p { color: green } @import url(x.css) { p { color: red } }')).toBe('green');
 		expect(color('@import nonsense { p { color: red } }')).toBe('canvastext');
 		expect(color('p { @import url(x.css) { color: red } }')).toBe('canvastext');
+	});
+
+	it.each([
+		'@keyframes k {}',
+		'@supports (display: nonsense) {}',
+		'@media all {}',
+		'@media print {}',
+		'@layer a {}',
+		'@container (width > 0) {}',
+	])('drops an @import after %s', (rule) => {
+		expect(color(`${rule} @import url(x.css) { p { color: red } }`)).toBe('canvastext');
+	});
+
+	it.each([
+		'@charset "utf-8";',
+		'@layer a, b;',
+		'@import url(y.css) {}',
+		'@keyframes none {}',
+		'@supports nonsense {}',
+		':nonsense {}',
+		'@nonsense {}',
+	])('keeps an @import after %s', (rule) => {
+		expect(color(`${rule} @import url(x.css) { p { color: red } }`)).toBe('red');
 	});
 
 	it.each([
