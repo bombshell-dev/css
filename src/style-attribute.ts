@@ -23,6 +23,11 @@ const WORDS = 5;
 
 let properties: Properties | undefined;
 
+/** The property table of the instance the document-free functions share. */
+export function sharedProperties(): Properties {
+	return (properties ??= new Properties(instance()));
+}
+
 /**
  * Parses the text of a `style` attribute into the declarations it makes, in order. Shorthands are expanded to their
  * longhands, and invalid declarations are dropped. Each property appears once: its last declaration, or its last
@@ -30,7 +35,7 @@ let properties: Properties | undefined;
  */
 export function parseStyleAttribute(css: string): Declaration[] {
 	const x = instance();
-	const props = (properties ??= new Properties(x));
+	const props = sharedProperties();
 	const [, len] = write(x, css);
 	const count = x.styleParse(len);
 	if (count === -ST_INPUT) throw new InputSizeError(len);

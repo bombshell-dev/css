@@ -420,17 +420,37 @@ function gradient(v: Extract<CssValue, { type: 'function' }>): string {
 	});
 }
 
+/** An identifier as CSS text (CSSOM's "serialize an identifier"). */
+export function serializeIdent(s: string): string {
+	if (/^(--|-?[a-z_])[\w-]*$/i.test(s)) return s;
+	if (s === '-') return '\\-';
+	return Array.from(s, (c, i) => {
+		const digitFirst = /\d/.test(c) && (i === 0 || (i === 1 && s[0] === '-'));
+		if (digitFirst || c < ' ' || c === '\x7f') return `\\${c.codePointAt(0)!.toString(16)} `;
+		return /[\w-]/.test(c) || c >= '\x80' ? c : `\\${c}`;
+	}).join('');
+}
+
+/** A string as CSS text (CSSOM's "serialize a string"). */
+function serializeString(s: string): string {
+	const text = Array.from(s, (c) => {
+		if (c < ' ' || c === '\x7f') return `\\${c.codePointAt(0)!.toString(16)} `;
+		return c === '"' || c === '\\' ? `\\${c}` : c;
+	}).join('');
+	return `"${text}"`;
+}
+
 /** A value as CSS text, close to CSSOM's serialization. */
 export function serializeValue(v: CssValue): string {
 	switch (v.type) {
 		case 'number':
 			return v.constant ?? `${num(v.value)}${v.unit}`;
 		case 'keyword':
-			return v.hash ? `#${v.value}` : v.value;
+			return v.hash ? `#${v.value}` : serializeIdent(v.value);
 		case 'string':
-			return JSON.stringify(v.value);
+			return serializeString(v.value);
 		case 'url':
-			return `url(${JSON.stringify(v.value)})`;
+			return `url(${serializeString(v.value)})`;
 		case 'unparsed':
 			return v.value;
 		case 'color':
