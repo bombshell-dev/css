@@ -120,7 +120,7 @@ import { getU8, getI32, setI32, divU } from './mem.zena';
 import { regBase, regLen, regClear, regPush } from './region.zena';
 import {
   IN_BASE, R_RULE, R_SEL, R_FLAT, NODE_SIZE, NODE_KIND, NODE_PARENT, NODE_CHILD, NODE_NEXT, NODE_NAME, NODE_FIRST,
-  NODE_END, NODE_BLOCK, NK_QUALIFIED, NK_AT, NK_DECL, NK_NESTED_DECLS, NF_IMPORTANT, K3_TRUE,
+  NODE_END, NODE_BLOCK, NK_QUALIFIED, NK_AT, NK_DECL, NK_NESTED_DECLS, NF_IMPORTANT, K3_FALSE, K3_TRUE,
 } from './layout.zena';
 import {
   K_IDENT, K_DELIM, K_WHITESPACE, K_COMMA, K_STRING, K_SEMICOLON, K_BAD_STRING, K_BAD_URL, K_FUNCTION, K_LPAREN,
@@ -349,7 +349,8 @@ function run(): i32 {
     cx[o + CX_COND] = cx[p + CX_COND];
     cx[o + CX_LAYER] = cx[p + CX_LAYER];
     cx[o + CX_SCOPE] = cx[p + CX_SCOPE];
-    enterNamespaces(n);
+    // Only importBlock makes a node a container.
+    cx[o + CX_ZONE] = -1;
     if (owner != DROPPED) {
       let k = kindOf(n);
       if (k == NK_QUALIFIED) {
@@ -373,13 +374,6 @@ function run(): i32 {
   return rd(base + FH_COUNT);
 }
 
-// Sets node n's namespace container, and when it differs from the table's, empties the table: an imported sheet's
-// @namespace rules apply only inside it, and its container's come after every @import, so they aren't declared yet
-// when it starts.
-function enterNamespaces(n: i32): void {
-  
-}
-
 // After node n, a child of a container, was flattened: a kept style rule or at-rule other than @import, @namespace,
 // an @layer statement or @charset ends the container's @import and @namespace rules (CSS Cascade 5 §2, CSS
 // Namespaces 3 §3).
@@ -394,6 +388,11 @@ function leaveZone(n: i32): void {
     return;
   }
   cx[p + CX_ZONE] = ZONE_RULES;
+}
+
+// Valid at-rule n, which keeps no rules, ends its container's @import rules as a kept one does in leaveZone.
+function endImports(n: i32): void {
+  if (zoneOf(n) >= 0) cx[node(n, NODE_PARENT) * CX + CX_ZONE] = ZONE_RULES;
 }
 
 // The zone of node n's parent, or -1 when the parent isn't a container.
@@ -481,7 +480,10 @@ function flattenAt(n: i32, owner: i32): void {
       cx[o + CX_COND] = emit4(FCK_CONTAINER, c, cx[o + CX_COND], 0);
     }
   } else if (tokIs(name, KW_SUPPORTS)) {
-    keep = evalSupports(first, end) == K3_TRUE;
+    let s = evalSupports(first, end);
+    keep = s == K3_TRUE;
+    // A false condition leaves the rule valid.
+    if (s == K3_FALSE) endImports(n);
   } else if (tokIs(name, KW_SCOPE)) {
     let sc = scopeRecord(first, end, owner, cx[o + CX_SCOPE]);
     if (sc == DROPPED) {
@@ -925,6 +927,7 @@ function keyframes(n: i32, first: i32, end: i32, cond: i32, inLayer: i32): void 
     wr(lastKf + KF_NEXT, r);
   }
   lastKf = r;
+  endImports(n);
 }
 
 // @function rule n: its record, linked after the sheet's last one, when its prelude is valid.

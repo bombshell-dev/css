@@ -430,26 +430,37 @@ describe('inlined @import', () => {
 		expect(color('p { @import url(x.css) { color: red } }')).toBe('canvastext');
 	});
 
-	it.each(['@media all {}', '@media print {}', '@layer a {}', '@container (width > 0) {}'])(
-		'drops an @import after %s',
-		(rule) => {
-			expect(color(`${rule} @import url(x.css) { p { color: red } }`)).toBe('canvastext');
-		},
-	);
+	it.each([
+		'@keyframes k {}',
+		'@supports (display: nonsense) {}',
+		'@media all {}',
+		'@media print {}',
+		'@layer a {}',
+		'@container (width > 0) {}',
+	])('drops an @import after %s', (rule) => {
+		expect(color(`${rule} @import url(x.css) { p { color: red } }`)).toBe('canvastext');
+	});
 
 	it.each([
 		'@charset "utf-8";',
 		'@layer a, b;',
 		'@import url(y.css) {}',
+		'@keyframes none {}',
+		'@supports nonsense {}',
 		':nonsense {}',
 		'@nonsense {}',
 	])('keeps an @import after %s', (rule) => {
 		expect(color(`${rule} @import url(x.css) { p { color: red } }`)).toBe('red');
 	});
 
-	// Known bug: an @import in a conditional or layer block applies.
-	it.fails('drops an @import nested in a block', () => {
-		expect(color('@media all { @import url(x.css) { p { color: red } } }')).toBe('canvastext');
+	it.each([
+		'@media all',
+		'@layer a',
+		'@supports (display: grid)',
+		'@import url(y.css) { @media all',
+	])('drops an @import nested in %s', (block) => {
+		const close = block.includes('{') ? '}}' : '}';
+		expect(color(`${block} { @import url(x.css) { p { color: red } } ${close}`)).toBe('canvastext');
 	});
 });
 
