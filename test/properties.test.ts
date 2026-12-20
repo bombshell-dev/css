@@ -178,6 +178,7 @@ const CASES: Case[] = [
 		{ [`corner-${a}-shape`]: 'scoop', [`corner-${b}-shape`]: 'bevel' },
 	]),
 	['flex', '2 3 4px', { 'flex-grow': '2', 'flex-shrink': '3', 'flex-basis': '4px' }],
+	// WPT and browsers give 0% here, where Flexbox 1 says 0.
 	['flex', '2', { 'flex-grow': '2', 'flex-shrink': '1', 'flex-basis': '0%' }],
 	['flex', '3px', { 'flex-grow': '1', 'flex-shrink': '1', 'flex-basis': '3px' }],
 	['flex', 'auto', { 'flex-grow': '1', 'flex-shrink': '1', 'flex-basis': 'auto' }],
@@ -226,6 +227,16 @@ const CASES: Case[] = [
 			'grid-column-start': 'a',
 			'grid-row-end': 'a',
 			'grid-column-end': 'a',
+		},
+	],
+	[
+		'grid-area',
+		'1 / b',
+		{
+			'grid-row-start': '1',
+			'grid-column-start': 'b',
+			'grid-row-end': 'auto',
+			'grid-column-end': 'b',
 		},
 	],
 	['grid-row', '1 / 2', { 'grid-row-start': '1', 'grid-row-end': '2' }],
@@ -415,7 +426,7 @@ const VALUES: Record<string, string | [value: string, computed: string]> = {
 	'z-index': '1',
 };
 
-// Only the user agent sets overlay (CSS Positioned Layout 4 §3.2).
+// Only the user agent sets overlay (CSS Positioned Layout 4 §3.4).
 const SKIPPED = ['overlay'];
 
 describe('every property', () => {

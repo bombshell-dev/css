@@ -145,6 +145,7 @@ describe('tree-structural pseudo-classes', () => {
 		['section > :last-of-type', 'c2 c4'],
 		['section > :only-of-type', 'c2'],
 		['p:empty', 'a1 a2 c1 c3 c4'],
+		// White space counts as content, as in WPT and browsers; Selectors 4 would let #f match.
 		['div:empty', 'e'],
 		['section > :nth-child(2n+1)', 'c1 c3'],
 		['section > :nth-child(even)', 'c2 c4'],
@@ -174,6 +175,7 @@ describe('logical combinations', () => {
 		['body:has(> div + section)', 'body'],
 		['p:has(+ span)', 'c1'],
 		['span:has(~ p)', 'c2'],
+		['div:has(+ div em)', 'a'],
 		[':has(> span > em)', 'b'],
 		[':is(:has(em), :has(span))', 'html body b b1 c'],
 		// :is() forgives what it can't parse.
@@ -236,6 +238,36 @@ describe('form pseudo-classes', () => {
 		['[type=checkbox]', 'box box2'],
 		['[type=checkbox s]', 'box2'],
 	]);
+
+	it('exempts only the first legend of a disabled fieldset', () => {
+		const { query } = page([
+			'fieldset',
+			{ disabled: '' },
+			['legend', {}, ['input', { id: 'first' }]],
+			['legend', {}, ['input', { id: 'second' }]],
+		]);
+		expect(query('input:disabled')).toEqual(['second']);
+	});
+
+	it('selects one option of a single select: the last selected, else the first', () => {
+		const { query } = page([
+			'form',
+			{},
+			['select', {}, ['option', { id: 'a', selected: '' }], ['option', { id: 'b', selected: '' }]],
+			['select', {}, ['option', { id: 'c' }], ['option', { id: 'd' }]],
+		]);
+		expect(query('option:checked')).toEqual(['b', 'c']);
+	});
+
+	it('groups radio buttons by form', () => {
+		const { query } = page([
+			'body',
+			{},
+			['form', {}, ['input', { id: 'a', type: 'radio', name: 'g', checked: '' }]],
+			['form', {}, ['input', { id: 'b', type: 'radio', name: 'g' }]],
+		]);
+		expect(query(':indeterminate')).toEqual(['b']);
+	});
 
 	it("reads the host's value and checkedness once set", () => {
 		const { document, id } = page(FORM);

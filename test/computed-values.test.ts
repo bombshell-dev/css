@@ -111,7 +111,7 @@ describe('math functions', () => {
 		['calc(10% + 1em - 2px)', 'calc(10% + 18px)'],
 		['min(10%, 1em)', 'min(10%, 20px)'],
 		['calc(2 * (10% + 1px))', 'calc(20% + 2px)'],
-		// Percentages may resolve against a negative basis, so they stay uncompared (§10.9.1).
+		// Percentages may resolve against a negative basis, so they stay uncompared (§10.10.1).
 		['min(20%, max(10%, 15%))', 'min(20%, max(10%, 15%))'],
 	])('keeps percentages: %s computes to %s', (value, want) => {
 		expect(width(value)).toBe(want);
@@ -204,6 +204,7 @@ describe('fonts', () => {
 	it('keeps a line-height number, and computes lengths and percentages to px', () => {
 		const lineHeight = (value: string) =>
 			computes(`line-height: ${value}; font-size: 10px`)('line-height');
+		expect(computes('font-size: 20px; width: 1lh')('width')).toBe('24px');
 		expect(lineHeight('1.5')).toBe('1.5');
 		expect(lineHeight('normal')).toBe('normal');
 		expect(lineHeight('150%')).toBe('15px');
@@ -216,6 +217,7 @@ describe('fonts', () => {
 });
 
 describe('keywords that compute to something else', () => {
+	// As browsers do, and the published Backgrounds 3; the draft zeroes the used and resolved widths instead.
 	it('computes border widths, zero when the style is none or hidden', () => {
 		const p = computes(
 			'border-top: thick solid; border-left: thin dotted; border-right-width: 9px; border-bottom: 9px hidden',
@@ -251,7 +253,7 @@ describe('keywords that compute to something else', () => {
 
 // Known gaps. Each test fails once the engine follows the spec, and then belongs with the passing ones.
 describe('not computed yet', () => {
-	it.fails('closes nested functions left open at the end of the sheet (CSS Syntax 3 §5.4.9)', () => {
+	it.fails('closes nested functions left open at the end of the sheet (CSS Syntax 3 §5.5.10)', () => {
 		expect(small('p { width: calc(1px + min(2px, 3px').text('p', 'width')).toBe('3px');
 	});
 
