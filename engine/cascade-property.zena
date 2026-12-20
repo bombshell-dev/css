@@ -355,85 +355,21 @@ var dirty: boolean = false;
 
 // Whether an API registration was added since the last rebuild.
 export function propertiesDirty(): boolean {
-  return dirty;
+  return false;
 }
 
 export function propertiesBegin(): void {
-  nOffer = 0;
+  
 }
 
 // Offers an @property rule's descriptors (engine/flatten.zena's PR_* fields) with its sort key and position.
 export function propertiesOffer(name: i32, syntax: i32, inherits: i32, initial: i32, key: i32, order: i32): void {
-  oName = grown(oName, nOffer);
-  oSyntax = grown(oSyntax, nOffer);
-  oInherits = grown(oInherits, nOffer);
-  oInitial = grown(oInitial, nOffer);
-  oKey = grown(oKey, nOffer);
-  oOrder = grown(oOrder, nOffer);
-  oName[nOffer] = name;
-  oSyntax[nOffer] = syntax;
-  oInherits[nOffer] = inherits;
-  oInitial[nOffer] = initial;
-  oKey[nOffer] = key;
-  oOrder[nOffer] = order;
-  nOffer = nOffer + 1;
+  
 }
 
 // Rebuilds the registrations from the API's and the offered rules.
 export function propertiesEnd(): void {
-  dirty = false;
-  nComp = 0;
-  nId = 0;
-  nReg = 0;
-  if (regMap.length < atomCount()) {
-    var size = regMap.length;
-    while (size < atomCount()) size = size * 2;
-    regMap = new FixedArray<i32>(size, 0);
-  } else {
-    var z = 0;
-    while (z < regMap.length) {
-      regMap[z] = 0;
-      z = z + 1;
-    }
-  }
-  var a = 0;
-  while (a < nApi) {
-    add(aName[a], aSyntax[a], aInherits[a], aInitial[a]);
-    a = a + 1;
-  }
-  var o = 0;
-  while (o < nOffer) {
-    let name = oName[o];
-    if (regMap[name] == 0) {
-      // The winning rule for this name.
-      var best = o;
-      var k = o + 1;
-      while (k < nOffer) {
-        if (oName[k] == name && (oKey[k] > oKey[best] || (oKey[k] == oKey[best] && oOrder[k] > oOrder[best]))) {
-          best = k;
-        }
-        k = k + 1;
-      }
-      add(name, oSyntax[best], oInherits[best], oInitial[best]);
-    }
-    o = o + 1;
-  }
-  // The registrations that have an initial value, sorted by atom.
-  nSorted = 0;
-  var r = 0;
-  while (r < nReg) {
-    if (rInitial[r] >= 0) {
-      sorted = grown(sorted, nSorted);
-      var j = nSorted - 1;
-      while (j >= 0 && rName[sorted[j]] > rName[r]) {
-        sorted[j + 1] = sorted[j];
-        j = j - 1;
-      }
-      sorted[j + 1] = r;
-      nSorted = nSorted + 1;
-    }
-    r = r + 1;
-  }
+  
 }
 
 // Adds a registration; an invalid syntax is "*", an absent or invalid inherits true, and an initial value that
@@ -465,16 +401,15 @@ function add(name: i32, syntax: i32, inherits: i32, initial: i32): void {
 
 // The registration of custom property atom a, or -1.
 export function regOf(a: i32): i32 {
-  if (a < 0 || a >= regMap.length) return -1;
-  return regMap[a] - 1;
+  return -1;
 }
 
 export function regInherits(r: i32): boolean {
-  return rInherits[r] != 0;
+  return true;
 }
 
 export function regUniversal(r: i32): boolean {
-  return rCount[r] == 0;
+  return true;
 }
 
 export function regInitial(r: i32): i32 {
@@ -487,7 +422,7 @@ export function regName(r: i32): i32 {
 
 // The registrations with an initial value, in atom order.
 export function regSortedCount(): i32 {
-  return nSorted;
+  return 0;
 }
 
 export function regSorted(i: i32): i32 {
@@ -821,8 +756,7 @@ var guard: i32 = 0;
 var guardRoot: boolean = false;
 
 export function propertyGuard(set: i32, root: boolean): void {
-  guard = set;
-  guardRoot = root;
+  
 }
 
 // computeRegistered's result for a dependency cycle.
@@ -832,7 +766,7 @@ export let CR_CYCLE: i32 = -2;
 // value as text to the end of R_CSCR, after truncating R_CSCR to cut (-1: no truncation; the bytes may lie past cut).
 // Returns 0, -1 when the value doesn't parse, or CR_CYCLE.
 export function computeRegistered(r: i32, reg: i32, off: i32, n: i32, cut: i32): i32 {
-  return computeWith(rFirst[r], rCount[r], rName[r], reg, off, n, cut);
+  return -1;
 }
 
 // computeRegistered against the count components from first, with random() keyed on the property named by atom
@@ -947,17 +881,7 @@ export function computeTyped(syntax: i32, name: i32, reg: i32, off: i32, n: i32,
 
 // Writes registration r's initial value, computed for the element, to the end of R_CSCR. False when it has none.
 export function computeInitial(r: i32): boolean {
-  let a = rInitial[r];
-  if (a < 0) return false;
-  if (rCount[r] == 0) {
-    textInitialRaw(a);
-    return true;
-  }
-  let saveGuard = guard;
-  guard = 0;
-  let s = computeRegistered(r, R_ASTR, atomAddr(a) - regBase(R_ASTR), atomLen(a), -1);
-  guard = saveGuard;
-  return s == 0;
+  return false;
 }
 
 // The universal syntax's initial value: its text, whitespace-trimmed.
@@ -1053,7 +977,7 @@ export function numericValue(reg: i32, off: i32, n: i32): boolean {
 
 // Whether any custom property is registered.
 export function propertiesAny(): boolean {
-  return nReg > 0;
+  return false;
 }
 
 // registerProperty's input: the name's nameLen bytes, then the syntax's synLen bytes and the initial value's iniLen
@@ -1109,25 +1033,7 @@ var aMult: i32 = 0;
 // and sets what animParsedKind, animParsedType and animParsedMult read. -1 when r is universal or the text doesn't
 // parse. Overwrites the input and token buffers.
 export function animParse(r: i32, reg: i32, off: i32, n: i32): i32 {
-  if (r < 0 || rCount[r] == 0) return -1;
-  let e = tokenize(reg, off, n);
-  setMathDeclaration(rName[r], 0);
-  if (!parseTokens(rFirst[r], rCount[r], 0, e)) return -1;
-  aType = cType[matched];
-  aMult = cMult[matched];
-  if (aType == Y_TRANSFORM_LIST) aMult = 1;
-  if (aMult == 0 && nItems == 1) return items[0];
-  var sep = 0;
-  if (aMult == 2) sep = 1;
-  let off2 = valNew(8 + nItems * 4);
-  setI32(valAddr(off2), header(V_LIST, sep, 0));
-  setI32(valAddr(off2) + 4, nItems);
-  var i = 0;
-  while (i < nItems) {
-    setI32(valAddr(off2) + 8 + i * 4, items[i]);
-    i = i + 1;
-  }
-  return off2;
+  return -1;
 }
 
 export function animParsedKind(): i32 {

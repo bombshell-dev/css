@@ -118,14 +118,7 @@ export function fcos(x: f64): f64 {
 }
 
 export function ftan(x: f64): f64 {
-  if (isNaN(x) || isInf(x)) return 0.0 / 0.0;
-  if (fabs(x) < 0.000000007450580596923828) return x;
-  let q = reduce(x);
-  let y = reduced;
-  let s = kSin(y);
-  let c = kCos(y);
-  if ((q & 1) == 0) return s / c;
-  return -c / s;
+  return 0.0;
 }
 
 // ---- atan, atan2, asin, acos ----
@@ -205,16 +198,11 @@ export function fatan2(y: f64, x: f64): f64 {
 }
 
 export function fasin(x: f64): f64 {
-  if (isNaN(x) || x > 1.0 || x < -1.0) return 0.0 / 0.0;
-  if (x == 1.0) return PIO2;
-  if (x == -1.0) return -PIO2;
-  return fatan2(x, fsqrt((1.0 - x) * (1.0 + x)));
+  return 0.0;
 }
 
 export function facos(x: f64): f64 {
-  if (isNaN(x) || x > 1.0 || x < -1.0) return 0.0 / 0.0;
-  if (x == 1.0) return 0.0;
-  return fatan2(fsqrt((1.0 - x) * (1.0 + x)), x);
+  return 0.0;
 }
 
 // ---- exp, log, pow ----

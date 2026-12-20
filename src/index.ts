@@ -6,7 +6,6 @@ export {
 	type Environment,
 	type SystemColor,
 	type Origin,
-	type ScrollState,
 	type StyleDocumentOptions,
 	type StyleSheet,
 	type StyleSheetOptions,

@@ -211,36 +211,6 @@ function attrIs(el: i32, i: i32, w: i32): boolean {
 // find a slot). Named assignment: the first slot in tree order in the host's shadow tree whose name is n's slot name.
 // Manual assignment: the slot slot.assign() gave n, while that slot is in the host's shadow tree.
 export function assignedSlot(n: i32): i32 {
-  let host = parentOf(n);
-  if (!isElement(host)) return -1;
-  let sr = shadowRootOf(host);
-  if (sr < 0) return -1;
-  if (manualSlots(sr)) return manualSlot(n, sr);
-  var np = 0;
-  var nn = 0;
-  if (kindOf(n) == NK_ELEMENT) {
-    let a = findAttr(n, HA_SLOT);
-    if (a >= 0) {
-      np = attrValueAddr(n, a);
-      nn = attrValueLen(n, a);
-    }
-  } else if (kindOf(n) != NK_TEXT) {
-    return -1;
-  }
-  var c = following(sr, sr);
-  while (c >= 0) {
-    if (isElement(c) && isA(c, HA_SLOT)) {
-      let a = findAttr(c, HA_NAME);
-      var sn = 0;
-      var sp = 0;
-      if (a >= 0) {
-        sp = attrValueAddr(c, a);
-        sn = attrValueLen(c, a);
-      }
-      if (eq(sp, sn, np, nn, false)) return c;
-    }
-    c = following(c, sr);
-  }
   return -1;
 }
 
@@ -270,15 +240,7 @@ function hasToken(p: i32, n: i32, q: i32, m: i32): boolean {
 // and its part attribute names it, or el is in the shadow tree of a host in sr's tree (at any depth) that forwards
 // one of el's names under it through exportparts.
 export function inPartMap(el: i32, sr: i32, q: i32, m: i32): boolean {
-  let t = treeRoot(el);
-  if (t == sr) {
-    let a = findAttrNamed(el, KW_PART);
-    return a >= 0 && hasToken(attrValueAddr(el, a), attrValueLen(el, a), q, m);
-  }
-  var h = hostOf(t);
-  while (h >= 0 && treeRoot(h) != sr) h = hostOf(treeRoot(h));
-  if (h < 0) return false;
-  return forwards(el, h, q, m);
+  return false;
 }
 
 // One part mapping (CSS Shadow Parts §4.2, parsing exportparts), set by partMapping: the inner name's bytes, then
@@ -339,14 +301,6 @@ function forwards(el: i32, h: i32, q: i32, m: i32): boolean {
 
 // The first node assigned to slot el, or -1.
 export function firstAssigned(slot: i32): i32 {
-  let sr = treeRoot(slot);
-  let host = hostOf(sr);
-  if (host < 0) return -1;
-  var c = firstChild(host);
-  while (c >= 0) {
-    if (assignedSlot(c) == slot) return c;
-    c = nextSibling(c);
-  }
   return -1;
 }
 

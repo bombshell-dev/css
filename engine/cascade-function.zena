@@ -35,32 +35,22 @@ function grown(a: FixedArray<i32>, n: i32): FixedArray<i32> {
 }
 
 export function functionsBegin(): void {
-  no = 0;
+  
 }
 
 // Offers function record f, from a sheet with tree scope scope, with sort key key ((origin << 18) | layer rank) at
 // position order.
 export function functionsOffer(f: i32, scope: i32, key: i32, order: i32): void {
-  oName = grown(oName, no);
-  oRec = grown(oRec, no);
-  oScope = grown(oScope, no);
-  oKey = grown(oKey, no);
-  oOrder = grown(oOrder, no);
-  oName[no] = fnField(f, FN_NAME);
-  oRec[no] = f;
-  oScope[no] = scope;
-  oKey[no] = key;
-  oOrder[no] = order;
-  no = no + 1;
+  
 }
 
 export function functionsAny(): boolean {
-  return no > 0;
+  return false;
 }
 
 // The offered function i's record, for walking every function in effect.
 export function functionsCount(): i32 {
-  return no;
+  return 0;
 }
 
 export function functionsRecord(i: i32): i32 {
@@ -76,25 +66,7 @@ function treeRootOf(n: i32): i32 {
 // Looks up the function named by atom name as referenced from the tree whose root is tree. Sets fnFound (-1 when none
 // exists) and fnFoundScope, the tree scope it was defined in (the tree it was found in for a user-agent or user one).
 export function functionLookup(name: i32, tree: i32): void {
-  fnFound = -1;
-  fnFoundScope = -1;
-  var t = tree;
-  while (t >= 0) {
-    let best = bestIn(name, t);
-    if (best >= 0) {
-      fnFound = oRec[best];
-      fnFoundScope = t;
-      return;
-    }
-    let host = hostOf(t);
-    if (host < 0) break;
-    t = treeRootOf(host);
-  }
-  let best = bestIn(name, -1);
-  if (best >= 0) {
-    fnFound = oRec[best];
-    fnFoundScope = tree;
-  }
+  
 }
 
 // The winning offer named name in tree scope scope, or -1.
@@ -127,7 +99,7 @@ var ccOn: FixedArray<i32> = new FixedArray<i32>(8, 0);
 var ncc: i32 = 0;
 
 export function functionContainersBegin(): void {
-  ncc = 0;
+  
 }
 
 export function functionContainerKnown(c: i32): boolean {

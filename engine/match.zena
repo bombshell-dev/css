@@ -559,38 +559,14 @@ function targetWithin(el: i32): boolean {
 }
 
 function langPseudo(s: i32, el: i32): boolean {
-  let args = w(s + SS_B);
-  var i = 0;
-  while (i < argCount(args)) {
-    let a = argAt(args, i);
-    if (langOf(el, atomAddr(a), atomLen(a))) return true;
-    i = i + 1;
-  }
   return false;
 }
 
 function dirPseudo(s: i32, el: i32): boolean {
-  let args = w(s + SS_B);
-  if (argCount(args) != 1) return false;
-  let a = argAt(args, 0);
-  let p = atomAddr(a);
-  let n = atomLen(a);
-  var want = 0;
-  if (n == 3 && getU8(p) == 108 && getU8(p + 1) == 116 && getU8(p + 2) == 114) want = DIR_LTR;
-  if (n == 3 && getU8(p) == 114 && getU8(p + 1) == 116 && getU8(p + 2) == 108) want = DIR_RTL;
-  return want != 0 && directionality(el) == want;
+  return false;
 }
 
 function headingPseudo(s: i32, el: i32): boolean {
-  let level = headingLevel(el);
-  if (level == 0) return false;
-  let args = w(s + SS_B);
-  if (args < 0) return true;
-  var i = 0;
-  while (i < argCount(args)) {
-    if (argAt(args, i) == level) return true;
-    i = i + 1;
-  }
   return false;
 }
 
@@ -615,17 +591,6 @@ function customState(s: i32, el: i32): boolean {
 
 // :has-slotted(): a slot with an assigned node (matching the argument, which must be an element then).
 function hasSlotted(s: i32, el: i32): boolean {
-  if (!isHtml(el) || hostOf(treeRoot(el)) < 0) return false;
-  let arg = w(s + SS_B);
-  let host = hostOf(treeRoot(el));
-  var c = firstChild(host);
-  while (c >= 0) {
-    if (assignedSlot(c) == el) {
-      if (arg < 0) return true;
-      if (kindOf(c) == NK_ELEMENT && matchOrdinary(arg, c)) return true;
-    }
-    c = nextSibling(c);
-  }
   return false;
 }
 
@@ -792,48 +757,7 @@ function matchOrdinary(list: i32, el: i32): boolean {
 // Simple selector s against the featureless host h: FL_YES, FL_NO, or FL_NA when it can't match a featureless
 // element at all.
 function flSimple(s: i32, h: i32): i32 {
-  let head = w(s);
-  let kind = head & 255;
-  if (kind == SK_PSEUDO) {
-    let id = (head >> 16) & 0xffff;
-    let arg = w(s + SS_B);
-    if (id == PS_HOST) {
-      if (arg < 0 || matchOrdinary(arg, h)) return FL_YES;
-      return FL_NO;
-    }
-    // :scope matches the featureless host when it is the scoping root (CSS Cascade 6 §2.5.1).
-    if (id == PS_SCOPE) {
-      if (scopeNode == h) return FL_YES;
-      return FL_NO;
-    }
-    if (id == PS_HOST_CONTEXT) {
-      var a = h;
-      while (a >= 0) {
-        if (isElement(a) && matchOrdinary(arg, a)) return FL_YES;
-        a = hostParent(a);
-      }
-      return FL_NO;
-    }
-    return FL_NA;
-  }
-  if (kind == SK_IS || kind == SK_WHERE) return flList(w(s + SS_A), h);
-  if (kind == SK_NOT) {
-    let r = flList(w(s + SS_A), h);
-    if (r == FL_NA) return FL_NA;
-    if (r == FL_YES) return FL_NO;
-    return FL_YES;
-  }
-  if (kind == SK_HAS) {
-    if (hasMatches(w(s + SS_A), h)) return FL_YES;
-    return FL_NO;
-  }
-  if (kind == SK_NEST) {
-    if (w(s + SS_A) >= 0) return flList(w(s + SS_A), h);
-    // `&` in a scoped rule is :where(:scope).
-    if (scopeNode == h) return FL_YES;
-    return FL_NO;
-  }
-  return FL_NA;
+  return 0;
 }
 
 // Whether simple selector s is the universal selector a default namespace implies.
@@ -845,68 +769,22 @@ function isImplied(s: i32): boolean {
 // Whether the compound [s, e) holds only :host, :host() and :host-context() besides an implied universal selector:
 // such a compound is exempt from the default namespace (WPT featureless-007).
 function onlyHost(s0: i32, e: i32): boolean {
-  var s = s0;
-  var any = false;
-  while (s < e) {
-    let head = w(s);
-    let kind = head & 255;
-    if (kind == SK_PSEUDO_ELEMENT) break;
-    if (!isImplied(s)) {
-      let id = (head >> 16) & 0xffff;
-      if (kind != SK_PSEUDO || (id != PS_HOST && id != PS_HOST_CONTEXT)) return false;
-      any = true;
-    }
-    s = s + SS_SIZE;
-  }
-  return any;
+  return false;
 }
 
 // Simple selectors [s, e) against the featureless host: FL_NA when one of them can't match it or none names it
 // (:has() alone doesn't), else whether all match.
 function flCompound(s0: i32, e: i32, h: i32): i32 {
-  let exempt = onlyHost(s0, e);
-  var s = s0;
-  var named = false;
-  var all = true;
-  while (s < e) {
-    let kind = w(s) & 255;
-    if (kind == SK_PSEUDO_ELEMENT) break;
-    if (exempt && isImplied(s)) {
-      s = s + SS_SIZE;
-      continue;
-    }
-    let r = flSimple(s, h);
-    if (r == FL_NA) return FL_NA;
-    if (kind != SK_HAS) named = true;
-    if (r == FL_NO) all = false;
-    s = s + SS_SIZE;
-  }
-  if (!named) return FL_NA;
-  if (all) return FL_YES;
-  return FL_NO;
+  return 0;
 }
 
 // A complex selector inside a logical combination against the featureless host, which has nothing to its left.
 function flComplex(c: i32, h: i32): i32 {
-  let p = w(c + SC_SUBJECT);
-  let s = p + SP_SIZE;
-  let r = flCompound(s, s + w(p + SP_COUNT) * SS_SIZE, h);
-  if (r == FL_NA) return FL_NA;
-  if (w(p + SP_LEFT) >= 0) return FL_NO;
-  return r;
+  return 0;
 }
 
 function flList(list: i32, h: i32): i32 {
-  if (list < 0) return FL_NA;
-  var best = FL_NA;
-  var c = w(list + SL_FIRST);
-  while (c >= 0) {
-    let r = flComplex(c, h);
-    if (r == FL_YES) return FL_YES;
-    if (r == FL_NO) best = FL_NO;
-    c = w(c + SC_NEXT);
-  }
-  return best;
+  return 0;
 }
 
 // ---- Compounds and complex selectors ----
@@ -1044,35 +922,13 @@ function peId(s: i32): i32 {
 
 // Whether the simple selectors [s, e) after a pseudo-element all match el (the element the pseudo-element is).
 function afterMatches(s0: i32, e: i32, el: i32): boolean {
-  var s = s0;
-  while (s < e) {
-    if ((w(s) & 255) == SK_PSEUDO_ELEMENT) return false;
-    if (!simpleMatches(s, el)) return false;
-    s = s + SS_SIZE;
-  }
-  return true;
+  return false;
 }
 
 // ::slotted() at simple pe of compound p, with the pseudo-classes after it up to simple e: el is assigned to a slot
 // of the context tree that the originating compound matches.
 function slottedMatches(p: i32, pe: i32, e: i32, el: i32): boolean {
-  // A slot isn't slotted itself (its assigned nodes are, DOM's find flattened slottables); el may reach the
-  // context tree's slot through slots it is reassigned to.
-  if (isHtml(el) && qOf(el) == HA_SLOT) return false;
-  var slot = assignedSlot(el);
-  while (slot >= 0 && treeRoot(slot) != ctxTree) slot = assignedSlot(slot);
-  if (slot < 0) return false;
-  let arg = w(pe + SS_B);
-  if (!matchOrdinary(arg, el)) return false;
-  let s = p + SP_SIZE;
-  let t = ctxTree;
-  let h = ctxHost;
-  inTree(treeRoot(el));
-  let after = afterMatches(pe + SS_SIZE, e, el);
-  ctxTree = t;
-  ctxHost = h;
-  if (!after) return false;
-  return simplesMatch(s, pe, slot) && leftMatches(p, slot);
+  return false;
 }
 
 // ::part() at simple pe of compound p, with the pseudo-classes after it up to simple e: a host that matches the
@@ -1080,32 +936,11 @@ function slottedMatches(p: i32, pe: i32, e: i32, el: i32): boolean {
 // Parts §4), counting the names hosts in between forward through exportparts. The host is in the context tree, or is
 // the context tree's own host (:host::part()).
 function partMatches(p: i32, pe: i32, e: i32, el: i32): boolean {
-  var host = hostOf(treeRoot(el));
-  while (host >= 0 && treeRoot(host) != ctxTree && host != ctxHost) host = hostOf(treeRoot(host));
-  if (host < 0) return false;
-  if (partOf(p, pe, e, el, host)) return true;
-  // A host in the context tree, then the next one out: the context tree's own host.
-  return host != ctxHost && ctxHost >= 0 && partOf(p, pe, e, el, ctxHost);
+  return false;
 }
 
 function partOf(p: i32, pe: i32, e: i32, el: i32, host: i32): boolean {
-  let sr = shadowRootOf(host);
-  let args = w(pe + SS_B);
-  var i = 0;
-  while (i < argCount(args)) {
-    let n = argAt(args, i);
-    if (!inPartMap(el, sr, atomAddr(n), atomLen(n))) return false;
-    i = i + 1;
-  }
-  let s = p + SP_SIZE;
-  let t = ctxTree;
-  let h = ctxHost;
-  inTree(treeRoot(el));
-  let after = afterMatches(pe + SS_SIZE, e, el);
-  ctxTree = t;
-  ctxHost = h;
-  if (!after) return false;
-  return simplesMatch(s, pe, host) && leftMatches(p, host);
+  return false;
 }
 
 // ---- Entry points ----
@@ -1166,28 +1001,12 @@ export function matchesIn(c: i32, node: i32, scope: i32, tree: i32): boolean {
 // ::slotted() or ::part() that node is). Pseudo-classes after pe apply to the pseudo-element, which has no state:
 // such a selector doesn't apply.
 export function matchesPseudo(c: i32, node: i32, scope: i32, tree: i32, pe: i32): boolean {
-  if (!isElement(node)) return false;
-  prepare(scope);
-  inTree(tree);
-  let p = w(c + SC_SUBJECT);
-  if ((w(p + SP_FLAGS) & PF_PSEUDO_ELEMENT) == 0) return false;
-  let first = peAt(p);
-  let e = compoundEnd(p);
-  var s = first;
-  let id = peId(first);
-  if (id == PS_SLOTTED || id == PS_PART) s = peFrom(p, first + SS_SIZE);
-  if (s < 0 || peId(s) != pe || ((w(s) >> 8) & SF_FUNC) != 0 || s + SS_SIZE != e) return false;
-  if (id == PS_SLOTTED) return slottedMatches(p, first, s, node);
-  if (id == PS_PART) return partMatches(p, first, s, node);
-  if (node != ctxHost && treeRoot(node) != tree) return false;
-  return simplesMatch(p + SP_SIZE, s, node) && leftMatches(p, node);
+  return false;
 }
 
 // The pseudo-element id the subject of complex c ends with, or -1.
 export function subjectPseudo(c: i32): i32 {
-  let p = w(c + SC_SUBJECT);
-  if ((w(p + SP_FLAGS) & PF_PSEUDO_ELEMENT) == 0) return -1;
-  return peId(peAt(p));
+  return -1;
 }
 
 // node or its nearest ancestor element that matches list, or -1.

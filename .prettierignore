@@ -1,8 +1,6 @@
-# Benchmark input, kept byte-identical to the spike it is compared against (corpus/README.md).
+# Synthetic benchmark input (corpus/README.md).
 corpus/
 
-# Vendored Web Platform Tests, kept byte-identical to upstream (test/wpt/README.md).
-test/wpt/
 # Vendored from @bomb.sh/html, kept byte-identical (test/html/README.md).
 test/html/serialize.ts
 # Vendored from @bomb.sh/tty, kept byte-identical (test/tty/README.md).

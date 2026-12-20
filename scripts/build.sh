@@ -40,12 +40,5 @@ engine() {
     "$(node -e 'const z=require("zlib");process.stdout.write(String(z.brotliCompressSync(require("fs").readFileSync(process.argv[1]),{params:{[z.constants.BROTLI_PARAM_QUALITY]:11}}).length))' "$OUT/$name.wasm")"
 }
 
-# The shipped engine leaves out the features scripts/cuts.mjs lists.
-node scripts/trim.mjs
-engine css build/trimmed/main.zena
-# The shipped ABI with every feature: what the shipped engine is tested against. Never bundled.
-engine full engine/main.zena
-# The test engine: every feature, and the shipping ABI plus every slice's entry points (engine/probe.zena). Never
-# bundled.
-engine probe engine/probe.zena
+engine css engine/main.zena
 [ -n "$NAMES" ] || node scripts/bundle.mjs

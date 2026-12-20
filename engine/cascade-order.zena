@@ -28,7 +28,6 @@ import { riCandidates, riComplex } from './ruleindex.zena';
 import { matchesIn, matchesPseudo } from './match.zena';
 import { treeRoot, treeRank } from './match-dom.zena';
 import { ruleScope } from './flatten.zena';
-import { scopeBegin, scopeProximity, PROX_NONE } from './cascade-scope.zena';
 import { specificity } from './selectors.zena';
 import { attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen, qOf, NS_SVG } from './source.zena';
 import {
@@ -158,9 +157,10 @@ function pend(rule: i32, spec: i32, prox: i32, rank: i32): void {
 // the ones whose per-element conditions (@container) don't (orderPendingDrop); orderFinish adds the rest and, for el
 // itself, the style attribute, and sorts. The style attribute's entries go onto R_CDECL's end. A scoped rule (@scope)
 // matches in its sheet's tree, a pseudo-element through its element's scopes.
+let PROX_NONE: i32 = 0x7fffffff;
+
 export function orderMatch(el: i32, pe: i32): void {
   np = 0;
-  scopeBegin();
   let own = treeRoot(el);
   let count = riCandidates(el);
   var lastRule = -1;
@@ -178,8 +178,7 @@ export function orderMatch(el: i32, pe: i32): void {
     var prox = PROX_NONE;
     var hit = false;
     if (scope >= 0) {
-      prox = scopeProximity(scope, c, el, tree, ruleOwner(rule), pe);
-      hit = prox >= 0;
+      hit = false;
     } else if (pe < 0) {
       hit = matchesIn(c, el, -1, tree);
     } else {
@@ -391,23 +390,7 @@ function writePresentation(el: i32, i: i32, p: i32): i32 {
 // the author's, so they lose to every author declaration (a normal one; they can't be important). Each is parsed as
 // a declaration of the property of its name.
 function presentationDecls(el: i32): void {
-  if ((qOf(el) >> 16) != NS_SVG) return;
-  let n = attrCount(el);
-  var len = 0;
-  var i = 0;
-  while (i < n) {
-    if (isPresentation(el, i)) len = len + attrNameLen(el, i) + attrValueLen(el, i) + 2;
-    i = i + 1;
-  }
-  if (len == 0) return;
-  ensureInput(len);
-  var at = 0;
-  i = 0;
-  while (i < n) {
-    if (isPresentation(el, i)) at = at + writePresentation(el, i, IN_BASE + at);
-    i = i + 1;
-  }
-  declsFromInput(len, true);
+  
 }
 
 // Compiles the declaration list in the input's first len bytes and adds its candidates: the style attribute's, or a

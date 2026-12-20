@@ -151,12 +151,6 @@ export function expandInit(): void {
     }
     id = id + 1;
   }
-  mirror(PID_RULE, PID_COLUMN_RULE);
-  mirror(PID_RULE_INSET, PID_COLUMN_RULE_INSET);
-  mirror(PID_RULE_INSET_CAP, PID_COLUMN_RULE_INSET_CAP);
-  mirror(PID_RULE_INSET_JUNCTION, PID_COLUMN_RULE_INSET_JUNCTION);
-  mirror(PID_RULE_INSET_START, PID_COLUMN_RULE_INSET_START);
-  mirror(PID_RULE_INSET_END, PID_COLUMN_RULE_INSET_END);
   P_COLOR = PID_COLOR;
   P_DIRECTION = PID_DIRECTION;
   P_UNICODE_BIDI = PID_UNICODE_BIDI;
@@ -541,19 +535,7 @@ function expandRadius(prop: i32, v: i32): void {
 
 // border-top-radius and the other two-corner forms: 1-2 horizontal radii, then `/` and 1-2 vertical ones.
 function expandRadius2(prop: i32, v: i32): void {
-  let it = itemsOf(v);
-  let slash = slashIn(it, 0, it.length);
-  var h2 = it[0];
-  if (slash > 1) h2 = it[1];
-  var v1 = -1;
-  var v2 = -1;
-  if (slash < it.length) {
-    v1 = it[slash + 1];
-    v2 = v1;
-    if (slash + 2 < it.length) v2 = it[slash + 2];
-  }
-  put(lhAt(prop, 0), radiusPair(it[0], v1));
-  put(lhAt(prop, 1), radiusPair(h2, v2));
+  
 }
 
 // Whether items i and i + 1 of it form one alignment value.
@@ -616,79 +598,17 @@ function expandFlex(prop: i32, v: i32): void {
 
 // contain-intrinsic-size: 1-2 groups of `auto? [ none | <length> ]`, the second defaulting to the first.
 function expandIntrinsic(prop: i32, v: i32): void {
-  let it = itemsOf(v);
-  var end = 1;
-  if (kwIs(it[0], KW_AUTO) && it.length > 1) end = 2;
-  let w = groupOf(it, 0, end);
-  var h = w;
-  if (end < it.length) h = groupOf(it, end, it.length);
-  putRun(prop, w, h, -1, -1);
+  
 }
 
 // -webkit-text-stroke: <line-width> || <color>.
 function expandStroke(prop: i32, v: i32): void {
-  let it = itemsOf(v);
-  var w = CDV_INITIAL;
-  var c = CDV_INITIAL;
-  var i = 0;
-  while (i < it.length) {
-    let x = it[i];
-    if (isNumeric(x) || kwAccepts(pTopWidth, x)) {
-      w = x;
-    } else {
-      c = x;
-    }
-    i = i + 1;
-  }
-  putRun(prop, w, c, -1, -1);
+  
 }
 
 // corner-top-right, corner-bottom and the other corner-* shorthands for one or two corners: radii (as
 // border-top-left-radius's or border-top-radius's) and one or two shapes (the second defaulting to the first), for
 // their radius longhands, then their shape longhands.
 function expandCorner(prop: i32, v: i32): void {
-  let it = itemsOf(v);
-  var radii = new FixedArray<i32>(it.length, 0);
-  var nr = 0;
-  var s1 = CDV_INITIAL;
-  var s2 = CDV_INITIAL;
-  var i = 0;
-  while (i < it.length) {
-    let x = it[i];
-    if (isKeyword(x) || funcIs(x, KW_SUPERELLIPSE)) {
-      if (s1 == CDV_INITIAL) {
-        s1 = x;
-        s2 = x;
-      } else {
-        s2 = x;
-      }
-    } else {
-      radii[nr] = x;
-      nr = nr + 1;
-    }
-    i = i + 1;
-  }
-  let mark = outCount();
-  if (lhCount(prop) == 2) {
-    if (nr > 0) put(lhAt(prop, 0), groupOf(radii, 0, nr));
-    put(lhAt(prop, 1), s1);
-  } else {
-    if (nr > 0) {
-      let slash = slashIn(radii, 0, nr);
-      var h2 = radii[0];
-      if (slash > 1) h2 = radii[1];
-      var v1 = -1;
-      var v2 = -1;
-      if (slash < nr) {
-        v1 = radii[slash + 1];
-        v2 = v1;
-        if (slash + 2 < nr) v2 = radii[slash + 2];
-      }
-      put(lhAt(prop, 0), radiusPair(radii[0], v1));
-      put(lhAt(prop, 1), radiusPair(h2, v2));
-    }
-    put(lhAt(prop, 2), s1);
-    put(lhAt(prop, 3), s2);
-  }
-  putRest(prop, mark);
+  
 }

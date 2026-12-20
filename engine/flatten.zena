@@ -377,15 +377,7 @@ function run(): i32 {
 // @namespace rules apply only inside it, and its container's come after every @import, so they aren't declared yet
 // when it starts.
 function enterNamespaces(n: i32): void {
-  let o = n * CX;
-  let p = node(n, NODE_PARENT);
-  cx[o + CX_ZONE] = -1;
-  var c = p;
-  if (cx[p * CX + CX_ZONE] < 0) c = cx[p * CX + CX_NS];
-  cx[o + CX_NS] = c;
-  if (c == nsOwner) return;
-  selNamespaceClear();
-  nsOwner = c;
+  
 }
 
 // After node n, a child of a container, was flattened: a kept style rule or at-rule other than @import, @namespace,
@@ -538,9 +530,7 @@ function flattenAt(n: i32, owner: i32): void {
 // `@namespace` declares a namespace for the selectors after it in its sheet, while only @import, @namespace and
 // @layer statements have come before it.
 function namespaceRule(n: i32, first: i32, end: i32): void {
-  let p = node(n, NODE_PARENT) * CX;
-  if (cx[p + CX_ZONE] < 0 || cx[p + CX_ZONE] == ZONE_RULES) return;
-  if (selNamespaceRule(first, end)) cx[p + CX_ZONE] = ZONE_NAMESPACE;
+  
 }
 
 // The @import's layer, scope and supports() found so far (bits 1, 2 and 4), and its layer's tokens [first, end) (first
@@ -660,57 +650,13 @@ function importUrlEnd(i: i32, end: i32): i32 {
 // scope nested in a style rule is rooted at the elements the rule matches, and one nested in another scope at that
 // scope's roots.
 function scopeRecord(first: i32, end: i32, owner: i32, parent: i32): i32 {
-  var outer = -1;
-  if (owner >= 0) outer = cx[owner * CX + CX_LIST];
-  var i = skipSpace(first, end);
-  var start = -1;
-  var limit = -1;
-  if (i < end && tokKind(i) == K_LPAREN) {
-    let close = closeOf(i, end);
-    if (close < 0) return DROPPED;
-    start = scopeSelectors(i + 1, close, false, outer);
-    if (start < 0) return DROPPED;
-    i = skipSpace(close + 1, end);
-  } else if (outer >= 0) {
-    start = outer;
-  }
-  if (i < end) {
-    if (tokKind(i) != K_IDENT || !tokIs(i, KW_TO)) return DROPPED;
-    i = skipSpace(i + 1, end);
-    if (i >= end || tokKind(i) != K_LPAREN) return DROPPED;
-    let close = closeOf(i, end);
-    if (close < 0) return DROPPED;
-    limit = scopeSelectors(i + 1, close, true, outer);
-    if (limit < 0) return DROPPED;
-    if (skipSpace(close + 1, end) < end) return DROPPED;
-  }
-  let r = alloc(SCR_SIZE);
-  wr(r + SCR_START, start);
-  wr(r + SCR_END, limit);
-  wr(r + SCR_PARENT, parent);
-  wr(r + SCR_SIZE - 1, 0);
-  return r;
+  return DROPPED;
 }
 
 // Tokens [a, b) as a scope's <selector-list> (start) or <relative-selector-list> relative to :scope (limit); -1
 // when invalid. A pseudo-element can't be a scoping root or limit.
 function scopeSelectors(a: i32, b: i32, relative: boolean, outer: i32): i32 {
-  if (skipSpace(a, b) >= b) return -1;
-  var i = a;
-  while (i + 1 < b) {
-    if (tokKind(i) == K_COLON && tokKind(i + 1) == K_COLON) return -1;
-    i = i + 1;
-  }
-  if (!relative) {
-    let list = compileSelectorList(a, b);
-    if (list >= 0) resolveNesting(list, outer);
-    return list;
-  }
-  setScopeAnchors(true);
-  let list = compileNestedSelectorList(a, b);
-  setScopeAnchors(false);
-  if (list >= 0) resolveNesting(list, -1);
-  return list;
+  return -1;
 }
 
 function skipSpace(i: i32, end: i32): i32 {
@@ -950,42 +896,7 @@ function layerStatement(first: i32, end: i32, parent: i32, cond: i32): void {
 // @property rule n with prelude [first, end): writes its registration record when the prelude is one custom property
 // name. Its descriptors are read from the declarations in its block.
 function property(n: i32, first: i32, end: i32, cond: i32, inLayer: i32): void {
-  if (end != first + 1 || !customName(first)) return;
-  var syntax = -1;
-  var inherits = -1;
-  var initial = -1;
-  var c = node(n, NODE_CHILD);
-  while (c >= 0) {
-    if (kindOf(c) == NK_DECL && ((node(c, NODE_KIND) >> 8) & NF_IMPORTANT) == 0) {
-      let nameTok = node(c, NODE_NAME);
-      let vf = node(c, NODE_FIRST);
-      let ve = node(c, NODE_END);
-      if (tokIs(nameTok, KW_SYNTAX)) {
-        if (ve == vf + 1 && tokKind(vf) == K_STRING) syntax = atom(tokValAddr(vf), tokValLen(vf));
-      } else if (tokIs(nameTok, KW_INHERITS)) {
-        if (ve == vf + 1 && tokKind(vf) == K_IDENT && tokIs(vf, KW_TRUE)) inherits = 1;
-        if (ve == vf + 1 && tokKind(vf) == K_IDENT && tokIs(vf, KW_FALSE)) inherits = 0;
-      } else if (tokIs(nameTok, KW_INITIAL_VALUE)) {
-        if (declarationValue(vf, ve)) initial = atom(srcAddr(vf), srcLen(vf, ve));
-      }
-    }
-    c = node(c, NODE_NEXT);
-  }
-  let r = alloc(PR_SIZE);
-  wr(r + PR_NEXT, -1);
-  wr(r + PR_NAME, atomTok(first));
-  wr(r + PR_SYNTAX, syntax);
-  wr(r + PR_INHERITS, inherits);
-  wr(r + PR_INITIAL, initial);
-  wr(r + PR_COND, cond);
-  wr(r + PR_LAYER, inLayer);
-  wr(r + PR_SIZE - 1, 0);
-  if (lastProp < 0) {
-    wr(base + FH_PROPS, r);
-  } else {
-    wr(lastProp + PR_NEXT, r);
-  }
-  lastProp = r;
+  
 }
 
 // @keyframes rule n with prelude [first, end): its record, linked after the sheet's last one, when the prelude is one
@@ -1018,30 +929,12 @@ function keyframes(n: i32, first: i32, end: i32, cond: i32, inLayer: i32): void 
 
 // @function rule n: its record, linked after the sheet's last one, when its prelude is valid.
 function customFunction(n: i32, first: i32, end: i32, cond: i32, inLayer: i32): void {
-  let r = functionRule(n, first, end, cond, inLayer);
-  if (r < 0) return;
-  if (lastFunc < 0) {
-    wr(base + FH_FUNCS, r);
-  } else {
-    wr(lastFunc + FN_NEXT, r);
-  }
-  lastFunc = r;
+  
 }
 
 // An @custom-media rule's prelude, tokens [first, end) (Media Queries 5 §custom-mq): a record when it is valid.
 function customMedia(first: i32, end: i32): void {
-  let v = compileCustomMedia(first, end);
-  if (v == -1) return;
-  let r = alloc(CM_SIZE);
-  wr(r + CM_NEXT, -1);
-  wr(r + CM_NAME, customMediaName);
-  wr(r + CM_VALUE, v);
-  if (lastCustom < 0) {
-    wr(base + FH_CUSTOM, r);
-  } else {
-    wr(lastCustom + CM_NEXT, r);
-  }
-  lastCustom = r;
+  
 }
 
 // Whether tokens [first, end) are a <declaration-value>? (CSS Syntax 3): no bad strings or urls, no unmatched closing

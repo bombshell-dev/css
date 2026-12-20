@@ -1,18 +1,16 @@
 # `@bomb.sh/css`
 
-## Install
+A WebAssembly CSS engine for terminal UIs, with zero runtime dependencies and zero WebAssembly imports.
 
-You can install `@bomb.sh/css` manually by running this command:
+## Install
 
 ```sh
 npm install @bomb.sh/css
 ```
 
-Looking for help? Start with our [Getting Started][docs] guide.
-
 ## Usage
 
-A `StyleDocument` holds a tree, its style sheets and its environment, and computes each element's style.
+A `StyleDocument` owns a tree, its style sheets and its environment, and computes each element's style.
 
 ```ts
 import { Dirty, StyleDocument } from '@bomb.sh/css';
@@ -39,16 +37,14 @@ doc.computedStyle(card).getPropertyValue('padding-left'); // '2px'
 doc.querySelectorAll(0, 'div.card'); // [card]
 ```
 
-[docs/host-api.md](docs/host-api.md) is the full reference. The engine supports the CSS a terminal can use;
-[docs/subset.md](docs/subset.md) lists what it leaves out.
-
 ## Documentation
 
-Visit our [official documentation][docs].
+- [docs/host-api.md](docs/host-api.md) documents `StyleDocument`, `Tree`, `ComputedStyle`, `tokenize`, and the error types.
+- [docs/subset.md](docs/subset.md) lists what CSS the engine supports and what it leaves out.
+- [docs/benchmarks.md](docs/benchmarks.md) covers payload size and per-frame benchmark scripts.
+- [examples/animation.ts](examples/animation.ts) drives CSS animations and transitions from a host frame loop.
 
-## Support
-
-Having trouble? Get help in the official [Bombshell Discord][discord].
+Visit our [official documentation][docs], or ask questions in the [Bombshell Discord][discord].
 
 [docs]: https://bomb.sh/docs/css
 [discord]: https://bomb.sh/chat

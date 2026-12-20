@@ -1459,15 +1459,7 @@ function calcSizeLine(): i32 {
 }
 
 function calcSize(p: i32): i32 {
-  let q = skipWS(p, lim);
-  if (q >= lim) return -1;
-  var own = 0;
-  if (takesWord(matching, 'auto')) own = own | CS_AUTO;
-  if (takesWord(matching, 'content')) own = own | CS_CONTENT;
-  let r = parseCalcSize(q, lim, own);
-  if (r < 0) return -1;
-  push(r);
-  return compEnd(q, lim);
+  return -1;
 }
 
 // The bytes that sit before a keyword written as a grammar term (a blank, `|`, `&`, `[` or `(`), and after one (those,

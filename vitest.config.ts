@@ -2,6 +2,7 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
 	test: {
+		include: ['test/**/*.test.ts'],
 		experimental: { viteModuleRunner: false },
 		maxWorkers: 1,
 		isolate: false,

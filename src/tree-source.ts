@@ -2,7 +2,7 @@
 // The tree store (engine/source.zena) from JavaScript, public through StyleDocument.tree. The store is the tree:
 // `Tree` writes it through calls shaped like @bomb.sh/html's TreeSink plus the DOM's mutations, `tree.source` reads
 // it back as a `TreeSource<number>` over node ids, and the matcher reads it in place. `loadTree` copies any other
-// TreeSource in. docs/tree-source.md proposes this to @bomb.sh/html.
+// TreeSource in.
 
 /** DOM `nodeType` values, the kinds of node a TreeSource reports (as `@bomb.sh/html` defines them). */
 export const NodeType = {
@@ -77,7 +77,7 @@ export const Dirty = {
 
 /**
  * What css reads from a host tree. Structurally compatible with `@bomb.sh/html`'s `TreeSource<N>`: the same six
- * required methods (plus its optional `content` and `prefix`), and two optional additions.
+ * required methods (plus its optional `content` and `prefix`), and three optional additions.
  */
 export interface TreeSource<N> {
 	type(node: N): NodeType;
@@ -120,7 +120,7 @@ export interface TreeSink<N> {
 export interface StoreExports {
 	readonly memory: { readonly buffer: ArrayBuffer };
 	inbuf(cap: number): number;
-	storeResetProbe(rootKind: number): number;
+	storeReset(rootKind: number): number;
 	storeQuirks(mode: number): number;
 	storeXml(on: number): number;
 	storeName(off: number, len: number): number;
@@ -143,7 +143,6 @@ export interface StoreExports {
 		sysOff: number,
 		sysLen: number,
 	): number;
-	storeFragment(): number;
 	storeTemplateContents(el: number): number;
 	storeInsert(child: number, parent: number, ref: number): number;
 	storeRemove(child: number): number;
@@ -187,11 +186,7 @@ export interface StoreExports {
 	storeSetData(node: number, off: number, len: number): number;
 	storeAppendData(node: number, off: number, len: number): number;
 	storeState(node: number, bits: number): number;
-	storeAttachShadow(host: number): number;
 	storeSetValue(el: number, off: number, len: number): number;
-	storeCustomStates(el: number, off: number, len: number): number;
-	storeSlotAssignment(root: number, manual: number): number;
-	storeManualSlot(node: number, slot: number): number;
 	storeMarkDirty(node: number, bits: number): number;
 	storeClearDirty(node: number, bits: number): number;
 	storeQuirksMode(): number;
@@ -211,8 +206,6 @@ export interface StoreExports {
 	nodePrefix(id: number): number;
 	nodeNsUri(id: number): number;
 	nodeContent(id: number): number;
-	nodeShadowRoot(id: number): number;
-	nodeHost(id: number): number;
 	nodeAttrCount(id: number): number;
 	nodeAttrQ(id: number, i: number): number;
 	nodeAttrValueAddr(id: number, i: number): number;
@@ -228,12 +221,11 @@ const STATUS: Record<number, string> = {
 	1: 'out of memory',
 	2: 'input too large',
 	3: 'no such node or tree',
-	5: 'this engine has no shadow trees or custom states',
 };
 
 /** A store call failed: memory ran out, or a writer was given a dead node or a tree the store doesn't allow. */
 export class StoreError extends Error {
-	/** The engine's status: 1 memory, 2 input, 3 node, 5 unsupported. */
+	/** The engine's status: 1 memory, 2 input, 3 node. */
 	readonly status: number;
 	constructor(status: number, what: string) {
 		super(`css: the tree store could not ${what} (${STATUS[status] ?? `status ${status}`})`);
@@ -321,7 +313,7 @@ export class Tree implements TreeSink<number> {
 	createRoot(fragment: boolean): number {
 		this.#ids.clear();
 		this.#names.clear();
-		this.#check(this.#x.storeResetProbe(fragment ? NK_FRAGMENT : NK_DOCUMENT), 'reset');
+		this.#check(this.#x.storeReset(fragment ? NK_FRAGMENT : NK_DOCUMENT), 'reset');
 		return 0;
 	}
 
@@ -466,21 +458,6 @@ export class Tree implements TreeSink<number> {
 		this.#check(this.#x.storeState(element, bits), 'set state');
 	}
 
-	/** Attaches a shadow root to element host and returns its id. */
-	attachShadow(host: number): number {
-		return this.#check(this.#x.storeAttachShadow(host), 'attach a shadow root');
-	}
-
-	/** An element's shadow root, or -1. */
-	shadowRoot(element: number): number {
-		return this.#x.nodeShadowRoot(element);
-	}
-
-	/** A shadow root's host, or -1. */
-	host(root: number): number {
-		return this.#x.nodeHost(root);
-	}
-
 	/** Sets a form control's current value; null drops it, so its default value (attribute or text) applies. */
 	setValue(element: number, value: string | null): void {
 		if (value === null) {
@@ -489,34 +466,6 @@ export class Tree implements TreeSink<number> {
 		}
 		const [o, n] = this.#put(value);
 		this.#check(this.#x.storeSetValue(element, o, n), 'set a value');
-	}
-
-	/**
-	 * Sets an element's custom states, its `CustomStateSet`, which `:state()` matches. A state with a NUL in it can't be
-	 * named by an identifier, so it is left out.
-	 */
-	setCustomStates(element: number, states: Iterable<string>): void {
-		let text = '';
-		for (const state of states) if (!state.includes('\0')) text += `${state}\0`;
-		const [o, n] = this.#put(text);
-		this.#check(this.#x.storeCustomStates(element, o, n), 'set custom states');
-	}
-
-	/** Sets a shadow root's slot assignment, `'named'` (the default) or `'manual'` (`assignSlot` decides). */
-	setSlotAssignment(root: number, mode: 'named' | 'manual'): void {
-		this.#check(
-			this.#x.storeSlotAssignment(root, mode === 'manual' ? 1 : 0),
-			'set slot assignment',
-		);
-	}
-
-	/**
-	 * Assigns a slottable (an element or text node) to a slot, or to none with -1, as `slot.assign()` does: it counts
-	 * while the node is a child of a host whose shadow root's slot assignment is manual and the slot is in that shadow
-	 * tree. Release a slot only after unassigning the nodes assigned to it.
-	 */
-	assignSlot(node: number, slot: number): void {
-		this.#check(this.#x.storeManualSlot(node, slot), 'assign a slot');
 	}
 
 	/** Detaches node and frees its subtree's ids for reuse. */

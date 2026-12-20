@@ -2,13 +2,12 @@
 // host does once it knows the containing block.
 import { describe, expect, it } from 'vitest';
 import { StyleDocument } from '../src/index.ts';
-import { full } from './full.ts';
 
 const HTML = 'http://www.w3.org/1999/xhtml';
 
 /** The computed style of a div styled by `css`, in a 80x24 viewport. */
-function styleOf(css: string, Document = StyleDocument) {
-	const d = new Document({ environment: { width: 80, height: 24 } });
+function styleOf(css: string) {
+	const d = new StyleDocument({ environment: { width: 80, height: 24 } });
 	d.addStyleSheet(`div { display: block; font-size: 20px; ${css} }`);
 	const html = d.tree.createElement('html', HTML, []);
 	d.tree.insert(0, html, null);
@@ -47,7 +46,6 @@ describe('usedLength', () => {
 		expect(used('width: auto', 100)).toBeNaN();
 		expect(used('width: 50%')).toBeNaN();
 		expect(used('width: calc(100% - 1px)')).toBeNaN();
-		expect(used('width: calc-size(fit-content, size + 1px)', 100)).toBeNaN();
 		expect(used('rotate: 30deg', 100)).toBeNaN();
 		expect(styleOf('width: 10px').usedLength('not-a-property', 100)).toBeNaN();
 	});
@@ -55,16 +53,6 @@ describe('usedLength', () => {
 	it('clamps to the property range', () => {
 		expect(used('padding-left: calc(10px - 50%)', 100)).toBe(0);
 		expect(used('margin-left: calc(10px - 50%)', 100)).toBe(-40);
-	});
-
-	it('resolves the CSS Values 5 functions computed values keep', () => {
-		const used = (decl: string, basis: number) =>
-			styleOf(decl, full.StyleDocument).usedLength('width', basis);
-		expect(used('width: calc(progress(50px, 0px, 100%) * 100px)', 200)).toBe(25);
-		expect(used('width: calc-mix(100% 25%, 20px)', 200)).toBe(65);
-		expect(used('width: random(fixed 0.5, 0%, 100%)', 200)).toBe(100);
-		expect(used('width: calc-size(50%, size - 10px)', 200)).toBe(90);
-		expect(used('width: calc-size(any, 50%)', 200)).toBe(100);
 	});
 
 	it("reads a longhand's initial value", () => {

@@ -1,9 +1,17 @@
 /* oxlint-disable bombshell-dev/max-params -- fixture builders mirror the DOM's (name, value, namespace, prefix) shape. */
 import { describe, expect, it } from 'vitest';
-import { loadTree, NodeType, State, StoreError, Tree } from '../src/tree-source.ts';
-import type { Attribute, SourceAttribute, TreeSink, TreeSource } from '../src/tree-source.ts';
+import {
+	loadTree,
+	NodeType,
+	State,
+	StoreError,
+	StyleDocument,
+	type Attribute,
+	type SourceAttribute,
+	type TreeSink,
+	type TreeSource,
+} from '../src/index.ts';
 import { serializeChildren, serializeNode } from './html/serialize.ts';
-import { checkLinks, matchProbe } from './match.ts';
 
 // A plain-object tree in @bomb.sh/html's shape (src/tree.ts there), read by a TreeSource with only the required
 // methods plus the two optional css additions.
@@ -112,13 +120,12 @@ const EXPECTED =
 
 describe('Tree', () => {
 	it('is a TreeSink', () => {
-		const sink: TreeSink<number> = new Tree(matchProbe());
+		const sink: TreeSink<number> = new StyleDocument().tree;
 		expect(sink.createRoot(false)).toBe(0);
 	});
 
 	it("builds through TreeSink calls a parse makes, and html's serializer reads it back", () => {
-		const x = matchProbe();
-		const tree = new Tree(x);
+		const { tree } = new StyleDocument();
 		const root = tree.createRoot(false);
 		tree.setQuirksMode('no-quirks');
 		tree.insert(root, tree.createDoctype('html', '', ''), null);
@@ -147,11 +154,10 @@ describe('Tree', () => {
 		);
 		expect(serializeChildren(tpl, { source: tree.source })).toBe('<!--in-->');
 		expect(tree.source.mode!(root)).toBe('no-quirks');
-		checkLinks(x);
 	});
 
 	it('reads DOM mutations back', () => {
-		const tree = new Tree(matchProbe());
+		const { tree } = new StyleDocument();
 		tree.createRoot(true);
 		const a = tree.createElement('a', HTML, [attr('href', '#1')]);
 		tree.insert(0, a, null);
@@ -170,7 +176,7 @@ describe('Tree', () => {
 	});
 
 	it('keeps a prefix and namespace for elements and attributes outside html', () => {
-		const tree = new Tree(matchProbe());
+		const { tree } = new StyleDocument();
 		tree.createRoot(true);
 		const x = tree.createElement('thing', 'urn:x', [attr('k', 'v', 'urn:y', 'y')]);
 		tree.insert(0, x, null);
@@ -181,7 +187,7 @@ describe('Tree', () => {
 	});
 
 	it('throws StoreError with the status for a tree it refuses', () => {
-		const tree = new Tree(matchProbe());
+		const { tree } = new StyleDocument();
 		tree.createRoot(true);
 		const t = tree.createText('t');
 		const e = tree.createElement('p', HTML);
@@ -200,7 +206,7 @@ describe('Tree', () => {
 
 describe('loadTree', () => {
 	it('copies any TreeSource, and serializes the same as the source it came from', () => {
-		const tree = new Tree(matchProbe());
+		const { tree } = new StyleDocument();
 		const nodes = loadTree(tree, { source, root: sample });
 		expect(serializeNode(sample, { source })).toBe(EXPECTED);
 		expect(serializeNode(0, { source: tree.source })).toBe(EXPECTED);
@@ -215,7 +221,7 @@ describe('loadTree', () => {
 	});
 
 	it('loads an element root beside an empty fragment at 0', () => {
-		const tree = new Tree(matchProbe());
+		const { tree } = new StyleDocument();
 		const p = element('p', [], { type: 'text', data: 'x' });
 		const nodes = loadTree(tree, { source, root: p });
 		expect(nodes[0]).toBeUndefined();
@@ -227,7 +233,7 @@ describe('loadTree', () => {
 	it('copies trees deeper than the JS stack', () => {
 		let deep: Plain = { type: 'text', data: 'leaf' };
 		for (let i = 0; i < 20000; i++) deep = element('div', [], deep);
-		const tree = new Tree(matchProbe());
+		const { tree } = new StyleDocument();
 		loadTree(tree, { source, root: { type: 'fragment', children: [deep] } });
 		expect(tree.source.data(20001)).toBe('leaf');
 	});

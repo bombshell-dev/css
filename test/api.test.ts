@@ -4,15 +4,16 @@ import { describe, expect, it } from 'vitest';
 import {
 	Dirty,
 	loadTree,
+	NodeType,
 	PropertyError,
+	SelectorError,
 	State,
 	StoreError,
 	StyleDocument,
 	StyleSheetError,
 	type Attribute,
+	type TreeSource,
 } from '../src/index.ts';
-import { full } from './full.ts';
-import { doc as refDoc, el as refEl, refSource } from './match.ts';
 import { pack, type OpenElement } from './tty/ops.ts';
 
 const HTML = 'http://www.w3.org/1999/xhtml';
@@ -190,27 +191,24 @@ describe('StyleDocument', () => {
 		expect(d.computedStyle(html).getPropertyValue('width')).toBe('1px');
 	});
 
-	it('evaluates container queries against the sizes and scroll states the host reports', () => {
-		const d = new full.StyleDocument();
+	it('evaluates size container queries against the sizes the host reports', () => {
+		const d = new StyleDocument();
 		const html = add(d, { parent: 0, name: 'html' });
 		const card = add(d, { parent: html, name: 'div', attrs: { class: 'card' } });
 		const text = add(d, { parent: card, name: 'p' });
 		d.addStyleSheet(`
-			.card { container-type: size scroll-state }
+			.card { container-type: size }
 			p { width: 50cqw }
 			@container (width > 40px) { p { color: blue } }
-			@container scroll-state(scrollable: bottom) { p { height: 1px } }
 		`);
 		for (const n of d.update()) d.tree.clearDirty(n, Dirty.Build);
 		expect(d.containers).toEqual([card]);
 		expect(d.computedStyle(text).getPropertyValue('color')).not.toBe('blue');
 		d.setContainerSize(card, { width: 80, height: 10 });
-		d.setContainerScroll(card, { scrollable: ['bottom'] });
 		expect(d.update()).toContain(text);
 		expect(d.computedStyle(text).getPropertyValue('color')).toBe('blue');
 		expect(d.computedStyle(text).getPropertyValue('width')).toBe('40px');
-		expect(d.computedStyle(text).getPropertyValue('height')).toBe('1px');
-		expect(() => d.setContainerSize(9999, { width: 1, height: 1 })).toThrow(full.StoreError);
+		expect(() => d.setContainerSize(9999, { width: 1, height: 1 })).toThrow(StoreError);
 	});
 
 	it('spreads inherited properties into records only for the set the environment names', () => {
@@ -242,17 +240,60 @@ describe('StyleDocument', () => {
 	});
 
 	it('reads the tree back as a TreeSource and loads one in', () => {
+		interface Plain {
+			type: NodeType;
+			name: string;
+			attrs: Record<string, string>;
+			children: Plain[];
+		}
+		const plainSource: TreeSource<Plain> = {
+			type: (n) => n.type,
+			children: (n) => n.children,
+			name: (n) => n.name,
+			namespace: (n) => (n.type === NodeType.Element ? HTML : null),
+			attributes: (n) =>
+				Object.entries(n.attrs).map(([localName, value]) => ({
+					namespace: null,
+					prefix: null,
+					localName,
+					value,
+				})),
+			data: () => '',
+		};
 		const d = new StyleDocument();
 		d.addStyleSheet('.x { color: red }');
-		const ref = refEl('section', { class: 'x' }, refEl('b'));
-		const nodes = loadTree(d.tree, { source: refSource(), root: refDoc(ref) });
-		const section = nodes.indexOf(ref);
+		const bold: Plain = { type: NodeType.Element, name: 'b', attrs: {}, children: [] };
+		const section: Plain = {
+			type: NodeType.Element,
+			name: 'section',
+			attrs: { class: 'x' },
+			children: [bold],
+		};
+		const root: Plain = { type: NodeType.Document, name: '', attrs: {}, children: [section] };
+		const nodes = loadTree(d.tree, { source: plainSource, root });
+		const id = nodes.indexOf(section);
 		const { source } = d.tree;
-		expect(source.name(section)).toBe('section');
-		expect(source.attributes(section)).toEqual([
+		expect(source.name(id)).toBe('section');
+		expect(source.attributes(id)).toEqual([
 			{ namespace: null, prefix: null, localName: 'class', value: 'x' },
 		]);
-		expect(d.computedStyle(section + 1).getPropertyValue('color')).toBe('red');
+		expect(d.computedStyle(id + 1).getPropertyValue('color')).toBe('red');
+	});
+
+	it('ignores unsupported CSS features cleanly and reports them via @supports', () => {
+		const d = new StyleDocument();
+		d.addStyleSheet(`
+			.a { width: 1px; width: env(a, 2px); color: red; color: color(srgb 0 0 1) }
+			@supports (color: color(srgb 1 0 0)) or (width: env(a)) or (speak: auto) { .a { width: 9px } }
+			@supports (color: lab(50 1 2)) and (top: anchor(top)) and (display: grid) { .a { height: 3px } }
+		`);
+		const html = add(d, { parent: 0, name: 'html' });
+		const el = add(d, { parent: html, name: 'div', attrs: { class: 'a' } });
+		const style = d.computedStyle(el);
+		expect(style.getPropertyValue('width')).toBe('1px');
+		expect(style.getPropertyValue('color')).toBe('red');
+		expect(style.getPropertyValue('height')).toBe('3px');
+		expect(() => d.querySelector(0, ':lang(en)')).toThrow(SelectorError);
 	});
 
 	it('throws typed errors', () => {

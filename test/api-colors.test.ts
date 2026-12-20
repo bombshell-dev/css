@@ -1,9 +1,8 @@
-// Colors a terminal host can render: color-mix() and relative colors compute to the color they resolve to when no
-// input waits on the element (CSS Color 5 §10.1, §10.2), and a host sets the system colors it knows (Canvas,
-// CanvasText from OSC 10/11), which mixes, relative colors and transitions then read.
+// Colors a terminal host can render: color-mix() computes to the color it resolves to when no input waits on the
+// element (CSS Color 5 §10.1), and a host sets the system colors it knows (Canvas, CanvasText from OSC 10/11), which
+// mixes and transitions then read.
 import { describe, expect, it } from 'vitest';
 import { Dirty, StyleDocument, SystemColorError } from '../src/index.ts';
-import { full } from './full.ts';
 
 const HTML = 'http://www.w3.org/1999/xhtml';
 const attr = (localName: string, value: string) => ({
@@ -14,8 +13,8 @@ const attr = (localName: string, value: string) => ({
 	value,
 });
 
-function setup(css: string, Document = StyleDocument) {
-	const doc = new Document();
+function setup(css: string) {
+	const doc = new StyleDocument();
 	doc.addStyleSheet(css);
 	const html = doc.tree.createElement('html', HTML, []);
 	doc.tree.insert(0, html, null);
@@ -39,7 +38,7 @@ function setup(css: string, Document = StyleDocument) {
 const PROP_COLOR = 0x200;
 const PROP_BG = 0x02;
 
-describe('computed color-mix() and relative colors', () => {
+describe('computed color-mix()', () => {
 	it('computes a mix of absolute colors to the mixed color', () => {
 		const { frame, text, words } = setup(
 			'.a { --accent: rgb(90 160 255); background-color: color-mix(in srgb, var(--accent) 20%, transparent) }',
@@ -49,23 +48,9 @@ describe('computed color-mix() and relative colors', () => {
 		expect(words()).toEqual([PROP_BG, 0x335aa0ff]);
 	});
 
-	it('computes a relative color from an absolute origin', () => {
-		const { frame, text, words } = setup(
-			'.a { color: rgb(from rgb(255 0 0) r g 128 / 50%) }',
-			full.StyleDocument,
-		);
+	it('computes mixes inside lists', () => {
+		const { frame, text } = setup('.a { box-shadow: 1px 1px color-mix(in srgb, red 50%, blue) }');
 		frame(0);
-		expect(text('color')).toBe('color(srgb 1 0 0.501961 / 0.5)');
-		expect(words()).toEqual([PROP_COLOR, 0x80ff0080]);
-	});
-
-	it('computes mixes nested in a relative color, and inside lists', () => {
-		const { frame, text } = setup(
-			'.a { color: hsl(from color-mix(in srgb, red, blue) h s l); box-shadow: 1px 1px color-mix(in srgb, red 50%, blue) }',
-			full.StyleDocument,
-		);
-		frame(0);
-		expect(text('color')).toBe('color(srgb 0.5 0 0.5)');
 		expect(text('box-shadow')).toBe('color(srgb 0.5 0 0.5) 1px 1px');
 	});
 

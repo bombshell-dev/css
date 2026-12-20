@@ -612,74 +612,17 @@ export function customName(i: i32): boolean {
 // style(<style-query>), the tokens [a, close): its text, checked as a style query by the cascade when evaluated
 // (engine/cascade-var.zena's grammar), so anything that isn't one is unknown then.
 function styleQuery(a: i32, close: i32): i32 {
-  var x = a;
-  while (x < close && tokKind(x) == K_WHITESPACE) x = x + 1;
-  var y = close;
-  while (y > x && tokKind(y - 1) == K_WHITESPACE) y = y - 1;
-  if (x >= y) return -1;
-  // A top-level `;` makes it no style query.
-  var i = x;
-  while (i < y) {
-    let k = tokKind(i);
-    if (k == K_SEMICOLON) return -1;
-    if (isOpen(k)) i = closeOf(i, y);
-    i = i + 1;
-  }
-  let text = atom(srcAddr(x), srcLen(x, y));
-  let o = alloc(16);
-  setI32(rec(o), N_STYLE);
-  setI32(rec(o) + 4, text);
-  setI32(rec(o) + 8, K3_UNKNOWN);
-  setI32(rec(o) + 12, -1);
-  if (styleTail < 0) {
-    styleHead = o;
-  } else {
-    setI32(rec(styleTail) + 12, o);
-  }
-  styleTail = o;
-  return o;
+  return -1;
 }
 
 // scroll-state(<scroll-state-query>), the tokens [a, close).
 function scrollQuery(a: i32, close: i32): i32 {
-  let saveLim = lim;
-  let saveMode = mode;
-  pos = a;
-  lim = close;
-  trim();
-  var node = -1;
-  if (pos < lim) {
-    mode = MODE_SCROLL;
-    let k = tokKind(pos);
-    if (k == K_LPAREN || k == K_FUNCTION || (k == K_IDENT && kwTok(pos) == KW_NOT)) {
-      node = condition(true);
-      if (pos != lim) node = -1;
-    } else {
-      node = scrollFeature();
-    }
-  }
-  mode = saveMode;
-  lim = saveLim;
-  if (node >= 0) needs = needs | NEED_SCROLL;
-  return node;
+  return -1;
 }
 
 // A <scroll-state-feature> filling [pos, lim): `name` or `name: keyword`. -1 when it isn't one.
 function scrollFeature(): i32 {
-  if (tokKind(pos) != K_IDENT) return -1;
-  let f = wordIn(SCROLL_FEAT, tokValAddr(pos), tokValLen(pos)) + 1;
-  if (f <= 0) return -1;
-  pos = pos + 1;
-  skipWs();
-  if (pos == lim) return node3(N_SCROLL, f, -1);
-  if (tokKind(pos) != K_COLON) return -1;
-  pos = pos + 1;
-  skipWs();
-  if (pos + 1 != lim || tokKind(pos) != K_IDENT) return -1;
-  let v = wordIn(scrollValues(f), tokValAddr(pos), tokValLen(pos));
-  if (v < 0) return -1;
-  pos = lim;
-  return node3(N_SCROLL, f, v);
+  return -1;
 }
 
 // ---- Features ----
@@ -1387,19 +1330,7 @@ export function customMediaClear(): void {
 
 // Defines custom media name as media query list m (a compileMediaQueryList record), or as true (CM_TRUE) or false.
 export function customMediaSet(name: i32, m: i32): void {
-  var i = 0;
-  while (i < ncm && cmName[i] != name) i = i + 1;
-  if (i == ncm) {
-    if (ncm == cmName.length) {
-      cmName = growI(cmName);
-      cmValue = growI(cmValue);
-      cmBusy = growI(cmBusy);
-    }
-    ncm = ncm + 1;
-  }
-  cmName[i] = name;
-  cmValue[i] = m;
-  cmBusy[i] = 0;
+  
 }
 
 function growI(a: FixedArray<i32>): FixedArray<i32> {
@@ -1417,46 +1348,11 @@ function growI(a: FixedArray<i32>): FixedArray<i32> {
 export var customMediaName: i32 = -1;
 
 export function compileCustomMedia(first: i32, end: i32): i32 {
-  var i = first;
-  while (i < end && tokKind(i) == K_WHITESPACE) i = i + 1;
-  if (i >= end || !customName(i)) return -1;
-  customMediaName = atomTok(i);
-  i = i + 1;
-  while (i < end && tokKind(i) == K_WHITESPACE) i = i + 1;
-  var e = end;
-  while (e > i && tokKind(e - 1) == K_WHITESPACE) e = e - 1;
-  // `true` or `false` stands alone; anything after one makes the rule invalid.
-  if (i < e && tokKind(i) == K_IDENT) {
-    let t = spellsWordCi(tokValAddr(i), tokValLen(i), KW_TRUE);
-    let f = spellsWordCi(tokValAddr(i), tokValLen(i), KW_FALSE);
-    if ((t || f) && e != i + 1) return -1;
-    if (t) return CM_TRUE;
-    if (f) return CM_FALSE;
-  }
-  // An empty query list matches (Media Queries 4 §2.1).
-  return compileMediaQueryList(i, e);
+  return -1;
 }
 
 function customMediaValue(name: i32): i32 {
-  var i = 0;
-  while (i < ncm && cmName[i] != name) i = i + 1;
-  if (i == ncm) return K3_UNKNOWN;
-  let v = cmValue[i];
-  if (v == CM_TRUE) return K3_TRUE;
-  if (v == CM_FALSE) return K3_FALSE;
-  // A cycle of references is false.
-  if (cmBusy[i] != 0) return K3_FALSE;
-  cmBusy[i] = 1;
-  let saveW = evW;
-  let saveH = evH;
-  let saveC = evContainer;
-  let r = evalMedia(v);
-  evW = saveW;
-  evH = saveH;
-  evContainer = saveC;
-  cmBusy[i] = 0;
-  if (r == K3_TRUE) return K3_TRUE;
-  return K3_FALSE;
+  return K3_UNKNOWN;
 }
 
 // ---- Container queries ----
@@ -1544,11 +1440,11 @@ export function containerNeeds(c: i32): i32 {
 
 // Container condition c's first style() query, and the one after style query s; -1 past the end.
 export function containerStyleFirst(c: i32): i32 {
-  return getI32(rec(c) + 20);
+  return -1;
 }
 
 export function containerStyleNext(s: i32): i32 {
-  return getI32(rec(s) + 12);
+  return -1;
 }
 
 // Style query s's text, an atom.
@@ -1666,25 +1562,7 @@ function edgesOf(v: i32): i32 {
 }
 
 function evalScroll(f: i32, v: i32): i32 {
-  if (f == SS_SNAPPED) {
-    let bits = (evScroll >> 4) & 3;
-    if (v < 0) return k3(bits != 0);
-    if (v == 0) return k3(bits == 0);
-    if (v == 1) return k3((bits & 1) != 0);
-    if (v == 2) return k3((bits & 2) != 0);
-    if (v == 5) return k3(bits == 3);
-    // block or inline: y is the block axis in horizontal writing modes.
-    var axis = 2;
-    if ((v == 3) == evVertical) axis = 1;
-    return k3((bits & axis) != 0);
-  }
-  var shift = 0;
-  if (f == SS_SCROLLABLE) shift = 8;
-  if (f == SS_SCROLLED) shift = 12;
-  let bits = (evScroll >> shift) & 15;
-  if (v < 0) return k3(bits != 0);
-  if (v == 0) return k3(bits == 0);
-  return k3((bits & edgesOf(v)) != 0);
+  return K3_UNKNOWN;
 }
 
 // ---- @supports ----
@@ -1748,35 +1626,23 @@ function supDeclaration(): i32 {
 
 // The contents [pos, lim) of the function fn(...) in a supports condition, or -1 when the engine knows no such function.
 function supFunction(fn: i32): i32 {
-  if (fn == KW_SELECTOR) return node2(N_CONST, supSelector());
-  if (fn == KW_AT_RULE) return node2(N_CONST, supAtRule());
-  if (fn == KW_FONT_TECH) return node2(N_CONST, supFontWord(FONT_TECHS));
-  if (fn == KW_FONT_FORMAT) return node2(N_CONST, supFontWord(FONT_FORMATS));
   return -1;
 }
 
 // at-rule(<at-keyword-token>): true when the at-rule is one this implementation accepts in any context. Anything else
 // in the parentheses is <general-enclosed>, so false.
 function supAtRule(): i32 {
-  trim();
-  if (pos + 1 != lim || tokKind(pos) != K_AT_KEYWORD) return K3_FALSE;
-  return k3(wordIn(AT_RULES, tokValAddr(pos), tokValLen(pos)) >= 0);
+  return -1;
 }
 
 // font-tech(<font-tech>) and font-format(<font-format>): a single identifier in words. Anything else in the parentheses
 // is <general-enclosed>, so false: a <string> format names one of a UA's own legacy format strings, of which the engine
 // has none.
 function supFontWord(words: String): i32 {
-  trim();
-  if (pos + 1 != lim || tokKind(pos) != K_IDENT) return K3_FALSE;
-  return k3(wordIn(words, tokValAddr(pos), tokValLen(pos)) >= 0);
+  return -1;
 }
 
 // selector(<complex-selector>): true when the contents compile as a selector list of exactly one selector.
 function supSelector(): i32 {
-  trim();
-  if (pos >= lim) return K3_FALSE;
-  let list = compileSupportsSelector(pos, lim);
-  if (list < 0) return K3_FALSE;
-  return k3(selNext(selFirst(list)) < 0);
+  return -1;
 }

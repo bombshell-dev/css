@@ -152,29 +152,17 @@ export function wmOrient(key: i32): i32 {
 
 // writing-mode's keyword v (an R_VAL record) as WM_*, the SVG 1.1 values included (Writing Modes 4 §3.1.1), or -1.
 export function writingModeOf(v: i32): i32 {
-  if (kwIs(v, KW_HORIZONTAL_TB) || kwIs(v, KW_LR) || kwIs(v, KW_LR_TB) || kwIs(v, KW_RL) || kwIs(v, KW_RL_TB)) {
-    return WM_HTB;
-  }
-  if (kwIs(v, KW_VERTICAL_RL) || kwIs(v, KW_TB) || kwIs(v, KW_TB_RL)) return WM_VRL;
-  if (kwIs(v, KW_VERTICAL_LR)) return WM_VLR;
-  if (kwIs(v, KW_SIDEWAYS_RL)) return WM_SRL;
-  if (kwIs(v, KW_SIDEWAYS_LR)) return WM_SLR;
-  return -1;
+  return 0;
 }
 
 // direction's keyword v: 1 for rtl, 0 for ltr, -1 otherwise.
 export function directionOf(v: i32): i32 {
-  if (kwIs(v, KW_RTL)) return 1;
-  if (kwIs(v, KW_LTR)) return 0;
-  return -1;
+  return 0;
 }
 
 // text-orientation's keyword v: 0 mixed, 1 upright, 2 sideways (and its alias sideways-right), -1 otherwise.
 export function orientationOf(v: i32): i32 {
-  if (kwIs(v, KW_MIXED)) return 0;
-  if (kwIs(v, KW_UPRIGHT)) return 1;
-  if (kwIs(v, KW_SIDEWAYS) || kwIs(v, KW_SIDEWAYS_RIGHT)) return 2;
-  return -1;
+  return 0;
 }
 
 // ---- The mapping ----

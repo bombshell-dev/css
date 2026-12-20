@@ -1,27 +1,20 @@
 // Value records (engine/values.zena, engine/values-core.zena) as JavaScript values, and back to CSS text. A record is
 // read in place from a DataView; offsets are relative to the view's start (R_VAL, or a computed style record's body).
 import { legacySrgb } from './color-legacy.ts';
-import type { PreludePart } from './cssom/image.ts';
-import { GRADIENT, gradientText } from './cssom/image.ts';
 import { RecordError } from './errors.ts';
+import { GRADIENT, gradientText, type PreludePart } from './gradient.ts';
 
-/** A color space, as a `color()` function or color syntax names it. */
+/** A color space supported by the engine. */
 export type ColorSpace =
 	| 'srgb'
+	| 'srgb-linear'
 	| 'hsl'
 	| 'hwb'
 	| 'lab'
 	| 'lch'
 	| 'oklab'
 	| 'oklch'
-	| 'srgb-linear'
-	| 'display-p3'
-	| 'a98-rgb'
-	| 'prophoto-rgb'
-	| 'rec2020'
-	| 'xyz-d50'
-	| 'xyz-d65'
-	| 'display-p3-linear';
+	| 'xyz-d65';
 
 /**
  * A CSS value as the engine stores it. Computed styles hold computed values (CSS Values 4): lengths in px, angles in
@@ -56,28 +49,15 @@ export type CssValue =
 	| { type: 'list'; separator: ' ' | ','; items: CssValue[]; role?: 'position' | 'prelude' }
 	/** A function, or a simple block when `name` is `''`. */
 	| { type: 'function'; name: string; open: '(' | '[' | '{'; args: CssValue[] }
+	/** A math function's tree (`calc`, `min`, `max`, `clamp`, `round`, `mod`, `rem`, `abs`, `sign`, `pow`, `sqrt`, `hypot`, `log`, `exp`). A `null` argument is `none`. */
+	| { type: 'math'; op: string; args: (CssValue | null)[]; rounding?: string }
 	/**
-	 * A math function's tree (`calc`, `min`, `round`, `random`, ...). A `null` argument is `none`. `noClamp` marks
-	 * `progress(no-clamp ...)`.
-	 */
-	| { type: 'math'; op: string; args: (CssValue | null)[]; rounding?: string; noClamp?: boolean }
-	/** A random() key: its dashed ident, element-scoped, its ua ident (generated ones written out), or `fixed`. */
-	| {
-			type: 'random-key';
-			dashed: string | null;
-			element: boolean;
-			ua: string | null;
-			fixed: CssValue | null;
-	  }
-	/**
-	 * A color function kept with its channels: a relative color (`origin`), `alpha()`, or one whose channels hold math
-	 * functions. A `null` channel or alpha is omitted.
+	 * A color function kept with its channels because one or more channels hold math functions. A `null` channel or
+	 * alpha is omitted.
 	 */
 	| {
 			type: 'color-function';
 			space: ColorSpace;
-			form: 'function' | 'color' | 'alpha';
-			origin: CssValue | null;
 			channels: [CssValue | null, CssValue | null, CssValue | null];
 			alpha: CssValue | null;
 	  }
@@ -89,7 +69,6 @@ export type CssValue =
 			items: { color: CssValue; percentage: number | null; calc?: CssValue }[];
 	  }
 	| { type: 'light-dark'; light: CssValue; dark: CssValue }
-	| { type: 'contrast-color'; color: CssValue }
 	| { type: 'delim'; value: string };
 
 // values-core.zena's UNITS, from index 2.
@@ -97,7 +76,7 @@ const UNITS =
 	'px cm mm q in pt pc em rem ex rex cap rcap ch rch ic ric lh rlh vw vh vi vb vmin vmax svw svh svi svb svmin svmax lvw lvh lvi lvb lvmin lvmax dvw dvh dvi dvb dvmin dvmax cqw cqh cqi cqb cqmin cqmax deg grad rad turn s ms hz khz dpi dpcm dppx x fr'.split(
 		' ',
 	);
-const SPACES: readonly ColorSpace[] = [
+const SPACES: readonly (ColorSpace | undefined)[] = [
 	'srgb',
 	'hsl',
 	'hwb',
@@ -106,13 +85,12 @@ const SPACES: readonly ColorSpace[] = [
 	'oklab',
 	'oklch',
 	'srgb-linear',
-	'display-p3',
-	'a98-rgb',
-	'prophoto-rgb',
-	'rec2020',
-	'xyz-d50',
+	undefined,
+	undefined,
+	undefined,
+	undefined,
+	undefined,
 	'xyz-d65',
-	'display-p3-linear',
 ];
 const OPS =
 	'calc sum negate product invert min max clamp round mod rem abs sign sin cos tan asin acos atan atan2 pow sqrt hypot log exp progress calc-mix random sibling-index sibling-count calc-size size random-key'.split(
@@ -168,11 +146,13 @@ export function decodeValue(from: ValueSource, offset: number): CssValue {
 			case 6:
 				return { type: 'unparsed', value: text(o) };
 			case 7: {
+				const space = SPACES[sub];
+				if (space === undefined) throw new RecordError(kind, o);
 				const none = (i: number) => (flags & (1 << i)) !== 0;
 				const ch = (i: number) => (none(i) ? null : f(o, 8 + i * 8));
 				const v: CssValue = {
 					type: 'color',
-					space: SPACES[sub]!,
+					space,
 					channels: [ch(0), ch(1), ch(2)],
 					alpha: none(3) ? null : f(o, 32),
 					legacy: (flags & 16) !== 0,
@@ -201,21 +181,6 @@ export function decodeValue(from: ValueSource, offset: number): CssValue {
 				};
 			}
 			case 10: {
-				if (sub === 32) {
-					// engine/values-math.zena's random key: RK_ELEMENT 1, RK_FIXED 2, RK_GEN 4; children dashed, ua,
-					// index, fixed.
-					const part = (i: number) => (w(o, 2 + i) < 0 ? null : from.atom(w(w(o, 2 + i), 1)));
-					const index = w(o, 4) < 0 ? 0 : f(w(o, 4), 8);
-					let ua = part(1);
-					if (flags & 4) ua = `ua-${ua ?? ''}${index > 0 ? `-${index}` : ''}`;
-					return {
-						type: 'random-key',
-						dashed: part(0),
-						element: (flags & 1) !== 0,
-						ua,
-						fixed: flags & 2 ? go(w(o, 5)) : null,
-					};
-				}
 				const v: CssValue = {
 					type: 'math',
 					op: OPS[sub]!,
@@ -224,13 +189,14 @@ export function decodeValue(from: ValueSource, offset: number): CssValue {
 					),
 				};
 				if (v.op === 'round') v.rounding = ROUNDING[flags >> 8] ?? 'nearest';
-				if (v.op === 'progress' && flags & 0x100) v.noClamp = true;
 				return v;
 			}
-			case 11:
+			case 11: {
+				const space = SPACES[sub];
+				if (space === undefined) throw new RecordError(kind, o);
 				return {
 					type: 'color-mix',
-					space: SPACES[sub]!,
+					space,
 					hue: HUES[flags & 3]!,
 					items: Array.from({ length: w(o, 1) >> 1 }, (_, i) => {
 						const p = kid(o, i * 2 + 1);
@@ -242,19 +208,19 @@ export function decodeValue(from: ValueSource, offset: number): CssValue {
 						return item;
 					}),
 				};
+			}
 			case 12:
 				return { type: 'light-dark', light: go(w(o, 2)), dark: go(w(o, 3)) };
-			case 14:
+			case 14: {
+				const space = SPACES[sub];
+				if (space === undefined) throw new RecordError(kind, o);
 				return {
 					type: 'color-function',
-					space: SPACES[sub]!,
-					form: flags & 2 ? 'alpha' : flags & 1 ? 'color' : 'function',
-					origin: kid(o, 0),
+					space,
 					channels: [kid(o, 1), kid(o, 2), kid(o, 3)],
 					alpha: kid(o, 4),
 				};
-			case 15:
-				return { type: 'contrast-color', color: go(w(o, 2)) };
+			}
 			case 13:
 				return { type: 'delim', value: String.fromCharCode(w(o, 1)) };
 		}
@@ -339,12 +305,9 @@ const FUNCTIONS: Record<string, string> = {
 };
 
 function colorFunction(v: Extract<CssValue, { type: 'color-function' }>): string {
-	const from = v.origin ? `from ${serializeValue(v.origin)} ` : '';
 	const alpha = v.alpha ? ` / ${serializeValue(v.alpha)}` : '';
-	if (v.form === 'alpha') return `alpha(${from.trimEnd()}${alpha})`;
 	const chans = v.channels.map((c) => (c ? serializeValue(c) : 'none')).join(' ');
-	if (v.form === 'color') return `color(${from}${v.space} ${chans}${alpha})`;
-	return `${FUNCTIONS[v.space] ?? v.space}(${from}${chans}${alpha})`;
+	return `${FUNCTIONS[v.space] ?? v.space}(${chans}${alpha})`;
 }
 
 type MathValue = Extract<CssValue, { type: 'math' }>;
@@ -406,50 +369,16 @@ function tree(v: CssValue): string {
 			}
 			return `(${out})`;
 		}
-		case 'size':
-			return 'size';
 	}
 	return math(v);
 }
 
 const arg = (a: CssValue | null) => (a === null ? 'none' : strip(tree(a)));
 
-/** A random() key (CSS Values 5 §9.4). */
-function randomKey(k: CssValue): string {
-	if (k.type !== 'random-key') return serializeValue(k);
-	if (k.fixed) return `fixed ${serializeValue(k.fixed)}`;
-	return [k.dashed, k.element ? 'element-scoped' : null, k.ua].filter((p) => p !== null).join(' ');
-}
-
 /** CSS Values 4 §10.13's serialization of a math function: calc() around its calculation, or its root function. */
 function math(v: MathValue): string {
 	const args = v.args;
-	switch (v.op) {
-		case 'calc':
-			return `calc(${arg(args[0]!)})`;
-		case 'sibling-index':
-		case 'sibling-count':
-			return `${v.op}()`;
-		case 'progress':
-			return `progress(${v.noClamp ? 'no-clamp ' : ''}${args.map(arg).join(', ')})`;
-		case 'calc-mix': {
-			const items: string[] = [];
-			for (let i = 0; i < args.length; i += 2) {
-				const w = args[i + 1];
-				items.push(w ? `${arg(args[i]!)} ${serializeValue(w)}` : arg(args[i]!));
-			}
-			return `calc-mix(${items.join(', ')})`;
-		}
-		case 'random': {
-			const key = randomKey(args[0]!);
-			return `random(${[key, ...args.slice(1).map(arg)].filter((t) => t !== '').join(', ')})`;
-		}
-		case 'calc-size': {
-			const basis = args[0]!;
-			const b = basis.type === 'math' && basis.op === 'calc-size' ? math(basis) : arg(basis);
-			return `calc-size(${b}, ${arg(args[1]!)})`;
-		}
-	}
+	if (v.op === 'calc') return `calc(${arg(args[0]!)})`;
 	const rounding = v.rounding && v.rounding !== 'nearest' ? `${v.rounding}, ` : '';
 	return `${v.op}(${rounding}${args.map(arg).join(', ')})`;
 }
@@ -463,7 +392,7 @@ function srgbInterpolating(v: CssValue): boolean {
 	return false;
 }
 
-/** A gradient as CSS Images 4 serializes it, defaults omitted (cssom/image.ts). */
+/** A gradient as CSS Images 4 serializes it, defaults omitted (gradient.ts). */
 function gradient(v: Extract<CssValue, { type: 'function' }>): string {
 	const first = v.args[0];
 	const prelude = first?.type === 'list' && first.role === 'prelude' ? first : null;
@@ -515,16 +444,12 @@ export function serializeValue(v: CssValue): string {
 		}
 		case 'math':
 			return math(v);
-		case 'random-key':
-			return randomKey(v);
 		case 'color-mix':
 			return mix(v);
 		case 'light-dark':
 			return `light-dark(${serializeValue(v.light)}, ${serializeValue(v.dark)})`;
 		case 'color-function':
 			return colorFunction(v);
-		case 'contrast-color':
-			return `contrast-color(${serializeValue(v.color)})`;
 		case 'delim':
 			return v.value;
 	}

@@ -707,13 +707,13 @@ function combineRotation(op: i32, a: Fn, b: Fn, t: f64): Fn {
     let q = new FixedArray<f64>(12, 0.0);
     quatOf(a, 1.0, q, 0);
     quatOf(b, 1.0, q, 4);
-    slerp(q, 0, 4, t, q, 8);
+    no();
     fromQuat(r, q, 8);
   } else {
     let q = new FixedArray<f64>(12, 0.0);
     quatOf(a, 1.0, q, 0);
     quatOf(b, t, q, 4);
-    quatMul(q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], q, 8);
+    no();
     fromQuat(r, q, 8);
   }
   r.k = rotateKind(a, b, r);

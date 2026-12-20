@@ -8,8 +8,6 @@
 // - radial-gradient()'s `farthest-corner`, and a shape the size implies (`ellipse` with no size, an extent or two
 //   components; `circle` with one length);
 // - `at` a centered <position>.
-//
-// Both value models (cssom/values.ts and values.ts) serialize through this, describing the prelude as parts.
 
 /** One prelude component: its text, the keyword it is (if any), and for a <position> whether it is the center. */
 export interface PreludePart {

@@ -929,37 +929,7 @@ function wrapDeg(d: f64): f64 {
 }
 
 function trig(op: i32, a: f64, deg: boolean): f64 {
-  var x = a;
-  if (deg) {
-    if (isInf(x) || isNaN(x)) return NAN;
-    if (x == 0.0) {
-      if (op == M_COS) return 1.0;
-      return x;
-    }
-    let r = wrapDeg(x);
-    if (r == 0.0) {
-      if (op == M_COS) return 1.0;
-      return 0.0;
-    }
-    if (r == 90.0) {
-      if (op == M_SIN) return 1.0;
-      if (op == M_COS) return 0.0;
-      return 1.0 / 0.0;
-    }
-    if (r == 180.0) {
-      if (op == M_COS) return -1.0;
-      return 0.0;
-    }
-    if (r == 270.0) {
-      if (op == M_SIN) return -1.0;
-      if (op == M_COS) return 0.0;
-      return -1.0 / 0.0;
-    }
-    x = r * PI / 180.0;
-  }
-  if (op == M_SIN) return fsin(x);
-  if (op == M_COS) return fcos(x);
-  return ftan(x);
+  return 0.0;
 }
 
 // CSS Values 4's round(): A to a multiple of B by strategy s (0 nearest, 1 up, 2 down, 3 to-zero).
@@ -1134,28 +1104,13 @@ function fn(op: i32, from: i32, flags: i32): i32 {
 
 // sibling-index() and sibling-count(): the element's position, once it is known.
 function sibling(op: i32, off: i32): i32 {
-  if (cSpecified) return off;
-  if (cSibIndex == 0) {
-    // The context outlives the compute that set it, so its node can have been released since.
-    if (!isLive(cNode)) return off;
-    findPosition();
-  }
-  if (op == M_SIBLING_INDEX) return mkNum(U_NONE, 0, cSibIndex as f64);
-  return mkNum(U_NONE, 0, cSibCount as f64);
+  return -1;
 }
 
 // progress(value, start, end) (§5): folded when the three share a unit. Percentages fold too, as a ratio of
 // percentages of one basis doesn't depend on it.
 function progress(from: i32, flags: i32): i32 {
-  let v = kids[from];
-  let s = kids[from + 1];
-  let e = kids[from + 2];
-  if (!isNum(v) || !isNum(s) || !isNum(e) || !sameUnit(v, s) || !sameUnit(s, e)) {
-    return mathOf(M_PROGRESS, flags, from);
-  }
-  let r = progressValue(num(v), num(s), num(e), ((flags >> 8) & MF_NO_CLAMP) == 0);
-  nk = from;
-  return mkNum(U_NONE, 0, r);
+  return -1;
 }
 
 // progress()'s result for value x from start a to end b, in one unit.
@@ -1198,87 +1153,7 @@ function findUnit(off: i32): boolean {
 // dropped); otherwise its values and weights simplified. A weight written as a math function stays one, and resolves
 // (clamped to [0%, 100%]) only at computed-value time.
 function calcMix(off: i32, flags: i32): i32 {
-  let n = divU(valWord(off, 1), 2);
-  var vals = new FixedArray<i32>(n, -1);
-  var wrec = new FixedArray<i32>(n, -1);
-  var wv = new FixedArray<f64>(n, 0.0);
-  var known = true;
-  var given = 0.0;
-  var omitted = 0;
-  var i = 0;
-  while (i < n) {
-    vals[i] = simplify(valWord(off, 2 + i * 2));
-    let w = valWord(off, 3 + i * 2);
-    if (w < 0) {
-      omitted = omitted + 1;
-      wv[i] = -1.0;
-    } else if (isOp(w, M_CALC)) {
-      // A weight is a percentage whatever the property does with percentages.
-      let outerPct = cPct;
-      cPct = 0;
-      let inner = simplify(valWord(w, 2));
-      cPct = outerPct;
-      wrec[i] = one(M_CALC, valFlags(w), inner);
-      if (cSpecified || !isNum(inner) || valSub(inner) != U_PERCENT || isNaN(num(inner))) {
-        known = false;
-      } else {
-        var x = num(inner);
-        if (x < 0.0) x = 0.0;
-        if (x > 100.0) x = 100.0;
-        wv[i] = x;
-        given = given + x;
-      }
-    } else {
-      wrec[i] = w;
-      wv[i] = num(w);
-      given = given + num(w);
-    }
-    i = i + 1;
-  }
-  let from = nk;
-  if (!known) {
-    i = 0;
-    while (i < n) {
-      kidPush(vals[i]);
-      kidPush(wrec[i]);
-      i = i + 1;
-    }
-    return mathOf(M_CALC_MIX, flags, from);
-  }
-  let total = mixWeights(wv, given, omitted);
-  if (total == 0.0) {
-    leafUnit = U_NONE;
-    leafAux = 0;
-    findUnit(vals[0]);
-    return mkNum(leafUnit, leafAux, 0.0);
-  }
-  // Every remaining value numeric in one unit: the weighted sum (the leftover weight mixes in a zero).
-  var first = -1;
-  var foldable = true;
-  var acc = 0.0;
-  i = 0;
-  while (i < n) {
-    if (wv[i] > 0.0) {
-      let v = vals[i];
-      if (!isNum(v) || (first >= 0 && !sameUnit(v, first))) {
-        foldable = false;
-      } else {
-        if (first < 0) first = v;
-        acc = acc + num(v) * wv[i] / 100.0;
-      }
-    }
-    i = i + 1;
-  }
-  if (foldable && first >= 0) return mkNum(valSub(first), valWord(first, 1), acc);
-  i = 0;
-  while (i < n) {
-    if (wv[i] > 0.0) {
-      kidPush(vals[i]);
-      kidPush(mkNum(U_PERCENT, 0, wv[i]));
-    }
-    i = i + 1;
-  }
-  return mathOf(M_CALC_MIX, flags, from);
+  return -1;
 }
 
 // calc-mix()'s weights normalized in place (CSS Values 5 §6.1), each a percentage or -1 when omitted: the omitted
@@ -1425,35 +1300,5 @@ function fixedKey(r: f64): i32 {
 }
 
 function random(from: i32, flags: i32): i32 {
-  let n = nk - from;
-  let key = kids[from];
-  var r = -1.0;
-  if ((valFlags(key) & RK_FIXED) != 0) {
-    let f = simplify(valWord(key, 5));
-    if (isNum(f)) {
-      r = num(f);
-      if (r < 0.0) r = 0.0;
-      if (r >= 1.0) r = 0.9999999999999999;
-    }
-  } else if (!cSpecified) {
-    r = baseOf(key);
-  }
-  if (r < 0.0 && !isNaN(r)) return mathOf(M_RANDOM, flags, from);
-  let a = kids[from + 1];
-  var ok = isNum(a) && valSub(a) != U_PERCENT;
-  var i = 2;
-  while (i < n) {
-    let c = kids[from + i];
-    if (!isNum(c) || !sameUnit(c, a)) ok = false;
-    i = i + 1;
-  }
-  if (!ok) {
-    if (!cSpecified && (valFlags(key) & RK_FIXED) == 0) kids[from] = fixedKey(r);
-    return mathOf(M_RANDOM, flags, from);
-  }
-  var c = NAN;
-  if (n > 3) c = num(kids[from + 3]);
-  let v = randomValue(r, num(a), num(kids[from + 2]), c, n > 3);
-  nk = from;
-  return mkNum(valSub(a), valWord(a, 1), v);
+  return -1;
 }

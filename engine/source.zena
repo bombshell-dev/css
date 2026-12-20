@@ -826,19 +826,8 @@ export function templateContents(el: i32): i32 {
 // Attaches a shadow root to element host (DOM's attach a shadow root; the host checks which elements may have one)
 // and returns it. It lives and dies with host. Fails with ST_NODE when host has one.
 export function attachShadow(host: i32): i32 {
-  needKind(host, NK_ELEMENT);
-  if (get(host, N_SHADOW) >= 0) fail(ST_NODE);
-  let sr = newNode(NK_FRAGMENT);
-  put(sr, N_Q, -1);
-  put(sr, N_SHADOW, host);
-  put(host, N_SHADOW, sr);
-  shadows = true;
-  if (connected(host)) {
-    markSubtree(host);
-    childUp(host);
-    changes = changes | CHG_TREE;
-  }
-  return sr;
+  fail(5);
+  return -1;
 }
 
 // Inserts child into parent before ref, or last when ref is -1, moving it if it has a parent. Fails with ST_NODE
@@ -1060,38 +1049,20 @@ function logState(el: i32, flipped: i32): void {
 // Sets element el's custom states (its CustomStateSet, for :state()) to dataLen input bytes at dataOff: the states,
 // each followed by a NUL. Marks el Style and logs CHG_CUSTOM_STATE.
 export function setCustomStates(el: i32, dataOff: i32, dataLen: i32): void {
-  needKind(el, NK_ELEMENT);
-  replaceString(el, N_CSTATE, N_CSLEN, dataOff, dataLen);
-  if (touch(el)) changes = changes | CHG_CUSTOM_STATE;
+  fail(5);
 }
 
 // Sets shadow root sr's slot assignment: manual (slot.assign() decides, N_SLOT) or named. Marks the shadow tree and
 // the host's children.
 export function setSlotAssignment(sr: i32, manual: boolean): void {
-  need(sr);
-  if (!isShadowRoot(sr)) fail(ST_NODE);
-  var v = -1;
-  if (manual) v = 1;
-  if (get(sr, N_SLOT) == v) return;
-  put(sr, N_SLOT, v);
-  slotsChanged(get(sr, N_SHADOW));
+  fail(5);
 }
 
 // Assigns slottable node (an element or text node) to slot (an element; -1 for none), as slot.assign() does for a
 // shadow root whose slot assignment is manual. It counts only while node is a child of the host and slot is in the
 // host's shadow tree (DOM §4.2.2.3). Marks node and its old and new slots.
 export function setManualSlot(node: i32, slot: i32): void {
-  need(node);
-  let k = get(node, N_KIND);
-  if (k != NK_ELEMENT && k != NK_TEXT) fail(ST_NODE);
-  if (slot >= 0) needKind(slot, NK_ELEMENT);
-  let old = get(node, N_SLOT);
-  if (old == slot) return;
-  put(node, N_SLOT, slot);
-  var hit = touch(node);
-  if (old >= 0 && isLive(old) && touch(old)) hit = true;
-  if (slot >= 0 && touch(slot)) hit = true;
-  if (hit) changes = changes | CHG_TREE;
+  fail(5);
 }
 
 // Marks what slot assignment under host can change: its children and its shadow tree.

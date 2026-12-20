@@ -479,32 +479,7 @@ export function containerFilter(el: i32, pseudo: boolean): void {
 // Evaluates the @container conditions in the bodies of the custom functions in effect for element el, as its own
 // @container rules evaluate (CSS Functions and Mixins §3.1: they refer to the calling context's root element).
 export function functionContainers(el: i32, pseudo: boolean): void {
-  functionContainersBegin();
-  forPseudo = pseudo;
-  var any = false;
-  let n = functionsCount();
-  var i = 0;
-  while (i < n) {
-    let f = functionsRecord(i);
-    let items = fnField(f, FN_ITEMS);
-    var t = 0;
-    while (t < items) {
-      var c = fnItem(f, t, FI_COND);
-      while (c >= 0) {
-        if (condKind(c) == FCK_CONTAINER && !functionContainerKnown(c)) {
-          props();
-          containerRead = true;
-          any = true;
-          functionContainerSet(c, listHolds(el, condRecord(c)));
-        }
-        c = condParent(c);
-      }
-      t = t + 1;
-    }
-    i = i + 1;
-  }
-  forPseudo = false;
-  if (any) setElementContext(el);
+  
 }
 
 function ruleHolds(el: i32, r: i32): boolean {

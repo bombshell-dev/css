@@ -332,7 +332,7 @@ let NAMES = [
   KW_POPOVER_OPEN, KW_ENABLED, KW_DISABLED, KW_READ_ONLY, KW_READ_WRITE, KW_PLACEHOLDER_SHOWN, KW_AUTOFILL, KW_DEFAULT,
   KW_CHECKED, KW_INDETERMINATE, KW_BLANK, KW_VALID, KW_INVALID, KW_IN_RANGE, KW_OUT_OF_RANGE, KW_REQUIRED, KW_OPTIONAL,
   KW_USER_VALID, KW_USER_INVALID, KW_ROOT, KW_EMPTY, KW_FIRST_CHILD, KW_LAST_CHILD, KW_ONLY_CHILD, KW_FIRST_OF_TYPE,
-  KW_LAST_OF_TYPE, KW_ONLY_OF_TYPE, KW_DEFINED, KW_HOST, KW_HOST_CONTEXT, KW_HEADING, KW_LANG, KW_DIR, KW_STATE,
+  KW_LAST_OF_TYPE, KW_ONLY_OF_TYPE, KW_DEFINED, KW_HOST, KW_HOST_CONTEXT, KW_NOT, KW_NOT, KW_NOT, KW_STATE,
   KW_BEFORE, KW_AFTER, KW_FIRST_LINE, KW_FIRST_LETTER, KW_MARKER, KW_PLACEHOLDER, KW_SELECTION, KW_BACKDROP,
   KW_FILE_SELECTOR_BUTTON, KW_GRAMMAR_ERROR, KW_SPELLING_ERROR, KW_TARGET_TEXT, KW_VIEW_TRANSITION, KW_DETAILS_CONTENT,
   KW_CHECKMARK, KW_PICKER_ICON, KW_SCROLL_MARKER, KW_SCROLL_MARKER_GROUP, KW_CUE, KW_PART, KW_SLOTTED, KW_HIGHLIGHT,
@@ -408,57 +408,7 @@ export function selNamespaceClear(): void {
 // Declares the namespace of an @namespace prelude, tokens [first, end): an optional prefix, then a string or url.
 // False when the prelude is invalid. A later declaration of a prefix replaces an earlier one.
 export function selNamespaceRule(first: i32, end: i32): boolean {
-  var i = skipWS(first, end);
-  var prefix = -1;
-  if (i < end && tokKind(i) == K_IDENT) {
-    prefix = atomTok(i);
-    i = skipWS(i + 1, end);
-  }
-  if (i >= end) return false;
-  let k = tokKind(i);
-  var uri = -1;
-  if (k == K_STRING || k == K_URL) {
-    uri = atom(tokValAddr(i), tokValLen(i));
-    i = i + 1;
-  } else if (k == K_FUNCTION && tokIs(i, KW_URL)) {
-    let j = skipWS(i + 1, end);
-    if (j >= end || tokKind(j) != K_STRING) return false;
-    uri = atom(tokValAddr(j), tokValLen(j));
-    i = skipWS(j + 1, end);
-    if (i >= end || tokKind(i) != K_RPAREN) return false;
-    i = i + 1;
-  } else {
-    return false;
-  }
-  if (skipWS(i, end) < end) return false;
-  if (prefix < 0) {
-    nsDefault = uri;
-    return true;
-  }
-  var n = 0;
-  while (n < nsCount) {
-    if (nsPrefixes[n] == prefix) {
-      nsUris[n] = uri;
-      return true;
-    }
-    n = n + 1;
-  }
-  if (nsCount == nsPrefixes.length) {
-    let p2 = new FixedArray<i32>(nsCount * 2, 0);
-    let u2 = new FixedArray<i32>(nsCount * 2, 0);
-    var c = 0;
-    while (c < nsCount) {
-      p2[c] = nsPrefixes[c];
-      u2[c] = nsUris[c];
-      c = c + 1;
-    }
-    nsPrefixes = p2;
-    nsUris = u2;
-  }
-  nsPrefixes[nsCount] = prefix;
-  nsUris[nsCount] = uri;
-  nsCount = nsCount + 1;
-  return true;
+  return false;
 }
 
 // The URI atom of the prefix ident token i, or -1 when it isn't declared.
@@ -823,8 +773,7 @@ function typeSelector(): void {
 
 // The namespace flag of a type or universal selector written without a prefix.
 function defaultNs(): i32 {
-  if (nsDefault < 0) return 0;
-  return NS_NAMED;
+  return 0;
 }
 
 // The two-token matchers: ~= |= ^= $= *=, as AO_*, for the delim at i followed by `=`; or -1.

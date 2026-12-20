@@ -390,77 +390,19 @@ function ev(off: i32): f64 {
 // random() whose key computed to `fixed` (values-math-simplify.zena folds each one the same way). sibling-index(),
 // sibling-count() and an element-scoped random() fold at computed-value time when they can at all.
 function fiveLength(op: i32, off: i32, n: i32): f64 {
-  if (op == M_PROGRESS) {
-    let clamped = ((flagsOf(off) >> 8) & MF_NO_CLAMP) == 0;
-    return progressValue(ev(kid(off, 0)), ev(kid(off, 1)), ev(kid(off, 2)), clamped);
-  }
-  if (op == M_CALC_MIX) return calcMix(off, n >> 1);
-  if (op == M_RANDOM) {
-    let key = kid(off, 0);
-    if ((flagsOf(key) & RK_FIXED) == 0) {
-      bad = true;
-      return 0.0;
-    }
-    var r = ev(kid(key, 3));
-    if (r < 0.0) r = 0.0;
-    if (r >= 1.0) r = 0.9999999999999999;
-    var c = 0.0 / 0.0;
-    if (n > 3) c = ev(kid(off, 3));
-    return randomValue(r, ev(kid(off, 1)), ev(kid(off, 2)), c, n > 3);
-  }
-  bad = true;
   return 0.0;
 }
 
 // calc-mix() of n (value, weight) pairs: the values mixed by their normalized weights, a weight a percentage of the
 // mix (never of the length's basis).
 function calcMix(off: i32, n: i32): f64 {
-  var wv = new FixedArray<f64>(n, -1.0);
-  var given = 0.0;
-  var omitted = 0;
-  var i = 0;
-  while (i < n) {
-    let w = kid(off, i * 2 + 1);
-    if (w < 0) {
-      omitted = omitted + 1;
-    } else {
-      lengths = false;
-      var x = ev(w);
-      lengths = true;
-      if (x != x || x < 0.0) x = 0.0;
-      if (x > 100.0) x = 100.0;
-      wv[i] = x;
-      given = given + x;
-    }
-    i = i + 1;
-  }
-  mixWeights(wv, given, omitted);
-  var acc = 0.0;
-  i = 0;
-  while (i < n) {
-    if (wv[i] > 0.0) acc = acc + ev(kid(off, i * 2)) * wv[i] / 100.0;
-    i = i + 1;
-  }
-  return acc;
+  return 0.0;
 }
 
 // calc-size() (CSS Box Sizing 4 §7.1): its calculation with size standing for the basis's value. An intrinsic
 // keyword basis needs the box's content and can't be evaluated; `any` leaves no size to stand for.
 function calcSize(off: i32): f64 {
-  let basis = kid(off, 0);
-  let saved = sizeVal;
-  if (kindOf(basis) == V_KEYWORD) {
-    if (!keywordIs(basis, KW_ANY)) {
-      bad = true;
-      return 0.0;
-    }
-    sizeVal = 0.0 / 0.0;
-  } else {
-    sizeVal = ev(basis);
-  }
-  let v = ev(kid(off, 1));
-  sizeVal = saved;
-  return v;
+  return 0.0;
 }
 
 // ---- Resolving ----
@@ -515,13 +457,7 @@ function resolve(off: i32): Col {
 // contrast-color(): white or black, whichever contrasts more with c as a background (WCAG 2.1's ratio on c's
 // luminance, white on a tie).
 function contrast(c: Col): Col {
-  if (failed) return c;
-  let xyz = convert(c, CS_XYZ_D65);
-  var y = xyz.c1;
-  if (y < 0.0) y = 0.0;
-  if (y > 1.0) y = 1.0;
-  if (1.05 / (y + 0.05) >= (y + 0.05) / 0.05) return srgbBytes(0xffffff);
-  return srgbBytes(0);
+  return failCol();
 }
 
 // ---- color-mix() ----

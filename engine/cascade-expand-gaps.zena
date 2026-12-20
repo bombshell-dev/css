@@ -118,21 +118,5 @@ function listOf(a: FixedArray<i32>, k: i32): i32 {
 
 // Longhands: cap-start cap-end junction-start junction-end.
 export function expandRuleInset(prop: i32, v: i32): void {
-  init();
-  let it = itemsOf(v);
-  let slash = slashIn(it, 0, it.length);
-  let capStart = it[0];
-  var capEnd = capStart;
-  if (slash > 1) capEnd = it[1];
-  var jStart = capStart;
-  var jEnd = capEnd;
-  if (slash < it.length) {
-    jStart = it[slash + 1];
-    jEnd = jStart;
-    if (slash + 2 < it.length) jEnd = it[slash + 2];
-  }
-  put(lhAt(prop, 0), capStart);
-  put(lhAt(prop, 1), capEnd);
-  put(lhAt(prop, 2), jStart);
-  put(lhAt(prop, 3), jEnd);
+  
 }

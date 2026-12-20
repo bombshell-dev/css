@@ -64,7 +64,6 @@ import {
 } from './source.zena';
 import { HA_SLOT } from './source-atoms.zena';
 import { assignedSlot } from './match-dom.zena';
-import { peAllows } from './match-pseudo.zena';
 import { nameAddrOf, nameLenOf } from './source-names.zena';
 import {
   riDeps, riStateDeps, riStateReach, riAttrReach, REACH_DESC, REACH_SIB, REACH_ALL, DEP_NTH, DEP_EDGE, DEP_EMPTY, DEP_SIBLING, DEP_HAS, DEP_TREE, DEP_TEXT,
@@ -702,7 +701,7 @@ function applyList(count: i32, pass: i32): void {
 
 // Whether longhand p applies to what is being computed.
 function applies(p: i32): boolean {
-  return pseudoTarget < 0 || peAllows(pseudoTarget, p);
+  return pseudoTarget < 0;
 }
 
 function inPass(p: i32, pass: i32): boolean {
@@ -974,26 +973,12 @@ function listHasLogical(): boolean {
 
 // The element's writing mode from writing-mode, direction and text-orientation's decided states and the parent's.
 function writingMode(parent: i32): void {
-  var pk = 0;
-  if (parent >= 0) pk = wmOf(parent);
-  let mode = wmPart(P_WRITING_MODE, wmMode(pk));
-  let rtl = wmPart(P_DIRECTION_WM, wmRtl(pk));
-  let orient = wmPart(P_TEXT_ORIENTATION, wmOrient(pk));
-  curWm = wmKey(mode, rtl, orient);
+  
 }
 
 // One part of the writing mode: the decided value's, 0 (every initial value) or the parent's.
 function wmPart(p: i32, inherited: i32): i32 {
-  if (p <= 0) return inherited;
-  let st = stateOf(p);
-  if (st == S_INITIAL) return 0;
-  if (st != S_VALUE) return inherited;
-  var r = -1;
-  if (p == P_WRITING_MODE) r = writingModeOf(dVal[p]);
-  if (p == P_DIRECTION_WM) r = directionOf(dVal[p]);
-  if (p == P_TEXT_ORIENTATION) r = orientationOf(dVal[p]);
-  if (r < 0) return inherited;
-  return r;
+  return 0;
 }
 
 // Whether records a and b differ in what children inherit: custom properties and the resolved properties.

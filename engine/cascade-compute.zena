@@ -130,17 +130,9 @@ export function computeInit(): void {
   P_FONT_WEIGHT = setCls(PID_FONT_WEIGHT, C_FONT_WEIGHT);
   setCls(PID_FONT_STYLE, C_FONT_STYLE);
   setCls(PID_DISPLAY, C_DISPLAY);
-  setCls(PID_WRITING_MODE, C_WRITING_MODE);
-  setCls(PID_TEXT_ORIENTATION, C_TEXT_ORIENTATION);
-  setCls(PID_TEXT_COMBINE_UPRIGHT, C_COMBINE);
   setCls(PID_LETTER_SPACING, C_SPACING);
   setCls(PID_WORD_SPACING, C_SPACING);
   setCls(PID_OPACITY, C_OPACITY);
-  setCls(PID_FILL_OPACITY, C_OPACITY);
-  setCls(PID_STROKE_OPACITY, C_OPACITY);
-  setCls(PID_FLOOD_OPACITY, C_OPACITY);
-  setCls(PID_STOP_OPACITY, C_OPACITY);
-  setCls(PID_SHAPE_IMAGE_THRESHOLD, C_OPACITY);
   setCls(PID_SCALE, C_SCALE);
   pair(PID_BORDER_TOP_WIDTH, PID_BORDER_TOP_STYLE);
   pair(PID_BORDER_RIGHT_WIDTH, PID_BORDER_RIGHT_STYLE);
@@ -154,7 +146,6 @@ export function computeInit(): void {
   setCls(PID_OUTLINE_WIDTH, C_BORDER_WIDTH);
   pair(PID_COLUMN_RULE_WIDTH, PID_COLUMN_RULE_STYLE);
   // CSS Gaps 1: row-rule-width computes as column-rule-width does.
-  pair(PID_ROW_RULE_WIDTH, PID_ROW_RULE_STYLE);
 }
 
 export function isWidthProp(p: i32): boolean {
@@ -618,9 +609,7 @@ export function computedValue(p: i32, v: i32): i32 {
 // ---- Writing modes (CSS Writing Modes 4) ----
 
 function writingMode(v: i32): i32 {
-  if (kwIs(v, KW_LR) || kwIs(v, KW_LR_TB) || kwIs(v, KW_RL) || kwIs(v, KW_RL_TB)) return keyword(KW_HORIZONTAL_TB);
-  if (kwIs(v, KW_TB) || kwIs(v, KW_TB_RL)) return keyword(KW_VERTICAL_RL);
-  return v;
+  return -1;
 }
 
 // text-combine-upright: the keyword, plus the integer for digits (2 when omitted).

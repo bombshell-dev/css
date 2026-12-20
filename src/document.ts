@@ -80,21 +80,6 @@ export interface Environment {
 	readonly systemColors: Readonly<Partial<Record<SystemColor, number>>>;
 }
 
-type Side = 'top' | 'right' | 'bottom' | 'left';
-
-/** A scroll container's state, as `StyleDocument.setContainerScroll` reports it. Sides and axes are physical. */
-export interface ScrollState {
-	/** The sides a sticky-positioned container is stuck to (`scroll-state(stuck)`). */
-	readonly stuck?: readonly Side[];
-	/** The axes on which it is snapped to its snap container (`scroll-state(snapped)`). */
-	readonly snapped?: readonly ('x' | 'y')[];
-	/** The sides it can scroll toward (`scroll-state(scrollable)`). */
-	readonly scrollable?: readonly Side[];
-	/** The sides it last scrolled toward (`scroll-state(scrolled)`). */
-	readonly scrolled?: readonly Side[];
-}
-
-const SIDES: readonly Side[] = ['top', 'right', 'bottom', 'left'];
 const CONTRAST: readonly Environment['contrast'][] = ['no-preference', 'more', 'less', 'custom'];
 
 export interface StyleDocumentOptions {
@@ -161,7 +146,7 @@ export class StyleDocument {
 		this.#x = x;
 		const seed = globalThis.crypto.getRandomValues(new Int32Array(4));
 		x.storeSeed(seed[0]!, seed[1]!, seed[2]!, seed[3]!);
-		this.tree = new Tree({ ...x, storeResetProbe: (kind) => x.storeReset(kind) });
+		this.tree = new Tree(x);
 		this.tree.createRoot(false);
 		this.#props = new Properties(x);
 		this.setEnvironment(options.environment ?? {});
@@ -280,8 +265,8 @@ export class StyleDocument {
 	// ---- Query containers ----
 
 	/**
-	 * The elements whose computed `container-type` makes them size or scroll-state query containers, in document
-	 * order, as of the last `update`: the ones whose size and scroll state the host reports.
+	 * The elements whose computed `container-type` makes them size query containers, in document order, as of the last
+	 * `update`: the ones whose size the host reports.
 	 */
 	get containers(): number[] {
 		return this.#results(this.#check(this.#x.containers(), { what: 'list query containers' }));
@@ -300,22 +285,6 @@ export class StyleDocument {
 		v.setFloat64(0, width, true);
 		v.setFloat64(8, height, true);
 		this.#check(x.containerSize(element), { what: `report the size of node ${element}` });
-	}
-
-	/**
-	 * Reports a scroll container's scroll state, for `scroll-state()` queries: the sides it is stuck to, the axes it
-	 * snaps on, and the sides it can scroll toward and last scrolled toward (all physical). Until the first report,
-	 * none of them. A change restyles the elements that read it on the next `update`.
-	 */
-	setContainerScroll(element: number, state: ScrollState): void {
-		let bits = 0;
-		for (const s of state.stuck ?? []) bits |= 1 << SIDES.indexOf(s);
-		for (const a of state.snapped ?? []) bits |= a === 'x' ? 16 : 32;
-		for (const s of state.scrollable ?? []) bits |= 1 << (8 + SIDES.indexOf(s));
-		for (const s of state.scrolled ?? []) bits |= 1 << (12 + SIDES.indexOf(s));
-		this.#check(this.#x.containerScroll(element, bits), {
-			what: `report the scroll state of node ${element}`,
-		});
 	}
 
 	#resolve(names: readonly string[]): void {
@@ -366,10 +335,10 @@ export class StyleDocument {
 	}
 
 	/**
-	 * Brings every element's computed style up to date (RFC bombshell-dev/ui#168's StyleClean) and returns, in
-	 * document order, every element carrying the `Build` bit: elements whose computed style changed, and their
-	 * ancestor elements. The host clears `Build` (`tree.clearDirty(element, Dirty.Build)`) once it has rebuilt one.
-	 * The root carries `Build` as well, since the bit propagates to it, but has no style and isn't listed.
+	 * Brings every element's computed style up to date and returns, in document order, every element carrying the
+	 * `Build` bit: elements whose computed style changed, and their ancestor elements. The host clears `Build`
+	 * (`tree.clearDirty(element, Dirty.Build)`) once it has rebuilt one. The root carries `Build` as well, since the
+	 * bit propagates to it, but has no style and isn't listed.
 	 */
 	update(): number[] {
 		return this.#results(this.#check(this.#x.update(), { what: 'update styles' }));

@@ -410,7 +410,7 @@ function toXyz(s: i32): void {
     oklabToXyz();
   } else if (s == CS_OKLAB) {
     oklabToXyz();
-  } else if (s == CS_P3 || s == CS_P3_LINEAR) {
+  } else if (false) {
     if (s == CS_P3) {
       x0 = linSrgb(x0);
       x1 = linSrgb(x1);
@@ -420,7 +420,7 @@ function toXyz(s: i32): void {
       35783.0 / 156275.0, 247089.0 / 357200.0, 198249.0 / 2500400.0,
       0.0, 32229.0 / 714400.0, 5220557.0 / 5000800.0, x0, x1, x2);
     take();
-  } else if (s == CS_A98) {
+  } else if (false) {
     x0 = signedPow(x0, 563.0 / 256.0);
     x1 = signedPow(x1, 563.0 / 256.0);
     x2 = signedPow(x2, 563.0 / 256.0);
@@ -428,7 +428,7 @@ function toXyz(s: i32): void {
       591459.0 / 1989134.0, 6239551.0 / 9945670.0, 374412.0 / 4972835.0,
       53769.0 / 1989134.0, 351524.0 / 4972835.0, 4929758.0 / 4972835.0, x0, x1, x2);
     take();
-  } else if (s == CS_PROPHOTO) {
+  } else if (false) {
     x0 = linPro(x0);
     x1 = linPro(x1);
     x2 = linPro(x2);
@@ -437,7 +437,7 @@ function toXyz(s: i32): void {
       0.0, 0.0, 0.82510460251046020, x0, x1, x2);
     take();
     d50ToD65();
-  } else if (s == CS_REC2020) {
+  } else if (false) {
     x0 = signedPow(x0, 2.4);
     x1 = signedPow(x1, 2.4);
     x2 = signedPow(x2, 2.4);
@@ -445,7 +445,7 @@ function toXyz(s: i32): void {
       26158966.0 / 99577255.0, 472592308.0 / 697040785.0, 8267143.0 / 139408157.0,
       0.0, 19567812.0 / 697040785.0, 295819943.0 / 278816314.0, x0, x1, x2);
     take();
-  } else if (s == CS_XYZ_D50) {
+  } else if (false) {
     d50ToD65();
   }
 }
@@ -473,7 +473,7 @@ function fromXyz(s: i32): void {
   } else if (s == CS_OKLAB || s == CS_OKLCH) {
     xyzToOklab();
     if (s == CS_OKLCH) toPolar(0.000004);
-  } else if (s == CS_P3 || s == CS_P3_LINEAR) {
+  } else if (false) {
     mul(446124.0 / 178915.0, -333277.0 / 357830.0, -72051.0 / 178915.0,
       -14852.0 / 17905.0, 63121.0 / 35810.0, 423.0 / 17905.0,
       11844.0 / 330415.0, -50337.0 / 660830.0, 316169.0 / 330415.0, x0, x1, x2);
@@ -483,7 +483,7 @@ function fromXyz(s: i32): void {
       x1 = gamSrgb(x1);
       x2 = gamSrgb(x2);
     }
-  } else if (s == CS_A98) {
+  } else if (false) {
     mul(1829569.0 / 896150.0, -506331.0 / 896150.0, -308931.0 / 896150.0,
       -851781.0 / 878810.0, 1648619.0 / 878810.0, 36519.0 / 878810.0,
       16779.0 / 1248040.0, -147721.0 / 1248040.0, 1266979.0 / 1248040.0, x0, x1, x2);
@@ -491,7 +491,7 @@ function fromXyz(s: i32): void {
     x0 = signedPow(x0, 256.0 / 563.0);
     x1 = signedPow(x1, 256.0 / 563.0);
     x2 = signedPow(x2, 256.0 / 563.0);
-  } else if (s == CS_PROPHOTO) {
+  } else if (false) {
     d65ToD50();
     mul(1.34578688164715830, -0.25557208737979464, -0.05110186497554526,
       -0.54463070512490190, 1.50824774284514680, 0.02052744743642139,
@@ -500,7 +500,7 @@ function fromXyz(s: i32): void {
     x0 = gamPro(x0);
     x1 = gamPro(x1);
     x2 = gamPro(x2);
-  } else if (s == CS_REC2020) {
+  } else if (false) {
     mul(30757411.0 / 17917100.0, -6372589.0 / 17917100.0, -4539589.0 / 17917100.0,
       -19765991.0 / 29648200.0, 47925759.0 / 29648200.0, 467509.0 / 29648200.0,
       792561.0 / 44930125.0, -1921689.0 / 44930125.0, 42328811.0 / 44930125.0, x0, x1, x2);
@@ -508,7 +508,7 @@ function fromXyz(s: i32): void {
     x0 = signedPow(x0, 1.0 / 2.4);
     x1 = signedPow(x1, 1.0 / 2.4);
     x2 = signedPow(x2, 1.0 / 2.4);
-  } else if (s == CS_XYZ_D50) {
+  } else if (false) {
     d65ToD50();
   }
 }

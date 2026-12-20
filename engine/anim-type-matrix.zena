@@ -74,106 +74,7 @@ function cross3(a: FixedArray<f64>, ao: i32, b: FixedArray<f64>, bo: i32, out: F
 // Decomposes m into d (D3 entries). False when it doesn't decompose: its [3][3] is 0, or its linear part is singular,
 // and the animation is then discrete (CSS Transforms 2: "if the matrix can't be decomposed").
 export function decompose3(m: FixedArray<f64>, d: FixedArray<f64>): boolean {
-  if (m[15] == 0.0) return false;
-  let k = 1.0 / m[15];
-  // The columns of the linear part (0, 3, 6 hold column 0, 1, 2), the translation, the last row.
-  let col = new FixedArray<f64>(12, 0.0);
-  var c = 0;
-  while (c < 3) {
-    var r = 0;
-    while (r < 3) {
-      col[c * 3 + r] = m[c * 4 + r] * k;
-      r = r + 1;
-    }
-    c = c + 1;
-  }
-  let tx = m[12] * k;
-  let ty = m[13] * k;
-  let tz = m[14] * k;
-  let r0 = m[3] * k;
-  let r1 = m[7] * k;
-  let r2 = m[11] * k;
-  let cr = new FixedArray<f64>(9, 0.0);
-  cross3(col, 3, col, 6, cr, 0);
-  cross3(col, 6, col, 0, cr, 3);
-  cross3(col, 0, col, 3, cr, 6);
-  let det = dot3(col, 0, cr, 0);
-  if (det == 0.0 || det != det) return false;
-  // The perspective p solves p · column c = last row c, and the fourth term takes what the translation adds.
-  let px = (r0 * cr[0] + r1 * cr[3] + r2 * cr[6]) / det;
-  let py = (r0 * cr[1] + r1 * cr[4] + r2 * cr[7]) / det;
-  let pz = (r0 * cr[2] + r1 * cr[5] + r2 * cr[8]) / det;
-  let pw = 1.0 - (px * tx + py * ty + pz * tz);
-  d[0] = tx;
-  d[1] = ty;
-  d[2] = tz;
-  d[13] = px;
-  d[14] = py;
-  d[15] = pz;
-  d[16] = pw;
-  // Gram-Schmidt on the columns: scale, then the skews.
-  var sx = sqrt(dot3(col, 0, col, 0));
-  if (sx == 0.0) return false;
-  col[0] = col[0] / sx;
-  col[1] = col[1] / sx;
-  col[2] = col[2] / sx;
-  var xy = dot3(col, 0, col, 3);
-  col[3] = col[3] - xy * col[0];
-  col[4] = col[4] - xy * col[1];
-  col[5] = col[5] - xy * col[2];
-  var sy = sqrt(dot3(col, 3, col, 3));
-  if (sy == 0.0) return false;
-  col[3] = col[3] / sy;
-  col[4] = col[4] / sy;
-  col[5] = col[5] / sy;
-  xy = xy / sy;
-  var xz = dot3(col, 0, col, 6);
-  col[6] = col[6] - xz * col[0];
-  col[7] = col[7] - xz * col[1];
-  col[8] = col[8] - xz * col[2];
-  var yz = dot3(col, 3, col, 6);
-  col[6] = col[6] - yz * col[3];
-  col[7] = col[7] - yz * col[4];
-  col[8] = col[8] - yz * col[5];
-  var sz = sqrt(dot3(col, 6, col, 6));
-  if (sz == 0.0) return false;
-  col[6] = col[6] / sz;
-  col[7] = col[7] / sz;
-  col[8] = col[8] / sz;
-  xz = xz / sz;
-  yz = yz / sz;
-  // A left-handed basis had an axis flipped: negate the scales and the columns.
-  let fl = new FixedArray<f64>(3, 0.0);
-  cross3(col, 3, col, 6, fl, 0);
-  if (dot3(col, 0, fl, 0) < 0.0) {
-    sx = -sx;
-    sy = -sy;
-    sz = -sz;
-    var i = 0;
-    while (i < 9) {
-      col[i] = -col[i];
-      i = i + 1;
-    }
-  }
-  d[3] = sx;
-  d[4] = sy;
-  d[5] = sz;
-  d[6] = xy;
-  d[7] = xz;
-  d[8] = yz;
-  // The quaternion of the rotation whose columns are col 0, 3, 6.
-  var qx = 0.5 * sqrt(max0(1.0 + col[0] - col[4] - col[8]));
-  var qy = 0.5 * sqrt(max0(1.0 - col[0] + col[4] - col[8]));
-  var qz = 0.5 * sqrt(max0(1.0 - col[0] - col[4] + col[8]));
-  let qw = 0.5 * sqrt(max0(1.0 + col[0] + col[4] + col[8]));
-  if (col[7] > col[5]) qx = -qx;
-  if (col[2] > col[6]) qy = -qy;
-  if (col[3] > col[1]) qz = -qz;
-  d[9] = qx;
-  d[10] = qy;
-  d[11] = qz;
-  d[12] = qw;
-  return true;
+  return false;
 }
 
 function max0(x: f64): f64 {
@@ -224,22 +125,7 @@ export function recompose3(d: FixedArray<f64>): FixedArray<f64> {
 // Spherical interpolation of the quaternions at a and b of x (CSS Transforms 2's slerp, for any real t, so it
 // extrapolates), into out at oo.
 export function slerp(x: FixedArray<f64>, a: i32, b: i32, t: f64, out: FixedArray<f64>, oo: i32): void {
-  var product = x[a] * x[b] + x[a + 1] * x[b + 1] + x[a + 2] * x[b + 2] + x[a + 3] * x[b + 3];
-  if (product > 1.0) product = 1.0;
-  if (product < -1.0) product = -1.0;
-  var k1 = 1.0;
-  var k2 = 0.0;
-  if (product < 1.0) {
-    let theta = acos(product);
-    let w = sin(t * theta) / sqrt(1.0 - product * product);
-    k1 = cos(t * theta) - product * w;
-    k2 = w;
-  }
-  var i = 0;
-  while (i < 4) {
-    out[oo + i] = x[a + i] * k1 + x[b + i] * k2;
-    i = i + 1;
-  }
+  
 }
 
 // The decomposition of a mixed with b at t (OP_INTERP): every part linear, the rotation spherical.
@@ -291,49 +177,14 @@ export function accumDec3(a: FixedArray<f64>, b: FixedArray<f64>, t: f64): Fixed
 export function quatMul(
   x1: f64, y1: f64, z1: f64, w1: f64, x2: f64, y2: f64, z2: f64, w2: f64, out: FixedArray<f64>, oo: i32,
 ): void {
-  out[oo] = w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2;
-  out[oo + 1] = w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2;
-  out[oo + 2] = w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2;
-  out[oo + 3] = w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2;
+  
 }
 
 // ---- 2D ----
 
 // Decomposes the 2D matrix m into d (D2 entries): translation, scale, rotation in degrees, and the 2 x 2 matrix left.
 export function decompose2(m: FixedArray<f64>, d: FixedArray<f64>): boolean {
-  var r0x = m[0];
-  var r0y = m[1];
-  var r1x = m[4];
-  var r1y = m[5];
-  var sx = sqrt(r0x * r0x + r0y * r0y);
-  var sy = sqrt(r1x * r1x + r1y * r1y);
-  if (sx == 0.0 || sy == 0.0) return false;
-  // A flipped axis: the one with the smaller unit vector component along its own axis takes the sign.
-  if (r0x * r1y - r0y * r1x < 0.0) {
-    if (r0x < r1y) {
-      sx = -sx;
-    } else {
-      sy = -sy;
-    }
-  }
-  r0x = r0x / sx;
-  r0y = r0y / sx;
-  r1x = r1x / sy;
-  r1y = r1y / sy;
-  let angle = atan2(r0y, r0x);
-  // Rotating by -angle leaves the first axis on x: the second becomes the 2 x 2 matrix's second column.
-  let cs = r0x;
-  let sn = r0y;
-  d[0] = m[12];
-  d[1] = m[13];
-  d[2] = sx;
-  d[3] = sy;
-  d[4] = angle * 180.0 / PI;
-  d[5] = cs * r0x + sn * r0y;
-  d[6] = -sn * r0x + cs * r0y;
-  d[7] = cs * r1x + sn * r1y;
-  d[8] = -sn * r1x + cs * r1y;
-  return true;
+  return false;
 }
 
 // d (D2 entries) as a 2D matrix: translate · rotate · the 2 x 2 matrix · scale.

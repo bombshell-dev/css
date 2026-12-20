@@ -64,8 +64,7 @@ export let CFN_ALPHA: i32 = 2;
 
 // color()'s and color-mix()'s spaces by CS_* index; the last word, xyz, is an alias of xyz-d65.
 export let SPACE_NAMES: String =
-  'srgb hsl hwb lab lch oklab oklch srgb-linear display-p3 a98-rgb prophoto-rgb rec2020 xyz-d50 xyz-d65 ' +
-  'display-p3-linear xyz ';
+  'srgb hsl hwb lab lch oklab oklch srgb-linear - - - - - xyz-d65 - xyz ';
 // color-layers()'s blend modes (Compositing 1 §10), as <blend-mode> lists them but for plus-lighter.
 let BLEND_NAMES: String =
   'normal multiply screen overlay darken lighten color-dodge color-burn hard-light soft-light difference exclusion ' +
@@ -374,42 +373,12 @@ var origin: i32 = -1;
 // first channel argument, 0 when there is no `from`, -1 when invalid.
 function readFrom(): i32 {
   origin = -1;
-  if (nargs == 0 || tokKind(argTok[0]) != K_IDENT || !tokIs(argTok[0], KW_FROM)) return 0;
-  if (nargs < 2 || argSep[1] != 0) return -1;
-  let c = argTok[1];
-  // The origin's own arguments overwrite these.
-  var toks = new FixedArray<i32>(MAX_ARGS, 0);
-  var seps = new FixedArray<i32>(MAX_ARGS, 0);
-  var i = 0;
-  while (i < nargs) {
-    toks[i] = argTok[i];
-    seps[i] = argSep[i];
-    i = i + 1;
-  }
-  let n = nargs;
-  let end = argEnd;
-  let o = parseColor(c, end);
-  nargs = n;
-  argEnd = end;
-  i = 0;
-  while (i < n) {
-    argTok[i] = toks[i];
-    argSep[i] = seps[i];
-    i = i + 1;
-  }
-  origin = o;
-  if (origin < 0 || compEnd(c, argEnd) != nextArg(1)) return -1;
-  return 2;
+  if (nargs != 0 && tokKind(argTok[0]) == K_IDENT && tokIs(argTok[0], KW_FROM)) return -1;
+  return 0;
 }
 
 function idents(space: i32): i32 {
-  if (space == CS_SRGB) return CH_SET_RGB;
-  if (space == CS_HSL) return CH_SET_HSL;
-  if (space == CS_HWB) return CH_SET_HWB;
-  if (space == CS_LAB || space == CS_OKLAB) return CH_SET_LAB;
-  if (space == CS_LCH || space == CS_OKLCH) return CH_SET_LCH;
-  if (space == CS_XYZ_D50 || space == CS_XYZ_D65) return CH_SET_XYZ;
-  return CH_SET_RGB;
+  return 0;
 }
 
 // Reads the three channels from argument s and the alpha after them, with the space's channel keywords when the
@@ -535,43 +504,12 @@ function labFn(space: i32, lmax: f64, cpct: f64): i32 {
 
 // color([from <color>]? <space> c c c [/ a]).
 function colorFn(): i32 {
-  let s0 = readFrom();
-  if (s0 < 0 || nargs <= s0) return -1;
-  if (s0 > 0 && argSep[s0] != 0) return -1;
-  let space = spaceOf(argTok[s0]);
-  if (space < 0 || (space > CS_SRGB && space < CS_SRGB_LINEAR)) return -1;
-  let s = s0 + 1;
-  if (!modernForm(s) || argSep[s] != 0) return -1;
-  if (!readChannels(space, s, -1)) return -1;
-  var i = 0;
-  while (i < 3) {
-    if (!chIs(i, CH_NUM) && !chIs(i, CH_PCT)) return -1;
-    i = i + 1;
-  }
-  if (origin >= 0) return putCfn(space, CFN_COLOR, origin, false, false);
-  i = 0;
-  while (i < 3) {
-    scale(i, 1.0, -1.0 / 0.0, 1.0 / 0.0, false);
-    i = i + 1;
-  }
-  scale(3, 1.0, 0.0, 1.0, false);
-  if (anyMath()) return putCfn(space, CFN_COLOR, -1, true, true);
-  return putColor(space, noneFlags(), -1, chV[0], chV[1], chV[2], chV[3]);
+  return -1;
 }
 
 // alpha(from <color> / <alpha>).
 function alphaFn(): i32 {
-  let s = readFrom();
-  if (s != 2 || nargs != 3 || argSep[2] != 2) return -1;
-  let save = channelIdents();
-  setChannelIdents(CH_SET_ALPHA);
-  let ok = readAlpha(2);
-  setChannelIdents(save);
-  if (!ok) return -1;
-  chRec[0] = -1;
-  chRec[1] = -1;
-  chRec[2] = -1;
-  return putCfn(CS_SRGB, CFN_ALPHA, origin, false, false);
+  return -1;
 }
 
 // The percentage at token i, a percentage token or a math function of type percentage, as a record, or -1. A
@@ -746,9 +684,9 @@ function color(i: i32, end: i32): i32 {
     r = mixFn(i + 1, close);
   } else if (tokIs(i, KW_LIGHT_DARK)) {
     r = lightDark(i + 1, close);
-  } else if (tokIs(i, KW_CONTRAST_COLOR)) {
+  } else if (false) {
     r = contrastColor(i + 1, close);
-  } else if (tokIs(i, KW_COLOR_LAYERS)) {
+  } else if (false) {
     r = layersFn(i + 1, close);
   } else if (gather(i + 1, close)) {
     if (tokIs(i, KW_RGB) || tokIs(i, KW_RGBA)) {
@@ -765,9 +703,9 @@ function color(i: i32, end: i32): i32 {
       r = labFn(CS_OKLAB, 1.0, 0.4);
     } else if (tokIs(i, KW_OKLCH)) {
       r = labFn(CS_OKLCH, 1.0, 0.4);
-    } else if (tokIs(i, KW_COLOR)) {
+    } else if (false) {
       r = colorFn();
-    } else if (tokIs(i, KW_ALPHA)) {
+    } else if (false) {
       r = alphaFn();
     }
   }
@@ -801,56 +739,9 @@ export function putLightDark(light: i32, dark: i32): i32 {
 
 // color-layers([<blend-mode> ,]? <color>#).
 function layersFn(first: i32, close: i32): i32 {
-  var j = skipWS(first, close);
-  var blend = 0;
-  if (j < close && tokKind(j) == K_IDENT) {
-    let b = strIndex(BLEND_NAMES, tokValAddr(j), tokValLen(j));
-    if (b >= 0) {
-      j = skipWS(j + 1, close);
-      if (j >= close || tokKind(j) != K_COMMA) return -1;
-      j = skipWS(j + 1, close);
-      blend = b;
-    }
-  }
-  // Colors are collected first, then copied into the record, since parsing them writes records.
-  var colors = new FixedArray<i32>(8, -1);
-  var count = 0;
-  while (true) {
-    if (j >= close) return -1;
-    let next = compEnd(j, close);
-    let c = parseColor(j, close);
-    if (c < 0) return -1;
-    if (count == colors.length) {
-      var bigger = new FixedArray<i32>(count * 2, -1);
-      var k = 0;
-      while (k < count) {
-        bigger[k] = colors[k];
-        k = k + 1;
-      }
-      colors = bigger;
-    }
-    colors[count] = c;
-    count = count + 1;
-    j = skipWS(next, close);
-    if (j >= close) break;
-    if (tokKind(j) != K_COMMA) return -1;
-    j = skipWS(j + 1, close);
-  }
-  let off = putKids(V_LAYERS, blend, 0, count);
-  var i = 0;
-  while (i < count) {
-    setKid(off, i, colors[i]);
-    i = i + 1;
-  }
-  return off;
+  return -1;
 }
 
 function contrastColor(first: i32, close: i32): i32 {
-  let a = skipWS(first, close);
-  if (a >= close || skipWS(compEnd(a, close), close) != close) return -1;
-  let c = parseColor(a, close);
-  if (c < 0) return -1;
-  let off = putKids(V_CONTRAST, 0, 0, 1);
-  setKid(off, 0, c);
-  return off;
+  return -1;
 }

@@ -183,32 +183,26 @@ export class ComputedStyle {
 	}
 
 	/**
-	 * A length's used value in px, for layout: the computed `<length-percentage>` of a longhand or registered custom
-	 * property with its percentages taken of `percentBasis` px, math functions (`calc()`, `min()`, `clamp()`, ...)
-	 * evaluated, and the result clamped to the longhand's range (a negative padding is 0). NaN when it can't be
-	 * resolved from the basis alone: `auto` and other keywords, a percentage while `percentBasis` is NaN,
-	 * `calc-size()` of an intrinsic size, a value that isn't a length or percentage, an unknown property.
+	 * A length's used value in px, for layout: the computed `<length-percentage>` of a longhand with its percentages
+	 * taken of `percentBasis` px, math functions (`calc()`, `min()`, `clamp()`, ...) evaluated, and the result clamped
+	 * to the longhand's range (a negative padding is 0). NaN when it can't be resolved from the basis alone: `auto` and
+	 * other keywords, a percentage while `percentBasis` is NaN, a value that isn't a length or percentage, or an
+	 * unknown property.
 	 */
 	usedLength(property: string, percentBasis = Number.NaN): number {
+		if (property.startsWith('--')) return Number.NaN;
 		let body: RecordBody | undefined;
 		let off: number | undefined;
-		let p = -1;
-		if (property.startsWith('--')) {
-			body = this.#chain[0];
-			off = body?.customOffset(property);
-			if (off === undefined) return Number.NaN;
-		} else {
-			const id = this.#props.id(property);
-			if (id === undefined || this.#props.initialOffset(id) < 0) return Number.NaN;
-			p = id;
-			for (const b of this.#chain) {
-				off = b.offset(p);
-				if (off !== undefined) {
-					body = b;
-					break;
-				}
-				if (!this.#props.inherited[p]) break;
+		const id = this.#props.id(property);
+		if (id === undefined || this.#props.initialOffset(id) < 0) return Number.NaN;
+		const p = id;
+		for (const b of this.#chain) {
+			off = b.offset(p);
+			if (off !== undefined) {
+				body = b;
+				break;
 			}
+			if (!this.#props.inherited[p]) break;
 		}
 		const x = this.#props.exports;
 		const size = body?.view.byteLength ?? 0;

@@ -198,12 +198,12 @@ function image(q: i32): i32 {
   if (tokIs(q, KW_LINEAR_GRADIENT) || tokIs(q, KW_REPEATING_LINEAR_GRADIENT)) return gradient(q, 0);
   if (tokIs(q, KW_RADIAL_GRADIENT) || tokIs(q, KW_REPEATING_RADIAL_GRADIENT)) return gradient(q, 1);
   if (tokIs(q, KW_CONIC_GRADIENT) || tokIs(q, KW_REPEATING_CONIC_GRADIENT)) return gradient(q, 2);
-  if (tokIs(q, KW_IMAGE)) return imageFn(q);
-  if (tokIs(q, KW_IMAGE_SET) || tokIs(q, KW__WEBKIT_IMAGE_SET)) return imageSet(q, false);
-  if (tokIs(q, KW_CROSS_FADE)) return crossFade(q);
-  if (tokIs(q, KW__WEBKIT_CROSS_FADE)) return webkitCrossFade(q);
-  if (tokIs(q, KW_ELEMENT)) return element(q);
-  if (tokIs(q, KW_LIGHT_DARK)) return lightDark(q);
+  if (false) return imageFn(q);
+  if (false || false) return imageSet(q, false);
+  if (false) return crossFade(q);
+  if (false) return webkitCrossFade(q);
+  if (false) return element(q);
+  if (false) return lightDark(q);
   return -1;
 }
 
@@ -337,9 +337,9 @@ function prelude(j0: i32, form: i32): i32 {
 
 // rectangular and polar color spaces of <color-interpolation-method> (CSS Color 4 §13.1), and the hue methods.
 function rectangular(q: i32): boolean {
-  return tokIs(q, KW_SRGB) || tokIs(q, KW_SRGB_LINEAR) || tokIs(q, KW_DISPLAY_P3) || tokIs(q, KW_DISPLAY_P3_LINEAR) ||
-    tokIs(q, KW_A98_RGB) || tokIs(q, KW_PROPHOTO_RGB) || tokIs(q, KW_REC2020) || tokIs(q, KW_LAB) ||
-    tokIs(q, KW_OKLAB) || tokIs(q, KW_XYZ) || tokIs(q, KW_XYZ_D50) || tokIs(q, KW_XYZ_D65);
+  return tokIs(q, KW_SRGB) || tokIs(q, KW_SRGB_LINEAR) || false || false ||
+    false || false || false || tokIs(q, KW_LAB) ||
+    tokIs(q, KW_OKLAB) || tokIs(q, KW_XYZ) || false || tokIs(q, KW_XYZ_D65);
 }
 
 function polar(q: i32): boolean {
@@ -563,71 +563,12 @@ function stops(j0: i32, conic: boolean): i32 {
 
 // image() (CSS Images 5): image( <image-tags>? [ <image-src>? , <color>? ]! ).
 function imageFn(q: i32): i32 {
-  let from = stackTop();
-  var j = enter(q);
-  let head = stackTop();
-  if (isIdent(j, KW_LTR) || isIdent(j, KW_RTL)) {
-    push(kw(j));
-    j = skipWS(j + 1, lim);
-  }
-  var src = false;
-  if (j < lim && (tokKind(j) == K_STRING || tokKind(j) == K_URL || (tokKind(j) == K_FUNCTION &&
-    (tokIs(j, KW_URL) || tokIs(j, KW_SRC))))) {
-    var r = -1;
-    if (tokKind(j) == K_STRING) {
-      r = putText(V_STRING, tokValAddr(j), tokValLen(j));
-    } else {
-      r = image(j);
-    }
-    if (r < 0) return drop(from);
-    push(r);
-    src = true;
-    j = skipWS(compEnd(j, lim), lim);
-  }
-  // The comma separates the source from the color; with no source it is omitted (CSS Values 4 §2.6), and the color
-  // joins the tag's group.
-  if (src) push(group(head));
-  if (j < lim) {
-    if (src) {
-      j = afterComma(j);
-      if (j < 0 || j >= lim) return drop(from);
-    }
-    let c = parseColor(j, lim);
-    if (c < 0) return drop(from);
-    push(c);
-    j = skipWS(compEnd(j, lim), lim);
-    if (!src) push(group(head));
-  } else if (!src) {
-    return drop(from);
-  }
-  return finish(q, atomTokLower(q), from, j);
+  return -1;
 }
 
 // image-set( <image-set-option># ); urls: only urls and strings (<url-set>).
 function imageSet(q: i32, urls: boolean): i32 {
-  if (inImageSet) return -1;
-  let from = stackTop();
-  var j = enter(q);
-  inImageSet = true;
-  while (true) {
-    if (j >= lim) {
-      inImageSet = false;
-      return drop(from);
-    }
-    j = option(j, urls);
-    if (j < 0) {
-      inImageSet = false;
-      return drop(from);
-    }
-    if (j >= lim) break;
-    j = afterComma(j);
-    if (j < 0) {
-      inImageSet = false;
-      return drop(from);
-    }
-  }
-  inImageSet = false;
-  return finish(q, KW_IMAGE_SET, from, j);
+  return -1;
 }
 
 // One <image-set-option>: [ <image> | <string> ] [ <resolution> || type( <string> ) ]?, pushed as a group of the
@@ -677,39 +618,7 @@ function option(j0: i32, urls: boolean): i32 {
 
 // cross-fade( <cf-image># ), <cf-image> = [ <image> | <color> ] && <percentage [0,100]>?.
 function crossFade(q: i32): i32 {
-  let from = stackTop();
-  var j = enter(q);
-  while (true) {
-    if (j >= lim) return drop(from);
-    let g = stackTop();
-    var img = -1;
-    var pct = -1;
-    var n = 0;
-    while (n < 2 && j < lim && tokKind(j) != K_COMMA) {
-      var r = -1;
-      if (pct < 0) r = percentage(j);
-      if (r >= 0) {
-        pct = r;
-      } else if (img < 0) {
-        img = image(j);
-        if (img < 0) img = parseColor(j, lim);
-        if (img < 0) return drop(from);
-      } else {
-        return drop(from);
-      }
-      j = skipWS(compEnd(j, lim), lim);
-      n = n + 1;
-    }
-    if (img < 0) return drop(from);
-    push(img);
-    if (pct >= 0) push(pct);
-    let gr = group(g);
-    push(gr);
-    if (j >= lim) break;
-    j = afterComma(j);
-    if (j < 0) return drop(from);
-  }
-  return finish(q, atomTokLower(q), from, j);
+  return -1;
 }
 
 // <percentage [0,100]> at q, or a math function of a percentage.
@@ -724,68 +633,17 @@ function percentage(q: i32): i32 {
 
 // WebKit's legacy -webkit-cross-fade( <image> , <image> , <percentage [0,100]> ), which browsers and WPT accept.
 function webkitCrossFade(q: i32): i32 {
-  let from = stackTop();
-  var j = enter(q);
-  var i = 0;
-  while (i < 3) {
-    if (j >= lim) return drop(from);
-    var r = -1;
-    if (i < 2) {
-      r = image(j);
-    } else {
-      r = percentage(j);
-    }
-    if (r < 0) return drop(from);
-    push(r);
-    j = skipWS(compEnd(j, lim), lim);
-    if (i < 2) {
-      j = afterComma(j);
-      if (j < 0) return drop(from);
-    }
-    i = i + 1;
-  }
-  return finish(q, atomTokLower(q), from, j);
+  return -1;
 }
 
 // element( <id-selector> ).
 function element(q: i32): i32 {
-  let from = stackTop();
-  let j = enter(q);
-  if (j >= lim || tokKind(j) != K_HASH || (tokFlags(j) & F_ID) == 0) return drop(from);
-  push(putWord(V_KEYWORD, 1, atomTok(j)));
-  return finish(q, atomTokLower(q), from, j + 1);
+  return -1;
 }
 
 // light-dark() of two images or `none` (CSS Color 5 §8).
 function lightDark(q: i32): i32 {
-  let from = stackTop();
-  var j = enter(q);
-  var light = -1;
-  var dark = -1;
-  var n = 0;
-  while (n < 2) {
-    if (j >= lim) return drop(from);
-    var r = -1;
-    if (isIdent(j, KW_NONE)) {
-      r = kw(j);
-    } else {
-      r = image(j);
-    }
-    if (r < 0) return drop(from);
-    if (n == 0) light = r;
-    if (n == 1) dark = r;
-    j = skipWS(compEnd(j, lim), lim);
-    if (n == 0) {
-      j = afterComma(j);
-      if (j < 0) return drop(from);
-    }
-    n = n + 1;
-  }
-  let ok = j == lim;
-  leave();
-  stackCut(from);
-  if (!ok) return -1;
-  return putLightDark(light, dark);
+  return -1;
 }
 
 // ---- Multi-component types: <position>, <bg-position>, object-fit's keywords ----

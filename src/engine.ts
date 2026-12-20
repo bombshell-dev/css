@@ -15,11 +15,10 @@ declare const WebAssembly: {
  * The shipping engine's ABI (engine/main.zena). Strings are UTF-8 at offsets from `inbuf`'s address. Calls that can
  * fail return a negative status: 1 memory, 2 input, 3 node, 4 selector.
  */
-export interface Exports extends Omit<StoreExports, 'storeResetProbe'> {
+export interface Exports extends StoreExports {
 	tokenize(len: number): number;
 	tokens(): number;
 	storeSeed(a: number, b: number, c: number, d: number): number;
-	storeReset(rootKind: number): number;
 	/** Sets the document timeline's time: an f64 in ms at `inbuf`, NaN for inactive. */
 	animTime(): number;
 	/** 1 when an animation is running or pending. */
@@ -38,7 +37,6 @@ export interface Exports extends Omit<StoreExports, 'storeResetProbe'> {
 	/** Sets system color i (`SYSTEM_COLORS`' order) to 0xRRGGBB, or clears it (rgb < 0). */
 	setSystemColor(i: number, rgb: number): number;
 	containerSize(node: number): number;
-	containerScroll(node: number, bits: number): number;
 	containers(): number;
 	update(): number;
 	compute(node: number): number;

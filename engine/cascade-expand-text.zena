@@ -285,56 +285,13 @@ function variantSlot(x: i32): i32 {
 }
 
 export function expandFontVariant(prop: i32, v: i32): void {
-  init();
-  let mark = outCount();
-  let it = itemsOf(v);
-  if (it.length == 1 && kwIs(it[0], KW_NORMAL)) {
-    putRest(prop, mark);
-    return;
-  }
-  if (it.length == 1 && kwIs(it[0], KW_NONE)) {
-    put(lhAt(prop, FV_LIG), it[0]);
-    putRest(prop, mark);
-    return;
-  }
-  nbag = 0;
-  var i = 0;
-  while (i < it.length) {
-    bagAdd(variantSlot(it[i]), it[i]);
-    i = i + 1;
-  }
-  var s = 0;
-  while (s < 7 && s < lhCount(prop)) {
-    put(lhAt(prop, s), bagOf(s));
-    s = s + 1;
-  }
-  putRest(prop, mark);
+  
 }
 
 // ---- font-synthesis ----
 
 export function expandSynthesis(prop: i32, v: i32): void {
-  init();
-  let it = itemsOf(v);
-  var s = 0;
-  while (s < lhCount(prop)) {
-    let l = lhAt(prop, s);
-    var on = false;
-    var i = 0;
-    while (i < it.length) {
-      if ((s == 0 && kwIs(it[i], KW_WEIGHT)) || (s == 1 && kwIs(it[i], KW_STYLE)) ||
-        (s == 2 && kwIs(it[i], KW_SMALL_CAPS)) || (s == 3 && kwIs(it[i], KW_POSITION))) on = true;
-      i = i + 1;
-    }
-    if (s == 1 && kwIn(it, KW_OBLIQUE_ONLY)) {
-      put(l, keywordValue(l, KW_OBLIQUE_ONLY));
-    } else if (on) {
-      put(l, keywordValue(l, KW_AUTO));
-    } else {
-      put(l, keywordValue(l, KW_NONE));
-    }
-    s = s + 1;
-  }
+  
 }
 
 function kwIn(it: FixedArray<i32>, w: i32): boolean {
@@ -407,115 +364,25 @@ export function expandTextAlign(prop: i32, v: i32): void {
 // ---- vertical-align ----
 
 export function expandVerticalAlign(prop: i32, v: i32): void {
-  init();
-  let mark = outCount();
-  let it = itemsOf(v);
-  var i = 0;
-  while (i < it.length) {
-    let x = it[i];
-    if (kwIs(x, KW_FIRST) || kwIs(x, KW_LAST)) {
-      put(pBaselineSource, x);
-    } else if (isKeyword(x) && kwAccepts(pAlignBaseline, x)) {
-      put(pAlignBaseline, x);
-    } else {
-      put(pBaselineShift, x);
-    }
-    i = i + 1;
-  }
-  putRest(prop, mark);
+  
 }
 
 // ---- text-box ----
 
 export function expandTextBox(prop: i32, v: i32): void {
-  init();
-  let mark = outCount();
-  let it = itemsOf(v);
-  if (it.length == 1 && kwIs(it[0], KW_NORMAL)) {
-    putRest(prop, mark);
-    return;
-  }
-  var trim = -1;
-  var from = -1;
-  var to = -1;
-  var i = 0;
-  while (i < it.length) {
-    let x = it[i];
-    if (kwIs(x, KW_NONE) || kwIs(x, KW_TRIM_START) || kwIs(x, KW_TRIM_END) || kwIs(x, KW_TRIM_BOTH)) {
-      trim = x;
-    } else {
-      if (from < 0) from = i;
-      to = i + 1;
-    }
-    i = i + 1;
-  }
-  if (trim < 0) trim = keywordValue(pBoxTrim, KW_TRIM_BOTH);
-  put(pBoxTrim, trim);
-  if (from >= 0) put(pBoxEdge, groupOf(it, from, to));
-  putRest(prop, mark);
+  
 }
 
 // ---- text-decoration-skip ----
 
 export function expandDecoSkip(prop: i32, v: i32): void {
-  init();
-  let none = kwIs(v, KW_NONE);
-  var s = 0;
-  while (s < lhCount(prop)) {
-    let l = lhAt(prop, s);
-    if (s == 0) {
-      if (none) {
-        put(l, keywordValue(l, KW_NO_SKIP));
-      } else {
-        put(l, keywordValue(l, KW_AUTO));
-      }
-    } else if (s == 1) {
-      put(l, keywordValue(l, KW_NONE));
-    } else if (s == 2) {
-      if (none) {
-        put(l, keywordValue(l, KW_NONE));
-      } else {
-        put(l, word(l, 'start end'));
-      }
-    } else if (none) {
-      put(l, keywordValue(l, KW_NONE));
-    } else {
-      put(l, keywordValue(l, KW_AUTO));
-    }
-    s = s + 1;
-  }
+  
 }
 
 // ---- text-spacing ----
 
 export function expandTextSpacing(prop: i32, v: i32): void {
-  init();
-  let it = itemsOf(v);
-  if (it.length == 1 && kwIs(it[0], KW_NONE)) {
-    put(pSpacingTrim, keywordValue(pSpacingTrim, KW_SPACE_ALL));
-    put(pAutospace, keywordValue(pAutospace, KW_NO_AUTOSPACE));
-    return;
-  }
-  if (it.length == 1 && kwIs(it[0], KW_AUTO)) {
-    put(pSpacingTrim, keywordValue(pSpacingTrim, KW_AUTO));
-    put(pAutospace, keywordValue(pAutospace, KW_AUTO));
-    return;
-  }
-  nbag = 0;
-  var i = 0;
-  while (i < it.length) {
-    let x = it[i];
-    if (kwIs(x, KW_NORMAL)) {
-      // Both longhands' initial value: it stands for whichever the value leaves out.
-    } else if (kwAccepts(pSpacingTrim, x)) {
-      bagAdd(0, x);
-    } else {
-      bagAdd(1, x);
-    }
-    i = i + 1;
-  }
-  put(pSpacingTrim, bagOf(0));
-  put(pAutospace, bagOf(1));
+  
 }
 
 // ---- line-clamp ----

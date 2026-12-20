@@ -199,7 +199,7 @@ function substitutes(first: i32, end: i32): boolean {
 
 // Whether function token i is an arbitrary substitution function.
 export function substitutionAt(i: i32): boolean {
-  return wordIndex(SUBSTITUTIONS, tokValAddr(i), tokValLen(i)) >= 0 || dashedFunction(i);
+  return wordIndex(SUBSTITUTIONS, tokValAddr(i), tokValLen(i)) >= 0;
 }
 
 // Whether function token i is a <dashed-function> (CSS Functions and Mixins §3): its name is `--` and at least one

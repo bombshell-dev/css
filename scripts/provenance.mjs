@@ -7,13 +7,7 @@ const root = new URL('../', import.meta.url);
 export const WASM_TS = new URL('src/wasm.ts', root);
 export const CSS_WASM = new URL('build/css.wasm', root);
 
-const SCRIPTS = [
-	'scripts/build.sh',
-	'scripts/bundle.mjs',
-	'scripts/cuts.mjs',
-	'scripts/provenance.mjs',
-	'scripts/trim.mjs',
-];
+const SCRIPTS = ['scripts/build.sh', 'scripts/bundle.mjs', 'scripts/provenance.mjs'];
 
 export class ProvenanceError extends Error {
 	constructor(file, message) {

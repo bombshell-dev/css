@@ -1,9 +1,6 @@
-// The shipping engine's ABI (build/css.wasm), which src/engine.ts drives: only what StyleDocument calls, since every
-// export keeps its code in the binary. What only the CSSOM calls (the Web Animations calls, property registration,
-// env() variables, sheet scopes and owners, pseudo-elements) is exported by engine/probe.zena, the test engine, with
-// every slice's entry points; the names both export mean the same thing. Strings are UTF-8 at offsets from inbuf's
-// address. Every call that can fail returns a negative status: region.zena's ST_MEMORY 1 and ST_INPUT 2,
-// source.zena's ST_NODE 3, or ST_SELECTOR 4 for a selector that doesn't parse. docs/host-api.md is the host side.
+// The engine's ABI (build/css.wasm), which src/engine.ts drives. Strings are UTF-8 at offsets from inbuf's address.
+// Every call that can fail returns a negative status: region.zena's ST_MEMORY 1 and ST_INPUT 2, source.zena's
+// ST_NODE 3, or ST_SELECTOR 4 for a selector that doesn't parse. docs/host-api.md is the host side.
 import { following } from './match-dom.zena';
 import { inbuf as inbufImpl, inputFits } from './input.zena';
 import { fillTokens, tokCount } from './tokens.zena';
@@ -21,8 +18,7 @@ import {
   setAttributeNs, removeAttribute, removeAttributeNs, setData, appendData, setState, markDirty, clearDirty,
   isLive, quirksMode, parentOf, firstChild, nextSibling, kindOf, qOf, stateOf, dirtyOf, nameAddr, nameLen,
   dataAddr, dataLen, prefixOf, nsUriOf, contentOf, attrCount, attrQ, attrValueAddr, attrValueLen, attrPrefix,
-  attrUri, NK_ELEMENT, D_BUILD, ST_NODE,
-  attachShadow, setValue, shadowRootOf, hostOf, setCustomStates, setSlotAssignment, setManualSlot,
+  attrUri, NK_ELEMENT, D_BUILD, ST_NODE, setValue,
 } from './source.zena';
 import { loadHtmlAtoms, nameSeed, nameFind, nameIntern, nameAddrOf, nameLenOf } from './source-names.zena';
 import { matches, closest, querySelectorAll } from './match.zena';
@@ -32,7 +28,7 @@ import {
 } from './cascade-sheets.zena';
 import {
   cascadeResolve, cascadeUpdate, cascadeCompute, cascadeReset, cascadeViewport, recOf,
-  cascadeInitial, cascadeContainerSize, cascadeContainerScroll,
+  cascadeInitial, cascadeContainerSize,
 } from './cascade.zena';
 import { containerList } from './cascade-container.zena';
 import { recBody, recSize } from './cascade-record.zena';
@@ -272,51 +268,11 @@ export function storeState(node: i32, bits: i32): i32 {
   };
 }
 
-// Attaches a shadow root to element host; returns its id. Fails on a host that has one.
-export function storeAttachShadow(host: i32): i32 {
-  return try {
-    attachShadow(host)
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-// Sets form control el's value to len input bytes at off (the host's, which :placeholder-shown, :dir() and validity
+// Sets form control el's value to len input bytes at off (the host's, which :placeholder-shown and validity
 // read); len -1 removes it, so the control's default value applies.
 export function storeSetValue(el: i32, off: i32, len: i32): i32 {
   return try {
     setValue(el, off, len);
-    0
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-// Sets element el's custom states (CustomStateSet, for :state()) to len input bytes at off: each state followed by
-// a NUL.
-export function storeCustomStates(el: i32, off: i32, len: i32): i32 {
-  return try {
-    setCustomStates(el, off, len);
-    0
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-// Sets shadow root sr's slot assignment: manual (1) or named (0).
-export function storeSlotAssignment(sr: i32, manual: i32): i32 {
-  return try {
-    setSlotAssignment(sr, manual != 0);
-    0
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-// Assigns slottable node to slot (-1: none), as slot.assign() does under a shadow root with manual slot assignment.
-export function storeManualSlot(node: i32, slot: i32): i32 {
-  return try {
-    setManualSlot(node, slot);
     0
   } catch (e) {
     -statusOf(e)
@@ -408,16 +364,6 @@ export function nodeNsUri(id: i32): i32 {
 
 export function nodeContent(id: i32): i32 {
   return contentOf(id);
-}
-
-// An element's shadow root, or -1.
-export function nodeShadowRoot(id: i32): i32 {
-  return shadowRootOf(id);
-}
-
-// A shadow root's host, or -1.
-export function nodeHost(id: i32): i32 {
-  return hostOf(id);
 }
 
 export function nodeAttrCount(id: i32): i32 {
@@ -588,19 +534,6 @@ export function containerSize(node: i32): i32 {
   if (!isLive(node)) return -ST_NODE;
   return try {
     cascadeContainerSize(node, getF64(IN_BASE), getF64(IN_BASE + 8));
-    0
-  } catch (e) {
-    -statusOf(e)
-  };
-}
-
-// Reports scroll container node's scroll state: stuck to the top 1, right 2, bottom 4, left 8; snapped on the x axis
-// 16, y 32; scrollable toward the top, right, bottom, left as bits 8-11; scrolled toward them as bits 12-15. 0, the
-// state before the first report, is none of them.
-export function containerScroll(node: i32, bits: i32): i32 {
-  if (!isLive(node)) return -ST_NODE;
-  return try {
-    cascadeContainerScroll(node, bits);
     0
   } catch (e) {
     -statusOf(e)
