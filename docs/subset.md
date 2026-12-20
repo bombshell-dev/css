@@ -1,6 +1,6 @@
 # CSS support
 
-`@bomb.sh/css` targets terminal UIs and leaves out CSS features a terminal cannot render or rarely needs, keeping the embedded WebAssembly engine at 95 KB (brotli). Unsupported CSS fails the way a browser without the feature fails: the declaration, rule, or selector is invalid and dropped, so an earlier fallback declaration still applies and `@supports` evaluates to false.
+`@bomb.sh/css` targets terminal UIs and leaves out CSS features a terminal cannot render or rarely needs, keeping the embedded WebAssembly engine at 96 KB (brotli). Unsupported CSS fails the way a browser without the feature fails: the declaration, rule, or selector is invalid and dropped, so an earlier fallback declaration still applies and `@supports` evaluates to false.
 
 ## Supported
 
