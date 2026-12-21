@@ -278,6 +278,50 @@ export const SYSTEMS = {
 		stub: { 'cascade-expand-grid': 'expandGridLine expandGridArea' },
 	},
 
+	// Shorthands: a shorthand left out is an unknown property, so its declaration is ignored, and its longhands stay.
+	'margin and padding shorthands': {
+		properties: ['margin', 'padding', 'margin-block', 'margin-inline', 'padding-block', 'padding-inline'],
+	},
+	'inset shorthands': { properties: ['inset', 'inset-block', 'inset-inline'] },
+	'border shorthands': {
+		properties: [
+			'border', 'border-top', 'border-right', 'border-bottom', 'border-left', 'border-block', 'border-block-start',
+			'border-block-end', 'border-inline', 'border-inline-start', 'border-inline-end', 'border-width', 'border-style',
+			'border-color', 'border-block-width', 'border-block-style', 'border-block-color', 'border-inline-width',
+			'border-inline-style', 'border-inline-color',
+		],
+		stub: { 'cascade-expand': 'expandLine' },
+	},
+	'border-radius shorthand': { properties: ['border-radius'], stub: { 'cascade-expand': 'expandRadius' } },
+	'border-image shorthand': { properties: ['border-image'] },
+	'outline shorthand': { properties: ['outline'] },
+	'gap shorthand': { properties: ['gap'] },
+	'overflow shorthand': { properties: ['overflow'] },
+	'flex and flex-flow shorthands': { properties: ['flex', 'flex-flow'], stub: { 'cascade-expand': 'expandFlex' } },
+	'place-content, place-items and place-self shorthands': {
+		properties: ['place-content', 'place-items', 'place-self'],
+		stub: { 'cascade-expand': 'expandPlace' },
+	},
+	'columns shorthand': { properties: ['columns'] },
+	'container shorthand': { properties: ['container'] },
+	'background shorthand': { properties: ['background'], stub: { 'cascade-expand-layers': 'expandBackground' } },
+	'background-position shorthand': {
+		properties: ['background-position'],
+		stub: { 'cascade-expand-layers': 'expandBgPosition' },
+	},
+	'animation shorthand': { properties: ['animation'], stub: { 'cascade-expand-layers': 'expandAnimation' } },
+	'transition shorthand': { properties: ['transition'], stub: { 'cascade-expand-layers': 'expandTransition' } },
+	'font shorthand': { properties: ['font'], stub: { 'cascade-expand-text': 'expandFont' } },
+	'white-space shorthand': { properties: ['white-space'], stub: { 'cascade-expand-text': 'expandWhiteSpace' } },
+	'text-align shorthand': { properties: ['text-align'], stub: { 'cascade-expand-text': 'expandTextAlign' } },
+	'text-decoration shorthand': { properties: ['text-decoration'] },
+	'list-style shorthand': { properties: ['list-style'], stub: { 'cascade-expand-text': 'expandListStyle' } },
+	'line-clamp shorthands': {
+		properties: ['line-clamp', '-webkit-line-clamp'],
+		stub: { 'cascade-expand-text': 'expandLineClamp' },
+	},
+	'caret shorthand': { properties: ['caret'] },
+
 	// Custom properties: a `--x` declaration is unknown, so it is ignored, and no element has a custom property.
 	'custom property declarations': { stub: { values: 'customProperty', 'cascade-var': 'customsNext' } },
 	// No value is pending substitution, so a declaration that calls var() is invalid. A custom property's value is its
