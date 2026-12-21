@@ -222,8 +222,13 @@ export function combineCalc(op: i32, a: i32, b: i32, t: f64): i32 {
     return mkNum(u, 0, 0.0);
   }
   if (n == 1 && tTree[order[0]] < 0) return mkNum(tUnit[order[0]], tAux[order[0]], tVal[order[0]]);
+  return calcOfTerms(order, n);
+}
+
+// Seam for math functions: calc() around the sum of the terms order names.
+function calcOfTerms(order: FixedArray<i32>, n: i32): i32 {
   var terms = new FixedArray<i32>(n, 0);
-  i = 0;
+  var i = 0;
   while (i < n) {
     let k = order[i];
     if (tTree[k] < 0) {

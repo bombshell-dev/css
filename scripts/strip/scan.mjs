@@ -3,6 +3,8 @@
 // sound when every stylesheet, style attribute and setProperty() call the app makes is in the scanned text.
 // A feature missing here is always kept: SVG presentation attributes, for one, come from markup, so no stylesheet can
 // prove they're unused; an app would have to say so itself.
+import { REQUIRES } from '../cuts.mjs';
+
 const USES = {
 	'@custom-media': /@custom-media|\(\s*--/i,
 	'@supports functions': /@supports[^{]*\b(?:selector|font-tech|font-format|at-rule)\(/i,
@@ -12,10 +14,24 @@ const USES = {
 	'interpolation of shapes, shadows, filters, images and grid tracks':
 		/\b(?:animation|transition)[\w-]*\s*:|@keyframes/i,
 	animations: /\b(?:animation|transition)[\w-]*\s*:|@keyframes/i,
+	'math functions':
+		/(?<![\w-])(?:calc|min|max|clamp|round|mod|rem|abs|sign|sin|cos|tan|asin|acos|atan2?|pow|sqrt|hypot|log|exp|progress|calc-mix|random|sibling-index|sibling-count|calc-size)\(/i,
 };
 
-/** The features `texts` might use, plus every feature this scanner can't judge. */
+/** The features `texts` might use, plus every feature this scanner can't judge, and every one those need. */
 export function scan(texts, features) {
 	const text = texts.join('\n');
-	return new Set(features.filter((f) => !(f in USES) || USES[f].test(text)));
+	const used = new Set(features.filter((f) => !(f in USES) || USES[f].test(text)));
+	for (let grew = true; grew; ) {
+		grew = false;
+		for (const f of used) {
+			for (const n of REQUIRES[f] ?? []) {
+				if (!used.has(n)) {
+					used.add(n);
+					grew = true;
+				}
+			}
+		}
+	}
+	return used;
 }

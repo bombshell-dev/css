@@ -3,7 +3,7 @@
 // leaves out, the result of input without that declaration: never a third answer.
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import type { FEATURES } from '../scripts/cuts.mjs';
+import type { FEATURES, SYSTEMS } from '../scripts/cuts.mjs';
 import { SelectorError, State, StoreError, StyleDocument } from '../src/index.ts';
 import { loadTree } from '../src/tree-source.ts';
 import { randomCase } from './cascade-fuzz.ts';
@@ -529,6 +529,32 @@ const CASES: Record<keyof typeof FEATURES, Case[]> = {
 	'interpolation of shapes, shadows, filters, images and grid tracks': [],
 	'interpolation of transforms that need a matrix decomposed': [],
 };
+
+// Spike: the systems a strip can remove (scripts/cuts.mjs SYSTEMS). SUBSET_CUT names the ones both engines leave out,
+// and each case's css then gives the property the value it has without the feature.
+type SystemCase = [css: string, property: string, without: string];
+const SYSTEM_CASES: Record<keyof typeof SYSTEMS, SystemCase[]> = {
+	'math functions': [
+		['.x { width: 1px; width: calc(2px + 1em) }', 'width', '1px'],
+		['.x { width: 1px; width: min(2px, 3px) }', 'width', '1px'],
+		['.x { color: red; color: rgb(calc(1) 2 3) }', 'color', 'red'],
+		['.x { width: 1px } @media (width > calc(1px)) { .x { width: 2px } }', 'width', '1px'],
+	],
+};
+const SUBSET_CUT = new Set((process.env.SUBSET_CUT ?? '').split('|').filter(Boolean));
+
+describe.skipIf(SUBSET_CUT.size === 0)('stripped systems', () => {
+	it.each(
+		Object.entries(SYSTEM_CASES)
+			.filter(([system]) => SUBSET_CUT.has(system))
+			.flatMap(([system, cases]) => cases.map((c) => [system, ...c] as const)),
+	)('%s: %s', (_, css, property, without) => {
+		for (const Engine of Object.values(ENGINES)) {
+			const { d, els } = page(Engine, { css });
+			expect(d.computedStyle(els[0]!).getPropertyValue(property)).toBe(without);
+		}
+	});
+});
 
 describe.skipIf(STRICT)('cut features', () => {
 	it.each(

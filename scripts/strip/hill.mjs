@@ -6,7 +6,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
-import { FEATURES } from '../cuts.mjs';
+import { FEATURES, SYSTEMS } from '../cuts.mjs';
 import { strip } from './strip.mjs';
 
 const root = new URL('../../', import.meta.url);
@@ -30,7 +30,7 @@ const engine = fs.readFileSync(`${OUT}engine.wasm`);
 
 const lost = new Set(manifest.lost);
 const blockers = (name) => {
-	const spec = FEATURES[name];
+	const spec = FEATURES[name] ?? SYSTEMS[name];
 	const out = Object.keys(spec).filter((k) => !STRIPPABLE.has(k));
 	const stubs = Object.entries(spec.stub ?? {}).flatMap(([file, fns]) =>
 		fns.split(/\s+/).filter(Boolean).map((e) => `seam.${file}.${e.split('=')[0]}`),
@@ -38,7 +38,8 @@ const blockers = (name) => {
 	if (stubs.some((s) => lost.has(s))) out.push('lost seam');
 	return out;
 };
-const names = Object.keys(FEATURES);
+// The shipped cut's features, then the systems it keeps that a strip can still remove.
+const names = [...Object.keys(FEATURES), ...Object.keys(SYSTEMS)];
 const ready = names.filter((n) => blockers(n).length === 0);
 
 /** The engine compiled from source with `cut` removed, the same way seams.mjs compiles (Zena -O 1). */
@@ -68,7 +69,7 @@ fs.writeFileSync(`${OUT}ready.strip.wasm`, stripped);
 const ref = compiled(ready, [...STRIPPABLE].join(','));
 fs.copyFileSync(`${OUT}ref.wasm`, `${OUT}ready.ref.wasm`);
 
-function subset(ships, full) {
+function subset(ships, full, cut = []) {
 	const r = spawnSync(
 		'mise',
 		['exec', 'node@22.23.4', '--', at('node_modules/.bin/vitest'), 'run', 'test/subset.test.ts', '--dir', 'test',
@@ -81,6 +82,7 @@ function subset(ships, full) {
 				SUBSET_STRICT: '1',
 				SUBSET_SHIPS: ships,
 				SUBSET_FULL: full,
+				SUBSET_CUT: cut.join('|'),
 			},
 		},
 	);
@@ -94,9 +96,9 @@ function subset(ships, full) {
 let gate = 'skipped';
 let regress = '';
 if (!args.has('--no-gate')) {
-	gate = subset(`${OUT}ready.strip.wasm`, `${OUT}ready.ref.wasm`);
+	gate = subset(`${OUT}ready.strip.wasm`, `${OUT}ready.ref.wasm`, ready);
 	const full = subset(`${OUT}engine.wasm`, at('build/spike/baseline-full.wasm'));
-	compiled(names, 'stub,body,off,edit,words,rules,names,properties,keywords');
+	compiled(Object.keys(FEATURES), 'stub,body,off,edit,words,rules,names,properties,keywords');
 	fs.copyFileSync(`${OUT}ref.wasm`, `${OUT}tier2.wasm`);
 	const tier2 = subset(`${OUT}tier2.wasm`, at('build/spike/baseline-tier2.wasm'));
 	regress = ` full=${full} tier2=${tier2}`;

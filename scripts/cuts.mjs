@@ -175,6 +175,45 @@ export const FEATURES = {
 	},
 };
 
+// Systems the shipped engine keeps, which a consumer's build can still strip (scripts/strip/): the same kinds of cut
+// as FEATURES, made only when scripts/trim.mjs's CUT names them. A page that never uses one doesn't pay for it.
+export const SYSTEMS = {
+	// No token is a math function, so a declaration with calc(), min() or any other one is invalid. A length and a
+	// percentage no longer interpolate (their mix would be a calc()), so they flip at the midpoint.
+	'math functions': {
+		stub: {
+			'values-math': 'mathOp parseMath',
+			'values-math-simplify': 'simplifyMath=off',
+			'cascade-compute-calc': 'computeMath=off',
+			'values-color-compute': 'evMath',
+			'cascade-property-text': 'mathText',
+			'anim-values': 'calcOfTerms',
+		},
+	},
+};
+
+// Features that need another: cutting the one it names cuts it too.
+export const REQUIRES = {
+	'trigonometric functions': ['math functions'],
+	'progress(), calc-mix(), random() and the sibling functions': ['math functions'],
+	'calc-size()': ['math functions'],
+};
+
+/** `cut` with every feature that needs one in it. */
+export function closeCut(cut) {
+	const out = new Set(cut);
+	for (let grew = true; grew; ) {
+		grew = false;
+		for (const [f, needs] of Object.entries(REQUIRES)) {
+			if (!out.has(f) && needs.some((n) => out.has(n))) {
+				out.add(f);
+				grew = true;
+			}
+		}
+	}
+	return [...out];
+}
+
 /** Properties left out, as names where `*` stands for any text. Every pattern must match one. */
 export const PROPERTIES = `
 	-webkit-*

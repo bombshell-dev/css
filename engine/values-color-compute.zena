@@ -316,6 +316,11 @@ function ev(off: i32): f64 {
     bad = true;
     return 0.0;
   }
+  return evMath(off);
+}
+
+// Seam for math functions: the value of a V_MATH tree.
+function evMath(off: i32): f64 {
   let op = subOf(off);
   let n = rw(off, 1);
   if (op >= M_PROGRESS && op < M_CALC_SIZE) {

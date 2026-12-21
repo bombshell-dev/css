@@ -9,7 +9,7 @@
 // feature would get, as scripts/trim.mjs would have written it in source.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { FEATURES, PROPERTIES } from '../cuts.mjs';
+import { FEATURES, PROPERTIES, REQUIRES, SYSTEMS } from '../cuts.mjs';
 import { Reader, SECTION, concat, functionNames, parse, rebuild, sections, sleb, u32, walk } from './wasm.mjs';
 
 const root = new URL('../../', import.meta.url);
@@ -52,8 +52,9 @@ function constant(name) {
 	throw new Error(`no constant ${name}`);
 }
 
-// Modules cuts.mjs doesn't have, cut at their boundary with the rest of the engine.
+// Modules the shipped engine keeps: cuts.mjs's SYSTEMS, and the ones cut at their boundary with the rest of the engine.
 const MODULES = {
+	...SYSTEMS,
 	// No CSS animation, transition or script animation runs: every element keeps its style without animations, and
 	// time does nothing. Property values of animation-* and transition-* still compute.
 	animations: {
@@ -717,7 +718,7 @@ const all = sections(bytes);
 const m = parse(bytes);
 const finalNames = functionNames(bytes, all);
 const indexOf = new Map([...finalNames].map(([i, n]) => [n, i]));
-const manifest = { features: {}, patches, literals: literalUses(bytes), lost: [], missing };
+const manifest = { features: {}, requires: REQUIRES, patches, literals: literalUses(bytes), lost: [], missing };
 for (const feature of Object.keys({ ...FEATURES, ...MODULES })) {
 	if (ONLY && !ONLY.includes(feature)) continue;
 	manifest.features[feature] = { seams: [] };

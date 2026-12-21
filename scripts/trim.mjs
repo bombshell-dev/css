@@ -2,7 +2,7 @@
 // wasm-opt then drops the code only the removed parts reached. Every step fails the build when its target isn't there,
 // so a renamed function or property can't quietly bring a feature back. Usage: node scripts/trim.mjs
 import fs from 'node:fs';
-import { FEATURES, PROPERTIES } from './cuts.mjs';
+import { FEATURES, PROPERTIES, SYSTEMS, closeCut } from './cuts.mjs';
 
 const root = new URL('../', import.meta.url);
 const OUT = new URL(process.env.TRIM_OUT ?? 'build/trimmed/', root);
@@ -313,10 +313,11 @@ const skip = new Set((process.env.SKIP ?? '').split('|'));
 const kinds = new Set(
 	(process.env.KINDS ?? 'stub,body,off,edit,words,rules,names,properties,keywords').split(','),
 );
-const only = process.env.CUT ? new Set(process.env.CUT.split('|')) : null;
+// A system (cuts.mjs SYSTEMS) is cut only when CUT names it, and cutting a feature cuts every one that needs it.
+const only = process.env.CUT ? new Set(closeCut(process.env.CUT.split('|'))) : null;
 const table = readTable();
-for (const [name, feature] of Object.entries(FEATURES)) {
-	if (skip.has(name) || (only && !only.has(name))) continue;
+for (const [name, feature] of Object.entries({ ...FEATURES, ...SYSTEMS })) {
+	if (skip.has(name) || (only && !only.has(name)) || (!only && name in SYSTEMS)) continue;
 	if (kinds.has('stub'))
 		for (const [file, fns] of Object.entries(feature.stub ?? {}))
 			for (const fn of list(fns)) stub(file, fn);

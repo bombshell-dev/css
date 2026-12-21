@@ -513,6 +513,11 @@ function one(op: i32, flags: i32, child: i32): i32 {
 export function simplify(off: i32): i32 {
   if (valKind(off) == V_NUM) return canon(off);
   if (valKind(off) != V_MATH) return off;
+  return simplifyMath(off);
+}
+
+// Seam for math functions: a V_MATH tree simplified.
+function simplifyMath(off: i32): i32 {
   let op = valSub(off);
   let flags = valFlags(off);
   let n = valWord(off, 1);

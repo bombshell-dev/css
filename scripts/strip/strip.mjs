@@ -12,8 +12,19 @@ import { Reader, SECTION, concat, parse, rebuild, sleb, u32, walk } from './wasm
 const DEAD = Uint8Array.of(0x00, 0x00, 0x0b);
 
 /** Strips `cut` (feature names) from `bytes`. Returns the new module and what it did. */
-export function strip(bytes, manifest, cut) {
+export function strip(bytes, manifest, wanted) {
 	const m = parse(bytes);
+	// Cutting a feature cuts every one that needs it.
+	const cut = new Set(wanted);
+	for (let grew = true; grew; ) {
+		grew = false;
+		for (const [f, needs] of Object.entries(manifest.requires ?? {})) {
+			if (!cut.has(f) && needs.some((n) => cut.has(n))) {
+				cut.add(f);
+				grew = true;
+			}
+		}
+	}
 	const bodies = m.bodies.map((b) => bytes.subarray(b.start, b.end));
 	let stubbed = 0;
 	for (const feature of cut) {
@@ -82,10 +93,9 @@ export function strip(bytes, manifest, cut) {
 	const blob = Uint8Array.from(bytes.subarray(d.payload, d.end));
 	const drop = new Uint8Array(blob.length);
 	// A data patch applies when every feature it names is cut. A droppable one's bytes may go altogether.
-	const cutSet = new Set(cut);
 	let patched = 0;
 	for (const { when, at, hex, drop: droppable } of manifest.patches) {
-		if (!when.every((f) => cutSet.has(f))) continue;
+		if (!when.every((f) => cut.has(f))) continue;
 		blob.set(Buffer.from(hex, 'hex'), at);
 		if (droppable) drop.fill(1, at, at + hex.length / 2);
 		patched++;
