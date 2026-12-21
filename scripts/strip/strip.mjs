@@ -16,12 +16,19 @@ export function strip(bytes, manifest, cut) {
 	const m = parse(bytes);
 	const bodies = m.bodies.map((b) => bytes.subarray(b.start, b.end));
 	let stubbed = 0;
+	const data = m.data.map((d) => Uint8Array.from(bytes.subarray(d.start, d.end)));
+	let patched = 0;
 	for (const feature of cut) {
-		const seams = manifest.features[feature];
-		if (!seams) throw new Error(`the manifest has no feature ${JSON.stringify(feature)}`);
-		for (const seam of seams) {
+		const spec = manifest.features[feature];
+		if (!spec) throw new Error(`the manifest has no feature ${JSON.stringify(feature)}`);
+		for (const seam of spec.seams) {
 			bodies[seam.index - m.imports] = Buffer.from(seam.body, 'hex');
 			stubbed++;
+		}
+		for (const { segment, at, hex } of spec.patches) {
+			const d = m.data[segment];
+			data[segment].set(Buffer.from(hex, 'hex'), d.payload - d.start + at);
+			patched++;
 		}
 	}
 
@@ -71,9 +78,15 @@ export function strip(bytes, manifest, cut) {
 	const code = m.sections.find((s) => s.id === SECTION.code);
 	const out = [Uint8Array.from(u32(bodies.length))];
 	for (const b of bodies) out.push(Uint8Array.from(u32(b.length)), b);
+	const replace = new Map([[code, concat(out)]]);
+	if (patched > 0) {
+		const dataSection = m.sections.find((s) => s.id === SECTION.data);
+		replace.set(dataSection, concat([Uint8Array.from(u32(data.length)), ...data]));
+	}
 	return {
-		bytes: rebuild(bytes, m.sections, new Map([[code, concat(out)]])),
+		bytes: rebuild(bytes, m.sections, replace),
 		stubbed,
+		patched,
 		dead,
 		live: live.size,
 		total: bodies.length,

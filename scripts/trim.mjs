@@ -124,10 +124,10 @@ function dropRule(sections, rule) {
 }
 
 /** Drops PROPERTIES from the table, with the grammar rules only they used; returns the ids kept and dropped names. */
-function dropProperties(sections) {
+function dropProperties(sections, cut) {
 	const lines = sections.get('PROPS').slice(0, -2).split('\n');
 	const nameOf = (line) => line.slice(0, line.indexOf(';'));
-	const patterns = list(PROPERTIES).map((p) => ({
+	const patterns = cut.map((p) => ({
 		p,
 		re: new RegExp(`^${p.replaceAll('*', '.*')}$`),
 		n: 0,
@@ -140,6 +140,10 @@ function dropProperties(sections) {
 			pattern.n++;
 			dropped.add(name);
 		}
+	}
+	if (cut.length === 0) {
+		const ids = new Map(lines.map((line, id) => [nameOf(line), id]));
+		return { names, ids, dropped };
 	}
 	const idle = patterns.filter((p) => p.n === 0).map((p) => p.p);
 	if (idle.length > 0) throw new TrimError(`no property matches ${idle.join(', ')}`);
@@ -304,29 +308,35 @@ function trimKeywords() {
 
 // SKIP names features to leave in, separated by `|`: for measuring what one costs.
 const skip = new Set((process.env.SKIP ?? '').split('|'));
-// Spike: STUBS_ONLY applies only the `stub` entries and keeps every property and keyword, the cut a binary rewrite can
-// make too; CUT names the only features to cut, separated by `|`.
-const stubsOnly = process.env.STUBS_ONLY === '1';
+// Spike: KINDS names the kinds of cut to make (comma-separated; default all), so a reference build can make only the
+// cuts a binary rewrite makes too; CUT names the only features to cut, separated by `|`.
+const kinds = new Set(
+	(process.env.KINDS ?? 'stub,body,off,edit,words,rules,names,properties,keywords').split(','),
+);
 const only = process.env.CUT ? new Set(process.env.CUT.split('|')) : null;
 const table = readTable();
 for (const [name, feature] of Object.entries(FEATURES)) {
 	if (skip.has(name) || (only && !only.has(name))) continue;
-	for (const [file, fns] of Object.entries(feature.stub ?? {}))
-		for (const fn of list(fns)) stub(file, fn);
-	if (stubsOnly) continue;
-	for (const [file, fns] of Object.entries(feature.body ?? {})) {
+	if (kinds.has('stub'))
+		for (const [file, fns] of Object.entries(feature.stub ?? {}))
+			for (const fn of list(fns)) stub(file, fn);
+	if (kinds.has('body'))
+		for (const [file, fns] of Object.entries(feature.body ?? {})) {
 		for (const [fn, body] of Object.entries(fns)) setBody({ file, fn }, body);
 	}
-	for (const [file, fns] of Object.entries(feature.off ?? {})) {
-		for (const [fn, conditions] of Object.entries(fns)) off({ file, fn }, conditions);
-	}
-	for (const [file, edits] of Object.entries(feature.edit ?? {}))
-		for (const e of edits) edit(file, e);
-	for (const [section, words] of Object.entries(feature.words ?? {}))
-		blankWords(table.sections, { name: section, words: list(words) });
-	for (const rule of list(feature.rules ?? '')) dropRule(table.sections, rule);
+	if (kinds.has('off'))
+		for (const [file, fns] of Object.entries(feature.off ?? {})) {
+			for (const [fn, conditions] of Object.entries(fns)) off({ file, fn }, conditions);
+		}
+	if (kinds.has('edit'))
+		for (const [file, edits] of Object.entries(feature.edit ?? {}))
+			for (const e of edits) edit(file, e);
+	if (kinds.has('words'))
+		for (const [section, words] of Object.entries(feature.words ?? {}))
+			blankWords(table.sections, { name: section, words: list(words) });
+	if (kinds.has('rules')) for (const rule of list(feature.rules ?? '')) dropRule(table.sections, rule);
 	// nameId takes the first entry that matches, so a name spelled as entry 0 is one it doesn't know.
-	for (const name of list(feature.names ?? '')) {
+	for (const name of kinds.has('names') ? list(feature.names ?? '') : []) {
 		const source = read('selectors');
 		const at = source.indexOf('let NAMES = [');
 		const end = source.indexOf('];', at);
@@ -336,15 +346,12 @@ for (const [name, feature] of Object.entries(FEATURES)) {
 		files.set('selectors', source.slice(0, at) + names + source.slice(end));
 	}
 }
-let properties = { names: [], dropped: new Set() };
+const properties = dropProperties(table.sections, kinds.has('properties') ? list(PROPERTIES) : []);
+writeTable(table, properties);
+trimAnimTypes(properties);
+dropSetup(properties);
 let keywords = { kept: 0, all: 0 };
-if (!stubsOnly) {
-	properties = dropProperties(table.sections);
-	writeTable(table, properties);
-	trimAnimTypes(properties);
-	dropSetup(properties);
-	keywords = trimKeywords();
-}
+if (kinds.has('keywords')) keywords = trimKeywords();
 
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });

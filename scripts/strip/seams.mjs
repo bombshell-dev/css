@@ -175,49 +175,91 @@ function stubBody(seam, type) {
 	return [0x00, ...expr, 0x0b];
 }
 
-// Zena inlines a function into its only caller, so every seam gets a second one: a keeper in its own file (seams
-// needn't be exported), called from an export of the entry that the first wasm-opt run removes again. Zena still
-// inlines very small functions everywhere they're called; those seams are reported as absent.
-function writeSources() {
-	const dir = `${OUT}src/`;
-	fs.rmSync(dir, { recursive: true, force: true });
-	fs.mkdirSync(dir, { recursive: true });
-	const extra = new Map();
-	const imports = [];
-	const exports = [];
-	SEAMS.forEach((seam, i) => {
-		// An export of the entry is never inlined away.
-		if (seam.file === 'main') return;
-		const type = seam.type;
-		const call = (name) => `${name}(${seam.params.join(', ')})`;
-		const body = (name) => (type === 'void' ? `${call(name)};` : `return ${call(name)};`);
-		const decl = (name) => `export function ${name}(${seam.decls.join(', ')}): ${type} { ${body(seam.fn)} }`;
-		extra.set(seam.file, `${extra.get(seam.file) ?? ''}\n${decl(`seamKeep_${i}`)}`);
-		imports.push(`import { seamKeep_${i} } from './${seam.file}.zena';`);
-		exports.push(
-			`export function seamKeep${i}(${seam.decls.join(', ')}): ${type} { ${body(`seamKeep_${i}`).replace(seam.fn, `seamKeep_${i}`)} }`,
-		);
-	});
-	for (const name of fs.readdirSync(at(ENGINE))) {
-		if (!name.endsWith('.zena')) continue;
-		const file = name.slice(0, -5);
-		fs.writeFileSync(`${dir}${name}`, source(file) + (extra.get(file) ?? ''));
-	}
-	fs.writeFileSync(
-		`${dir}entry.zena`,
-		`${imports.join('\n')}\n${source('main')}\n${exports.join('\n')}\n`,
+// ---- Data ----
+//
+// engine/values-data.zena's TABLE is one string literal, so it sits in the module's data as UTF-8 (each character is one
+// byte, or two for those at 0x100 and up, which stand for bytes the literal can't spell). A cut word or grammar rule is
+// overwritten in place with bytes of the same length, so no offset in the table or the code moves.
+
+/** The TABLE literal as written in source, and each section's character range in it. */
+function readTable() {
+	const source = sources.get('values-data') ?? source_('values-data');
+	const from = source.indexOf("let TABLE = '") + 13;
+	const text = source.slice(from, source.indexOf("';", from));
+	const addresses = [...source.matchAll(/^export let (?!PID_)(\w+): i32 = (\d+);/gm)]
+		.map(([, name, value]) => [name, Number(value)])
+		.toSorted((a, b) => a[1] - b[1]);
+	const base = addresses[0][1];
+	const sections = new Map(
+		addresses.map(([name, at], i) => [name, [at - base, (addresses[i + 1]?.[1] ?? Infinity) - base]]),
 	);
-	return `${dir}entry.zena`;
+	return { text, sections };
+}
+function source_(file) {
+	return source(file);
+}
+
+const utf8 = (text) => new TextEncoder().encode(text);
+function indexOfBytes(hay, needle, from = 0) {
+	outer: for (let i = from; i <= hay.length - needle.length; i++) {
+		for (let j = 0; j < needle.length; j++) if (hay[i + j] !== needle[j]) continue outer;
+		return i;
+	}
+	return -1;
+}
+
+// A cut word becomes DEL (0x7f), which no identifier the tokenizer reads contains, so it matches nothing and the list
+// keeps its positions. A cut grammar alternative `|<rule>` becomes spaces.
+const DEL = 0x7f;
+const SPACE = 0x20;
+
+/** Feature name to `[{ segment, at, hex }]`: where its data is overwritten in the module's data segments. */
+function dataPatches(m) {
+	const out = new Map();
+	const table = readTable();
+	const payload = m.data.map((d) => m.bytes.subarray(d.payload, d.end));
+	// Where the TABLE literal starts: a prefix of it long enough to be unique.
+	const head = utf8(table.text.slice(0, 256));
+	const segment = payload.findIndex((p) => indexOfBytes(p, head) >= 0);
+	if (segment < 0) throw new Error('the data has no TABLE literal');
+	const start = indexOfBytes(payload[segment], head);
+	const byteAt = (char) => start + utf8(table.text.slice(0, char)).length;
+	for (const [feature, spec] of Object.entries({ ...FEATURES, ...MODULES })) {
+		if (ONLY && !ONLY.includes(feature)) continue;
+		const patches = [];
+		for (const [section, words] of Object.entries(spec.words ?? {})) {
+			const [from, to] = table.sections.get(section);
+			const entries = table.text.slice(from, to).split(' ');
+			for (const word of list(words)) {
+				const i = entries.indexOf(word);
+				if (i < 0) throw new Error(`${section} has no ${word}`);
+				const char = from + entries.slice(0, i).join(' ').length + (i > 0 ? 1 : 0);
+				patches.push({ segment, at: byteAt(char), hex: Buffer.alloc(word.length, DEL).toString('hex') });
+			}
+		}
+		for (const rule of list(spec.rules ?? '')) {
+			const alt = `|<${rule}>`;
+			for (let c = table.text.indexOf(alt); c >= 0; c = table.text.indexOf(alt, c + 1)) {
+				patches.push({ segment, at: byteAt(c), hex: Buffer.alloc(alt.length, SPACE).toString('hex') });
+			}
+		}
+		out.set(feature, patches);
+	}
+	return out;
 }
 
 const named = `${OUT}named.zena.wasm`;
-run('zena', ['-g', '-O', 's', 'build', writeSources(), '-o', named, '--target', 'core']);
+// Zena -O s inlines small and single-caller functions itself, seams included. At -O 1 it inlines nothing and leaves
+// inlining to wasm-opt, where --no-inline=seam.* protects the seams. (-O 1 also comes out 5.6 KB smaller for the whole
+// engine, measured 2026-12-20.) -O 1 emits multivalue results that -Oz then removes: the final module must not need it.
+run('zena', ['-g', '-O', '1', 'build', at(`${ENGINE}main.zena`), '-o', named, '--target', 'core']);
 run(`${BIN}wasm-opt`, [
 	'-g',
 	named,
 	...FEATURE_FLAGS,
+	'--enable-multivalue',
 	'--remove-exports',
-	'--pass-arg=remove-exports@$string*,__zena_exception,seamKeep*',
+	'--pass-arg=remove-exports@$string*,__zena_exception',
 	'-o',
 	`${OUT}named.exports.wasm`,
 ]);
@@ -226,6 +268,7 @@ run(`${BIN}wasm-opt`, [
 	'-g',
 	`${OUT}named.exports.wasm`,
 	...FEATURE_FLAGS,
+	'--enable-multivalue',
 	...CLOSED,
 	'--no-inline=seam.*',
 	'--skip-pass=memory-packing',
@@ -240,12 +283,18 @@ run(`${BIN}wasm-opt`, [
 	`${OUT}engine.named.wasm`,
 ]);
 
+// Fails unless the result validates with the shipped feature set (no multivalue).
+run(`${BIN}wasm-opt`, [`${OUT}engine.named.wasm`, ...FEATURE_FLAGS, '-o', '/dev/null']);
 const bytes = fs.readFileSync(`${OUT}engine.named.wasm`);
 const all = sections(bytes);
 const m = parse(bytes);
 const finalNames = functionNames(bytes, all);
 const indexOf = new Map([...finalNames].map(([i, n]) => [n, i]));
 const manifest = { features: {}, lost: [], missing };
+for (const feature of Object.keys({ ...FEATURES, ...MODULES })) {
+	if (ONLY && !ONLY.includes(feature)) continue;
+	manifest.features[feature] = { seams: [], patches: [] };
+}
 for (const seam of SEAMS) {
 	const name = `seam.${seam.file}.${seam.fn}`;
 	const index = indexOf.get(name);
@@ -254,12 +303,14 @@ for (const seam of SEAMS) {
 		continue;
 	}
 	const body = stubBody(seam, m.types[m.funcTypes[index]]);
-	(manifest.features[seam.feature] ??= []).push({
+	manifest.features[seam.feature].seams.push({
 		name,
 		index,
 		body: Buffer.from(body).toString('hex'),
 	});
 }
+for (const [feature, patches] of dataPatches(m)) manifest.features[feature].patches.push(...patches);
+
 // What ships: the same module without its name section.
 const shipped = rebuild(
 	bytes,
@@ -268,7 +319,7 @@ const shipped = rebuild(
 );
 fs.writeFileSync(`${OUT}engine.wasm`, shipped);
 fs.writeFileSync(`${OUT}manifest.json`, `${JSON.stringify(manifest, null, '\t')}\n`);
-const seams = Object.values(manifest.features).flat().length;
+const seams = Object.values(manifest.features).flatMap((f) => f.seams).length;
 console.info(
 	`seams: ${seams} of ${SEAMS.length} kept (${missing.length} absent before wasm-opt, ${manifest.lost.length} lost in it), engine.wasm ${shipped.length} bytes`,
 );
