@@ -124,14 +124,7 @@ export const FEATURES = {
 			match:
 				'slottedMatches partMatches partOf hasSlotted flSimple=0 flCompound=0 flComplex=0 flList=0 onlyHost',
 			'match-dom': 'assignedSlot inPartMap firstAssigned',
-		},
-		body: {
-			source: {
-				attachShadow: `fail(${UNSUPPORTED});\n  return -1;`,
-				setSlotAssignment: `fail(${UNSUPPORTED});`,
-				setManualSlot: `fail(${UNSUPPORTED});`,
-				setCustomStates: `fail(${UNSUPPORTED});`,
-			},
+			main: `storeAttachShadow=-${UNSUPPORTED} storeSlotAssignment=-${UNSUPPORTED} storeManualSlot=-${UNSUPPORTED} storeCustomStates=-${UNSUPPORTED}`,
 		},
 	},
 	// StyleDocument computes no pseudo-element's style. Their selectors stay valid, so a list naming one still applies
