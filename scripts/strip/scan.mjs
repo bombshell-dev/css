@@ -26,6 +26,17 @@ const USES = {
 	'system colors':
 		/:[^;{}]*(?<![\w-])(?:canvas|canvastext|linktext|visitedtext|activetext|buttonface|buttontext|buttonborder|field|fieldtext|highlight|highlighttext|selecteditem|selecteditemtext|mark|marktext|graytext|accentcolor|accentcolortext|activeborder|activecaption|appworkspace|background|buttonhighlight|buttonshadow|captiontext|inactiveborder|inactivecaption|inactivecaptiontext|infobackground|infotext|menu|menutext|scrollbar|threeddarkshadow|threedface|threedhighlight|threedlightshadow|threedshadow|window|windowframe|windowtext)(?![\w-])/i,
 	'light-dark()': /light-dark\(/i,
+	'@media': /@media|@import[^;]*\)\s*[\w(]|@custom-media/i,
+	'user preference media features': /\b(?:prefers-[\w-]+|forced-colors|inverted-colors)\b/i,
+	'pointer and hover media features': /\b(?:any-)?(?:pointer|hover)\s*[:)]/i,
+	'display media features':
+		/\b(?:(?:min-|max-)?(?:resolution|color|color-index|monochrome)|grid|scan|update|overflow-block|overflow-inline|color-gamut|dynamic-range|video-dynamic-range|display-mode|environment-blending)\s*[:)<>=]/i,
+	'device and window media features':
+		/\b(?:scripting|navigation-controls|device-posture|horizontal-viewport-segments|vertical-viewport-segments|display-state|resizable)\b/i,
+	'range syntax in queries': /@(?:media|container|import|custom-media)[^{;]*[<>=]/i,
+	'@supports': /@supports|@import[^;]*supports\(/i,
+	'@container': /@container/i,
+	'container query units': /\dcq(?:w|h|i|b|min|max)\b/i,
 	'math functions':
 		/(?<![\w-])(?:calc|min|max|clamp|round|mod|rem|abs|sign|sin|cos|tan|asin|acos|atan2?|pow|sqrt|hypot|log|exp|progress|calc-mix|random|sibling-index|sibling-count|calc-size)\(/i,
 };

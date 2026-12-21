@@ -543,7 +543,8 @@ const CASES: Record<keyof typeof FEATURES, Case[]> = {
 
 // Spike: the systems a strip can remove (scripts/cuts.mjs SYSTEMS). SUBSET_CUT names the ones both engines leave out,
 // and each case's css then gives the property the value it has without the feature.
-type SystemCase = [css: string, property: string, without: string];
+// `sized` gives the parent a 100px by 100px container size first.
+type SystemCase = [css: string, property: string, without: string, sized?: boolean];
 const SYSTEM_CASES: Record<keyof typeof SYSTEMS, SystemCase[]> = {
 	'math functions': [
 		['.x { width: 1px; width: calc(2px + 1em) }', 'width', '1px'],
@@ -585,6 +586,26 @@ const SYSTEM_CASES: Record<keyof typeof SYSTEMS, SystemCase[]> = {
 	'color-mix()': [['.x { color: red; color: color-mix(in srgb, blue, lime) }', 'color', 'red']],
 	'system colors': [['.x { color: red; color: canvastext }', 'color', 'red']],
 	'light-dark()': [['.x { color: red; color: light-dark(blue, lime) }', 'color', 'red']],
+	'@media': [
+		['.x { width: 1px } @media all { .x { width: 2px } }', 'width', '1px'],
+		['.x { width: 1px } @media (min-width: 1px) { .x { width: 2px } }', 'width', '1px'],
+	],
+	'user preference media features': [
+		['.x { width: 1px } @media (prefers-color-scheme: light) { .x { width: 2px } }', 'width', '1px'],
+	],
+	'pointer and hover media features': [
+		['.x { width: 1px } @media (hover) or (not (hover)) { .x { width: 2px } }', 'width', '1px'],
+	],
+	'display media features': [['.x { width: 1px } @media (color) or (not (color)) { .x { width: 2px } }', 'width', '1px']],
+	'device and window media features': [
+		['.x { width: 1px } @media (scripting) or (not (scripting)) { .x { width: 2px } }', 'width', '1px'],
+	],
+	'range syntax in queries': [['.x { width: 1px } @media (width > 1px) { .x { width: 2px } }', 'width', '1px']],
+	'@supports': [['.x { width: 1px } @supports (width: 1px) { .x { width: 2px } }', 'width', '1px']],
+	'@container': [
+		['main { container-type: size } .x { width: 1px } @container (min-width: 0) { .x { width: 2px } }', 'width', '1px', true],
+	],
+	'container query units': [['.x { width: 1px; width: 2cqw }', 'width', '1px']],
 };
 
 describe.skipIf(SUBSET_CUT.size === 0)('stripped systems', () => {
@@ -592,9 +613,10 @@ describe.skipIf(SUBSET_CUT.size === 0)('stripped systems', () => {
 		Object.entries(SYSTEM_CASES)
 			.filter(([system]) => SUBSET_CUT.has(system))
 			.flatMap(([system, cases]) => cases.map((c) => [system, ...c] as const)),
-	)('%s: %s', (_, css, property, without) => {
+	)('%s: %s', (_, css, property, without, sized) => {
 		for (const Engine of Object.values(ENGINES)) {
-			const { d, els } = page(Engine, { css });
+			const { d, els, parent } = page(Engine, { css });
+			if (sized) d.setContainerSize(parent, { width: 100, height: 100 });
 			expect(d.computedStyle(els[0]!).getPropertyValue(property)).toBe(without);
 		}
 	});

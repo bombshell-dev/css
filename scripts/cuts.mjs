@@ -188,6 +188,7 @@ export const SYSTEMS = {
 			'values-color-compute': 'evMath',
 			'cascade-property-text': 'mathText',
 			'anim-values': 'calcOfTerms',
+			conditions: 'mathValue',
 		},
 		// With relative colors gone too, no color function waits for computed values.
 		with: { 'relative colors, color(), alpha(), contrast-color() and color-layers()': { 'values-color': 'putCfn', 'values-color-compute': 'cfn=failCol()' } },
@@ -228,6 +229,26 @@ export const SYSTEMS = {
 	'color-mix()': { stub: { 'values-color': 'mixFn', 'values-color-compute': 'mix=failCol()' } },
 	'system colors': { stub: { 'values-color': 'systemName', 'values-color-compute': 'systemIndex' } },
 	'light-dark()': { stub: { 'values-color': 'lightDark' } },
+
+	// Conditions. Without @media, an @media rule and a media list on @import never apply.
+	'@media': { stub: { conditions: 'compileMediaQueryList evalMedia=K3_FALSE mediaViewport' } },
+	// A media feature of a family left out is an unknown one, so its query is false. The viewport's features
+	// (width, height, aspect-ratio, orientation and the device- ones) stay with @media.
+	'user preference media features': { stub: { conditions: "preferenceFeature preferenceValues=''" } },
+	'pointer and hover media features': { stub: { conditions: "pointerFeature pointerValues=''" } },
+	'display media features': { stub: { conditions: "displayFeature displayValues=''" } },
+	'device and window media features': { stub: { conditions: "deviceFeature deviceValues=''" } },
+	// `(width > 1px)` and `(1px < width < 2px)` in media and container queries; `min-width:` stays.
+	'range syntax in queries': { stub: { conditions: 'nameFirstRange valueFirstRange' } },
+	// An @supports rule and an @import's supports() never apply.
+	'@supports': { stub: { conditions: 'evalSupports=K3_UNKNOWN evalImportSupports=K3_UNKNOWN' } },
+	// An @container rule is dropped.
+	'@container': { stub: { conditions: 'compileContainer', 'cascade-container': 'listHolds' } },
+	// cqw, cqh, cqi, cqb, cqmin and cqmax are unknown units.
+	'container query units': {
+		words: { UNITS: 'cqw cqh cqi cqb cqmin cqmax' },
+		stub: { 'cascade-container': 'containerUnitsBegin' },
+	},
 };
 
 // Features that need another: cutting the one it names cuts it too.
@@ -238,6 +259,13 @@ export const REQUIRES = {
 	'min(), max() and clamp()': ['math functions'],
 	'round(), mod() and rem()': ['math functions'],
 	'pow(), sqrt(), hypot(), log() and exp()': ['math functions'],
+	'@custom-media': ['@media'],
+	'user preference media features': ['@media'],
+	'pointer and hover media features': ['@media'],
+	'display media features': ['@media'],
+	'device and window media features': ['@media'],
+	'@supports functions': ['@supports'],
+	'style() and scroll-state() container queries': ['@container'],
 	// color-mix() without `in` mixes in Oklab.
 	'color-mix()': ['oklab() and oklch()'],
 };

@@ -170,24 +170,57 @@ let F_RESIZABLE: i32 = 41;
 // A discrete feature's keywords; its environment field holds the index of the one that applies.
 function valuesOf(f: i32): String {
   if (f == F_ORIENT) return 'portrait landscape';
+  if (isPreference(f)) return preferenceValues(f);
+  if (f == F_POINTER || f == F_ANY_POINTER || f == F_HOVER || f == F_ANY_HOVER) return pointerValues(f);
+  if (isDisplay(f)) return displayValues(f);
+  return deviceValues(f);
+}
+
+function isPreference(f: i32): boolean {
+  return f == F_SCHEME || f == F_MOTION || f == F_INVERTED || (f >= F_TRANSPARENCY && f <= F_FORCED);
+}
+
+function isDisplay(f: i32): boolean {
+  return f == F_RES || (f >= F_COLOR && f <= F_VIDEO_DYNAMIC_RANGE) || f == F_DISPLAY_MODE || f == F_BLENDING;
+}
+
+// Seams for the media feature families. The viewport's (width, height, aspect-ratio, orientation and the device-
+// ones) always stay; a feature of a family left out is an unknown one.
+
+// Seam for user preference media features: f's keywords.
+function preferenceValues(f: i32): String {
   if (f == F_SCHEME) return 'light dark';
   if (f == F_MOTION || f == F_TRANSPARENCY || f == F_DATA) return 'no-preference reduce';
+  if (f == F_INVERTED) return 'none inverted';
+  if (f == F_CONTRAST) return 'no-preference more less custom';
+  return 'none active';
+}
+
+// Seam for pointer and hover media features: f's keywords.
+function pointerValues(f: i32): String {
+  if (f == F_POINTER || f == F_ANY_POINTER) return 'fine coarse none';
+  return 'hover none';
+}
+
+// Seam for display media features: f's keywords.
+function displayValues(f: i32): String {
   if (f == F_SCAN) return 'progressive interlace';
   if (f == F_UPDATE) return 'fast slow none';
   if (f == F_OVERFLOW_BLOCK) return 'scroll paged none';
   if (f == F_OVERFLOW_INLINE) return 'scroll none';
   if (f == F_GAMUT) return 'srgb p3 rec2020';
   if (f == F_DYNAMIC_RANGE || f == F_VIDEO_DYNAMIC_RANGE) return 'standard high';
-  if (f == F_INVERTED) return 'none inverted';
-  if (f == F_POINTER || f == F_ANY_POINTER) return 'fine coarse none';
-  if (f == F_HOVER || f == F_ANY_HOVER) return 'hover none';
-  if (f == F_CONTRAST) return 'no-preference more less custom';
-  if (f == F_FORCED) return 'none active';
-  if (f == F_SCRIPTING) return 'enabled initial-only none';
   if (f == F_DISPLAY_MODE) {
     return 'browser minimal-ui standalone fullscreen picture-in-picture unframed window-controls-overlay';
   }
   if (f == F_BLENDING) return 'opaque additive subtractive';
+  return '';
+}
+
+// Seam for device and window media features (scripting, navigation-controls, device-posture, the viewport
+// segments, display-state and resizable): f's keywords.
+function deviceValues(f: i32): String {
+  if (f == F_SCRIPTING) return 'enabled initial-only none';
   if (f == F_NAV) return 'none back-button';
   if (f == F_POSTURE) return 'continuous folded';
   if (f == F_DISPLAY_STATE) return 'normal fullscreen minimized maximized';
@@ -752,36 +785,7 @@ function readValue(): boolean {
     // inParens checked the block, so the function closes inside it.
     let close = closeOf(pos, lim);
     // random() can't be used in a query (CSS Values 5 §9.4): the feature is <general-enclosed>.
-    if (mathOp(pos) >= 0 && !hasRandom(pos, close)) {
-      let m = valMark();
-      let r = parseMath(pos, close + 1, -2);
-      if (r >= 0) {
-        let ty = typeOf(r);
-        if (ty == T_LENGTH) {
-          vKind = VK_LEN;
-          vRec = r;
-        } else if (ty == T_RES) {
-          // A resolution folds now, in dppx.
-          let s = simplifyIn(r, 16.0, 16.0, 19.2, 19.2, 0.0 / 0.0, 0.0 / 0.0, 0.0 / 0.0, 0.0 / 0.0);
-          if (valKind(s) == V_NUM && valSub(s) == U_DPPX) {
-            vKind = VK_RES;
-            vNum = valF64(s, 8);
-          }
-          valReset(m);
-        } else if (ty == T_NUMBER) {
-          // A number folds now: a plain number, as a <ratio>'s or an integer feature's value.
-          let s = simplifyIn(r, 16.0, 16.0, 19.2, 19.2, 0.0 / 0.0, 0.0 / 0.0, 0.0 / 0.0, 0.0 / 0.0);
-          if (valKind(s) == V_NUM && valSub(s) == U_NONE) {
-            vKind = VK_NUM;
-            vNum = valF64(s, 8);
-            vInt = vNum == ffloor(vNum);
-          }
-          valReset(m);
-        } else {
-          valReset(m);
-        }
-      }
-    }
+    if (mathOp(pos) >= 0 && !hasRandom(pos, close)) mathValue(close);
     pos = close + 1;
     return true;
   }
@@ -789,6 +793,38 @@ function readValue(): boolean {
   if (k == K_LPAREN || k == K_LBRACKET || k == K_LBRACE) return false;
   pos = pos + 1;
   return k != K_COLON && k != K_DELIM;
+}
+
+// Seam for math functions: the math function at pos, which ends at close, as an <mf-value>.
+function mathValue(close: i32): void {
+  let m = valMark();
+  let r = parseMath(pos, close + 1, -2);
+  if (r >= 0) {
+    let ty = typeOf(r);
+    if (ty == T_LENGTH) {
+      vKind = VK_LEN;
+      vRec = r;
+    } else if (ty == T_RES) {
+      // A resolution folds now, in dppx.
+      let s = simplifyIn(r, 16.0, 16.0, 19.2, 19.2, 0.0 / 0.0, 0.0 / 0.0, 0.0 / 0.0, 0.0 / 0.0);
+      if (valKind(s) == V_NUM && valSub(s) == U_DPPX) {
+        vKind = VK_RES;
+        vNum = valF64(s, 8);
+      }
+      valReset(m);
+    } else if (ty == T_NUMBER) {
+      // A number folds now: a plain number, as a <ratio>'s or an integer feature's value.
+      let s = simplifyIn(r, 16.0, 16.0, 19.2, 19.2, 0.0 / 0.0, 0.0 / 0.0, 0.0 / 0.0, 0.0 / 0.0);
+      if (valKind(s) == V_NUM && valSub(s) == U_NONE) {
+        vKind = VK_NUM;
+        vNum = valF64(s, 8);
+        vInt = vNum == ffloor(vNum);
+      }
+      valReset(m);
+    } else {
+      valReset(m);
+    }
+  }
 }
 
 // Reads an <mf-comparison> at pos: `<`, `<=`, `>`, `>=` or `=`, with nothing between `<` or `>` and its `=`.
@@ -828,6 +864,31 @@ function featureOf(p: i32, n: i32): i32 {
     return -1;
   }
   if (f == F_INLINE || f == F_BLOCK) return -1;
+  if (f <= F_ORIENT || (f >= F_DEVICE_WIDTH && f <= F_DEVICE_ASPECT)) return f;
+  if (isPreference(f)) return preferenceFeature(f);
+  if (f >= F_POINTER && f <= F_ANY_HOVER) return pointerFeature(f);
+  if (isDisplay(f)) return displayFeature(f);
+  return deviceFeature(f);
+}
+
+// Seam for user preference media features (prefers-*, forced-colors, inverted-colors): feature f, known.
+function preferenceFeature(f: i32): i32 {
+  return f;
+}
+
+// Seam for pointer and hover media features: feature f, known.
+function pointerFeature(f: i32): i32 {
+  return f;
+}
+
+// Seam for display media features (resolution, color, color-index, monochrome, grid, scan, update, overflow-*,
+// color-gamut, dynamic-range, video-dynamic-range, display-mode, environment-blending): feature f, known.
+function displayFeature(f: i32): i32 {
+  return f;
+}
+
+// Seam for device and window media features: feature f, known.
+function deviceFeature(f: i32): i32 {
   return f;
 }
 
@@ -955,15 +1016,24 @@ function feature(): i32 {
       }
       return range(f, OP_EQ, vNum, vDen, vRec, -1, 0.0, 1.0, -1);
     }
-    let op1 = readOp();
-    if (op1 < 0) return -1;
-    skipWs();
-    if (!readValue()) return -1;
-    skipWs();
-    if (pos != lim || f < 0 || fPrefix >= 0 || !isRange(f) || !accepts(f)) return -1;
-    return range(f, op1, vNum, vDen, vRec, -1, 0.0, 1.0, -1);
+    return nameFirstRange(f);
   }
-  // The value-first forms: `v op name` and `v op name op v`.
+  return valueFirstRange();
+}
+
+// Seam for range syntax in queries: `name op value`, after feature f's name.
+function nameFirstRange(f: i32): i32 {
+  let op1 = readOp();
+  if (op1 < 0) return -1;
+  skipWs();
+  if (!readValue()) return -1;
+  skipWs();
+  if (pos != lim || f < 0 || fPrefix >= 0 || !isRange(f) || !accepts(f)) return -1;
+  return range(f, op1, vNum, vDen, vRec, -1, 0.0, 1.0, -1);
+}
+
+// Seam for range syntax in queries: the value-first forms, `v op name` and `v op name op v`.
+function valueFirstRange(): i32 {
   if (!readValue()) return -1;
   let k1 = vKind;
   let n1 = vNum;
