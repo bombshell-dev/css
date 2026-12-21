@@ -43,6 +43,10 @@ const USES = {
 	'conic gradients': /conic-gradient\(/i,
 	'repeating gradients': /repeating-[\w-]*gradient\(/i,
 	'gradient interpolation methods': /gradient\([^;]*\bin\s+[\w-]/i,
+	'grid track and placement longhands': /(?<![\w-])grid-(?:template-columns|template-rows|auto-columns|auto-rows|auto-flow|row-start|row-end|column-start|column-end)\s*:/i,
+	'grid template areas': /(?<![\w-])grid-template-areas\s*:/i,
+	'grid and grid-template shorthands': /(?<![\w-])grid(?:-template)?\s*:/i,
+	'grid-area, grid-row and grid-column shorthands': /(?<![\w-])grid-(?:area|row|column)\s*:/i,
 	'math functions':
 		/(?<![\w-])(?:calc|min|max|clamp|round|mod|rem|abs|sign|sin|cos|tan|asin|acos|atan2?|pow|sqrt|hypot|log|exp|progress|calc-mix|random|sibling-index|sibling-count|calc-size)\(/i,
 };

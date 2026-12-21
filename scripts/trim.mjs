@@ -123,6 +123,17 @@ function dropRule(sections, rule) {
 	sections.set('PROPS', text);
 }
 
+/** Flags property `name`'s line `x`, removed. */
+function flagRemoved(sections, name) {
+	const lines = sections.get('PROPS').split('\n');
+	const at = lines.findIndex((line) => line.startsWith(`${name};`));
+	if (at < 0) throw new TrimError(`the property table has no ${name}`);
+	const fields = lines[at].split(';');
+	fields[1] = `x${fields[1].slice(1)}`;
+	lines[at] = fields.join(';');
+	sections.set('PROPS', lines.join('\n'));
+}
+
 /** Drops PROPERTIES from the table, with the grammar rules only they used; returns the ids kept and dropped names. */
 function dropProperties(sections, cut) {
 	const lines = sections.get('PROPS').slice(0, -2).split('\n');
@@ -341,6 +352,9 @@ for (const [name, feature] of Object.entries({ ...FEATURES, ...SYSTEMS })) {
 		for (const [section, words] of Object.entries(feature.words ?? {}))
 			blankWords(table.sections, { name: section, words: list(words) });
 	if (kinds.has('rules')) for (const rule of list(feature.rules ?? '')) dropRule(table.sections, rule);
+	// A system's properties keep their lines, flagged `x`: no name finds them (what a strip step does).
+	if (kinds.has('flags') || kinds.has('properties'))
+		for (const name of feature.properties ?? []) flagRemoved(table.sections, name);
 	// nameId takes the first entry that matches, so a name spelled as entry 0 is one it doesn't know.
 	for (const name of kinds.has('names') ? list(feature.names ?? '') : []) {
 		const source = read('selectors');

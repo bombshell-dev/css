@@ -258,6 +258,24 @@ export const SYSTEMS = {
 	'repeating gradients': { stub: { 'values-image': 'repeatingForm' } },
 	// `in <space>` in a gradient is invalid.
 	'gradient interpolation methods': { stub: { 'values-image': 'interpolation' } },
+
+	// Grid: a property left out is an unknown one, so its declaration is ignored. display: grid stays (tty lays the
+	// grid out with the initial values).
+	'grid track and placement longhands': {
+		properties: [
+			'grid-template-columns', 'grid-template-rows', 'grid-auto-columns', 'grid-auto-rows', 'grid-auto-flow',
+			'grid-row-start', 'grid-row-end', 'grid-column-start', 'grid-column-end',
+		],
+	},
+	'grid template areas': { properties: ['grid-template-areas'] },
+	'grid and grid-template shorthands': {
+		properties: ['grid', 'grid-template'],
+		stub: { 'cascade-expand-grid': 'expandGrid expandGridTemplate' },
+	},
+	'grid-area, grid-row and grid-column shorthands': {
+		properties: ['grid-area', 'grid-row', 'grid-column'],
+		stub: { 'cascade-expand-grid': 'expandGridLine expandGridArea' },
+	},
 };
 
 // Features that need another: cutting the one it names cuts it too.
@@ -280,6 +298,9 @@ export const REQUIRES = {
 	'conic gradients': ['gradients'],
 	'repeating gradients': ['gradients'],
 	'gradient interpolation methods': ['gradients'],
+	'grid template areas': ['grid track and placement longhands'],
+	'grid and grid-template shorthands': ['grid track and placement longhands', 'grid template areas'],
+	'grid-area, grid-row and grid-column shorthands': ['grid track and placement longhands'],
 	// color-mix() without `in` mixes in Oklab.
 	'color-mix()': ['oklab() and oklch()'],
 };

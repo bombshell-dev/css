@@ -3,7 +3,7 @@
 // leaves out, the result of input without that declaration: never a third answer.
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import type { FEATURES, SYSTEMS } from '../scripts/cuts.mjs';
+import { type FEATURES, SYSTEMS } from '../scripts/cuts.mjs';
 import { SelectorError, State, StoreError, StyleDocument } from '../src/index.ts';
 import { loadTree } from '../src/tree-source.ts';
 import { randomCase } from './cascade-fuzz.ts';
@@ -611,9 +611,23 @@ const SYSTEM_CASES: Record<keyof typeof SYSTEMS, SystemCase[]> = {
 	'radial gradients': [['.x { background-image: url(a); background-image: radial-gradient(circle, red, blue) }', 'background-image', 'url("a")']],
 	'conic gradients': [['.x { background-image: url(a); background-image: conic-gradient(from 45deg, red, blue) }', 'background-image', 'url("a")']],
 	'repeating gradients': [['.x { background-image: url(a); background-image: repeating-radial-gradient(red, blue 2px) }', 'background-image', 'url("a")']],
+	// A property left out has no value at all.
+	'grid track and placement longhands': [
+		['.x { grid-template-columns: 1fr 2fr }', 'grid-template-columns', ''],
+		['.x { grid-row-start: 2 }', 'grid-row-start', ''],
+	],
+	'grid template areas': [['.x { grid-template-areas: "a b" }', 'grid-template-areas', '']],
+	'grid and grid-template shorthands': [['.x { grid-template-rows: 3px; grid-template: "a" 1px / 2px }', 'grid-template-rows', '3px']],
+	'grid-area, grid-row and grid-column shorthands': [['.x { grid-row-start: 4; grid-row: 2 / 3 }', 'grid-row-start', '4']],
 	'gradient interpolation methods': [['.x { background-image: url(a); background-image: linear-gradient(in srgb, red, blue) }', 'background-image', 'url("a")']],
 };
 
+// A property a cut system leaves out has no value at all, whatever the case expects without its own system.
+const CUT_PROPERTIES = new Set(
+	Object.entries(SYSTEMS).flatMap(([name, spec]) =>
+		SUBSET_CUT.has(name) && 'properties' in spec ? (spec.properties as string[]) : [],
+	),
+);
 describe.skipIf(SUBSET_CUT.size === 0)('stripped systems', () => {
 	it.each(
 		Object.entries(SYSTEM_CASES)
@@ -623,7 +637,8 @@ describe.skipIf(SUBSET_CUT.size === 0)('stripped systems', () => {
 		for (const Engine of Object.values(ENGINES)) {
 			const { d, els, parent } = page(Engine, { css });
 			if (sized) d.setContainerSize(parent, { width: 100, height: 100 });
-			expect(d.computedStyle(els[0]!).getPropertyValue(property)).toBe(without);
+			const expected = CUT_PROPERTIES.has(property) ? '' : without;
+			expect(d.computedStyle(els[0]!).getPropertyValue(property)).toBe(expected);
 		}
 	});
 });

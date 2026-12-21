@@ -16,7 +16,10 @@ fs.mkdirSync(OUT, { recursive: true });
 const args = new Set(process.argv.slice(2));
 
 // The kinds of cut that strip.mjs can make: a stubbed function, a blanked word, a dropped grammar alternative.
-const STRIPPABLE = new Set(['stub', 'with', 'words', 'rules']);
+const STRIPPABLE = new Set(['stub', 'with', 'words', 'rules', 'properties']);
+// What scripts/trim.mjs calls those kinds: a system's properties are flagged in place (its `properties` kind drops the
+// shipped cut's PROPERTIES list).
+const KINDS = [...STRIPPABLE].map((k) => (k === 'properties' ? 'flags' : k)).join(',');
 
 const run = (cmd, argv, env = {}) =>
 	execFileSync(cmd, argv, { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
@@ -66,7 +69,7 @@ function compile(entry, out) {
 
 const stripped = strip(engine, manifest, ready).bytes;
 fs.writeFileSync(`${OUT}ready.strip.wasm`, stripped);
-const ref = compiled(ready, [...STRIPPABLE].join(','));
+const ref = compiled(ready, KINDS);
 fs.copyFileSync(`${OUT}ref.wasm`, `${OUT}ready.ref.wasm`);
 
 function subset(ships, full, cut = []) {
