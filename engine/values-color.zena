@@ -89,7 +89,13 @@ function spaceOf(i: i32): i32 {
   if (tokKind(i) != K_IDENT) return -1;
   let s = strIndex(SPACE_NAMES, tokValAddr(i), tokValLen(i));
   if (s == 15) return CS_XYZ_D65;
+  if (s > CS_SRGB_LINEAR && s != CS_XYZ_D65) return wideGamutSpace(i);
   return s;
+}
+
+// Seam for color spaces other than srgb, srgb-linear, hsl, hwb, lab, lch, oklab, oklch and xyz: ident i's space.
+function wideGamutSpace(i: i32): i32 {
+  return strIndex(SPACE_NAMES, tokValAddr(i), tokValLen(i));
 }
 
 export function putColor(space: i32, flags: i32, name: i32, c0: f64, c1: f64, c2: f64, a: f64): i32 {

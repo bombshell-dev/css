@@ -67,41 +67,10 @@ export const FEATURES = {
 		stub: { 'values-color': 'idents=0 colorFn alphaFn contrastColor layersFn relativeOrigin' },
 	},
 	'color spaces other than srgb, srgb-linear, hsl, hwb, lab, lch, oklab, oklch and xyz': {
-		edit: {
-			'values-color': [
-				[
-					"'srgb hsl hwb lab lch oklab oklch srgb-linear display-p3 a98-rgb prophoto-rgb rec2020 xyz-d50 xyz-d65 ' +\n  'display-p3-linear xyz '",
-					"'srgb hsl hwb lab lch oklab oklch srgb-linear - - - - - xyz-d65 - xyz '",
-				],
-			],
-		},
-		off: {
-			'values-image': {
-				rectangular: [
-					'tokIs(q, KW_DISPLAY_P3)',
-					'tokIs(q, KW_DISPLAY_P3_LINEAR)',
-					'tokIs(q, KW_A98_RGB)',
-					'tokIs(q, KW_PROPHOTO_RGB)',
-					'tokIs(q, KW_REC2020)',
-					'tokIs(q, KW_XYZ_D50)',
-				],
-			},
-			'values-color-space': {
-				toXyz: [
-					's == CS_P3 || s == CS_P3_LINEAR',
-					's == CS_A98',
-					's == CS_PROPHOTO',
-					's == CS_REC2020',
-					's == CS_XYZ_D50',
-				],
-				fromXyz: [
-					's == CS_P3 || s == CS_P3_LINEAR',
-					's == CS_A98',
-					's == CS_PROPHOTO',
-					's == CS_REC2020',
-					's == CS_XYZ_D50',
-				],
-			},
+		stub: {
+			'values-color': 'wideGamutSpace',
+			'values-image': 'wideGamut',
+			'values-color-space': 'wideToXyz wideFromXyz',
 		},
 	},
 	'images other than url() and gradients': {

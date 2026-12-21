@@ -337,9 +337,14 @@ function prelude(j0: i32, form: i32): i32 {
 
 // rectangular and polar color spaces of <color-interpolation-method> (CSS Color 4 §13.1), and the hue methods.
 function rectangular(q: i32): boolean {
-  return tokIs(q, KW_SRGB) || tokIs(q, KW_SRGB_LINEAR) || tokIs(q, KW_DISPLAY_P3) || tokIs(q, KW_DISPLAY_P3_LINEAR) ||
-    tokIs(q, KW_A98_RGB) || tokIs(q, KW_PROPHOTO_RGB) || tokIs(q, KW_REC2020) || tokIs(q, KW_LAB) ||
-    tokIs(q, KW_OKLAB) || tokIs(q, KW_XYZ) || tokIs(q, KW_XYZ_D50) || tokIs(q, KW_XYZ_D65);
+  return tokIs(q, KW_SRGB) || tokIs(q, KW_SRGB_LINEAR) || tokIs(q, KW_LAB) || tokIs(q, KW_OKLAB) || tokIs(q, KW_XYZ) ||
+    tokIs(q, KW_XYZ_D65) || wideGamut(q);
+}
+
+// Seam for color spaces other than srgb, srgb-linear, hsl, hwb, lab, lch, oklab, oklch and xyz.
+function wideGamut(q: i32): boolean {
+  return tokIs(q, KW_DISPLAY_P3) || tokIs(q, KW_DISPLAY_P3_LINEAR) || tokIs(q, KW_A98_RGB) ||
+    tokIs(q, KW_PROPHOTO_RGB) || tokIs(q, KW_REC2020) || tokIs(q, KW_XYZ_D50);
 }
 
 function polar(q: i32): boolean {
