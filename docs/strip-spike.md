@@ -91,3 +91,77 @@ The closed-world rule holds: every stylesheet, style attribute and `setProperty`
 2. Ask for a Zena no-inline attribute, or settle on exported seams.
 3. Rewrite the `off` / `edit` / `body` cuts as function-shaped seams, starting with color spaces and relative colors, which have narrow boundaries.
 4. Ship `engine.wasm` + `manifest.json` + `strip.mjs` together, with the manifest keyed by the wasm's hash so a mismatched pair fails loudly.
+
+# Hillclimb: every cut strippable, and what each group costs
+
+Branch `spike/strip-wasm`, local only. The decision log is `.audit/strip-hillclimb.tsv`. `node scripts/strip/hill.mjs` reruns the gates and `node scripts/strip/costs.mjs --reopt` reruns the table. Sizes are brotli -11 in KB of 1000 bytes.
+
+## Results
+
+- All 22 cuts in `cuts.mjs`, the 6 property groups, the `-webkit-` aliases and the animations module strip from one prebuilt engine. Each stripped engine answers exactly like the engine compiled without that feature. The check is the strict `subset.test.ts` differential.
+- Building at Zena `-O 1` keeps every seam and makes the engine smaller. The full engine drops from 134.4 to 128.8 KB, and the compiled tier 2 drops from 96.2 to 92.3 KB, with identical behaviour. This holds without stripping, so it is worth taking on `main` on its own.
+- The full seamed engine is 129.5 KB. Stripping everything gives a **baseline of 90.7 KB**. Running wasm-opt again after the strip gets it to 87.5 KB, but that needs binaryen at the consumer, which is the thing we ruled out.
+- Stripping the tier-2 set gives 103.0 KB, against 92.3 KB compiled. Most of that 10.7 KB is compile-time property and keyword trimming. Strip blanks data in place but can't shorten it, so the baseline still carries all 97.5 KB of raw data (20.9 KB brotli). The compiled tier 2 has 54 KB raw.
+
+## Cost per group
+
+"Saves" strips only that group from the full engine. "Marginal" adds only that group back to the baseline. The two differ when groups share code. For example, shape and transform interpolation saves 7.4 KB alone but adds 0 KB to the baseline, because it is dead once animations are gone.
+
+| group | saves | marginal |
+|---|---:|---:|
+| animations | 21.5 | 12.2 |
+| substitution functions other than var() | 2.1 | 3.9 |
+| style() and scroll-state() container queries | 0.4 | 2.1 |
+| custom functions | 1.9 | 1.9 |
+| progress(), calc-mix(), random() and the sibling functions | 1.8 | 1.8 |
+| shorthands whose longhands are all gone | 1.4 | 1.4 |
+| language, direction and heading pseudo-classes | 1.3 | 1.1 |
+| shadow trees and custom states | 1.1 | 0.9 |
+| @property | 1.3 | 0.8 |
+| color spaces beyond the CSS Color 4 core | 0.7 | 0.8 |
+| images other than url() and gradients | 0.5 | 0.6 |
+| writing mode and fine typography properties | 0.5 | 0.6 |
+| @scope | 0.6 | 0.5 |
+| calc-size() | 1.0 | 0.5 |
+| timeline, trigger, scroll snap and other properties | 0.4 | 0.4 |
+| speech, paged media, ruby and math properties | 0.2 | 0.3 |
+| relative colors, color(), alpha(), contrast-color(), color-layers() | 0.4 | 0.3 |
+| SVG presentation attributes | 0.2 | 0.3 |
+| @custom-media | 0.2 | 0.2 |
+| SVG painting and mask properties | 0.2 | 0.2 |
+| writing modes and direction | 0.2 | 0.1 |
+| @supports functions | 0.1 | 0.1 |
+| -webkit- properties | 0.1 | 0.1 |
+| trigonometric functions | 0.3 | 0.1 |
+| -webkit- aliases | 0.1 | 0.1 |
+| @namespace | 0.2 | 0.1 |
+| transforms that need a decomposed matrix | 1.0 | 0.1 |
+| pseudo-elements | 0.1 | 0.0 |
+| shapes, shadows, filters, images and grid tracks interpolation | 7.4 | 0.0 |
+| gap rule, border, corner and intrinsic size properties | 0.1 | 0.0 |
+
+The full engine minus the baseline is 38.8 KB. The marginals add up to 31.8 KB, and the 7 KB difference is code that two or more groups share.
+
+## What the 90.7 KB baseline is
+
+About 20.9 KB of it is data and 70 KB is code. The code is mostly systems every page uses. These are estimates from `modules.mjs`, which removes the calls into a module and counts what dies. They are not seams yet:
+
+| system | estimated size |
+|---|---:|
+| selector matching | 9.2 |
+| var() and custom properties | 7.7 |
+| math functions (calc and friends) | 7.5 |
+| shorthand expansion | 5.7 |
+| colors beyond named and hex | 4.6 |
+| media and @supports conditions | 3.6 |
+| images and gradients | 1.7 |
+| container queries | 1.1 |
+| grid | 0.8 |
+
+So "build the whole engine from a base plus feature modules" looks possible, but the base won't get much under about 70 KB. Only math, colors, images, container queries and grid could leave it, together about 15 KB, and each needs sentinel design so a page that uses it fails cleanly.
+
+## Things to know
+
+- Blanking removed properties' grammars saved 1.4 KB. Four removed properties (`-webkit-box-flex`, `-webkit-box-ordinal-group`, `-webkit-text-stroke`, `background-position-block`) must keep their grammar text, or values of kept properties break (accent-color, align-content and others). A bisection found them, but I haven't found the cause. `seams.mjs` keeps them in a named list. It is a bug to chase before any of this ships.
+- Stripping can't shrink the data, and it can't constant-fold after a stub. Those two things are the whole gap between stripping and compiling.
+- wasm-opt's duplicate-function elimination merges seams that have the same body, so the seamed build turns it off, at a cost of 0.2 KB.
