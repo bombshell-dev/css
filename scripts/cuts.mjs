@@ -64,24 +64,7 @@ export const FEATURES = {
 
 	// Colors and images
 	'relative colors, color(), alpha(), contrast-color() and color-layers()': {
-		off: {
-			'values-color': {
-				color: [
-					'tokIs(i, KW_CONTRAST_COLOR)',
-					'tokIs(i, KW_COLOR_LAYERS)',
-					'tokIs(i, KW_COLOR)',
-					'tokIs(i, KW_ALPHA)',
-				],
-			},
-		},
-		stub: { 'values-color': 'idents=0 colorFn alphaFn contrastColor layersFn' },
-		body: {
-			'values-color': {
-				readFrom:
-					'origin = -1;\n  if (nargs != 0 && tokKind(argTok[0]) == K_IDENT && tokIs(argTok[0], KW_FROM)) return -1;\n  return 0;',
-			},
-			'values-color-compute': { contrast: 'return failCol();' },
-		},
+		stub: { 'values-color': 'idents=0 colorFn alphaFn contrastColor layersFn relativeOrigin' },
 	},
 	'color spaces other than srgb, srgb-linear, hsl, hwb, lab, lch, oklab, oklch and xyz': {
 		edit: {

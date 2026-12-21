@@ -375,6 +375,11 @@ var origin: i32 = -1;
 function readFrom(): i32 {
   origin = -1;
   if (nargs == 0 || tokKind(argTok[0]) != K_IDENT || !tokIs(argTok[0], KW_FROM)) return 0;
+  return relativeOrigin();
+}
+
+// Seam for relative colors: reads the origin color after `from`.
+function relativeOrigin(): i32 {
   if (nargs < 2 || argSep[1] != 0) return -1;
   let c = argTok[1];
   // The origin's own arguments overwrite these.
