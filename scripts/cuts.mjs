@@ -26,11 +26,7 @@ export const FEATURES = {
 			'cascade-function':
 				'functionsOffer functionsBegin functionsAny functionsCount=0 functionLookup functionContainersBegin',
 			'cascade-container': 'functionContainers',
-		},
-		body: {
-			values: {
-				substitutionAt: 'return wordIndex(SUBSTITUTIONS, tokValAddr(i), tokValLen(i)) >= 0;',
-			},
+			values: 'customFunctionCall',
 		},
 	},
 	'substitution functions other than var()': {
