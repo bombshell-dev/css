@@ -231,6 +231,14 @@ function indexOfBytes(hay, needle, from = 0) {
 // keeps its positions. A cut grammar alternative `|<rule>` becomes spaces.
 const DEL = 0x7f;
 const SPACE = 0x20;
+// Spaces in place of text, each character as many bytes as the one it replaces: a character from U+0080 up stands for
+// one byte of the table (its low byte), so it becomes U+0120, which stands for a space too.
+/**
+ * Removed properties whose grammar the stripped engine still needs. Found by bisection: blanking any one of them
+ * breaks values of kept properties (accent-color, align-content, ...) and the cause is not yet known.
+ */
+const KEEP_GRAMMAR = new Set(['-webkit-box-flex', '-webkit-box-ordinal-group', '-webkit-text-stroke', 'background-position-block']);
+const blank = (text) => [...text].map((c) => (c.charCodeAt(0) < 0x80 ? ' ' : '\u0120')).join('');
 
 /** Feature name to `[{ segment, at, hex }]`: where its data is overwritten in the module's data segments. */
 function dataPatches(m) {
@@ -265,7 +273,17 @@ function dataPatches(m) {
 				if (end < 0 || end >= to) break;
 				const name = table.text.slice(line, table.text.indexOf(';', line));
 				if (!name.startsWith('<') && res.some((re) => re.test(name))) {
-					patches.push({ segment, at: byteAt(line + name.length + 1), hex: Buffer.from('x').toString('hex') });
+					patches.push({ segment, at: byteAt(line + name.length + 1), hex: '78' });
+					// Blank the grammar unless another grammar names it as <'name'> (the quote may be stored as U+0127).
+					// The leading DEL tells the engine the grammar is gone.
+					const fields = table.text.slice(line, end).split(';');
+					const text = fields.slice(4).join(';');
+					if (text && !KEEP_GRAMMAR.has(name) && !new RegExp(`<['\u0127]${name}['\u0127]`).test(table.text)) {
+						const offset = fields.slice(0, 4).join(';').length + 1;
+						const bytes = Buffer.from(utf8(blank(text)));
+						bytes[0] = DEL;
+						patches.push({ segment, at: byteAt(line + offset), hex: bytes.toString('hex') });
+					}
 				}
 				line = end + 1;
 			}
@@ -296,6 +314,9 @@ const named = `${OUT}named.zena.wasm`;
 // Zena -O s inlines small and single-caller functions itself, seams included. At -O 1 it inlines nothing and leaves
 // inlining to wasm-opt, where --no-inline=seam.* protects the seams. (-O 1 also comes out 5.6 KB smaller for the whole
 // engine, measured 2026-12-20.) -O 1 emits multivalue results that -Oz then removes: the final module must not need it.
+let missing = [];
+// SEAM_REUSE=1 keeps the last build's module and only rewrites the manifest.
+if (process.env.SEAM_REUSE !== '1') {
 run('zena', ['-g', '-O', '1', 'build', at(`${ENGINE}main.zena`), '-o', named, '--target', 'core']);
 run(`${BIN}wasm-opt`, [
 	'-g',
@@ -307,7 +328,7 @@ run(`${BIN}wasm-opt`, [
 	'-o',
 	`${OUT}named.exports.wasm`,
 ]);
-const missing = renameSeams(`${OUT}named.exports.wasm`);
+missing = renameSeams(`${OUT}named.exports.wasm`);
 run(`${BIN}wasm-opt`, [
 	'-g',
 	`${OUT}named.exports.wasm`,
@@ -329,6 +350,7 @@ run(`${BIN}wasm-opt`, [
 	`${OUT}engine.named.wasm`,
 ]);
 
+} else missing = JSON.parse(fs.readFileSync(`${OUT}manifest.json`, 'utf8')).missing;
 // Fails unless the result validates with the shipped feature set (no multivalue).
 run(`${BIN}wasm-opt`, [`${OUT}engine.named.wasm`, ...FEATURE_FLAGS, '-o', '/dev/null']);
 const bytes = fs.readFileSync(`${OUT}engine.named.wasm`);

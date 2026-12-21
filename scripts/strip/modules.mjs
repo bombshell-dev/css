@@ -12,7 +12,7 @@ import { Reader, SECTION, concat, functionNames, parse, rebuild, sections, u32, 
 
 const root = new URL('../../', import.meta.url);
 const at = (p) => new URL(p, root).pathname;
-const bytes = fs.readFileSync(at('build/spike/engine.named.wasm'));
+const bytes = fs.readFileSync(at('build/spike/hill/engine.named.wasm'));
 const all = sections(bytes);
 const m = parse(bytes);
 const names = functionNames(bytes, all);
@@ -46,6 +46,12 @@ const MODULES = {
 	'@scope': /^cascade-scope$/,
 	'custom functions': /^(cascade-function|flatten-function)$/,
 	'@property': /^cascade-property$/,
+	'selector matching': /^(selectors|match|match-dom|match-filter|match-pseudo)$/,
+	'media and supports conditions': /^conditions$/,
+	'shorthand expansion': /^cascade-expand(-core|-gaps|-grid|-layers|-text)?$/,
+	'custom properties (var())': /^cascade-var$/,
+	'tty packing': /^pack$/,
+	'gradients and images': /^values-image$/,
 };
 
 const bodies = m.bodies.map((b) => bytes.subarray(b.start, b.end));

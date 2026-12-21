@@ -94,6 +94,7 @@ function init(): void {
     ent[b + 4] = f3 - f2 - 1;
     ent[b + 5] = f4 + 1;
     ent[b + 6] = e - f4 - 1;
+    if (getU8(f4 + 1) == 127) ent[b + 6] = 0;
     ent[b + 7] = -1;
     ent[b + 8] = f3 + 1;
     ent[b + 9] = f4 - f3 - 1;
