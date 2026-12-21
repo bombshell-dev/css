@@ -349,10 +349,21 @@ describe('what ships against the full engine', () => {
 				if (value !== null) d.tree.setValue(el, value);
 				if (state) d.tree.setState(el, state);
 			}
-			return names.map((n) => [n, d.querySelectorAll(0, `:${n}`)] as const);
+			// Spike: with the form state pseudo-classes stripped, each selector is invalid in both engines.
+			return names.map((n) => {
+				try {
+					return [n, d.querySelectorAll(0, `:${n}`)] as const;
+				} catch (error) {
+					return [n, (error as Error).name] as const;
+				}
+			});
 		});
 		expect(ships).toEqual(whole);
-		for (const [name, found] of ships!) expect(found.length, name).toBeGreaterThan(0);
+		const formsCut = SUBSET_CUT.has('form state pseudo-classes');
+		for (const [name, found] of ships!) {
+			if (formsCut) expect(found, name).toBe('SelectorError');
+			else expect(found.length, name).toBeGreaterThan(0);
+		}
 	});
 
 	it.skipIf(process.env.SUBSET_NO_ANIMATIONS === '1')('animates the same, or flips at the midpoint where it cannot interpolate', () => {
@@ -620,6 +631,39 @@ const SYSTEM_CASES: Record<keyof typeof SYSTEMS, SystemCase[]> = {
 	'grid and grid-template shorthands': [['.x { grid-template-rows: 3px; grid-template: "a" 1px / 2px }', 'grid-template-rows', '3px']],
 	'grid-area, grid-row and grid-column shorthands': [['.x { grid-row-start: 4; grid-row: 2 / 3 }', 'grid-row-start', '4']],
 	'gradient interpolation methods': [['.x { background-image: url(a); background-image: linear-gradient(in srgb, red, blue) }', 'background-image', 'url("a")']],
+	// A list holding a selector left out drops its rule.
+	'attribute selectors': [
+		['.x { width: 1px } [class] { width: 2px }', 'width', '1px'],
+		['.x { width: 1px } .x, [lang=en] { width: 2px }', 'width', '1px'],
+	],
+	'attribute selector operators other than =': [
+		['.x { width: 1px } [class~=x0] { width: 2px }', 'width', '1px'],
+		['.x { width: 1px } [lang|=en] { width: 2px }', 'width', '1px'],
+		['.x { width: 1px } .x, [class^=x], [class$=x0], [class*=x] { width: 2px }', 'width', '1px'],
+	],
+	'sibling combinators': [
+		['.x { width: 1px } .x, .x + * { width: 2px }', 'width', '1px'],
+		['.x { width: 1px } .x, .x ~ * { width: 2px }', 'width', '1px'],
+	],
+	'An+B pseudo-classes': [
+		['.x { width: 1px } .x:nth-child(1) { width: 2px }', 'width', '1px'],
+		['.x { width: 1px } .x:nth-last-of-type(n) { width: 2px }', 'width', '1px'],
+	],
+	':first-of-type, :last-of-type and :only-of-type': [
+		['.x { width: 1px } .x:first-of-type { width: 2px }', 'width', '1px'],
+		['.x { width: 1px } .x:only-of-type { width: 2px }', 'width', '1px'],
+	],
+	':is(), :where() and :not()': [
+		['.x { width: 1px } .x:is(div) { width: 2px }', 'width', '1px'],
+		['.x { width: 1px } .x:where(div) { width: 2px }', 'width', '1px'],
+		['.x { width: 1px } .x:not(p) { width: 2px }', 'width', '1px'],
+	],
+	':has()': [['.x { width: 1px } main:has(.x) > .x { width: 2px }', 'width', '1px']],
+	'form state pseudo-classes': [
+		['.x { width: 1px } .x:read-only { width: 2px }', 'width', '1px'],
+		['.x { width: 1px } .x, :checked { width: 2px }', 'width', '1px'],
+	],
+	'class prefix selectors': [['.x { width: 1px } .x, .y-* { width: 2px }', 'width', '1px']],
 };
 
 // A property a cut system leaves out has no value at all, whatever the case expects without its own system.

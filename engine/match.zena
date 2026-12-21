@@ -164,7 +164,8 @@ function mayBeAbove(p: i32): boolean {
   return true;
 }
 
-// Whether the n bytes at p are a word of HTML's case-insensitive attribute list.
+// Whether the n bytes at p are a word of HTML's case-insensitive attribute list. A seam for attribute selectors, the
+// only ones that read it.
 function ciName(p: i32, n: i32): boolean {
   var q = HA_CI;
   while (getU8(q) != 0) {
@@ -217,7 +218,7 @@ function listHas(p: i32, n: i32, q: i32, m: i32, ci: boolean): boolean {
   return false;
 }
 
-// Whether the whitespace-separated list of n bytes at p holds a word that starts with the m bytes at q and goes on
+// Seam for class prefix selectors. Whether the whitespace-separated list of n bytes at p holds a word that starts with the m bytes at q and goes on
 // with a character other than `-` (Selectors 5's class prefix selector). lowered: compare the word ASCII-lowercased
 // against q as written.
 function listHasPrefix(p: i32, n: i32, q: i32, m: i32, lowered: boolean): boolean {
@@ -320,6 +321,11 @@ function attrNamed(el: i32, i: i32, la: i32, xa: i32, html: boolean): boolean {
 
 function valueMatches(op: i32, v: i32, vn: i32, s: i32, sn: i32, ci: boolean): boolean {
   if (op == AO_EQ) return eq(v, vn, s, sn, ci);
+  return valueOp(op, v, vn, s, sn, ci);
+}
+
+// Seam for the attribute selector operators other than `=`.
+function valueOp(op: i32, v: i32, vn: i32, s: i32, sn: i32, ci: boolean): boolean {
   if (op == AO_INCLUDES) {
     if (sn == 0) return false;
     var k = 0;
@@ -346,6 +352,7 @@ function valueMatches(op: i32, v: i32, vn: i32, s: i32, sn: i32, ci: boolean): b
   return false;
 }
 
+// Seam for attribute selectors.
 function attrMatches(s: i32, el: i32): boolean {
   let head = w(s);
   let flags = (head >> 8) & 255;
@@ -484,6 +491,7 @@ function position(el: i32, ofType: boolean, list: i32, last: boolean): i32 {
   return i;
 }
 
+// Seam for the An+B pseudo-classes.
 function nthMatches(s: i32, el: i32): boolean {
   let aux = (w(s) >> 16) & 0xffff;
   let ofType = aux == NTH_OF_TYPE || aux == NTH_LAST_OF_TYPE;
@@ -517,7 +525,8 @@ function isScope(el: i32): boolean {
   return el == scopeNode;
 }
 
-// Whether el relates to the :has() anchor through comb, read right to left (COMB_CHILD: el is the anchor's child).
+// Whether el relates to the :has() anchor through comb, read right to left (COMB_CHILD: el is the anchor's child). A
+// seam for :has(), the only source of relative selectors.
 function relatedToAnchor(el: i32, comb: i32): boolean {
   if (comb == COMB_CHILD) return ctxParent(el) == anchor;
   if (comb == COMB_DESC) {
@@ -528,6 +537,11 @@ function relatedToAnchor(el: i32, comb: i32): boolean {
     }
     return false;
   }
+  return siblingAnchor(el, comb);
+}
+
+// Seam for sibling combinators: relatedToAnchor for `+` and `~`.
+function siblingAnchor(el: i32, comb: i32): boolean {
   if (comb == COMB_NEXT) return prevElement(el) == anchor;
   var s = prevElement(el);
   while (s >= 0) {
@@ -647,31 +661,14 @@ function pseudoMatches(s: i32, el: i32): boolean {
   if (id == PS_FIRST_CHILD) return parentOf(el) < 0 || prevElement(el) < 0;
   if (id == PS_LAST_CHILD) return parentOf(el) < 0 || nextElement(el) < 0;
   if (id == PS_ONLY_CHILD) return parentOf(el) < 0 || (prevElement(el) < 0 && nextElement(el) < 0);
-  if (id == PS_FIRST_OF_TYPE) return position(el, true, -1, false) == 1;
-  if (id == PS_LAST_OF_TYPE) return position(el, true, -1, true) == 1;
-  if (id == PS_ONLY_OF_TYPE) return position(el, true, -1, false) == 1 && position(el, true, -1, true) == 1;
+  if (id >= PS_FIRST_OF_TYPE && id <= PS_ONLY_OF_TYPE) return ofTypeMatches(id, el);
+  if (id >= PS_ENABLED && id <= PS_USER_INVALID) return formMatches(id, st, el);
   if (id == PS_SCOPE) return isScope(el);
   if (id == PS_ANY_LINK || id == PS_LINK) return isLink(el);
-  if (id == PS_CHECKED) return isChecked(el);
   if (id == PS_HEADING) return headingPseudo(s, el);
   if (id == PS_LANG) return langPseudo(s, el);
   if (id == PS_DIR) return dirPseudo(s, el);
-  if (id == PS_ENABLED) return isEnabled(el);
-  if (id == PS_DISABLED) return isDisabled(el);
-  if (id == PS_READ_WRITE) return isReadWrite(el);
-  if (id == PS_READ_ONLY) return !isReadWrite(el);
-  if (id == PS_PLACEHOLDER_SHOWN) return placeholderShown(el);
-  if (id == PS_REQUIRED) return isRequired(el);
-  if (id == PS_OPTIONAL) return isOptional(el);
-  if (id == PS_DEFAULT) return isDefault(el);
-  if (id == PS_INDETERMINATE) return isIndeterminate(el);
   if (id == PS_OPEN) return isOpen(el) || (st & ST_PICKER_OPEN) != 0;
-  if (id == PS_VALID) return validity(el) == 1;
-  if (id == PS_INVALID) return validity(el) == 0;
-  if (id == PS_USER_VALID) return (st & ST_USER_INTERACTED) != 0 && validity(el) == 1;
-  if (id == PS_USER_INVALID) return (st & ST_USER_INTERACTED) != 0 && validity(el) == 0;
-  if (id == PS_IN_RANGE) return rangeState(el) == 1;
-  if (id == PS_OUT_OF_RANGE) return rangeState(el) == 0;
   if (id == PS_DEFINED) return !isCustomName(el) || (st & ST_DEFINED) != 0;
   if (id == PS_PLAYING) return (st & ST_PLAYING) != 0;
   if (id == PS_PAUSED) return (st & ST_PAUSED) != 0;
@@ -680,7 +677,6 @@ function pseudoMatches(s: i32, el: i32): boolean {
   if (id == PS_STALLED) return (st & ST_STALLED) != 0;
   if (id == PS_MUTED) return (st & ST_MUTED) != 0;
   if (id == PS_VOLUME_LOCKED) return (st & ST_VOLUME_LOCKED) != 0;
-  if (id == PS_AUTOFILL) return (st & ST_AUTOFILL) != 0;
   if (id == PS_PICTURE_IN_PICTURE) return (st & ST_PICTURE_IN_PICTURE) != 0;
   if (id == PS_STATE) return customState(s, el);
   if (id == PS_HAS_SLOTTED) return hasSlotted(s, el);
@@ -688,7 +684,37 @@ function pseudoMatches(s: i32, el: i32): boolean {
   return false;
 }
 
-// Whether element el is in the :has() relation to some element matching rel's relative selectors. The featureless
+// Seam for :first-of-type, :last-of-type and :only-of-type.
+function ofTypeMatches(id: i32, el: i32): boolean {
+  if (id == PS_FIRST_OF_TYPE) return position(el, true, -1, false) == 1;
+  if (id == PS_LAST_OF_TYPE) return position(el, true, -1, true) == 1;
+  return position(el, true, -1, false) == 1 && position(el, true, -1, true) == 1;
+}
+
+// Seam for the form state pseudo-classes, :enabled to :user-invalid; st is el's state.
+function formMatches(id: i32, st: i32, el: i32): boolean {
+  if (id == PS_ENABLED) return isEnabled(el);
+  if (id == PS_DISABLED) return isDisabled(el);
+  if (id == PS_READ_WRITE) return isReadWrite(el);
+  if (id == PS_READ_ONLY) return !isReadWrite(el);
+  if (id == PS_PLACEHOLDER_SHOWN) return placeholderShown(el);
+  if (id == PS_AUTOFILL) return (st & ST_AUTOFILL) != 0;
+  if (id == PS_DEFAULT) return isDefault(el);
+  if (id == PS_CHECKED) return isChecked(el);
+  if (id == PS_INDETERMINATE) return isIndeterminate(el);
+  if (id == PS_VALID) return validity(el) == 1;
+  if (id == PS_INVALID) return validity(el) == 0;
+  if (id == PS_IN_RANGE) return rangeState(el) == 1;
+  if (id == PS_OUT_OF_RANGE) return rangeState(el) == 0;
+  if (id == PS_REQUIRED) return isRequired(el);
+  if (id == PS_OPTIONAL) return isOptional(el);
+  if (id == PS_USER_VALID) return (st & ST_USER_INTERACTED) != 0 && validity(el) == 1;
+  if (id == PS_USER_INVALID) return (st & ST_USER_INTERACTED) != 0 && validity(el) == 0;
+  // :blank
+  return false;
+}
+
+// Seam for :has(). Whether element el is in the :has() relation to some element matching rel's relative selectors. The featureless
 // host's descendants are its shadow tree's.
 function hasMatches(rel: i32, el: i32): boolean {
   let saved = anchor;
@@ -981,6 +1007,11 @@ function leftMatches(p: i32, el: i32): boolean {
     return scopeIsDocument() && treeRoot(el) == ctxTree && documentMatches(left);
   }
   if (el == ctxHost) return false;
+  return siblingMatches(left, comb, el);
+}
+
+// Seam for sibling combinators: leftMatches for `+` and `~`.
+function siblingMatches(left: i32, comb: i32, el: i32): boolean {
   if (comb == COMB_NEXT) {
     let e = prevElement(el);
     return e >= 0 && chainMatches(left, e);

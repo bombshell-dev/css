@@ -276,6 +276,26 @@ export const SYSTEMS = {
 		properties: ['grid-area', 'grid-row', 'grid-column'],
 		stub: { 'cascade-expand-grid': 'expandGridLine expandGridArea' },
 	},
+
+	// Selectors: type, universal, class and id selectors, the descendant and child combinators, nesting (`&`) and the
+	// pseudo-classes not listed here always stay. A selector that uses a part left out is invalid, so a rule whose list
+	// holds one is dropped.
+	'attribute selectors': { stub: { selectors: 'attribute', match: 'attrMatches ciName' } },
+	// `[a~=b]`, `[a|=b]`, `[a^=b]`, `[a$=b]` and `[a*=b]`; `[a]` and `[a=b]` stay.
+	'attribute selector operators other than =': { stub: { selectors: 'matcherAt', match: 'valueOp' } },
+	// `a + b` and `a ~ b`.
+	'sibling combinators': { stub: { selectors: 'siblingComb=COMB_NONE', match: 'siblingMatches siblingAnchor' } },
+	// :nth-child(), :nth-last-child(), :nth-of-type() and :nth-last-of-type().
+	'An+B pseudo-classes': { stub: { selectors: 'nthPseudo', match: 'nthMatches' } },
+	':first-of-type, :last-of-type and :only-of-type': { stub: { selectors: 'ofTypeName', match: 'ofTypeMatches' } },
+	':is(), :where() and :not()': { stub: { selectors: 'logicalPseudo forgivingPiece' } },
+	':has()': { stub: { selectors: 'hasPseudo', match: 'hasMatches relatedToAnchor' } },
+	// :enabled, :disabled, :read-only, :read-write, :placeholder-shown, :autofill, :default, :checked,
+	// :indeterminate, :blank, :valid, :invalid, :in-range, :out-of-range, :required, :optional, :user-valid and
+	// :user-invalid.
+	'form state pseudo-classes': { stub: { selectors: 'formName', match: 'formMatches', ruleindex: 'depForm' } },
+	// `.foo-*` (Selectors 5).
+	'class prefix selectors': { stub: { selectors: 'classPrefix', match: 'listHasPrefix' } },
 };
 
 // Features that need another: cutting the one it names cuts it too.
@@ -303,6 +323,7 @@ export const REQUIRES = {
 	'grid-area, grid-row and grid-column shorthands': ['grid track and placement longhands'],
 	// color-mix() without `in` mixes in Oklab.
 	'color-mix()': ['oklab() and oklch()'],
+	'attribute selector operators other than =': ['attribute selectors'],
 };
 
 /** `cut` with every feature that needs one in it. */

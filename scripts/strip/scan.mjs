@@ -47,6 +47,18 @@ const USES = {
 	'grid template areas': /(?<![\w-])grid-template-areas\s*:/i,
 	'grid and grid-template shorthands': /(?<![\w-])grid(?:-template)?\s*:/i,
 	'grid-area, grid-row and grid-column shorthands': /(?<![\w-])grid-(?:area|row|column)\s*:/i,
+	// A `[` anywhere (a grid line name too) keeps them.
+	'attribute selectors': /\[/,
+	'attribute selector operators other than =': /[~|^$*]=/,
+	// A `+` or `~` that a `{` follows before any `;` or `}`: in a selector, or a false positive.
+	'sibling combinators': /[+~][^{};]*\{/,
+	'An+B pseudo-classes': /:nth-/i,
+	':first-of-type, :last-of-type and :only-of-type': /:(?:first|last|only)-of-type/i,
+	':is(), :where() and :not()': /:(?:is|where|not)\(/i,
+	':has()': /:has\(/i,
+	'form state pseudo-classes':
+		/:(?:enabled|disabled|read-only|read-write|placeholder-shown|autofill|default|checked|indeterminate|blank|valid|invalid|in-range|out-of-range|required|optional|user-valid|user-invalid)(?![\w-])/i,
+	'class prefix selectors': /\.-?[A-Za-z_][\w-]*-\*/,
 	'math functions':
 		/(?<![\w-])(?:calc|min|max|clamp|round|mod|rem|abs|sign|sin|cos|tan|asin|acos|atan2?|pow|sqrt|hypot|log|exp|progress|calc-mix|random|sibling-index|sibling-count|calc-size)\(/i,
 };
