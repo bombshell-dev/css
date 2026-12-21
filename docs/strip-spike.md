@@ -100,8 +100,17 @@ Branch `spike/strip-wasm`, local only. The decision log is `.audit/strip-hillcli
 
 - All 22 cuts in `cuts.mjs`, the 6 property groups, the `-webkit-` aliases and the animations module strip from one prebuilt engine. Each stripped engine answers exactly like the engine compiled without that feature. The check is the strict `subset.test.ts` differential.
 - Building at Zena `-O 1` keeps every seam and makes the engine smaller. The full engine drops from 134.4 to 128.8 KB, and the compiled tier 2 drops from 96.2 to 92.3 KB, with identical behaviour. This holds without stripping, so it is worth taking on `main` on its own.
-- The full seamed engine is 129.5 KB. Stripping everything gives a **baseline of 90.7 KB**. Running wasm-opt again after the strip gets it to 87.5 KB, but that needs binaryen at the consumer, which is the thing we ruled out.
-- Stripping the tier-2 set gives 103.0 KB, against 92.3 KB compiled. Most of that 10.7 KB is compile-time property and keyword trimming. Strip blanks data in place but can't shorten it, so the baseline still carries all 97.5 KB of raw data (20.9 KB brotli). The compiled tier 2 has 54 KB raw.
+- The full seamed engine is 129.5 KB. Stripping everything gives a **baseline of 84.7 KB** (90.7 KB before the data work below).
+- Stripping the tier-2 set gives 97.3 KB, against 92.3 KB compiled (103.0 KB before). Its data is 15.3 KB, against 14.2 KB compiled (20.9 KB before). Most of the 5 KB that is left is code: 79.2 KB stripped against 75.6 KB compiled, which is constant folding after a stub that a plain-JS strip doesn't do.
+
+## How the data drops out
+
+Four changes do it. They are R14 to R19 in the log.
+
+- **A patch names the features it needs.** Each data patch has a `when` list and applies when every feature in it is cut. `seams.mjs` works out what reads each piece of the property table. A removed property loses its initial value and expansion. Its name and grammar go once every grammar that names it as `<'name'>` is gone too. A grammar rule goes once every grammar that names it is gone. Property names, rules, alias pairs and keywords drop out this way, including the ones two groups share.
+- **PROPS is the last section of the value table, and strip shortens it.** Blank runs between kept lines still cost about 4.5 bytes each in brotli, about 2.2 KB in total. So PROPS now comes after the word lists, which have fixed addresses. `loadBytes` reads the literal's own length, and the engine finds property lines by scanning. A patch inside PROPS can then drop its bytes. Strip rewrites the `get_string_literal` offsets and the blob length to match. Removed property lines stay as `;x;;;`, so property ids don't move.
+- **Literals only dead code reads go.** The manifest records which functions read each literal and which globals hold it. Strip drops a literal when none of those functions are live, keeping any bytes it shares with a live literal.
+- **Keywords only cut code names go.** A keyword's `when` comes from the same word-level reachability `trim.mjs` uses for keywords, with seams replaced by their stubs. A removed keyword stays as one DEL. `loadKeywords` gives it its atom id without indexing it, so every other id holds.
 
 ## Cost per group
 
@@ -142,9 +151,9 @@ Branch `spike/strip-wasm`, local only. The decision log is `.audit/strip-hillcli
 
 The full engine minus the baseline is 38.8 KB. The marginals add up to 31.8 KB, and the 7 KB difference is code that two or more groups share.
 
-## What the 90.7 KB baseline is
+## What the 84.7 KB baseline is
 
-About 20.9 KB of it is data and 70 KB is code. The code is mostly systems every page uses. These are estimates from `modules.mjs`, which removes the calls into a module and counts what dies. They are not seams yet:
+About 15.0 KB of it is data and 67.1 KB is code. The module table below was measured against the 90.7 KB baseline. The code is mostly systems every page uses. These are estimates from `modules.mjs`, which removes the calls into a module and counts what dies. They are not seams yet:
 
 | system | estimated size |
 |---|---:|
@@ -162,6 +171,7 @@ So "build the whole engine from a base plus feature modules" looks possible, but
 
 ## Things to know
 
-- Blanking removed properties' grammars saved 1.4 KB. Four removed properties (`-webkit-box-flex`, `-webkit-box-ordinal-group`, `-webkit-text-stroke`, `background-position-block`) must keep their grammar text, or values of kept properties break (accent-color, align-content and others). A bisection found them, but I haven't found the cause. `seams.mjs` keeps them in a named list. It is a bug to chase before any of this ships.
-- Stripping can't shrink the data, and it can't constant-fold after a stub. Those two things are the whole gap between stripping and compiling.
+- Zena stores every string literal as an (offset, length) slice of one data blob, and reuses the bytes of a longer literal when one literal is a substring of another. `>`, `[`, `,`, `inf`, `||`, `!` and `calc-size()` were slices of the property table. Patching the table in place also changed those literals, and no value parsed. This was the cause of the old four-property keep list. `seams.mjs` now gives every literal that overlaps a patched byte its own copy at the end of the blob, so the list is gone.
+- Strip can't constant-fold after a stub. With the data close to compiled, that is most of the gap between stripping and compiling.
+- What data still differs: the 444 `;x;;;` lines (about 0.2 KB), alias pairs blanked in place rather than dropped (0.1 KB, because ALIASES has a fixed address), and the animation-type characters of removed properties (0.06 KB).
 - wasm-opt's duplicate-function elimination merges seams that have the same body, so the seamed build turns it off, at a cost of 0.2 KB.
