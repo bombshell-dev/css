@@ -71,6 +71,9 @@ const USES = {
 	'list-style shorthand': /(?<![\w-])list-style\s*:/i,
 	'line-clamp shorthands': /(?<![\w-])(?:-webkit-)?line-clamp\s*:/i,
 	'caret shorthand': /(?<![\w-])caret\s*:/i,
+	// Kept, too, whenever a group that needs it is. Animations interpolate colors in Oklab.
+	'color space conversion':
+		/(?<![\w-])(?:hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|contrast-color)\(|@keyframes|\b(?:animation|transition)[\w-]*\s*:/i,
 	'custom property declarations': /--[\w-]/,
 	'var()': /(?<![\w-])var\(/i,
 	'var() fallbacks': /(?<![\w-])(?:var|inherit)\([^)]*,/i,

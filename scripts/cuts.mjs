@@ -210,6 +210,8 @@ export const SYSTEMS = {
 	// Colors: hex colors, named colors, transparent, currentcolor and tty's -ansi- palette always stay. A color
 	// function or keyword left out is invalid, and so is its color space after `in`.
 	'rgb() and rgba()': { stub: { 'values-color': 'rgbFn' } },
+	// Every color is sRGB, so converting one is a copy. The functions and spaces that make other colors need this.
+	'color space conversion': { stub: { 'values-color-space': 'polarPath crossSpace' } },
 	'hsl() and hwb()': {
 		stub: {
 			'values-color': 'hslFn hslSpace',
@@ -384,6 +386,11 @@ export const REQUIRES = {
 	'color-mix()': ['oklab() and oklch()'],
 	'attribute selector operators other than =': ['attribute selectors'],
 	'var()': ['custom property declarations'],
+	'hsl() and hwb()': ['color space conversion'],
+	'lab() and lch()': ['color space conversion'],
+	'oklab() and oklch()': ['color space conversion'],
+	'relative colors, color(), alpha(), contrast-color() and color-layers()': ['color space conversion'],
+	'color spaces other than srgb, srgb-linear, hsl, hwb, lab, lch, oklab, oklch and xyz': ['color space conversion'],
 	'var() fallbacks': ['var()'],
 	'substitution functions other than var()': ['var()'],
 	'custom functions': ['var()'],

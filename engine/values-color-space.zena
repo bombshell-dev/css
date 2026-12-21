@@ -550,6 +550,23 @@ function family(s: i32): i32 {
   return 0;
 }
 
+// Seam for color space conversion: x* from the rectangular or polar form of Lab or Oklab to the other, dst.
+function polarPath(dst: i32): void {
+  if (dst == CS_LCH) {
+    toPolar(0.0015);
+  } else if (dst == CS_OKLCH) {
+    toPolar(0.000004);
+  } else {
+    fromPolar();
+  }
+}
+
+// Seam for color space conversion: x* from space src to space dst, through D65 XYZ. Without it every color is sRGB.
+function crossSpace(src: i32, dst: i32): void {
+  toXyz(src);
+  fromXyz(dst);
+}
+
 // a converted to space dst. Missing components count as 0; the result's only missing component is a powerless hue,
 // plus alpha when a's is missing. A color already in dst is copied as is.
 export function convert(a: Col, dst: i32): Col {
@@ -573,16 +590,11 @@ export function convert(a: Col, dst: i32): Col {
       if (src == CS_HWB) hwbToSrgb();
       if (dst == CS_HSL) srgbToHsl();
       if (dst == CS_HWB) srgbToHwb();
-    } else if (dst == CS_LCH) {
-      toPolar(0.0015);
-    } else if (dst == CS_OKLCH) {
-      toPolar(0.000004);
     } else {
-      fromPolar();
+      polarPath(dst);
     }
   } else {
-    toXyz(src);
-    fromXyz(dst);
+    crossSpace(src, dst);
   }
   let out = col(dst, x0, x1, x2, a.alpha, a.none & 8);
   if (hueMissing) {

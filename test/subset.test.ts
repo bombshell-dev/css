@@ -670,6 +670,10 @@ const SYSTEM_CASES: Record<keyof typeof SYSTEMS, SystemCase[]> = {
 	'list-style shorthand': [['.x { list-style-type: square; list-style: none }', 'list-style-type', 'square']],
 	'line-clamp shorthands': [['.x { max-lines: 3; line-clamp: 2 }', 'max-lines', '3']],
 	'caret shorthand': [['.x { caret-shape: bar; caret: block }', 'caret-shape', 'bar']],
+	'color space conversion': [
+		['.x { color: red; color: lab(50 20 30) }', 'color', 'red'],
+		['.x { color: red; color: hsl(240 100% 50%) }', 'color', 'red'],
+	],
 	'custom property declarations': [['.x { --a: 1 }', '--a', '']],
 	'var()': [['.x { width: 1px; --a: 2px; width: var(--a) }', 'width', '1px']],
 	'var() fallbacks': [['.x { width: 1px; --a: 2px; width: var(--a, 3px) }', 'width', '1px']],
