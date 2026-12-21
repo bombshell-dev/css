@@ -633,12 +633,22 @@ function signed(i: i32): boolean {
 function nameId(i: i32): i32 {
   var id = 0;
   while (id < PS_WEBKIT) {
-    if (tokIs(i, NAMES[id])) return id;
+    if ((id < PS_HEADING || id > PS_DIR) && tokIs(i, NAMES[id])) return id;
     id = id + 1;
   }
+  let language = languageName(i);
+  if (language >= 0) return language;
   if (tokKind(i) != K_IDENT || tokValLen(i) < 8) return -1;
   if (!spellsWordCi(tokValAddr(i), 8, NAMES[PS_WEBKIT])) return -1;
   return PS_WEBKIT;
+}
+
+// Seam for language, direction and heading pseudo-classes: the PS_* that token i names, or -1.
+function languageName(i: i32): i32 {
+  if (tokIs(i, KW_HEADING)) return PS_HEADING;
+  if (tokIs(i, KW_LANG)) return PS_LANG;
+  if (tokIs(i, KW_DIR)) return PS_DIR;
+  return -1;
 }
 
 function argKind(id: i32): i32 {

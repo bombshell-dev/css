@@ -116,8 +116,7 @@ export const FEATURES = {
 
 	// Selectors
 	'language, direction and heading pseudo-classes': {
-		names: 'LANG DIR HEADING',
-		stub: { match: 'langPseudo dirPseudo headingPseudo' },
+		stub: { selectors: 'languageName', match: 'langPseudo dirPseudo headingPseudo' },
 	},
 	// Their selectors stay valid and match nothing, as in a document with no shadow trees.
 	'shadow trees and custom states': {
