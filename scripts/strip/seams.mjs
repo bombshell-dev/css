@@ -353,15 +353,6 @@ function dataPatches(m) {
 				patch([feature], c, Buffer.alloc(alt.length, SPACE), true);
 			}
 		}
-		if (spec.aliases) {
-			const [from, to] = table.sections.get('ALIASES');
-			const words = table.text.slice(from, to).split(' ');
-			let char = from;
-			for (let i = 0; i < words.length; i++) {
-				if (i % 2 === 0 && words[i].startsWith(spec.aliases)) patch([feature], char, Buffer.alloc(words[i].length, DEL));
-				char += words[i].length + 1;
-			}
-		}
 	}
 
 	// The property lines: `name;flags;initial;expansion;grammar`, or `<rule>;;;;grammar` for a grammar rule.
@@ -449,6 +440,22 @@ function dataPatches(m) {
 		} else if (when) {
 			patch(when, name[0], utf8(blank(l.name)), true);
 			empty(when, ...grammar);
+		}
+	}
+
+	// Legacy aliases, pairs of words: a pair goes, both words DEL, with the -webkit- aliases cut or its target removed.
+	{
+		const [from, to] = table.sections.get('ALIASES');
+		const words = table.text.slice(from, to).split(' ');
+		let char = from;
+		for (let i = 0; i + 1 < words.length; i += 2) {
+			const whens = active.filter((f) => features[f].aliases && words[i].startsWith(features[f].aliases)).map((f) => [f]);
+			for (const g of groupsOf.get(words[i + 1]) ?? []) whens.push([g]);
+			for (const when of whens) {
+				patch(when, char, Buffer.alloc(words[i].length, DEL));
+				patch(when, char + words[i].length + 1, Buffer.alloc(words[i + 1].length, DEL));
+			}
+			char += words[i].length + words[i + 1].length + 2;
 		}
 	}
 
