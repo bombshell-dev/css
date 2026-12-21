@@ -1,0 +1,93 @@
+# Spike: stripping features from a prebuilt css.wasm
+
+Branch `spike/strip-wasm`, off `full-engine`. Local only.
+
+The question: can one prebuilt engine ship with a manifest, so that a consumer's build removes features its CSS doesn't use with a plain-JS script, without Zena or binaryen?
+
+Short answer: yes, and it lands close to what the compiler gets. The engine has to be written for it, though. Most of the work is making each feature's code reachable only through a few functions, and keeping the compilers from inlining those functions away.
+
+## Headline numbers (brotli -11)
+
+| Engine | Size |
+| --- | --- |
+| `full.wasm`, every feature | 134.4 KB |
+| Same engine built with seams kept | 135.2 KB (+0.8 KB) |
+| Shipped terminal engine, `css.wasm` (tier 2) | 96.2 KB |
+| Tier 2 with seams, animations stripped by the script | **84.6 KB** |
+
+The last row is the one that matters for a TUI with no animations or transitions. It passes every scenario in `test/subset.test.ts` that tier 2 itself passes, except the animation scenario, which is skipped on purpose.
+
+## What I built
+
+- `scripts/strip/wasm.mjs` is a small wasm reader and writer: sections, the name section, and an instruction walker covering MVP, GC, SIMD, bulk memory, exceptions and tail calls. It throws on any opcode it doesn't know.
+- `scripts/strip/seams.mjs` is the maintainer step. It builds the engine with each seam kept as its own function, then writes `engine.wasm` (no names) and `manifest.json`. The manifest maps each feature to `{ function index, stub body bytes }`.
+- `scripts/strip/strip.mjs` is the consumer step: plain JS with no dependencies, and it runs in milliseconds. It replaces seam bodies with stubs, walks the call graph from the exports, and turns every function nothing reaches into a 3-byte `unreachable` body. Indices don't change, so no instruction needs rewriting.
+- `scripts/strip/scan.mjs` picks features from CSS text. It is deliberately coarse and keeps a feature whenever it's unsure.
+- `scripts/strip/measure.mjs` and `scripts/strip/modules.mjs` do the measuring. `test/subset.test.ts` gained `SUBSET_SHIPS`, `SUBSET_FULL` and `SUBSET_STRICT=1`, which compare any two wasm files and want identical answers.
+
+## Findings
+
+### 1. There are no dispatch tables to repoint
+
+css.wasm has no tables and no `call_indirect`. Property dispatch reads data and branches, and every call between features is direct. So a seam is just a function whose body gets replaced. That's simpler than the plan assumed.
+
+### 2. Stripping matches compiling, within a couple of KB
+
+The same cut, stripped from the binary vs compiled from source (`trim.mjs` with `STUBS_ONLY=1`):
+
+| Cut | Stripped | Compiled | Gap |
+| --- | --- | --- | --- |
+| none | 135.1 | 134.3 | 0.8 (seam cost) |
+| 6 clean cuts.mjs features | 125.0 | 123.3 | 1.7 |
+| all 21 cuts.mjs features (stub parts only) | 111.7 | 106.1 | 5.7 |
+
+Running wasm-opt again on the stripped "all" build gets 2.9 KB of that 5.7 KB gap back. That 2.9 KB is constant propagation: callers still branch on a stub's result. A plain-JS script won't do that analysis, and doesn't need to.
+
+Correctness: under `SUBSET_STRICT=1`, the stripped and compiled clean builds give identical answers on every property value, 300 random documents, tty packing, random selectors, form states and animations. The seamed engine with nothing stripped matches `full.wasm` too. `random()` and `random-item()` draw differently in two engine instances even with the same wasm, so strict mode leaves them out.
+
+### 3. Animations is the module worth cutting
+
+Seven seams (`animate` returns its base style, `ownsAny` returns false, `effectsOn` returns -1, the resets become no-ops, and the `animTime`/`animRunning` exports return 0) remove 22.5 KB from the full engine and 11.6 KB from tier 2. Strict comparison against the full engine passes on documents that don't animate. A quick check confirms `@keyframes` and transitions really stop running.
+
+`modules.mjs` estimates other modules by cutting every call into them from outside:
+
+| Module | Saves | Entry functions / call sites |
+| --- | --- | --- |
+| animations | 21.2 KB | 19 / 34 |
+| math functions | 7.9 KB | 31 / 262 |
+| transform & shape animation | 7.5 KB | 17 / 31 |
+| colors beyond named and hex | 4.6 KB | 16 / 32 |
+| @property | 3.2 KB | 14 / 28 |
+| images | 1.7 KB | 2 / 2 |
+| container queries | 1.1 KB | 6 / 11 |
+| grid | 0.8 KB | 4 / 11 |
+| @scope, custom functions | 0.4 KB each | |
+
+These are upper bounds, and no sentinels were checked. Grid is nearly free to keep, because tty does the grid layout. Math is spread across the cascade, so it isn't a module. Animations and color spaces have narrow boundaries.
+
+### 4. Zena inlines seams away, so seams have to be declared
+
+Zena inlines single-caller functions and very small functions, even with `-g`. The spike works around this. It gives every seam a second caller through a generated export that the first wasm-opt run removes, and passes `--no-inline=seam.*` to wasm-opt. Even so, 18 of 156 seams were inlined everywhere (small helpers like `regInherits`, `functionsBegin`, `defaultNs`), and wasm-opt removed 3 more. This needs a Zena attribute (something like `@noinline` or `@seam`) before it's dependable. The spike also needs a `-g` build to find functions by name.
+
+### 5. Only function-shaped cuts can be stripped
+
+Of the 22 features in `cuts.mjs`, only 6 are pure function stubs whose seams all survive. The rest edit inside functions (`off`, `edit`, `body`), blank words in data (`words`), drop grammar rules (`rules`) or rename pseudo-classes (`names`). A binary rewrite can't do any of that. Each one needs refactoring so the feature is rejected at parse time by a function of its own.
+
+### 6. Data is one blob
+
+All literals live in a single 97.5 KB passive segment, loaded whole into a GC array at start-up. Stripping can't drop the literals of a removed feature without rewriting every literal offset. Per-feature data differences are small (about 1.5 KB raw). The large data cut in tier 2, dropping 456 properties and 145 keywords, renumbers `PID_*` constants compiled into code, so it stays a compile-time decision. That's why the useful result is tier 2 plus stripping, not full plus stripping.
+
+### 7. Shared code and ownership
+
+Helpers that several files define (`kwIs`, `push`, `grow`, `init`) get merged by wasm-opt. Attributing functions by name alone credited them to the first file alphabetically, which put animations at 30.7 KB instead of 21. Ownership has to come from the seams, not from file names. Some cut features also rely on functions that ordinary CSS calls too (the earlier trim work hit this with `combineCalcSize` and `inherited`). So a seam must sit where only the feature's syntax arrives.
+
+### 8. The scanner is the weak link
+
+The closed-world rule holds: every stylesheet, style attribute and `setProperty` value has to be visible to the scan. Some features can't be judged from CSS at all. SVG presentation attributes come from markup, so the scanner always keeps them. The scanner keeps a feature whenever it's unsure, and its regexes are crude: `flex-direction` first counted as a use of `direction`. A dev build that traps on a stripped seam would make a missed feature loud. Stubbing with `unreachable` instead of the sentinel does that, and the trap message names the seam whenever names are kept.
+
+## If this goes further
+
+1. Make animations a real module in source, with its seams named and documented, on tier 2.
+2. Ask for a Zena no-inline attribute, or settle on exported seams.
+3. Rewrite the `off` / `edit` / `body` cuts as function-shaped seams, starting with color spaces and relative colors, which have narrow boundaries.
+4. Ship `engine.wasm` + `manifest.json` + `strip.mjs` together, with the manifest keyed by the wasm's hash so a mismatched pair fails loudly.

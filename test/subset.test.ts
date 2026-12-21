@@ -7,6 +7,7 @@ import type { FEATURES } from '../scripts/cuts.mjs';
 import { SelectorError, State, StoreError, StyleDocument } from '../src/index.ts';
 import { loadTree } from '../src/tree-source.ts';
 import { randomCase } from './cascade-fuzz.ts';
+import { engineAt } from '../scripts/engine-at.ts';
 import { full } from './full.ts';
 import { rng, selector } from './match-fuzz.ts';
 import { refSource } from './match.ts';
@@ -14,7 +15,17 @@ import { refSource } from './match.ts';
 const HTML = 'http://www.w3.org/1999/xhtml';
 const ENVIRONMENT = { width: 800, height: 600 };
 type Document = typeof StyleDocument;
-const ENGINES = { ships: StyleDocument, full: full.StyleDocument as Document };
+// Spike: SUBSET_SHIPS and SUBSET_FULL run two other wasm files against each other, and SUBSET_STRICT=1 wants the same
+// answer everywhere: for a stripped engine against the one compiled with the same cut.
+const STRICT = process.env.SUBSET_STRICT === '1';
+const engineOf = async (wasm: string) =>
+	((await import(`${engineAt({ wasm })}/index.ts`)) as typeof import('../src/index.ts')).StyleDocument;
+const ENGINES = {
+	ships: process.env.SUBSET_SHIPS ? await engineOf(process.env.SUBSET_SHIPS) : StyleDocument,
+	full: process.env.SUBSET_FULL
+		? await engineOf(process.env.SUBSET_FULL)
+		: (full.StyleDocument as Document),
+};
 
 const attr = (localName: string, value: string) => ({
 	name: localName,
@@ -59,7 +70,9 @@ function readTable(path: string) {
 	);
 }
 const table = readTable('../engine/values-data.zena');
-const PROPERTIES = [...readTable('../build/trimmed/values-data.zena').keys()].filter(
+const PROPERTIES = [
+	...readTable(STRICT ? '../engine/values-data.zena' : '../build/trimmed/values-data.zena').keys(),
+].filter(
 	(name) => !name.startsWith('<') && name !== '--' && name !== 'all',
 );
 const LONGHANDS = PROPERTIES.filter((name) => table.get(name)!.longhands.length === 0);
@@ -122,7 +135,9 @@ const VALUES = `
 	.filter(Boolean);
 
 /** The functions, color spaces and syntax in values that scripts/cuts.mjs leaves out. */
-const CUT = new RegExp(
+// random() and random-item() draw differently in two engine instances, so strict mode leaves them out.
+const RANDOM = /(?<![\w-])random(?:-item)?\(/;
+const CUT = STRICT ? /$^/ : new RegExp(
 	[
 		'(?<![\\w-])(?:env|attr|inherit|if|ident|random-item|sin|cos|tan|asin|acos|atan|atan2|sibling-index|sibling-count|progress|calc-mix|random|calc-size|color|alpha|contrast-color|color-layers|image|(?:-webkit-)?image-set|(?:-webkit-)?cross-fade|element|--[\\w-]*)\\(',
 		'\\(\\s*from\\s+(?!-?[\\d.])',
@@ -142,12 +157,13 @@ for (const [, property, value] of JSON.parse(
 	wpt.get(property)!.add(value);
 }
 
-const valuesOf = (name: string) => [
-	...new Set([...keywordsOf(name), ...VALUES, ...(wpt.get(name) ?? []), table.get(name)!.initial]),
-];
+const valuesOf = (name: string) =>
+	[
+		...new Set([...keywordsOf(name), ...VALUES, ...(wpt.get(name) ?? []), table.get(name)!.initial]),
+	].filter((v) => !STRICT || !RANDOM.test(v));
 
 describe('what ships against the full engine', () => {
-	it('has most of the CSS a terminal renders', () => {
+	it.skipIf(STRICT)('has most of the CSS a terminal renders', () => {
 		expect(LONGHANDS.length).toBeGreaterThan(200);
 		for (const name of [
 			'display',
@@ -191,7 +207,7 @@ describe('what ships against the full engine', () => {
 				.join('\n'),
 		).toBe('');
 		expect(same).toBeGreaterThan(50_000);
-		expect(ignored).toBeGreaterThan(500);
+		if (!STRICT) expect(ignored).toBeGreaterThan(500);
 	}, 300_000);
 
 	it('restyles random documents the same', () => {
@@ -284,7 +300,7 @@ describe('what ships against the full engine', () => {
 				} else expect(ships, sel).toEqual(whole);
 			}
 		}
-		expect(rejected).toBeGreaterThan(0);
+		if (!STRICT) expect(rejected).toBeGreaterThan(0);
 	}, 120_000);
 
 	it('matches form states the same', () => {
@@ -324,7 +340,7 @@ describe('what ships against the full engine', () => {
 		for (const [name, found] of ships!) expect(found.length, name).toBeGreaterThan(0);
 	});
 
-	it('animates the same, or flips at the midpoint where it cannot interpolate', () => {
+	it.skipIf(process.env.SUBSET_NO_ANIMATIONS === '1')('animates the same, or flips at the midpoint where it cannot interpolate', () => {
 		const wrong: string[] = [];
 		const flips = new Set<string>();
 		let same = 0;
@@ -337,7 +353,7 @@ describe('what ships against the full engine', () => {
 			const at = (i: number) => d.computedStyle(els[i]!).getPropertyValue(name);
 			const none = at(VALUES.length);
 			const valid = VALUES.filter(
-				(v, i) => !CUT.test(v) && !v.includes('var(') && at(i) !== none,
+				(v, i) => !CUT.test(v) && !(STRICT && RANDOM.test(v)) && !v.includes('var(') && at(i) !== none,
 			).slice(0, 24);
 			const computed = new Map(VALUES.map((v, i) => [v, at(i)]));
 			const pairs = valid.flatMap((a, i) =>
@@ -381,7 +397,8 @@ describe('what ships against the full engine', () => {
 		}
 		expect(wrong.slice(0, 20).join('\n')).toBe('');
 		expect(same).toBeGreaterThan(2000);
-		expect([...flips].toSorted()).toMatchInlineSnapshot(`
+		if (STRICT) expect([...flips]).toEqual([]);
+		else expect([...flips].toSorted()).toMatchInlineSnapshot(`
 			[
 			  "backdrop-filter",
 			  "box-shadow",
@@ -509,7 +526,7 @@ const CASES: Record<keyof typeof FEATURES, Case[]> = {
 	'interpolation of transforms that need a matrix decomposed': [],
 };
 
-describe('cut features', () => {
+describe.skipIf(STRICT)('cut features', () => {
 	it.each(
 		Object.entries(CASES).flatMap(([feature, cases]) => cases.map((c) => [feature, ...c] as const)),
 	)('%s: %s', (_, css, property, ships, whole) => {

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { FEATURES, PROPERTIES } from './cuts.mjs';
 
 const root = new URL('../', import.meta.url);
-const OUT = new URL('build/trimmed/', root);
+const OUT = new URL(process.env.TRIM_OUT ?? 'build/trimmed/', root);
 
 class TrimError extends Error {}
 
@@ -304,11 +304,16 @@ function trimKeywords() {
 
 // SKIP names features to leave in, separated by `|`: for measuring what one costs.
 const skip = new Set((process.env.SKIP ?? '').split('|'));
+// Spike: STUBS_ONLY applies only the `stub` entries and keeps every property and keyword, the cut a binary rewrite can
+// make too; CUT names the only features to cut, separated by `|`.
+const stubsOnly = process.env.STUBS_ONLY === '1';
+const only = process.env.CUT ? new Set(process.env.CUT.split('|')) : null;
 const table = readTable();
 for (const [name, feature] of Object.entries(FEATURES)) {
-	if (skip.has(name)) continue;
+	if (skip.has(name) || (only && !only.has(name))) continue;
 	for (const [file, fns] of Object.entries(feature.stub ?? {}))
 		for (const fn of list(fns)) stub(file, fn);
+	if (stubsOnly) continue;
 	for (const [file, fns] of Object.entries(feature.body ?? {})) {
 		for (const [fn, body] of Object.entries(fns)) setBody({ file, fn }, body);
 	}
@@ -331,11 +336,15 @@ for (const [name, feature] of Object.entries(FEATURES)) {
 		files.set('selectors', source.slice(0, at) + names + source.slice(end));
 	}
 }
-const properties = dropProperties(table.sections);
-writeTable(table, properties);
-trimAnimTypes(properties);
-dropSetup(properties);
-const keywords = trimKeywords();
+let properties = { names: [], dropped: new Set() };
+let keywords = { kept: 0, all: 0 };
+if (!stubsOnly) {
+	properties = dropProperties(table.sections);
+	writeTable(table, properties);
+	trimAnimTypes(properties);
+	dropSetup(properties);
+	keywords = trimKeywords();
+}
 
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });

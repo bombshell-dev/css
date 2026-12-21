@@ -1,0 +1,21 @@
+// Spike: which manifest features a set of stylesheets uses. Deliberately coarse: a feature counts as used when any
+// text that could reach it appears, so a false positive keeps code and never removes a feature the CSS needs. Only
+// sound when every stylesheet, style attribute and setProperty() call the app makes is in the scanned text.
+// A feature missing here is always kept: SVG presentation attributes, for one, come from markup, so no stylesheet can
+// prove they're unused; an app would have to say so itself.
+const USES = {
+	'@custom-media': /@custom-media|\(\s*--/i,
+	'@supports functions': /@supports[^{]*\b(?:selector|font-tech|font-format|at-rule)\(/i,
+	'writing modes and direction': /(?<![\w-])(?:writing-mode|direction|text-orientation)\s*:/i,
+	'shorthands whose longhands are all gone':
+		/(?<![\w-])(?:stroke|corner|contain-intrinsic-size|border-(?:top|right|bottom|left)-radius|mask|scroll-timeline|view-timeline|animation-range|animation-trigger|timeline-trigger|environment|rule-inset|column-rule-inset|row-rule-inset|font-variant|font-synthesis|text-box|text-decoration-skip|text-spacing|vertical-align)\s*:/i,
+	'interpolation of shapes, shadows, filters, images and grid tracks':
+		/\b(?:animation|transition)[\w-]*\s*:|@keyframes/i,
+	animations: /\b(?:animation|transition)[\w-]*\s*:|@keyframes/i,
+};
+
+/** The features `texts` might use, plus every feature this scanner can't judge. */
+export function scan(texts, features) {
+	const text = texts.join('\n');
+	return new Set(features.filter((f) => !(f in USES) || USES[f].test(text)));
+}
