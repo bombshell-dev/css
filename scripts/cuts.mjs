@@ -74,19 +74,6 @@ export const FEATURES = {
 		},
 	},
 	'images other than url() and gradients': {
-		off: {
-			'values-image': {
-				image: [
-					'tokIs(q, KW_IMAGE)',
-					'tokIs(q, KW_IMAGE_SET)',
-					'tokIs(q, KW__WEBKIT_IMAGE_SET)',
-					'tokIs(q, KW_CROSS_FADE)',
-					'tokIs(q, KW__WEBKIT_CROSS_FADE)',
-					'tokIs(q, KW_ELEMENT)',
-					'tokIs(q, KW_LIGHT_DARK)',
-				],
-			},
-		},
 		stub: { 'values-image': 'imageFn imageSet crossFade webkitCrossFade element lightDark' },
 	},
 
