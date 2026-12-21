@@ -100,8 +100,8 @@ Branch `spike/strip-wasm`, local only. The decision log is `.audit/strip-hillcli
 
 - All 22 cuts in `cuts.mjs`, the 6 property groups, the `-webkit-` aliases and the animations module strip from one prebuilt engine. Each stripped engine answers exactly like the engine compiled without that feature. The check is the strict `subset.test.ts` differential.
 - Building at Zena `-O 1` keeps every seam and makes the engine smaller. The full engine drops from 134.4 to 128.8 KB, and the compiled tier 2 drops from 96.2 to 92.3 KB, with identical behaviour. This holds without stripping, so it is worth taking on `main` on its own.
-- The full seamed engine is 129.5 KB. Stripping everything gives a **baseline of 84.7 KB** (90.7 KB before the data work below).
-- Stripping the tier-2 set gives 97.3 KB, against 92.3 KB compiled (103.0 KB before). Its data is 15.3 KB, against 14.2 KB compiled (20.9 KB before). Most of the 5 KB that is left is code: 79.2 KB stripped against 75.6 KB compiled, which is constant folding after a stub that a plain-JS strip doesn't do.
+- The full seamed engine is 129.8 KB. Stripping everything gives a **baseline of 70.3 KB**, or 66.1 KB rebuilt from source. It was 84.7 KB before the core systems became groups (below) and 90.7 KB before the data work.
+- Stripping the tier-2 set gives 97.7 KB, against 92.3 KB compiled (103.0 KB before). The core-system seams added 0.4 KB of that; it was 97.3 KB without them. When it was measured at 97.3 KB, its data was 15.3 KB against 14.2 KB compiled (20.9 KB before), and most of the 5 KB that is left is code: 79.2 KB stripped against 75.6 KB compiled, which is constant folding after a stub that a plain-JS strip doesn't do.
 
 ## How the data drops out
 
@@ -118,56 +118,91 @@ Four changes do it. They are R14 to R19 in the log.
 
 | group | saves | marginal |
 |---|---:|---:|
-| animations | 21.5 | 12.2 |
-| substitution functions other than var() | 2.1 | 3.9 |
-| style() and scroll-state() container queries | 0.4 | 2.1 |
-| custom functions | 1.9 | 1.9 |
-| progress(), calc-mix(), random() and the sibling functions | 1.8 | 1.8 |
-| shorthands whose longhands are all gone | 1.4 | 1.4 |
-| language, direction and heading pseudo-classes | 1.3 | 1.1 |
-| shadow trees and custom states | 1.1 | 0.9 |
-| @property | 1.3 | 0.8 |
-| color spaces beyond the CSS Color 4 core | 0.7 | 0.8 |
-| images other than url() and gradients | 0.5 | 0.6 |
-| writing mode and fine typography properties | 0.5 | 0.6 |
-| @scope | 0.6 | 0.5 |
-| calc-size() | 1.0 | 0.5 |
-| timeline, trigger, scroll snap and other properties | 0.4 | 0.4 |
-| speech, paged media, ruby and math properties | 0.2 | 0.3 |
-| relative colors, color(), alpha(), contrast-color(), color-layers() | 0.4 | 0.3 |
-| SVG presentation attributes | 0.2 | 0.3 |
-| @custom-media | 0.2 | 0.2 |
-| SVG painting and mask properties | 0.2 | 0.2 |
-| writing modes and direction | 0.2 | 0.1 |
-| @supports functions | 0.1 | 0.1 |
-| -webkit- properties | 0.1 | 0.1 |
-| trigonometric functions | 0.3 | 0.1 |
-| -webkit- aliases | 0.1 | 0.1 |
+| animations | 21.7 | 12.9 |
+| math functions | 7.0 | 4.1 |
+| substitution functions other than var() | 2.2 | 4.1 |
+| @container | 1.0 | 4.0 |
+| @media | 0.7 | 3.3 |
+| @supports | 0.2 | 2.9 |
+| style() and scroll-state() container queries | 0.4 | 2.2 |
+| custom functions | 1.7 | 2.0 |
+| relative colors, color(), alpha(), contrast-color() and color-layers() | 0.3 | 2.0 |
+| progress(), calc-mix(), random() and the sibling functions | 1.8 | 1.9 |
+| timeline, trigger, scroll snap and other properties | 1.6 | 1.7 |
+| writing mode and fine typography properties | 1.4 | 1.6 |
+| shorthands whose longhands are all gone | 1.5 | 1.5 |
+| hsl() and hwb() | 0.5 | 1.3 |
+| lab() and lch() | 0.2 | 1.3 |
+| oklab() and oklch() | 0.8 | 1.2 |
+| language, direction and heading pseudo-classes | 1.2 | 1.2 |
+| SVG painting and mask properties | 1.0 | 1.1 |
+| color-mix() | 0.5 | 1.1 |
+| gap rule, border, corner and intrinsic size properties | 1.1 | 1.1 |
+| shadow trees and custom states | 0.8 | 0.9 |
+| @property | 1.2 | 0.9 |
+| color spaces other than srgb, srgb-linear, hsl, hwb, lab, lch, oklab, oklch and xyz | 0.6 | 0.8 |
+| speech, paged media, ruby and math properties | 0.6 | 0.8 |
+| rgb() and rgba() | 0.2 | 0.8 |
+| images other than url() and gradients | 0.6 | 0.7 |
+| grid and grid-template shorthands | 0.4 | 0.7 |
+| @scope | 0.5 | 0.5 |
+| container query units | 0.0 | 0.5 |
+| gradients | 0.6 | 0.4 |
+| calc-size() | 1.0 | 0.4 |
+| min(), max() and clamp() | 0.4 | 0.3 |
+| radial gradients | 0.2 | 0.3 |
+| grid-area, grid-row and grid-column shorthands | 0.1 | 0.3 |
+| grid track and placement longhands | 1.0 | 0.3 |
+| @supports functions | 0.1 | 0.2 |
+| writing modes and direction | 0.2 | 0.2 |
+| @custom-media | 0.3 | 0.2 |
+| trigonometric functions | 0.1 | 0.2 |
+| round(), mod() and rem() | 0.1 | 0.2 |
+| pseudo-elements | -0.0 | 0.1 |
 | @namespace | 0.2 | 0.1 |
-| transforms that need a decomposed matrix | 1.0 | 0.1 |
-| pseudo-elements | 0.1 | 0.0 |
-| shapes, shadows, filters, images and grid tracks interpolation | 7.4 | 0.0 |
-| gap rule, border, corner and intrinsic size properties | 0.1 | 0.0 |
+| SVG presentation attributes | 0.2 | 0.1 |
+| gradient interpolation methods | 0.1 | 0.1 |
+| pow(), sqrt(), hypot(), log() and exp() | 0.1 | 0.1 |
+| -webkit- properties | 0.0 | 0.1 |
+| device and window media features | -0.0 | 0.1 |
+| -webkit- aliases | 0.3 | 0.1 |
+| interpolation of shapes, shadows, filters, images and grid tracks | 7.5 | 0.1 |
+| light-dark() | -0.1 | 0.1 |
+| grid template areas | 0.6 | 0.1 |
+| pointer and hover media features | 0.0 | 0.0 |
+| repeating gradients | -0.1 | 0.0 |
+| linear gradients | -0.0 | 0.0 |
+| user preference media features | 0.1 | 0.0 |
+| display media features | 0.1 | 0.0 |
+| conic gradients | 0.0 | 0.0 |
+| range syntax in queries | 0.2 | 0.0 |
+| system colors | 0.0 | -0.0 |
+| interpolation of transforms that need a matrix decomposed | 1.0 | -0.2 |
 
-The full engine minus the baseline is 38.8 KB. The marginals add up to 31.8 KB, and the 7 KB difference is code that two or more groups share.
+The full engine minus the baseline is 59.5 KB. The marginals add up to 63.1 KB. A sub-group's marginal is measured with the groups it needs kept: `min(), max() and clamp()` is added back to a baseline that has math functions.
 
-## What the 84.7 KB baseline is
+## What the 70.3 KB baseline is
 
-About 15.0 KB of it is data and 67.1 KB is code. The module table below was measured against the 90.7 KB baseline. The code is mostly systems every page uses. These are estimates from `modules.mjs`, which removes the calls into a module and counts what dies. They are not seams yet:
+About 13.9 KB of it is data and 53.5 KB is code. Rebuilt from source after the strip (`costs.mjs --reopt`), the baseline is **66.1 KB**. What is left is mostly what every page uses: the cascade, the value grammar, selector matching and var(), shorthand expansion, and the property and named-color tables. Selector matching and var() are the next climb.
 
-| system | estimated size |
-|---|---:|
-| selector matching | 9.2 |
-| var() and custom properties | 7.7 |
-| math functions (calc and friends) | 7.5 |
-| shorthand expansion | 5.7 |
-| colors beyond named and hex | 4.6 |
-| media and @supports conditions | 3.6 |
-| images and gradients | 1.7 |
-| container queries | 1.1 |
-| grid | 0.8 |
+## Core systems as groups
 
-So "build the whole engine from a base plus feature modules" looks possible, but the base won't get much under about 70 KB. Only math, colors, images, container queries and grid could leave it, together about 15 KB, and each needs sentinel design so a page that uses it fails cleanly.
+R21 to R26 in the log. Each system is a root group, and its parts are groups that need it, so a page pays only for the parts it uses. A declaration that uses a stripped part is invalid, or a rule that needs it never applies. The baseline went from 84.7 to 70.3 KB.
+
+- **Math functions** (R21, R22). The root stubs `mathOp` and `parseMath`, so calc() and every other math function is invalid. It also stubs simplification, computation and interpolation of math values, and the media query value reader. min()/max()/clamp(), round()/mod()/rem() and the exponential functions are sub-groups: their names leave the FNS word list, and their fold and compute helpers are seams. abs() and sign() stay in the root, because they are two lines of the scalar fold.
+- **Colors** (R23). Named colors, hex and `currentcolor` always stay. rgb(), hsl()/hwb(), lab()/lch(), oklab()/oklch(), color-mix(), system colors and light-dark() are each a parse seam, plus their conversions in `values-color-space`. color-mix() needs oklab(), because a mix without `in` uses Oklab. Gradient `in <space>` keywords stay accepted, because only keywords would go and no code dies. A system color keeps its index seam returning an i32, because `-ansi-` colors reach the same lookup.
+- **Conditions** (R24). @media, @supports and @container each enter through one or two functions. Stripping all three leaves the shared condition parser dead. Media features are in four families: user preference, pointer and hover, display, and device and window. A feature of a stripped family is unknown, so its query is false. Width, height, aspect-ratio, orientation and the `device-` features stay with @media. Range syntax (`width > 1px`) is its own group. Container query units are a group, because their units leave the UNITS list.
+- **Gradients** (R25). `gradient()` is the root. Linear, radial and conic are each a geometry seam. The repeating forms and `in <space>` are one function each. Linear costs nothing alone, because its geometry is position and angle parsing that the other forms share.
+- **Grid** (R26). A stripped grid property is unknown, so its declaration is ignored. Its line in the property table is flagged `x`, as the property groups do it. The groups are the track and placement longhands, `grid-template-areas`, `grid` and `grid-template`, and `grid-area`, `grid-row` and `grid-column`. The shorthands also lose their expanders. `display: grid` stays. repeat(), minmax(), line names and subgrid don't split. They are alternatives in the `<track-list>` grammar, which the generic grammar engine matches, so no code dies, and the only track-specific code is interpolation, which tier 2 already cuts.
+
+The mechanisms these needed:
+
+- `cuts.mjs` `SYSTEMS` lists groups that are cut only when a strip names them. They are not part of tier 2. `REQUIRES` says which groups need which, and `closeCut` cuts the groups that need a cut one. `strip.mjs`, `trim.mjs`, `scan.mjs` and `costs.mjs` all use it.
+- A `with` stub applies only when another group is cut too. An example is the color-function half of math, which applies only with relative colors.
+- A seam that returns a reference strips to `unreachable`. That is only safe where nothing reaches it at runtime, which is why system colors return an index instead.
+- A system can list `properties`. `trim.mjs` flags them in place, the way a strip does. A group name ending in " properties" would join the tier-2 cut through hill's `tier2Cut` match, so the grid longhands group is not named that way.
+- `subset.test.ts` gets `SUBSET_CUT` and a case list per group. Each case checks a value that differs from the full engine's, and every case was checked to fail on the unstripped engine.
+- A module-level string can't drop out, even when only stripped code reads it. A function-local literal can. Zena doesn't fold `+` between literals, so a list split across lines is rebuilt on every call. R27 tried this for the system color list and was reverted: brotli already stored the three copies as one, so it saved nothing.
 
 ## Things to know
 
