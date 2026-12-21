@@ -830,7 +830,8 @@ function exclude(p: i32, low: i32, high: i32): void {
 }
 
 // Substitutes V_UNPARSED value v, of R_CDECL entry e, for longhand p (src: the shorthand it came from, or -1). Returns
-// a record, or R_INVALID, R_INIT, R_WIDE - w.
+// a record, or R_INVALID, R_INIT, R_WIDE - w. A seam for var(), without which no longhand's value is pending
+// substitution.
 function substituted(v: i32, src: i32, p: i32, e: i32): i32 {
   var target = src;
   if (target < 0) target = p;

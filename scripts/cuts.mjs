@@ -22,11 +22,11 @@ export const FEATURES = {
 	'custom functions': {
 		stub: {
 			flatten: 'customFunction',
-			'cascade-var': 'dashedCall',
+			'cascade-var': 'dashedCall frameValue outerValue',
 			'cascade-function':
 				'functionsOffer functionsBegin functionsAny functionsCount=0 functionLookup functionContainersBegin',
 			'cascade-container': 'functionContainers',
-			values: 'customFunctionCall',
+			values: 'customFunctionCall dashedOk=true',
 		},
 	},
 	'substitution functions other than var()': {
@@ -38,6 +38,7 @@ export const FEATURES = {
 		stub: {
 			'cascade-var':
 				'ifFunction identFunction randomItem attrFunction envFunction taint tainted taintCopy taintTruncate taintedUrl otherSubstitution=0',
+			values: 'otherNamesOk=true',
 		},
 	},
 	'trigonometric functions': {
@@ -277,6 +278,20 @@ export const SYSTEMS = {
 		stub: { 'cascade-expand-grid': 'expandGridLine expandGridArea' },
 	},
 
+	// Custom properties: a `--x` declaration is unknown, so it is ignored, and no element has a custom property.
+	'custom property declarations': { stub: { values: 'customProperty', 'cascade-var': 'customsNext' } },
+	// No value is pending substitution, so a declaration that calls var() is invalid. A custom property's value is its
+	// text as written.
+	'var()': {
+		stub: {
+			values: 'substitutes namesOk=true',
+			'cascade-var': 'asf=0 substituteCustom',
+			cascade: 'substituted=R_INVALID',
+		},
+	},
+	// var(--x, fallback) and inherit(--x, fallback) are invalid; var(--x) stays.
+	'var() fallbacks': { stub: { values: 'varFallback', 'cascade-var': 'fallback' } },
+
 	// Selectors: type, universal, class and id selectors, the descendant and child combinators, nesting (`&`) and the
 	// pseudo-classes not listed here always stay. A selector that uses a part left out is invalid, so a rule whose list
 	// holds one is dropped.
@@ -312,7 +327,7 @@ export const REQUIRES = {
 	'display media features': ['@media'],
 	'device and window media features': ['@media'],
 	'@supports functions': ['@supports'],
-	'style() and scroll-state() container queries': ['@container'],
+	'style() and scroll-state() container queries': ['@container', 'custom property declarations'],
 	'linear gradients': ['gradients'],
 	'radial gradients': ['gradients'],
 	'conic gradients': ['gradients'],
@@ -324,7 +339,18 @@ export const REQUIRES = {
 	// color-mix() without `in` mixes in Oklab.
 	'color-mix()': ['oklab() and oklch()'],
 	'attribute selector operators other than =': ['attribute selectors'],
+	'var()': ['custom property declarations'],
+	'var() fallbacks': ['var()'],
+	'substitution functions other than var()': ['var()'],
+	'custom functions': ['var()'],
+	'@property': ['custom property declarations'],
 };
+
+// scripts/strip/hill.mjs counts every group named `... properties` as part of the shipped cut, so a system named that
+// way would be stripped from the tier-2 engine too.
+for (const name of Object.keys(SYSTEMS)) {
+	if (/ properties$/.test(name)) throw new Error(`cuts.mjs: rename system ${JSON.stringify(name)}, which hill.mjs would take for a property group`);
+}
 
 /** `cut` with every feature that needs one in it. */
 export function closeCut(cut) {

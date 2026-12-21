@@ -58,6 +58,13 @@ export let W_REVERT: i32 = 3;
 export let W_REVERT_LAYER: i32 = 4;
 export let W_REVERT_RULE: i32 = 5;
 
+// Seam for custom properties: the property a name of n bytes starting `--` is. `--` alone is reserved (CSS
+// Variables 2), not a custom property.
+function customProperty(n: i32): i32 {
+  if (n >= 3) return P_CUSTOM;
+  return -1;
+}
+
 // Atom id + 1 to property id + 1 (0 not looked up yet, -1 not a property), filled as names are looked up.
 var cache: FixedArray<i32> = new FixedArray<i32>(256, 0);
 
@@ -66,9 +73,7 @@ var cache: FixedArray<i32> = new FixedArray<i32>(256, 0);
 export function propertyId(a: i32): i32 {
   let p = atomAddr(a);
   let n = atomLen(a);
-  // `--` alone is reserved (CSS Variables 2), not a custom property.
-  if (n >= 3 && getU8(p) == 45 && getU8(p + 1) == 45) return P_CUSTOM;
-  if (n == 2 && getU8(p) == 45 && getU8(p + 1) == 45) return -1;
+  if (n >= 2 && getU8(p) == 45 && getU8(p + 1) == 45) return customProperty(n);
   if (a >= cache.length) {
     var size = cache.length * 2;
     while (size <= a) size = size * 2;
@@ -188,7 +193,8 @@ export function compileValue(prop: i32, first: i32, end: i32): i32 {
 }
 
 // Whether tokens [first, end) call an arbitrary substitution function: var(), env(), attr(), ident() and the rest of
-// SUBSTITUTIONS, or a <dashed-function>.
+// SUBSTITUTIONS, or a <dashed-function>. A seam for var(): without it no value is pending substitution, so one that
+// calls var() is invalid.
 function substitutes(first: i32, end: i32): boolean {
   var i = first;
   while (i < end) {
@@ -286,36 +292,58 @@ function isAttr(i: i32): boolean {
 // Whether every var() and inherit() in tokens [first, end) has arguments CSS Variables 2 accepts at parse time: a
 // non-empty first argument (the name, which may itself be a substitution, checked at computed-value time) and no `!`
 // or `;` at the top level of the arguments. An attr() needs its first argument too (CSS Values 5's <attr-name>).
+// A seam for var(): without it a custom property's value is its text, and no function in it is special.
 function namesOk(first: i32, end: i32): boolean {
   var i = first;
   while (i < end) {
-    if (tokKind(i) == K_FUNCTION && isAttr(i)) {
-      let close = closeOf(i, end);
-      let a = skipWS(i + 1, close);
-      if (a >= close || tokKind(a) == K_COMMA) return false;
-    }
+    if (tokKind(i) == K_FUNCTION && !otherNamesOk(i, end)) return false;
     if (tokKind(i) == K_FUNCTION && wordIndex(NAMED_SUBSTITUTIONS, tokValAddr(i), tokValLen(i)) >= 0) {
       let close = closeOf(i, end);
       let a = skipWS(i + 1, close);
       if (a >= close || tokKind(a) == K_COMMA) return false;
       var depth = 0;
+      var comma = -1;
       var j = i + 1;
       while (j < close) {
         let k = tokKind(j);
         if (depth == 0 && (k == K_SEMICOLON || (k == K_DELIM && getU8(IN_BASE + tokStart(j)) == 33))) return false;
+        if (depth == 0 && k == K_COMMA && comma < 0) comma = j;
         if (k == K_FUNCTION || k == K_LPAREN || k == K_LBRACKET || k == K_LBRACE) depth = depth + 1;
         if (k == K_RPAREN || k == K_RBRACKET || k == K_RBRACE) depth = depth - 1;
         j = j + 1;
       }
+      if (comma >= 0 && varFallback(comma) < 0) return false;
       if (!blocksOk(i + 1, close)) return false;
     }
-    if (tokKind(i) == K_FUNCTION && isEnv(i) && !envOk(i, closeOf(i, end))) return false;
-    if (tokKind(i) == K_FUNCTION && isRandomItem(i) && !randomItemOk(i, closeOf(i, end))) return false;
-    if (tokKind(i) == K_FUNCTION && isIdent(i) && !freeArgsOk(i, closeOf(i, end), true)) return false;
-    if (tokKind(i) == K_FUNCTION && dashedFunction(i) && !freeArgsOk(i, closeOf(i, end), false)) return false;
+    if (tokKind(i) == K_FUNCTION && !dashedOk(i, end)) return false;
     i = i + 1;
   }
   return true;
+}
+
+// Seam for var() fallbacks: the comma token that starts a var() or inherit() fallback, or -1 when fallbacks are left
+// out, which makes the value invalid.
+function varFallback(comma: i32): i32 {
+  return comma;
+}
+
+// Seam for substitution functions other than var(): whether function token i, in tokens [.., end), is no attr(),
+// env(), random-item() or ident() with arguments they don't accept.
+function otherNamesOk(i: i32, end: i32): boolean {
+  if (isAttr(i)) {
+    let close = closeOf(i, end);
+    let a = skipWS(i + 1, close);
+    if (a >= close || tokKind(a) == K_COMMA) return false;
+  }
+  if (isEnv(i) && !envOk(i, closeOf(i, end))) return false;
+  if (isRandomItem(i) && !randomItemOk(i, closeOf(i, end))) return false;
+  if (isIdent(i) && !freeArgsOk(i, closeOf(i, end), true)) return false;
+  return true;
+}
+
+// Seam for custom functions: whether function token i is no <dashed-function> with arguments it doesn't accept.
+function dashedOk(i: i32, end: i32): boolean {
+  return !dashedFunction(i) || freeArgsOk(i, closeOf(i, end), false);
 }
 
 // Whether the {} blocks in the arguments of a function, tokens [first, close), are well placed (CSS Values 5 §2.4,

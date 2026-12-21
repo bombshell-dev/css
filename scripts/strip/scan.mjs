@@ -47,6 +47,9 @@ const USES = {
 	'grid template areas': /(?<![\w-])grid-template-areas\s*:/i,
 	'grid and grid-template shorthands': /(?<![\w-])grid(?:-template)?\s*:/i,
 	'grid-area, grid-row and grid-column shorthands': /(?<![\w-])grid-(?:area|row|column)\s*:/i,
+	'custom property declarations': /--[\w-]/,
+	'var()': /(?<![\w-])var\(/i,
+	'var() fallbacks': /(?<![\w-])(?:var|inherit)\([^)]*,/i,
 	// A `[` anywhere (a grid line name too) keeps them.
 	'attribute selectors': /\[/,
 	'attribute selector operators other than =': /[~|^$*]=/,

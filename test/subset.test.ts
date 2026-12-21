@@ -631,6 +631,9 @@ const SYSTEM_CASES: Record<keyof typeof SYSTEMS, SystemCase[]> = {
 	'grid and grid-template shorthands': [['.x { grid-template-rows: 3px; grid-template: "a" 1px / 2px }', 'grid-template-rows', '3px']],
 	'grid-area, grid-row and grid-column shorthands': [['.x { grid-row-start: 4; grid-row: 2 / 3 }', 'grid-row-start', '4']],
 	'gradient interpolation methods': [['.x { background-image: url(a); background-image: linear-gradient(in srgb, red, blue) }', 'background-image', 'url("a")']],
+	'custom property declarations': [['.x { --a: 1 }', '--a', '']],
+	'var()': [['.x { width: 1px; --a: 2px; width: var(--a) }', 'width', '1px']],
+	'var() fallbacks': [['.x { width: 1px; --a: 2px; width: var(--a, 3px) }', 'width', '1px']],
 	// A list holding a selector left out drops its rule.
 	'attribute selectors': [
 		['.x { width: 1px } [class] { width: 2px }', 'width', '1px'],
