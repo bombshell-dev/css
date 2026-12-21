@@ -71,6 +71,12 @@ const USES = {
 	'list-style shorthand': /(?<![\w-])list-style\s*:/i,
 	'line-clamp shorthands': /(?<![\w-])(?:-webkit-)?line-clamp\s*:/i,
 	'caret shorthand': /(?<![\w-])caret\s*:/i,
+	transforms:
+		/(?<![\w-])(?:transform(?:-origin|-box|-style)?|translate|rotate|scale|perspective(?:-origin)?|backface-visibility)\s*:/i,
+	filters: /(?<![\w-])(?:backdrop-)?filter\s*:/i,
+	'anchor positioning': /(?<![\w-])(?:anchor-name|anchor-scope|position-anchor|position-area|position-try[\w-]*|position-visibility)\s*:/i,
+	'clip-path and shape-outside': /(?<![\w-])(?:clip-path|shape-outside|shape-margin)\s*:/i,
+	'generated content': /(?<![\w-])(?:content|quotes|counter-(?:increment|reset|set))\s*:/i,
 	// Kept, too, whenever a group that needs it is. Animations interpolate colors in Oklab.
 	'color space conversion':
 		/(?<![\w-])(?:hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|contrast-color)\(|@keyframes|\b(?:animation|transition)[\w-]*\s*:/i,

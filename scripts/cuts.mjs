@@ -324,6 +324,24 @@ export const SYSTEMS = {
 	},
 	'caret shorthand': { properties: ['caret'] },
 
+	// Property families whose grammars are most of the property table that is left. Like grid, a property left out is
+	// unknown, and its grammar rules go once nothing else names them.
+	transforms: {
+		properties: [
+			'transform', 'translate', 'rotate', 'scale', 'transform-origin', 'transform-box', 'transform-style', 'perspective',
+			'perspective-origin', 'backface-visibility',
+		],
+	},
+	filters: { properties: ['filter', 'backdrop-filter'] },
+	'anchor positioning': {
+		properties: [
+			'anchor-name', 'anchor-scope', 'position-anchor', 'position-area', 'position-try', 'position-try-fallbacks',
+			'position-try-order', 'position-visibility',
+		],
+	},
+	'clip-path and shape-outside': { properties: ['clip-path', 'shape-outside', 'shape-margin'] },
+	'generated content': { properties: ['content', 'quotes', 'counter-increment', 'counter-reset', 'counter-set'] },
+
 	// Custom properties: a `--x` declaration is unknown, so it is ignored, and no element has a custom property.
 	'custom property declarations': { stub: { values: 'customProperty', 'cascade-var': 'customsNext' } },
 	// No value is pending substitution, so a declaration that calls var() is invalid. A custom property's value is its
