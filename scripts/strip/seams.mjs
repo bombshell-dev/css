@@ -271,6 +271,8 @@ run(`${BIN}wasm-opt`, [
 	'--enable-multivalue',
 	...CLOSED,
 	'--no-inline=seam.*',
+	// Duplicate-function elimination would merge a seam with any function of the same body, so a stub would cut both.
+	'--skip-pass=duplicate-function-elimination',
 	'--skip-pass=memory-packing',
 	'--always-inline-max-function-size=5',
 	'-Oz',
