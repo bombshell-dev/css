@@ -7,7 +7,7 @@
 // reaches any more gets a body that is only `unreachable`. Function indices don't change, so no instruction needs
 // rewriting.
 import fs from 'node:fs';
-import { Reader, SECTION, concat, parse, rebuild, u32, walk } from './wasm.mjs';
+import { Reader, SECTION, concat, parse, rebuild, sleb, u32, walk } from './wasm.mjs';
 
 const DEAD = Uint8Array.of(0x00, 0x00, 0x0b);
 
@@ -16,8 +16,6 @@ export function strip(bytes, manifest, cut) {
 	const m = parse(bytes);
 	const bodies = m.bodies.map((b) => bytes.subarray(b.start, b.end));
 	let stubbed = 0;
-	const data = m.data.map((d) => Uint8Array.from(bytes.subarray(d.start, d.end)));
-	let patched = 0;
 	for (const feature of cut) {
 		const spec = manifest.features[feature];
 		if (!spec) throw new Error(`the manifest has no feature ${JSON.stringify(feature)}`);
@@ -25,14 +23,6 @@ export function strip(bytes, manifest, cut) {
 			bodies[seam.index - m.imports] = Buffer.from(seam.body, 'hex');
 			stubbed++;
 		}
-	}
-	// A data patch applies when every feature it names is cut.
-	const cutSet = new Set(cut);
-	for (const { when, segment, at, hex } of manifest.patches) {
-		if (!when.every((f) => cutSet.has(f))) continue;
-		const d = m.data[segment];
-		data[segment].set(Buffer.from(hex, 'hex'), d.payload - d.start + at);
-		patched++;
 	}
 
 	// Functions reached from the exports, the start function, tables and global initializers.
@@ -57,18 +47,23 @@ export function strip(bytes, manifest, cut) {
 			walk(r, reach);
 		}
 	}
+	// Globals live code reads (exported ones count as read).
+	const read = new Set(m.exports.filter((e) => e.kind === 3).map((e) => e.index));
+	const visit = (kind, index, set) => {
+		reach(kind, index);
+		if (kind === 'global' && !set) read.add(index);
+	};
 	while (stack.length) {
 		const f = stack.pop();
 		if (f < m.imports) continue;
-		const body = bodies[f - m.imports];
-		const r = new Reader(body);
+		const r = new Reader(bodies[f - m.imports]);
 		const groups = r.u32();
 		for (let i = 0; i < groups; i++) {
 			r.u32();
 			const t = r.u8();
 			if (t === 0x63 || t === 0x64) r.sleb();
 		}
-		walk(r, reach);
+		walk(r, visit);
 	}
 
 	let dead = 0;
@@ -78,49 +73,71 @@ export function strip(bytes, manifest, cut) {
 			dead++;
 		}
 	}
-	// A literal only dead code reads becomes zeros, unless a literal live code reads shares its bytes.
-	const read = new Set(m.exports.filter((e) => e.kind === 3).map((e) => e.index));
-	const onGlobal = (kind, index, set) => {
-		if (kind === 'global' && !set) read.add(index);
-	};
-	for (const f of live) {
-		if (f < m.imports) continue;
-		const r = new Reader(bodies[f - m.imports]);
-		const groups = r.u32();
-		for (let i = 0; i < groups; i++) {
-			r.u32();
-			const t = r.u8();
-			if (t === 0x63 || t === 0x64) r.sleb();
-		}
-		walk(r, onGlobal);
+
+	// The literal blob: patch it, then drop what nothing reads any more and move every literal to its new place.
+	const replace = new Map();
+	const { literals } = manifest;
+	if (m.data.length !== 1) throw new Error('expected one data segment, the literal blob');
+	const d = m.data[0];
+	const blob = Uint8Array.from(bytes.subarray(d.payload, d.end));
+	const drop = new Uint8Array(blob.length);
+	// A data patch applies when every feature it names is cut. A droppable one's bytes may go altogether.
+	const cutSet = new Set(cut);
+	let patched = 0;
+	for (const { when, at, hex, drop: droppable } of manifest.patches) {
+		if (!when.every((f) => cutSet.has(f))) continue;
+		blob.set(Buffer.from(hex, 'hex'), at);
+		if (droppable) drop.fill(1, at, at + hex.length / 2);
+		patched++;
 	}
+	// A literal only dead code reads goes, except bytes a literal live code reads shares.
 	const keep = (l) => l.users.some((f) => live.has(f)) || l.holders.some((g) => read.has(g));
-	const literals = manifest.literals ?? [];
-	const d0 = m.data[0];
-	const kept = new Uint8Array(d0 ? d0.end - d0.payload : 0);
-	for (const l of literals) if (keep(l)) kept.fill(1, l.at, l.at + l.length);
-	let blanked = 0;
-	for (const l of literals) {
+	const kept = new Uint8Array(blob.length);
+	for (const l of literals.list) if (keep(l)) kept.fill(1, l.at, l.at + l.length);
+	for (const l of literals.list) {
 		if (keep(l)) continue;
-		for (let i = l.at; i < l.at + l.length; i++) {
-			if (kept[i]) continue;
-			data[0][d0.payload - d0.start + i] = 0;
-			blanked++;
-		}
+		for (let i = l.at; i < l.at + l.length; i++) if (!kept[i]) drop[i] = 1;
 	}
-	if (blanked > 0) patched++;
+	// to[i]: where byte i of the old blob lands (or would have, for a dropped one).
+	const to = new Uint32Array(blob.length + 1);
+	for (let i = 0; i < blob.length; i++) to[i + 1] = to[i] + (drop[i] ? 0 : 1);
+	const compact = blob.filter((_, i) => !drop[i]);
+	const edits = new Map();
+	const edit = (func, [from, end], values) => {
+		const list = edits.get(func) ?? [];
+		list.push({ from, end, with: values.flatMap((v) => [0x41, ...sleb(v)]) });
+		edits.set(func, list);
+	};
+	for (const l of literals.list) edit(literals.getter, l.site, [to[l.at], to[l.at + l.length] - to[l.at]]);
+	edit(literals.blob.func, literals.blob.site, [0, compact.length]);
+	for (const [func, list] of edits) {
+		const i = func - m.imports;
+		if (bodies[i] !== undefined && bodies[i].length !== m.bodies[i].end - m.bodies[i].start)
+			throw new Error(`function ${func} holds literal offsets, so it can't be a seam`);
+		const body = bodies[i];
+		const parts = [];
+		let p = 0;
+		for (const e of list.toSorted((a, b) => a.from - b.from)) {
+			parts.push(body.subarray(p, e.from), Uint8Array.from(e.with));
+			p = e.end;
+		}
+		parts.push(body.subarray(p));
+		bodies[i] = concat(parts);
+	}
+	replace.set(
+		m.sections.find((s) => s.id === SECTION.data),
+		concat([Uint8Array.from([...u32(1), ...u32(d.flag), ...u32(compact.length)]), compact]),
+	);
+
 	const code = m.sections.find((s) => s.id === SECTION.code);
 	const out = [Uint8Array.from(u32(bodies.length))];
 	for (const b of bodies) out.push(Uint8Array.from(u32(b.length)), b);
-	const replace = new Map([[code, concat(out)]]);
-	if (patched > 0) {
-		const dataSection = m.sections.find((s) => s.id === SECTION.data);
-		replace.set(dataSection, concat([Uint8Array.from(u32(data.length)), ...data]));
-	}
+	replace.set(code, concat(out));
 	return {
 		bytes: rebuild(bytes, m.sections, replace),
 		stubbed,
 		patched,
+		dropped: blob.length - compact.length,
 		dead,
 		live: live.size,
 		total: bodies.length,

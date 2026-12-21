@@ -78,8 +78,10 @@ export function memMove(dst: i32, src: i32, len: i32): void {
 
 // Copies a static table to dst. Zena has no data segments, so a table ships as a string literal that
 // scripts/gen/table.mjs's zenaTable writes: each byte b is one character, b itself when it is printable ASCII other
-// than ' and \, U+0100 + b otherwise. n is the literal's UTF-8 length.
-export function loadBytes(dst: i32, s: String, n: i32): void {
+// than ' and \, U+0100 + b otherwise. It reads the literal to its end, so a strip step that shortens the literal
+// (scripts/strip) needs no other change.
+export function loadBytes(dst: i32, s: String): void {
+  let n = s.length;
   var i = 0;
   var p = dst;
   while (i < n) {

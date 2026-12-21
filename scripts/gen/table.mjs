@@ -28,7 +28,7 @@ export function zenaTable({ generator, name, base, bytes, limit }) {
 let TABLE = '${s}';
 
 export function load${name}(): void {
-  loadBytes(${base}, TABLE, ${Buffer.byteLength(s)});
+  loadBytes(${base}, TABLE);
 }
 `;
 }

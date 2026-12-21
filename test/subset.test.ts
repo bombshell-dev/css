@@ -54,7 +54,11 @@ function page(Engine: Document, { css = '', count = 1 }: { css?: string; count?:
 /** The property table a values-data.zena stores, by name: a longhand's initial value, a shorthand's longhands. */
 function readTable(path: string) {
 	const data = readFileSync(new URL(path, import.meta.url), 'utf8');
-	const stored = data.slice(data.indexOf("let TABLE = '") + 13);
+	// PROPS is the section at its address, one character per byte from the table's lowest address.
+	const addresses = [...data.matchAll(/^export let (?!PID_)(\w+): i32 = (\d+);/gm)].map((m) => [m[1]!, Number(m[2])] as const);
+	const base = Math.min(...addresses.map((a) => a[1]));
+	const props = addresses.find((a) => a[0] === 'PROPS')![1] - base;
+	const stored = data.slice(data.indexOf("let TABLE = '") + 13 + props);
 	const lines = Array.from(stored.slice(0, stored.indexOf('\u0100')), (c) =>
 		String.fromCharCode(c.charCodeAt(0) & 0xff),
 	)

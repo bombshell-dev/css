@@ -250,13 +250,18 @@ function dataPatches(m) {
 	if (segment < 0) throw new Error('the data has no TABLE literal');
 	const start = indexOfBytes(payload[segment], head);
 	const byteAt = (char) => start + utf8(table.text.slice(0, char)).length;
-	const patch = (when, char, bytes) => out.push({ when, segment, at: byteAt(char), hex: Buffer.from(bytes).toString('hex') });
+	// A patch inside PROPS may drop its bytes: PROPS is the table's last section and the engine finds its lines by
+	// scanning, so a strip step can shorten it without moving anything else.
+	const patch = (when, char, bytes, drop = false) =>
+		out.push({ when, segment, at: byteAt(char), hex: Buffer.from(bytes).toString('hex'), ...(drop && { drop }) });
 	// Text from char `from` to `to` read as empty: DEL, then spaces of the same width.
-	const empty = (when, from, to) => {
-		if (to <= from) return;
+	const emptied = (from, to) => {
 		const bytes = Buffer.from(utf8(blank(table.text.slice(from, to))));
 		bytes[0] = DEL;
-		patch(when, from, bytes);
+		return bytes;
+	};
+	const empty = (when, from, to) => {
+		if (to > from) patch(when, from, emptied(from, to), true);
 	};
 	const features = { ...FEATURES, ...MODULES };
 	const active = Object.keys(features).filter((f) => !ONLY || ONLY.includes(f));
@@ -276,7 +281,7 @@ function dataPatches(m) {
 		for (const rule of list(spec.rules ?? '')) {
 			const alt = `|<${rule}>`;
 			for (let c = table.text.indexOf(alt); c >= 0; c = table.text.indexOf(alt, c + 1)) {
-				patch([feature], c, Buffer.alloc(alt.length, SPACE));
+				patch([feature], c, Buffer.alloc(alt.length, SPACE), true);
 			}
 		}
 		if (spec.aliases) {
@@ -362,10 +367,18 @@ function dataPatches(m) {
 				empty([group], ...expansion);
 			}
 		}
-		if (when) {
-			// A rule keeps its `<` and `>`, so it still reads as a rule and the property ids after it hold.
-			if (l.rule) patch(when, name[0] + 1, utf8(blank(l.name)));
-			else patch(when, name[0], utf8(blank(l.name)));
+		if (when && l.rule) {
+			// The whole line, newline included: blanked it still reads as a rule (no property id moves), dropped it is gone.
+			const text = table.text.slice(name[0], grammar[1] + 1);
+			const bytes = Buffer.concat([
+				utf8(`<${blank(l.name)}>${table.text.slice(name[1], grammar[0])}`),
+				grammar[1] > grammar[0] ? emptied(...grammar) : Buffer.alloc(0),
+				utf8(table.text[grammar[1]]),
+			]);
+			if (bytes.length !== utf8(text).length) throw new Error(`${l.name}: the blanked line changed width`);
+			patch(when, name[0], bytes, true);
+		} else if (when) {
+			patch(when, name[0], utf8(blank(l.name)), true);
 			empty(when, ...grammar);
 		}
 	}
@@ -508,7 +521,15 @@ function literalUses(bytes) {
 	const shared = names.find(([, n]) => n === 'string_from_shared')?.[0];
 	if (getter === undefined || shared === undefined) throw new Error('the module has no get_string_literal');
 	const leaves = sharedLiterals(bytes, m, shared).filter((l) => l.body === getter - m.imports);
-	const out = leaves.map(({ offset, length }) => ({ at: offset, length, users: new Set(), holders: new Set() }));
+	const bodyStart = m.bodies[getter - m.imports].start;
+	// site: where the leaf's `i32.const offset; i32.const length` sit in get_string_literal's body.
+	const out = leaves.map(({ offset, length, at, end }) => ({
+		at: offset,
+		length,
+		site: [at - bodyStart, end - bodyStart],
+		users: new Set(),
+		holders: new Set(),
+	}));
 	const call = [0x10, ...u32(getter)];
 	m.bodies.forEach(({ start, end }, body) => {
 		let calls = 0;
@@ -542,7 +563,21 @@ function literalUses(bytes) {
 			if (out[k]) out[k].users.add(body + m.imports);
 		}
 	});
-	return out.map((l) => ({ ...l, users: [...l.users], holders: [...l.holders] }));
+	// Where __start copies the whole blob: `i32.const 0; i32.const size; array.new_data`.
+	const blob = m.data[0];
+	const size = [0x41, 0x00, 0x41, ...sleb(blob.end - blob.payload), 0xfb, 0x09];
+	const copies = [];
+	m.bodies.forEach(({ start, end }, body) => {
+		for (let p = start; p < end; p++) {
+			if (size.every((b, i) => bytes[p + i] === b)) copies.push({ func: body + m.imports, site: [p - start, p - start + size.length - 2] });
+		}
+	});
+	if (copies.length !== 1) throw new Error(`expected one copy of the literal blob, found ${copies.length}`);
+	return {
+		getter,
+		blob: copies[0],
+		list: out.map((l) => ({ ...l, users: [...l.users], holders: [...l.holders] })),
+	};
 }
 
 const named = `${OUT}named.zena.wasm`;

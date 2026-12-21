@@ -210,7 +210,7 @@ function writeTable({ source, from, to, base, sections }, { names, ids }) {
 		(_, name, value) =>
 			`export let ${name}: i32 = ${name.startsWith('PID_') ? (ids.get(names[value]) ?? -1) : addresses.get(name)};`,
 	);
-	const tail = source.slice(to).replace(/TABLE, \d+\)/, `TABLE, ${Buffer.byteLength(text)})`);
+	const tail = source.slice(to);
 	files.set('values-data', head + text + tail);
 }
 
