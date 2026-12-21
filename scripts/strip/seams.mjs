@@ -235,9 +235,13 @@ const SPACE = 0x20;
 // one byte of the table (its low byte), so it becomes U+0120, which stands for a space too.
 const blank = (text) => [...text].map((c) => (c.charCodeAt(0) < 0x80 ? ' ' : '\u0120')).join('');
 
-/** Feature name to `[{ segment, at, hex }]`: where its data is overwritten in the module's data segments. */
+/**
+ * Every in-place data patch: `{ when, segment, at, hex }` overwrites bytes of a data segment, and applies when every
+ * feature `when` names is cut. Most patches name one feature. Text that several features share (a grammar only
+ * removed properties of two groups name) names them all, so it drops out only when nothing that needs it is left.
+ */
 function dataPatches(m) {
-	const out = new Map();
+	const out = [];
 	const table = readTable();
 	const payload = m.data.map((d) => m.bytes.subarray(d.payload, d.end));
 	// Where the TABLE literal starts: a prefix of it long enough to be unique.
@@ -246,9 +250,19 @@ function dataPatches(m) {
 	if (segment < 0) throw new Error('the data has no TABLE literal');
 	const start = indexOfBytes(payload[segment], head);
 	const byteAt = (char) => start + utf8(table.text.slice(0, char)).length;
-	for (const [feature, spec] of Object.entries({ ...FEATURES, ...MODULES })) {
-		if (ONLY && !ONLY.includes(feature)) continue;
-		const patches = [];
+	const patch = (when, char, bytes) => out.push({ when, segment, at: byteAt(char), hex: Buffer.from(bytes).toString('hex') });
+	// Text from char `from` to `to` read as empty: DEL, then spaces of the same width.
+	const empty = (when, from, to) => {
+		if (to <= from) return;
+		const bytes = Buffer.from(utf8(blank(table.text.slice(from, to))));
+		bytes[0] = DEL;
+		patch(when, from, bytes);
+	};
+	const features = { ...FEATURES, ...MODULES };
+	const active = Object.keys(features).filter((f) => !ONLY || ONLY.includes(f));
+
+	for (const feature of active) {
+		const spec = features[feature];
 		for (const [section, words] of Object.entries(spec.words ?? {})) {
 			const [from, to] = table.sections.get(section);
 			const entries = table.text.slice(from, to).split(' ');
@@ -256,31 +270,13 @@ function dataPatches(m) {
 				const i = entries.indexOf(word);
 				if (i < 0) throw new Error(`${section} has no ${word}`);
 				const char = from + entries.slice(0, i).join(' ').length + (i > 0 ? 1 : 0);
-				patches.push({ segment, at: byteAt(char), hex: Buffer.alloc(word.length, DEL).toString('hex') });
+				patch([feature], char, Buffer.alloc(word.length, DEL));
 			}
 		}
-		if (spec.properties) {
-			const res = spec.properties.map((p) => new RegExp(`^${p.replaceAll('*', '.*')}$`));
-			const [from, to] = table.sections.get('PROPS');
-			let line = from;
-			while (line < to) {
-				const end = table.text.indexOf('\u010a', line);
-				if (end < 0 || end >= to) break;
-				const name = table.text.slice(line, table.text.indexOf(';', line));
-				if (!name.startsWith('<') && res.some((re) => re.test(name))) {
-					patches.push({ segment, at: byteAt(line + name.length + 1), hex: '78' });
-					// Blank the grammar unless another grammar names it as <'name'> (the quote may be stored as U+0127).
-					// The leading DEL tells the engine the grammar is gone.
-					const fields = table.text.slice(line, end).split(';');
-					const text = fields.slice(4).join(';');
-					if (text && !new RegExp(`<['\u0127]${name}['\u0127]`).test(table.text)) {
-						const offset = fields.slice(0, 4).join(';').length + 1;
-						const bytes = Buffer.from(utf8(blank(text)));
-						bytes[0] = DEL;
-						patches.push({ segment, at: byteAt(line + offset), hex: bytes.toString('hex') });
-					}
-				}
-				line = end + 1;
+		for (const rule of list(spec.rules ?? '')) {
+			const alt = `|<${rule}>`;
+			for (let c = table.text.indexOf(alt); c >= 0; c = table.text.indexOf(alt, c + 1)) {
+				patch([feature], c, Buffer.alloc(alt.length, SPACE));
 			}
 		}
 		if (spec.aliases) {
@@ -288,19 +284,90 @@ function dataPatches(m) {
 			const words = table.text.slice(from, to).split(' ');
 			let char = from;
 			for (let i = 0; i < words.length; i++) {
-				if (i % 2 === 0 && words[i].startsWith(spec.aliases)) {
-					patches.push({ segment, at: byteAt(char), hex: Buffer.alloc(words[i].length, DEL).toString('hex') });
-				}
+				if (i % 2 === 0 && words[i].startsWith(spec.aliases)) patch([feature], char, Buffer.alloc(words[i].length, DEL));
 				char += words[i].length + 1;
 			}
 		}
-		for (const rule of list(spec.rules ?? '')) {
-			const alt = `|<${rule}>`;
-			for (let c = table.text.indexOf(alt); c >= 0; c = table.text.indexOf(alt, c + 1)) {
-				patches.push({ segment, at: byteAt(c), hex: Buffer.alloc(alt.length, SPACE).toString('hex') });
+	}
+
+	// The property lines: `name;flags;initial;expansion;grammar`, or `<rule>;;;;grammar` for a grammar rule.
+	const [propsFrom, propsTo] = table.sections.get('PROPS');
+	const lines = [];
+	for (let line = propsFrom; line < propsTo; ) {
+		const end = table.text.indexOf('\u010a', line);
+		if (end < 0 || end >= propsTo) break;
+		const fields = [];
+		for (let f = line; f <= end; ) {
+			const e = Math.min(...[table.text.indexOf(';', f), end].filter((x) => x >= 0 && x <= end));
+			fields.push([f, fields.length === 4 ? end : e]);
+			if (fields.length === 5) break;
+			f = e + 1;
+		}
+		const name = table.text.slice(...fields[0]);
+		const rule = name.startsWith('<');
+		lines.push({ name: rule ? name.slice(1, -1) : name, rule, fields, grammar: table.text.slice(...fields[4]) });
+		line = end + 1;
+	}
+	// The groups that remove each property.
+	const groupsOf = new Map();
+	for (const feature of active) {
+		const res = (features[feature].properties ?? []).map((p) => new RegExp(`^${p.replaceAll('*', '.*')}$`));
+		for (const l of lines) {
+			if (l.rule || !res.some((re) => re.test(l.name))) continue;
+			groupsOf.set(l.name, [...(groupsOf.get(l.name) ?? []), feature]);
+		}
+	}
+	// Who names whom: a grammar names a rule as `<rule ...>` and a property as `<'name'>` (the quote may be U+0127).
+	const ruleRefs = (g) => [...g.matchAll(/<([a-z][\w()-]*)/g)].map((x) => x[1]);
+	const propRefs = (g) => [...g.matchAll(/<['\u0127]([\w-]+)['\u0127]/g)].map((x) => x[1]);
+	// An alternative `|<rule>` a rules cut blanks dies with that cut, whatever names it.
+	const ruleCut = new Map();
+	for (const feature of active) for (const r of list(features[feature].rules ?? '')) ruleCut.set(r, [feature]);
+	const key = (l) => (l.rule ? `<${l.name}>` : l.name);
+	const referrers = new Map(lines.map((l) => [key(l), []]));
+	for (const l of lines) {
+		for (const r of new Set(ruleRefs(l.grammar))) referrers.get(`<${r}>`)?.push({ from: l, cut: l.grammar.includes(`|<${r}>`) && !l.grammar.replaceAll(`|<${r}>`, '').includes(`<${r}`) ? ruleCut.get(r) : undefined });
+		for (const p of new Set(propRefs(l.grammar))) referrers.get(p)?.push({ from: l });
+	}
+	// When a line's grammar (and the name others find it by) is dead: the features that must all be cut, or null when
+	// none suffice. A property's own groups don't count: one group removes it on its own. A grammar is dead when its
+	// line is removed and every grammar that names it is dead. Cycles stay alive.
+	const own = (l) => (l.rule ? [] : groupsOf.get(l.name)?.slice(0, 1) ?? null);
+	const dead = new Map(lines.map((l) => [key(l), null]));
+	for (let round = 0, changed = true; changed && round < 64; round++) {
+		changed = false;
+		for (const l of lines) {
+			let when = own(l);
+			const refs = referrers.get(key(l)).filter((r) => r.from !== l);
+			if (when && l.rule && refs.length === 0) when = null;
+			for (const r of refs) {
+				if (!when) break;
+				const d = r.cut ?? dead.get(key(r.from));
+				when = d ? [...new Set([...when, ...d])] : null;
+			}
+			const before = dead.get(key(l));
+			if (JSON.stringify(before?.toSorted()) !== JSON.stringify(when?.toSorted())) {
+				dead.set(key(l), when);
+				changed = true;
 			}
 		}
-		out.set(feature, patches);
+	}
+	for (const l of lines) {
+		const [name, flags, initial, expansion, grammar] = l.fields;
+		const when = dead.get(key(l));
+		if (!l.rule) {
+			for (const group of groupsOf.get(l.name) ?? []) {
+				patch([group], flags[0], utf8('x'));
+				empty([group], ...initial);
+				empty([group], ...expansion);
+			}
+		}
+		if (when) {
+			// A rule keeps its `<` and `>`, so it still reads as a rule and the property ids after it hold.
+			if (l.rule) patch(when, name[0] + 1, utf8(blank(l.name)));
+			else patch(when, name[0], utf8(blank(l.name)));
+			empty(when, ...grammar);
+		}
 	}
 	return out;
 }
@@ -354,18 +421,16 @@ function unshareLiterals(bytes, patches) {
 	const blob = m.data[0];
 	const size = blob.end - blob.payload;
 	const touched = new Uint8Array(size);
-	for (const list of patches.values()) for (const { at, hex } of list) touched.fill(1, at, at + hex.length / 2);
+	for (const { at, hex } of patches) touched.fill(1, at, at + hex.length / 2);
 	const literals = sharedLiterals(bytes, m, callee);
 	// The literals the patches are for: the ones each patch lies wholly inside, longest first.
 	const targets = new Set();
-	for (const list of patches.values()) {
-		for (const { at, hex } of list) {
-			const t = literals
-				.filter((l) => l.offset <= at && at + hex.length / 2 <= l.offset + l.length)
-				.toSorted((a, b) => b.length - a.length)[0];
-			if (!t) throw new Error(`no literal holds the patch at ${at}`);
-			targets.add(t.offset * 2 ** 20 + t.length);
-		}
+	for (const { at, hex } of patches) {
+		const t = literals
+			.filter((l) => l.offset <= at && at + hex.length / 2 <= l.offset + l.length)
+			.toSorted((a, b) => b.length - a.length)[0];
+		if (!t) throw new Error(`no literal holds the patch at ${at}`);
+		targets.add(t.offset * 2 ** 20 + t.length);
 	}
 	const moved = literals.filter(
 		(l) =>
@@ -479,10 +544,10 @@ const all = sections(bytes);
 const m = parse(bytes);
 const finalNames = functionNames(bytes, all);
 const indexOf = new Map([...finalNames].map(([i, n]) => [n, i]));
-const manifest = { features: {}, lost: [], missing };
+const manifest = { features: {}, patches, lost: [], missing };
 for (const feature of Object.keys({ ...FEATURES, ...MODULES })) {
 	if (ONLY && !ONLY.includes(feature)) continue;
-	manifest.features[feature] = { seams: [], patches: [] };
+	manifest.features[feature] = { seams: [] };
 }
 for (const seam of SEAMS) {
 	const name = `seam.${seam.file}.${seam.fn}`;
@@ -498,7 +563,6 @@ for (const seam of SEAMS) {
 		body: Buffer.from(body).toString('hex'),
 	});
 }
-for (const [feature, list] of patches) manifest.features[feature].patches.push(...list);
 
 // What ships: the same module without its name section.
 const shipped = rebuild(

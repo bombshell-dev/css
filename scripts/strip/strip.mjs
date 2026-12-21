@@ -25,11 +25,14 @@ export function strip(bytes, manifest, cut) {
 			bodies[seam.index - m.imports] = Buffer.from(seam.body, 'hex');
 			stubbed++;
 		}
-		for (const { segment, at, hex } of spec.patches) {
-			const d = m.data[segment];
-			data[segment].set(Buffer.from(hex, 'hex'), d.payload - d.start + at);
-			patched++;
-		}
+	}
+	// A data patch applies when every feature it names is cut.
+	const cutSet = new Set(cut);
+	for (const { when, segment, at, hex } of manifest.patches) {
+		if (!when.every((f) => cutSet.has(f))) continue;
+		const d = m.data[segment];
+		data[segment].set(Buffer.from(hex, 'hex'), d.payload - d.start + at);
+		patched++;
 	}
 
 	// Functions reached from the exports, the start function, tables and global initializers.
