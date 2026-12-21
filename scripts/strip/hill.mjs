@@ -16,7 +16,7 @@ fs.mkdirSync(OUT, { recursive: true });
 const args = new Set(process.argv.slice(2));
 
 // The kinds of cut that strip.mjs can make: a stubbed function, a blanked word, a dropped grammar alternative.
-const STRIPPABLE = new Set(['stub', 'words', 'rules']);
+const STRIPPABLE = new Set(['stub', 'with', 'words', 'rules']);
 
 const run = (cmd, argv, env = {}) =>
 	execFileSync(cmd, argv, { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
@@ -32,7 +32,7 @@ const lost = new Set(manifest.lost);
 const blockers = (name) => {
 	const spec = FEATURES[name] ?? SYSTEMS[name];
 	const out = Object.keys(spec).filter((k) => !STRIPPABLE.has(k));
-	const stubs = Object.entries(spec.stub ?? {}).flatMap(([file, fns]) =>
+	const stubs = [spec.stub ?? {}, ...Object.values(spec.with ?? {})].flatMap(Object.entries).flatMap(([file, fns]) =>
 		fns.split(/\s+/).filter(Boolean).map((e) => `seam.${file}.${e.split('=')[0]}`),
 	);
 	if (stubs.some((s) => lost.has(s))) out.push('lost seam');

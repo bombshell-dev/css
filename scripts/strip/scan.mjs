@@ -17,6 +17,15 @@ const USES = {
 	'min(), max() and clamp()': /(?<![\w-])(?:min|max|clamp)\(/i,
 	'round(), mod() and rem()': /(?<![\w-])(?:round|mod|rem)\(/i,
 	'pow(), sqrt(), hypot(), log() and exp()': /(?<![\w-])(?:pow|sqrt|hypot|log|exp)\(/i,
+	'rgb() and rgba()': /(?<![\w-])rgba?\(/i,
+	'hsl() and hwb()': /(?<![\w-])(?:hsla?|hwb)\(|\bin\s+(?:hsl|hwb)\b/i,
+	'lab() and lch()': /(?<![\w-])(?:lab|lch)\(|\bin\s+(?:lab|lch)\b/i,
+	'oklab() and oklch()':
+		/(?<![\w-])(?:oklab|oklch)\(|\bin\s+(?:oklab|oklch)\b|color-mix\(|@keyframes|\b(?:animation|transition)[\w-]*\s*:/i,
+	'color-mix()': /color-mix\(/i,
+	'system colors':
+		/:[^;{}]*(?<![\w-])(?:canvas|canvastext|linktext|visitedtext|activetext|buttonface|buttontext|buttonborder|field|fieldtext|highlight|highlighttext|selecteditem|selecteditemtext|mark|marktext|graytext|accentcolor|accentcolortext|activeborder|activecaption|appworkspace|background|buttonhighlight|buttonshadow|captiontext|inactiveborder|inactivecaption|inactivecaptiontext|infobackground|infotext|menu|menutext|scrollbar|threeddarkshadow|threedface|threedhighlight|threedlightshadow|threedshadow|window|windowframe|windowtext)(?![\w-])/i,
+	'light-dark()': /light-dark\(/i,
 	'math functions':
 		/(?<![\w-])(?:calc|min|max|clamp|round|mod|rem|abs|sign|sin|cos|tan|asin|acos|atan2?|pow|sqrt|hypot|log|exp|progress|calc-mix|random|sibling-index|sibling-count|calc-size)\(/i,
 };

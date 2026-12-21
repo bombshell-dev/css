@@ -31,6 +31,7 @@ export function strip(bytes, manifest, wanted) {
 		const spec = manifest.features[feature];
 		if (!spec) throw new Error(`the manifest has no feature ${JSON.stringify(feature)}`);
 		for (const seam of spec.seams) {
+			if (seam.when && !seam.when.every((f) => cut.has(f))) continue;
 			bodies[seam.index - m.imports] = Buffer.from(seam.body, 'hex');
 			stubbed++;
 		}

@@ -276,9 +276,17 @@ export function combineColor(op: i32, a: i32, b: i32, t: f64): i32 {
   let A = copyCol(outCol);
   if (!resolveColor(R_VAL, 0, b)) return -1;
   let B = copyCol(outCol);
-  let legacy = (A.none & LEGACY) != 0 && (B.none & LEGACY) != 0;
-  var space = CS_OKLAB;
-  if (legacy) space = CS_SRGB;
+  if ((A.none & LEGACY) != 0 && (B.none & LEGACY) != 0) return combineIn(op, A, B, t, CS_SRGB);
+  return combineOkLab(op, A, B, t);
+}
+
+// Seam for oklab() and oklch(): colors other than two legacy sRGB ones combine in Oklab.
+function combineOkLab(op: i32, A: Col, B: Col, t: f64): i32 {
+  return combineIn(op, A, B, t, CS_OKLAB);
+}
+
+function combineIn(op: i32, A: Col, B: Col, t: f64, space: i32): i32 {
+  let legacy = space == CS_SRGB;
   var C = A;
   if (op == OP_INTERP) {
     C = interpolate(A, B, t, space, 0);

@@ -321,6 +321,11 @@ for (const [name, feature] of Object.entries({ ...FEATURES, ...SYSTEMS })) {
 	if (kinds.has('stub'))
 		for (const [file, fns] of Object.entries(feature.stub ?? {}))
 			for (const fn of list(fns)) stub(file, fn);
+	// Stubs that apply once another feature is cut as well.
+	if (kinds.has('stub'))
+		for (const [other, stubs] of Object.entries(feature.with ?? {}))
+			if (only?.has(other) || (!only && other in FEATURES && !skip.has(other)))
+				for (const [file, fns] of Object.entries(stubs)) for (const fn of list(fns)) stub(file, fn);
 	if (kinds.has('body'))
 		for (const [file, fns] of Object.entries(feature.body ?? {})) {
 		for (const [fn, body] of Object.entries(fns)) setBody({ file, fn }, body);

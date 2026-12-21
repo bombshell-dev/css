@@ -189,6 +189,8 @@ export const SYSTEMS = {
 			'cascade-property-text': 'mathText',
 			'anim-values': 'calcOfTerms',
 		},
+		// With relative colors gone too, no color function waits for computed values.
+		with: { 'relative colors, color(), alpha(), contrast-color() and color-layers()': { 'values-color': 'putCfn', 'values-color-compute': 'cfn=failCol()' } },
 	},
 	'min(), max() and clamp()': {
 		words: { FNS: 'min max clamp' },
@@ -202,6 +204,30 @@ export const SYSTEMS = {
 		words: { FNS: 'pow sqrt hypot log exp' },
 		stub: { 'values-math-simplify': 'foldExponential hypot' },
 	},
+
+	// Colors: hex colors, named colors, transparent, currentcolor and tty's -ansi- palette always stay. A color
+	// function or keyword left out is invalid, and so is its color space after `in`.
+	'rgb() and rgba()': { stub: { 'values-color': 'rgbFn' } },
+	'hsl() and hwb()': {
+		stub: {
+			'values-color': 'hslFn hslSpace',
+			'values-color-space': 'hslToSrgb hwbToSrgb srgbToHsl srgbToHwb',
+		},
+	},
+	'lab() and lch()': {
+		stub: { 'values-color': 'cieLabFn labSpace', 'values-color-space': 'cieLabToXyz cieLabFromXyz' },
+	},
+	// Animated colors other than two legacy sRGB ones flip at the midpoint, since they interpolate in Oklab.
+	'oklab() and oklch()': {
+		stub: {
+			'values-color': 'okLabFn okLabSpace',
+			'values-color-space': 'okLabToXyz okLabFromXyz',
+			'anim-values': 'combineOkLab',
+		},
+	},
+	'color-mix()': { stub: { 'values-color': 'mixFn', 'values-color-compute': 'mix=failCol()' } },
+	'system colors': { stub: { 'values-color': 'systemName', 'values-color-compute': 'systemIndex' } },
+	'light-dark()': { stub: { 'values-color': 'lightDark' } },
 };
 
 // Features that need another: cutting the one it names cuts it too.
@@ -212,6 +238,8 @@ export const REQUIRES = {
 	'min(), max() and clamp()': ['math functions'],
 	'round(), mod() and rem()': ['math functions'],
 	'pow(), sqrt(), hypot(), log() and exp()': ['math functions'],
+	// color-mix() without `in` mixes in Oklab.
+	'color-mix()': ['oklab() and oklch()'],
 };
 
 /** `cut` with every feature that needs one in it. */

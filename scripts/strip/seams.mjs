@@ -99,11 +99,22 @@ for (const [feature, spec] of Object.entries({ ...FEATURES, ...MODULES })) {
 			SEAMS.push({ feature, file, fn, value, ...signature(file, fn) });
 		}
 	}
+	// Seams that apply once another feature is cut as well.
+	for (const [other, stubs] of Object.entries(spec.with ?? {})) {
+		for (const [file, fns] of Object.entries(stubs)) {
+			for (const entry of list(fns)) {
+				const [fn, value] = entry.split('=');
+				SEAMS.push({ feature, when: [feature, other], file, fn, value, ...signature(file, fn) });
+			}
+		}
+	}
 }
 
 const I32 = 0x7f;
 const F64 = 0x7c;
-const resultByte = (type) => (type === 'f64' ? F64 : type === 'void' ? null : I32);
+// A class result (Col) is a reference, 'ref' here.
+const resultByte = (type) =>
+	type === 'f64' ? F64 : type === 'void' ? null : /^[A-Z]/.test(type) ? 'ref' : I32;
 
 /** Picks the function a seam names among Zena's `fn`, `fn_12`, ... by its parameter count and result. */
 function resolve(seam, byName, m) {
@@ -114,7 +125,9 @@ function resolve(seam, byName, m) {
 		const results = t.results.map((r) => r[0]);
 		return (
 			t.params.length === seam.params.length &&
-			(want === null ? results.length === 0 : results.length === 1 && results[0] === want)
+			(want === null
+				? results.length === 0
+				: results.length === 1 && (want === 'ref' ? results[0] !== I32 && results[0] !== F64 : results[0] === want))
 		);
 	});
 	if (candidates.length > 1) throw new Error(`${seam.file}.${seam.fn} is ambiguous: ${candidates}`);
@@ -182,7 +195,8 @@ function stubBody(seam, type) {
 	if (results.length === 1) {
 		const { value } = seam;
 		if (results[0] === F64) expr.push(0x44, ...f64Bytes(value === undefined ? 0 : Number(value)));
-		else if (results[0] !== I32) throw new Error(`${seam.fn}: stub of a reference result`);
+		// A reference result (a Col) comes only from a function nothing reaches once its feature is cut.
+		else if (results[0] !== I32) expr.push(0x00);
 		else if (value === undefined) expr.push(0x41, ...sleb(seam.type === 'boolean' ? 0 : -1));
 		else if (value === 'true' || value === 'false') expr.push(0x41, value === 'true' ? 1 : 0);
 		else if (/^-?\d+$/.test(value)) expr.push(0x41, ...sleb(Number(value)));
@@ -276,7 +290,7 @@ function keywordConditions() {
 			const key = queue.pop();
 			if (seen.has(key)) continue;
 			seen.add(key);
-			const stub = seams.get(key)?.find((s) => cut.has(s.feature));
+			const stub = seams.get(key)?.find((s) => (s.when ?? [s.feature]).every((f) => cut.has(f)));
 			const ws = stub ? words(`${stub.value ?? ''} ${stub.decls.join(' ')}`) : bodies.get(key);
 			for (const w of ws) {
 				out.add(w);
@@ -735,6 +749,7 @@ for (const seam of SEAMS) {
 		name,
 		index,
 		body: Buffer.from(body).toString('hex'),
+		...(seam.when && { when: seam.when }),
 	});
 }
 

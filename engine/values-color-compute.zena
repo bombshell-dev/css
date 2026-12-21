@@ -485,15 +485,20 @@ function srgbBytes(v: i32): Col {
     1.0, LEGACY);
 }
 
+// Seam for system colors: the system color atom a names (a deprecated one's replacement), or -1.
+function systemIndex(a: i32): i32 {
+  let s = strIndex(SYSTEM, atomAddr(a), atomLen(a));
+  if (s >= SYSTEM_COUNT) return DEPRECATED[s - SYSTEM_COUNT];
+  return s;
+}
+
 function keywordCol(off: i32): Col {
   if (keywordIs(off, KW_CURRENTCOLOR)) {
     if (!hasCurrent || absoluteOnly) return failCol();
     return copyCol(current);
   }
-  let a = rw(off, 1);
-  var s = strIndex(SYSTEM, atomAddr(a), atomLen(a));
+  let s = systemIndex(rw(off, 1));
   if (s < 0) return failCol();
-  if (s >= SYSTEM_COUNT) s = DEPRECATED[s - SYSTEM_COUNT];
   if (absoluteOnly) sysRead = true;
   if (sysSet[s] >= 0) return srgbBytes(sysSet[s]);
   if (absoluteOnly) return failCol();

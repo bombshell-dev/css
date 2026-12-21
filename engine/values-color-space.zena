@@ -399,20 +399,26 @@ function toXyz(s: i32): void {
       x2 = linSrgb(x2);
     }
     linSrgbToXyz();
-  } else if (s == CS_LCH) {
-    fromPolar();
-    toXyz(CS_LAB);
-  } else if (s == CS_LAB) {
-    labToXyzD50();
-    d50ToD65();
-  } else if (s == CS_OKLCH) {
-    fromPolar();
-    oklabToXyz();
-  } else if (s == CS_OKLAB) {
-    oklabToXyz();
+  } else if (s == CS_LAB || s == CS_LCH) {
+    cieLabToXyz(s);
+  } else if (s == CS_OKLAB || s == CS_OKLCH) {
+    okLabToXyz(s);
   } else {
     wideToXyz(s);
   }
+}
+
+// Seam for lab() and lch(): toXyz for them.
+function cieLabToXyz(s: i32): void {
+  if (s == CS_LCH) fromPolar();
+  labToXyzD50();
+  d50ToD65();
+}
+
+// Seam for oklab() and oklch(): toXyz for them.
+function okLabToXyz(s: i32): void {
+  if (s == CS_OKLCH) fromPolar();
+  oklabToXyz();
 }
 
 // Seam for color spaces other than srgb, srgb-linear, hsl, hwb, lab, lch, oklab, oklch and xyz: toXyz for them.
@@ -474,15 +480,25 @@ function fromXyz(s: i32): void {
       x2 = gamSrgb(x2);
     }
   } else if (s == CS_LAB || s == CS_LCH) {
-    d65ToD50();
-    xyzD50ToLab();
-    if (s == CS_LCH) toPolar(0.0015);
+    cieLabFromXyz(s);
   } else if (s == CS_OKLAB || s == CS_OKLCH) {
-    xyzToOklab();
-    if (s == CS_OKLCH) toPolar(0.000004);
+    okLabFromXyz(s);
   } else {
     wideFromXyz(s);
   }
+}
+
+// Seam for lab() and lch(): fromXyz for them.
+function cieLabFromXyz(s: i32): void {
+  d65ToD50();
+  xyzD50ToLab();
+  if (s == CS_LCH) toPolar(0.0015);
+}
+
+// Seam for oklab() and oklch(): fromXyz for them.
+function okLabFromXyz(s: i32): void {
+  xyzToOklab();
+  if (s == CS_OKLCH) toPolar(0.000004);
 }
 
 // Seam for color spaces other than srgb, srgb-linear, hsl, hwb, lab, lch, oklab, oklch and xyz: fromXyz for them.

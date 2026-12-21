@@ -18,6 +18,8 @@ type Document = typeof StyleDocument;
 // Spike: SUBSET_SHIPS and SUBSET_FULL run two other wasm files against each other, and SUBSET_STRICT=1 wants the same
 // answer everywhere: for a stripped engine against the one compiled with the same cut.
 const STRICT = process.env.SUBSET_STRICT === '1';
+// SUBSET_CUT names the scripts/cuts.mjs SYSTEMS both engines leave out.
+const SUBSET_CUT = new Set((process.env.SUBSET_CUT ?? '').split('|').filter(Boolean));
 const engineOf = async (wasm: string) =>
 	((await import(`${engineAt({ wasm })}/index.ts`)) as typeof import('../src/index.ts')).StyleDocument;
 const ENGINES = {
@@ -256,18 +258,27 @@ describe('what ships against the full engine', () => {
 	it('packs the same for tty, from any color space it takes', () => {
 		const r = rng(91);
 		const num = (lo: number, hi: number) => (lo + r.int(hi - lo + 1)).toString();
+		// Spike: forms a stripped engine left out (SUBSET_CUT) aren't drawn; hex colors are, once anything is cut.
+		const kept = (group: string) => !SUBSET_CUT.has(group);
 		const color = () => {
 			const a = r.chance(0.5) ? ` / ${num(0, 100)}%` : '';
-			return r.pick([
-				`lab(${num(0, 100)} ${num(-125, 125)} ${num(-125, 125)}${a})`,
-				`lch(${num(0, 100)} ${num(0, 150)} ${num(0, 360)}${a})`,
-				`oklab(${num(0, 100)}% ${num(-100, 100)}% ${num(-100, 100)}%${a})`,
-				`oklch(${num(0, 100)}% ${num(0, 100)}% ${num(0, 360)}${a})`,
-				`hsl(${num(0, 360)} ${num(0, 100)}% ${num(0, 100)}%${a})`,
-			]);
+			const forms = [
+				kept('lab() and lch()') && `lab(${num(0, 100)} ${num(-125, 125)} ${num(-125, 125)}${a})`,
+				kept('lab() and lch()') && `lch(${num(0, 100)} ${num(0, 150)} ${num(0, 360)}${a})`,
+				kept('oklab() and oklch()') && `oklab(${num(0, 100)}% ${num(-100, 100)}% ${num(-100, 100)}%${a})`,
+				kept('oklab() and oklch()') && `oklch(${num(0, 100)}% ${num(0, 100)}% ${num(0, 360)}${a})`,
+				kept('hsl() and hwb()') && `hsl(${num(0, 360)} ${num(0, 100)}% ${num(0, 100)}%${a})`,
+				SUBSET_CUT.size > 0 && `#${r.int(0x1000000).toString(16).padStart(6, '0')}`,
+			].filter((f) => f !== false);
+			return r.pick(forms);
 		};
+		const spaces = ['lab', 'lch', 'oklab', 'srgb'].filter((s) =>
+			kept(s === 'srgb' ? '' : s.startsWith('ok') ? 'oklab() and oklch()' : 'lab() and lch()'),
+		);
 		const css = Array.from({ length: 300 }, (_, i) => {
-			const mix = `color-mix(in ${r.pick(['lab', 'lch', 'oklab', 'srgb'])}, ${color()} ${num(0, 100)}%, ${color()})`;
+			const mix = kept('color-mix()')
+				? `color-mix(in ${r.pick(spaces)}, ${color()} ${num(0, 100)}%, ${color()})`
+				: color();
 			return `.x${i} { color: ${color()}; background-color: ${mix}; border: 1px solid ${color()} }`;
 		}).join('\n');
 		const [ships, whole] = Object.values(ENGINES).map((Engine) => {
@@ -554,8 +565,27 @@ const SYSTEM_CASES: Record<keyof typeof SYSTEMS, SystemCase[]> = {
 		['.x { width: 1px; width: hypot(3px, 4px) }', 'width', '1px'],
 		['.x { opacity: 0.5; opacity: calc(log(8, 2) + exp(0) + sqrt(4)) }', 'opacity', '0.5'],
 	],
+	'rgb() and rgba()': [
+		['.x { color: red; color: rgb(0 0 255) }', 'color', 'red'],
+		['.x { color: red; color: rgba(0, 0, 255, 0.5) }', 'color', 'red'],
+	],
+	'hsl() and hwb()': [
+		['.x { color: red; color: hsl(240 100% 50%) }', 'color', 'red'],
+		['.x { color: red; color: hwb(240 0% 0%) }', 'color', 'red'],
+		['.x { color: red; color: color-mix(in hsl, blue, lime) }', 'color', 'red'],
+	],
+	'lab() and lch()': [
+		['.x { color: red; color: lab(50 1 2) }', 'color', 'red'],
+		['.x { color: red; color: lch(50 10 20) }', 'color', 'red'],
+	],
+	'oklab() and oklch()': [
+		['.x { color: red; color: oklab(0.5 0.1 -0.1) }', 'color', 'red'],
+		['.x { color: red; color: oklch(0.7 0.1 200) }', 'color', 'red'],
+	],
+	'color-mix()': [['.x { color: red; color: color-mix(in srgb, blue, lime) }', 'color', 'red']],
+	'system colors': [['.x { color: red; color: canvastext }', 'color', 'red']],
+	'light-dark()': [['.x { color: red; color: light-dark(blue, lime) }', 'color', 'red']],
 };
-const SUBSET_CUT = new Set((process.env.SUBSET_CUT ?? '').split('|').filter(Boolean));
 
 describe.skipIf(SUBSET_CUT.size === 0)('stripped systems', () => {
 	it.each(
