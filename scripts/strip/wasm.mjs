@@ -191,7 +191,7 @@ export function walk(r, on = () => {}) {
 				r.u32();
 				break;
 			case 0x23: case 0x24:
-				on('global', r.u32());
+				on('global', r.u32(), op === 0x24);
 				break;
 			case 0x3f: case 0x40:
 				r.u32();

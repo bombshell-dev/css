@@ -495,6 +495,56 @@ function unshareLiterals(bytes, patches) {
 	);
 }
 
+/**
+ * Who reads each literal, so a strip step can blank the ones only dead code reads: `{ at, length, users, holders }`,
+ * the literal's bytes in the blob, the functions that call get_string_literal for it, and the globals __start (or any
+ * function) stores it in. get_string_literal(k) is a search tree over k whose leaves, in order, are literals 0, 1, ...
+ */
+function literalUses(bytes) {
+	const all = sections(bytes);
+	const m = parse(bytes);
+	const names = [...functionNames(bytes, all)];
+	const getter = names.find(([, n]) => n === 'get_string_literal')?.[0];
+	const shared = names.find(([, n]) => n === 'string_from_shared')?.[0];
+	if (getter === undefined || shared === undefined) throw new Error('the module has no get_string_literal');
+	const leaves = sharedLiterals(bytes, m, shared).filter((l) => l.body === getter - m.imports);
+	const out = leaves.map(({ offset, length }) => ({ at: offset, length, users: new Set(), holders: new Set() }));
+	const call = [0x10, ...u32(getter)];
+	m.bodies.forEach(({ start, end }, body) => {
+		let calls = 0;
+		const r = new Reader(bytes, start, end);
+		const groups = r.u32();
+		for (let i = 0; i < groups; i++) {
+			r.u32();
+			const t = r.u8();
+			if (t === 0x63 || t === 0x64) r.sleb();
+		}
+		walk(r, (kind, index) => {
+			if (kind === 'func' && index === getter) calls++;
+		});
+		for (let p = start; p < end; p++) {
+			if (bytes[p] !== 0x41) continue;
+			const r = new Reader(bytes, p + 1, end);
+			const k = Number(r.sleb());
+			if (!call.every((b, i) => bytes[r.p + i] === b)) continue;
+			r.p += call.length;
+			if (!out[k]) throw new Error(`get_string_literal has no literal ${k}`);
+			if (bytes[r.p] === 0x24) out[k].holders.add(new Reader(bytes, r.p + 1).u32());
+			else out[k].users.add(body + m.imports);
+			calls--;
+		}
+		// wasm-opt folds `c ? f(1) : f(2)` into f(select(1, 2, c)): this function then reads every literal some i32.const
+		// in it could name.
+		if (calls === 0) return;
+		for (let p = start; p < end; p++) {
+			if (bytes[p] !== 0x41) continue;
+			const k = Number(new Reader(bytes, p + 1, end).sleb());
+			if (out[k]) out[k].users.add(body + m.imports);
+		}
+	});
+	return out.map((l) => ({ ...l, users: [...l.users], holders: [...l.holders] }));
+}
+
 const named = `${OUT}named.zena.wasm`;
 // Zena -O s inlines small and single-caller functions itself, seams included. At -O 1 it inlines nothing and leaves
 // inlining to wasm-opt, where --no-inline=seam.* protects the seams. (-O 1 also comes out 5.6 KB smaller for the whole
@@ -544,7 +594,7 @@ const all = sections(bytes);
 const m = parse(bytes);
 const finalNames = functionNames(bytes, all);
 const indexOf = new Map([...finalNames].map(([i, n]) => [n, i]));
-const manifest = { features: {}, patches, lost: [], missing };
+const manifest = { features: {}, patches, literals: literalUses(bytes), lost: [], missing };
 for (const feature of Object.keys({ ...FEATURES, ...MODULES })) {
 	if (ONLY && !ONLY.includes(feature)) continue;
 	manifest.features[feature] = { seams: [] };

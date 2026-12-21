@@ -78,6 +78,37 @@ export function strip(bytes, manifest, cut) {
 			dead++;
 		}
 	}
+	// A literal only dead code reads becomes zeros, unless a literal live code reads shares its bytes.
+	const read = new Set(m.exports.filter((e) => e.kind === 3).map((e) => e.index));
+	const onGlobal = (kind, index, set) => {
+		if (kind === 'global' && !set) read.add(index);
+	};
+	for (const f of live) {
+		if (f < m.imports) continue;
+		const r = new Reader(bodies[f - m.imports]);
+		const groups = r.u32();
+		for (let i = 0; i < groups; i++) {
+			r.u32();
+			const t = r.u8();
+			if (t === 0x63 || t === 0x64) r.sleb();
+		}
+		walk(r, onGlobal);
+	}
+	const keep = (l) => l.users.some((f) => live.has(f)) || l.holders.some((g) => read.has(g));
+	const literals = manifest.literals ?? [];
+	const d0 = m.data[0];
+	const kept = new Uint8Array(d0 ? d0.end - d0.payload : 0);
+	for (const l of literals) if (keep(l)) kept.fill(1, l.at, l.at + l.length);
+	let blanked = 0;
+	for (const l of literals) {
+		if (keep(l)) continue;
+		for (let i = l.at; i < l.at + l.length; i++) {
+			if (kept[i]) continue;
+			data[0][d0.payload - d0.start + i] = 0;
+			blanked++;
+		}
+	}
+	if (blanked > 0) patched++;
 	const code = m.sections.find((s) => s.id === SECTION.code);
 	const out = [Uint8Array.from(u32(bodies.length))];
 	for (const b of bodies) out.push(Uint8Array.from(u32(b.length)), b);
