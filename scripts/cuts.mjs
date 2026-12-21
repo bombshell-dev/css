@@ -168,12 +168,9 @@ export const FEATURES = {
 		},
 	},
 	'interpolation of transforms that need a matrix decomposed': {
-		stub: { 'anim-type-matrix': 'decompose3 decompose2 slerp quatMul' },
-		edit: {
-			'anim-type-transform': [
-				['    slerp(q, 0, 4, t, q, 8);', '    no();'],
-				['    quatMul(q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], q, 8);', '    no();'],
-			],
+		stub: {
+			'anim-type-matrix': 'decompose3 decompose2 slerp quatMul',
+			'anim-type-transform': 'rotateBetweenAxes',
 		},
 	},
 };

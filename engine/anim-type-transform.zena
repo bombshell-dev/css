@@ -703,21 +703,28 @@ function combineRotation(op: i32, a: Fn, b: Fn, t: f64): Fn {
   }
   if (common) {
     r.v[3] = mixed(op, aa, ab, t);
-  } else if (op == OP_INTERP) {
-    let q = new FixedArray<f64>(12, 0.0);
-    quatOf(a, 1.0, q, 0);
+    r.k = rotateKind(a, b, r);
+  } else {
+    r.k = rotateBetweenAxes(op, a, b, t, r);
+    if (r.k < 0) no();
+  }
+  return r;
+}
+
+// Seam for interpolation of transforms that need a matrix decomposed: sets r's axis and angle to a and b's, whose
+// axes differ, combined by op, and returns its kind.
+function rotateBetweenAxes(op: i32, a: Fn, b: Fn, t: f64, r: Fn): i32 {
+  let q = new FixedArray<f64>(12, 0.0);
+  quatOf(a, 1.0, q, 0);
+  if (op == OP_INTERP) {
     quatOf(b, 1.0, q, 4);
     slerp(q, 0, 4, t, q, 8);
-    fromQuat(r, q, 8);
   } else {
-    let q = new FixedArray<f64>(12, 0.0);
-    quatOf(a, 1.0, q, 0);
     quatOf(b, t, q, 4);
     quatMul(q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], q, 8);
-    fromQuat(r, q, 8);
   }
-  r.k = rotateKind(a, b, r);
-  return r;
+  fromQuat(r, q, 8);
+  return rotateKind(a, b, r);
 }
 
 // Matching functions a and b combined by op at t.
