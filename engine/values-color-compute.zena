@@ -353,6 +353,19 @@ function evMath(off: i32): f64 {
     if (op == M_HYPOT) return sqrt(acc);
     return acc;
   }
+  if (op >= M_MIN && op <= M_CLAMP) return evComparison(op, off, n);
+  if (op < M_ROUND || op > M_EXP) {
+    bad = true;
+    return 0.0;
+  }
+  let a = ev(kid(off, 0));
+  var b = 0.0;
+  if (n > 1) b = ev(kid(off, 1));
+  return foldScalar(op, (flagsOf(off) >> 8) & 3, n, a, b, typeAt(kid(off, 0)) == T_ANGLE);
+}
+
+// Seam for min(), max() and clamp(): the value of one.
+function evComparison(op: i32, off: i32, n: i32): f64 {
   if (op == M_MIN || op == M_MAX) {
     var acc = ev(kid(off, 0));
     var i = 1;
@@ -367,28 +380,18 @@ function evMath(off: i32): f64 {
     }
     return acc;
   }
-  if (op == M_CLAMP) {
-    var v = ev(kid(off, 1));
-    let lo = kid(off, 0);
-    let hi = kid(off, 2);
-    if (hi >= 0) {
-      let h = ev(hi);
-      if (v > h) v = h;
-    }
-    if (lo >= 0) {
-      let l = ev(lo);
-      if (v < l) v = l;
-    }
-    return v;
+  var v = ev(kid(off, 1));
+  let lo = kid(off, 0);
+  let hi = kid(off, 2);
+  if (hi >= 0) {
+    let h = ev(hi);
+    if (v > h) v = h;
   }
-  if (op < M_ROUND || op > M_EXP) {
-    bad = true;
-    return 0.0;
+  if (lo >= 0) {
+    let l = ev(lo);
+    if (v < l) v = l;
   }
-  let a = ev(kid(off, 0));
-  var b = 0.0;
-  if (n > 1) b = ev(kid(off, 1));
-  return foldScalar(op, (flagsOf(off) >> 8) & 3, n, a, b, typeAt(kid(off, 0)) == T_ANGLE);
+  return v;
 }
 
 // The CSS Values 5 functions computed values keep because they hold a percentage: progress(), calc-mix() and a

@@ -1,7 +1,8 @@
 // What each feature group costs in the seamed engine, measured by stripping (brotli -11, KB of 1000 bytes).
 //
 //   saves     full engine minus the engine with only this group stripped
-//   marginal  the baseline (every group stripped) plus this one group, minus the baseline
+//   marginal  the baseline (every group stripped) plus this one group, minus the baseline. A group that needs another
+//             (cuts.mjs REQUIRES) is measured with what it needs added back to both.
 //
 // Reads build/spike/hill/ (run scripts/strip/hill.mjs first). Prints a Markdown table.
 //   node scripts/strip/costs.mjs [--reopt]   --reopt also runs wasm-opt -Oz over full and baseline, the floor a
@@ -25,12 +26,17 @@ const groups = Object.keys(manifest.features);
 const full = br(engine);
 const baseline = size(groups);
 
+// What g needs, transitively.
+const needs = (g, out = new Set()) => {
+	for (const n of manifest.requires?.[g] ?? []) if (!out.has(n)) needs(n, out.add(n));
+	return out;
+};
 const rows = groups
-	.map((g) => ({
-		g,
-		saves: full - size([g]),
-		marginal: size(groups.filter((x) => x !== g)) - baseline,
-	}))
+	.map((g) => {
+		const kept = needs(g);
+		const base = kept.size ? size(groups.filter((x) => !kept.has(x))) : baseline;
+		return { g, saves: full - size([g]), marginal: size(groups.filter((x) => x !== g && !kept.has(x))) - base };
+	})
 	.sort((a, b) => b.marginal - a.marginal);
 
 console.log(`| group | saves | marginal |\n|---|---:|---:|`);

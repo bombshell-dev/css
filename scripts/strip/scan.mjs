@@ -14,6 +14,9 @@ const USES = {
 	'interpolation of shapes, shadows, filters, images and grid tracks':
 		/\b(?:animation|transition)[\w-]*\s*:|@keyframes/i,
 	animations: /\b(?:animation|transition)[\w-]*\s*:|@keyframes/i,
+	'min(), max() and clamp()': /(?<![\w-])(?:min|max|clamp)\(/i,
+	'round(), mod() and rem()': /(?<![\w-])(?:round|mod|rem)\(/i,
+	'pow(), sqrt(), hypot(), log() and exp()': /(?<![\w-])(?:pow|sqrt|hypot|log|exp)\(/i,
 	'math functions':
 		/(?<![\w-])(?:calc|min|max|clamp|round|mod|rem|abs|sign|sin|cos|tan|asin|acos|atan2?|pow|sqrt|hypot|log|exp|progress|calc-mix|random|sibling-index|sibling-count|calc-size)\(/i,
 };

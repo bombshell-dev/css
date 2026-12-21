@@ -1044,6 +1044,7 @@ export function foldScalar(op: i32, s: i32, n: i32, a: f64, b: f64, deg: boolean
     return roundTo(s, a, step);
   }
   if (op == M_MOD || op == M_REM) return modRem(op == M_MOD, a, b);
+  if (op >= M_POW) return foldExponential(op, n, a, b);
   if (op == M_ABS) return fabs(a);
   if (op == M_SIGN) {
     if (a > 0.0) return 1.0;
@@ -1062,6 +1063,11 @@ export function foldScalar(op: i32, s: i32, n: i32, a: f64, b: f64, deg: boolean
     }
     return rad * 180.0 / PI;
   }
+  return NAN;
+}
+
+// Seam for pow(), sqrt(), hypot(), log() and exp(): the value of op, M_POW to M_EXP but hypot().
+function foldExponential(op: i32, n: i32, a: f64, b: f64): f64 {
   if (op == M_POW) {
     // NaN is infectious even for pow(NaN, 0) and pow(1, NaN), and a base of 1 or -1 under an infinite exponent is
     // NaN (CSS Values 4 §10.5.1).
@@ -1097,30 +1103,7 @@ function fn(op: i32, from: i32, flags: i32): i32 {
   var r = NAN;
   var ru = u;
   if (op == M_HYPOT) {
-    var big = 0.0;
-    var anyNaN = false;
-    i = 0;
-    while (i < n) {
-      let v = fabs(num(kids[from + i]));
-      if (isNaN(v)) anyNaN = true;
-      if (isInf(v)) big = v;
-      if (!isInf(big) && v > big) big = v;
-      i = i + 1;
-    }
-    if (anyNaN) {
-      r = NAN;
-    } else if (isInf(big) || big == 0.0) {
-      r = big;
-    } else {
-      var acc = 0.0;
-      i = 0;
-      while (i < n) {
-        let v = num(kids[from + i]) / big;
-        acc = acc + v * v;
-        i = i + 1;
-      }
-      r = fsqrt(acc) * big;
-    }
+    r = hypot(from, n);
   } else if (op >= M_ROUND && op <= M_EXP) {
     var b = 0.0;
     if (n > 1) b = num(kids[from + 1]);
@@ -1133,6 +1116,30 @@ function fn(op: i32, from: i32, flags: i32): i32 {
   nk = from;
   if (ru == U_NONE || ru == U_DEG) return mkNum(ru, 0, r);
   return mkNum(ru, aux, r);
+}
+
+// hypot() of the n numbers from kids[from], without overflow.
+function hypot(from: i32, n: i32): f64 {
+  var big = 0.0;
+  var anyNaN = false;
+  var i = 0;
+  while (i < n) {
+    let v = fabs(num(kids[from + i]));
+    if (isNaN(v)) anyNaN = true;
+    if (isInf(v)) big = v;
+    if (!isInf(big) && v > big) big = v;
+    i = i + 1;
+  }
+  if (anyNaN) return NAN;
+  if (isInf(big) || big == 0.0) return big;
+  var acc = 0.0;
+  i = 0;
+  while (i < n) {
+    let v = num(kids[from + i]) / big;
+    acc = acc + v * v;
+    i = i + 1;
+  }
+  return fsqrt(acc) * big;
 }
 
 // ---- CSS Values 5 ----

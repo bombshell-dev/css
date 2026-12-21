@@ -540,6 +540,20 @@ const SYSTEM_CASES: Record<keyof typeof SYSTEMS, SystemCase[]> = {
 		['.x { color: red; color: rgb(calc(1) 2 3) }', 'color', 'red'],
 		['.x { width: 1px } @media (width > calc(1px)) { .x { width: 2px } }', 'width', '1px'],
 	],
+	'min(), max() and clamp()': [
+		['.x { width: 1px; width: max(2px, 3px) }', 'width', '1px'],
+		['.x { width: 1px; width: calc(clamp(1px, 2px, 3px) + 1px) }', 'width', '1px'],
+		['.x { color: red; color: rgb(min(1, 2) 2 3) }', 'color', 'red'],
+	],
+	'round(), mod() and rem()': [
+		['.x { width: 1px; width: round(up, 5px, 2px) }', 'width', '1px'],
+		['.x { width: 1px; width: calc(mod(7px, 4px) + rem(7px, 4px)) }', 'width', '1px'],
+	],
+	'pow(), sqrt(), hypot(), log() and exp()': [
+		['.x { width: 1px; width: calc(pow(2, 2) * 1px) }', 'width', '1px'],
+		['.x { width: 1px; width: hypot(3px, 4px) }', 'width', '1px'],
+		['.x { opacity: 0.5; opacity: calc(log(8, 2) + exp(0) + sqrt(4)) }', 'opacity', '0.5'],
+	],
 };
 const SUBSET_CUT = new Set((process.env.SUBSET_CUT ?? '').split('|').filter(Boolean));
 

@@ -190,6 +190,18 @@ export const SYSTEMS = {
 			'anim-values': 'calcOfTerms',
 		},
 	},
+	'min(), max() and clamp()': {
+		words: { FNS: 'min max clamp' },
+		stub: { 'values-math-simplify': 'minMax clamp', 'values-color-compute': 'evComparison' },
+	},
+	'round(), mod() and rem()': {
+		words: { FNS: 'round mod rem', ROUNDING: 'nearest up down to-zero' },
+		stub: { 'values-math': 'roundingOf', 'values-math-simplify': 'roundTo modRem' },
+	},
+	'pow(), sqrt(), hypot(), log() and exp()': {
+		words: { FNS: 'pow sqrt hypot log exp' },
+		stub: { 'values-math-simplify': 'foldExponential hypot' },
+	},
 };
 
 // Features that need another: cutting the one it names cuts it too.
@@ -197,6 +209,9 @@ export const REQUIRES = {
 	'trigonometric functions': ['math functions'],
 	'progress(), calc-mix(), random() and the sibling functions': ['math functions'],
 	'calc-size()': ['math functions'],
+	'min(), max() and clamp()': ['math functions'],
+	'round(), mod() and rem()': ['math functions'],
+	'pow(), sqrt(), hypot(), log() and exp()': ['math functions'],
 };
 
 /** `cut` with every feature that needs one in it. */

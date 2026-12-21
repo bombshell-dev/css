@@ -330,15 +330,8 @@ function fn(i: i32, end: i32): i32 {
   if (op == M_RANDOM) return random(i);
   var flags = 0;
   if (op == M_ROUND) {
-    ws();
-    if (pos < lim && tokKind(pos) == K_IDENT) {
-      let r = wordIndex(ROUNDING, tokValAddr(pos), tokValLen(pos));
-      if (r >= 0) {
-        flags = r;
-        pos = pos + 1;
-        if (!commaNext()) return -1;
-      }
-    }
+    flags = roundingOf();
+    if (flags < 0) return -1;
   }
   if (op == M_PROGRESS) {
     ws();
@@ -415,6 +408,21 @@ function fn(i: i32, end: i32): i32 {
   if (op == M_ASIN || op == M_ACOS || op == M_ATAN || op == M_ATAN2) result = tyAngleOf(t);
   ty = result;
   return putMath(op, from, tyCode(result) | (flags << 8));
+}
+
+// Seam for round(), mod() and rem(): round()'s rounding strategy when one comes first (ROUNDING's index), 0 when
+// none does, -1 when no comma follows it.
+function roundingOf(): i32 {
+  ws();
+  if (pos < lim && tokKind(pos) == K_IDENT) {
+    let r = wordIndex(ROUNDING, tokValAddr(pos), tokValLen(pos));
+    if (r >= 0) {
+      pos = pos + 1;
+      if (!commaNext()) return -1;
+      return r;
+    }
+  }
+  return 0;
 }
 
 // calc-mix( [ <calc-sum> <percentage [0,100]>? ]# ) (CSS Values 5 §6.3), after its name.
