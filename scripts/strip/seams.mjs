@@ -235,6 +235,75 @@ const SPACE = 0x20;
 // one byte of the table (its low byte), so it becomes U+0120, which stands for a space too.
 const blank = (text) => [...text].map((c) => (c.charCodeAt(0) < 0x80 ? ' ' : '\u0120')).join('');
 
+// ---- Keywords only cut code names ----
+//
+// engine/atoms.zena interns KEYWORDS in order, so word i is atom KW_* = i. A keyword that only code a strip step
+// removes names can go: its word becomes one DEL, which loadKeywords gives its id without indexing it, so every id
+// after it holds and no name finds it. Which code names it comes from the source, as
+// scripts/trim.mjs's trimKeywords reads it: a function uses every word in its body, and names every function a word
+// spells. A seam's body is its stub once its feature is cut.
+
+/** Feature sets whose cut leaves each keyword unnamed: `[{ word, index, when }]`, for every keyword some cut frees. */
+function keywordConditions() {
+	const FN = /^(export )?function (\w+)\([\s\S]*?^\}/gm;
+	const words = (text) => new Set(text.match(/\b[A-Za-z_]\w*\b/g));
+	const byName = new Map();
+	const bodies = new Map();
+	const roots = [];
+	let top = '';
+	for (const name of fs.readdirSync(at(ENGINE))) {
+		if (!name.endsWith('.zena') || name === 'probe.zena' || name === 'keywords.zena') continue;
+		const file = name.slice(0, -5);
+		const code = source(file).replaceAll(/\/\/.*/g, '').replaceAll(/^import [\s\S]*?;$/gm, '');
+		for (const [text, exported, fn] of code.matchAll(FN)) {
+			const key = `${file}.${fn}`;
+			bodies.set(key, words(text));
+			byName.set(fn, [...(byName.get(fn) ?? []), key]);
+			if (file === 'main' && exported) roots.push(key);
+		}
+		top += code.replaceAll(FN, '');
+	}
+	const topWords = words(top);
+	const seams = new Map();
+	for (const s of SEAMS) seams.set(`${s.file}.${s.fn}`, [...(seams.get(`${s.file}.${s.fn}`) ?? []), s]);
+	/** The words reachable code uses when `cut` (a set of features) is stripped. */
+	const used = (cut) => {
+		const out = new Set(topWords);
+		const seen = new Set();
+		const queue = [...roots, ...[...topWords].flatMap((w) => byName.get(w) ?? [])];
+		while (queue.length > 0) {
+			const key = queue.pop();
+			if (seen.has(key)) continue;
+			seen.add(key);
+			const stub = seams.get(key)?.find((s) => cut.has(s.feature));
+			const ws = stub ? words(`${stub.value ?? ''} ${stub.decls.join(' ')}`) : bodies.get(key);
+			for (const w of ws) {
+				out.add(w);
+				for (const k of byName.get(w) ?? []) queue.push(k);
+			}
+		}
+		return out;
+	};
+	const kw = source('keywords');
+	const ids = Array.from(kw.matchAll(/^export let (KW_\w+): i32 = (\d+);/gm), (m) => [m[1], Number(m[2])]);
+	const spelled = /KEYWORDS = '(.*) ';/.exec(kw)[1].split(' ');
+	const all = Object.keys({ ...FEATURES, ...MODULES }).filter((f) => !ONLY || ONLY.includes(f));
+	const none = used(new Set());
+	const every = used(new Set(all));
+	const out = [];
+	for (const [id, index] of ids) {
+		if (!none.has(id) || every.has(id)) continue;
+		// Smallest set found by dropping features one at a time while the keyword stays unnamed.
+		const when = new Set(all);
+		for (const f of all) {
+			when.delete(f);
+			if (used(when).has(id)) when.add(f);
+		}
+		out.push({ word: spelled[index], index, when: [...when] });
+	}
+	return out;
+}
+
 /**
  * Every in-place data patch: `{ when, segment, at, hex }` overwrites bytes of a data segment, and applies when every
  * feature `when` names is cut. Most patches name one feature. Text that several features share (a grammar only
@@ -381,6 +450,18 @@ function dataPatches(m) {
 			patch(when, name[0], utf8(blank(l.name)), true);
 			empty(when, ...grammar);
 		}
+	}
+
+	// Keywords: a removed one's word becomes one DEL (engine/atoms.zena gives it its id and no name finds it).
+	const spelled = `${/KEYWORDS = '(.*) ';/.exec(source('keywords'))[1]} `;
+	const kwAt = indexOfBytes(payload[segment], utf8(spelled));
+	if (kwAt < 0) throw new Error('the data has no KEYWORDS literal');
+	const offsets = [];
+	for (let i = 0; i < spelled.length; i = spelled.indexOf(' ', i) + 1) offsets.push(i);
+	for (const { word, index, when } of keywordConditions()) {
+		const at = kwAt + offsets[index];
+		out.push({ when, segment, at, hex: Buffer.from([DEL]).toString('hex') });
+		if (word.length > 1) out.push({ when, segment, at: at + 1, hex: Buffer.alloc(word.length - 1, DEL).toString('hex'), drop: true });
 	}
 	return out;
 }
