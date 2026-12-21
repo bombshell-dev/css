@@ -45,19 +45,8 @@ export const FEATURES = {
 		stub: { 'cascade-compute-math': 'fasin facos ftan', 'values-math-simplify': 'trig' },
 	},
 	'progress(), calc-mix(), random() and the sibling functions': {
-		off: {
-			'values-math': {
-				mathOp: [
-					'tokIs(i, KW_PROGRESS)',
-					'tokIs(i, KW_CALC_MIX)',
-					'tokIs(i, KW_RANDOM)',
-					'tokIs(i, KW_SIBLING_INDEX)',
-					'tokIs(i, KW_SIBLING_COUNT)',
-				],
-			},
-		},
 		stub: {
-			'values-math': 'random calcMix randomKey randomsIn=0 elementDependent',
+			'values-math': 'mixingOp random calcMix randomKey randomsIn=0 elementDependent',
 			'values-math-simplify': 'random calcMix sibling progress',
 			'values-color-compute': 'fiveLength calcMix',
 		},
