@@ -9,7 +9,7 @@
 // feature would get, as scripts/trim.mjs would have written it in source.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { FEATURES } from '../cuts.mjs';
+import { FEATURES, PROPERTIES } from '../cuts.mjs';
 import { Reader, concat, functionNames, parse, rebuild, sections, sleb, u32 } from './wasm.mjs';
 
 const root = new URL('../../', import.meta.url);
@@ -67,6 +67,25 @@ const MODULES = {
 		},
 	},
 };
+
+// The properties scripts/cuts.mjs leaves out, one group per paragraph of PROPERTIES. A removed property keeps its line
+// (so property ids and grammars naming it hold) with `x` for its flag: no name finds it and it has no name.
+const PROPERTY_GROUP_NAMES = [
+	'-webkit- properties',
+	'speech, paged media, ruby and math properties',
+	'SVG painting and mask properties',
+	'writing mode and fine typography properties',
+	'gap rule, border, corner and intrinsic size properties',
+	'timeline, trigger, scroll snap and other properties',
+];
+const groups = PROPERTIES.trim().split(/\n\s*\n/);
+if (groups.length !== PROPERTY_GROUP_NAMES.length) throw new Error('PROPERTIES has a paragraph with no group name');
+export const PROPERTY_GROUPS = Object.fromEntries(
+	PROPERTY_GROUP_NAMES.map((name, i) => [name, { properties: list(groups[i]) }]),
+);
+// Legacy `-webkit-` aliases of properties that stay (`-webkit-transform`).
+PROPERTY_GROUPS['-webkit- aliases'] = { aliases: '-webkit-' };
+Object.assign(MODULES, PROPERTY_GROUPS);
 
 // Every seam: `{ feature, file, fn, value }`, value as in cuts.mjs (`undefined` is the type's nothing).
 const SEAMS = [];
@@ -235,6 +254,31 @@ function dataPatches(m) {
 				if (i < 0) throw new Error(`${section} has no ${word}`);
 				const char = from + entries.slice(0, i).join(' ').length + (i > 0 ? 1 : 0);
 				patches.push({ segment, at: byteAt(char), hex: Buffer.alloc(word.length, DEL).toString('hex') });
+			}
+		}
+		if (spec.properties) {
+			const res = spec.properties.map((p) => new RegExp(`^${p.replaceAll('*', '.*')}$`));
+			const [from, to] = table.sections.get('PROPS');
+			let line = from;
+			while (line < to) {
+				const end = table.text.indexOf('\u010a', line);
+				if (end < 0 || end >= to) break;
+				const name = table.text.slice(line, table.text.indexOf(';', line));
+				if (!name.startsWith('<') && res.some((re) => re.test(name))) {
+					patches.push({ segment, at: byteAt(line + name.length + 1), hex: Buffer.from('x').toString('hex') });
+				}
+				line = end + 1;
+			}
+		}
+		if (spec.aliases) {
+			const [from, to] = table.sections.get('ALIASES');
+			const words = table.text.slice(from, to).split(' ');
+			let char = from;
+			for (let i = 0; i < words.length; i++) {
+				if (i % 2 === 0 && words[i].startsWith(spec.aliases)) {
+					patches.push({ segment, at: byteAt(char), hex: Buffer.alloc(words[i].length, DEL).toString('hex') });
+				}
+				char += words[i].length + 1;
 			}
 		}
 		for (const rule of list(spec.rules ?? '')) {

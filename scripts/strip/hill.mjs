@@ -102,10 +102,21 @@ if (!args.has('--no-gate')) {
 	regress = ` full=${full} tier2=${tier2}`;
 }
 
+// The shipped cut as a strip of the full engine: every cuts.mjs feature and property group, against the shipped cut
+// compiled from source before the hillclimb.
+const tier2Cut = Object.keys(manifest.features).filter(
+	(f) => f in FEATURES || / properties$|^-webkit- aliases$/.test(f),
+);
+const tier2Strip = strip(engine, manifest, tier2Cut).bytes;
+fs.writeFileSync(`${OUT}tier2.strip.wasm`, tier2Strip);
+const tier2Base = fs.readFileSync(at('build/spike/baseline-tier2.wasm'));
+let tier2Gate = 'skipped';
+if (!args.has('--no-gate')) tier2Gate = subset(`${OUT}tier2.strip.wasm`, at('build/spike/baseline-tier2.wasm'));
+
 for (const n of names) {
 	const b = blockers(n);
 	console.info(`${b.length ? '  blocked' : '  ready  '}  ${n}${b.length ? `  (${b.join(', ')})` : ''}`);
 }
 console.info(
-	`METRIC ready=${ready.length}/${names.length} engine=${kb(br(engine))} strip=${kb(br(stripped))} compiled=${kb(br(ref))} gap=${kb(br(stripped) - br(ref))} gate=${gate}${regress}`,
+	`METRIC ready=${ready.length}/${names.length} engine=${kb(br(engine))} strip=${kb(br(stripped))} compiled=${kb(br(ref))} gap=${kb(br(stripped) - br(ref))} gate=${gate}${regress} tier2strip=${kb(br(tier2Strip))} vs ${kb(br(tier2Base))} gate=${tier2Gate}`,
 );

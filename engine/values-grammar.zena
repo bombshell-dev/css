@@ -88,6 +88,8 @@ function init(): void {
     ent[b + 2] = 0;
     if (f2 > f1 + 1 && getU8(f1 + 1) == 105) ent[b + 2] = 1;
     if (rule) ent[b + 2] = 2;
+    // `x`: a property a strip step removed (scripts/strip). Its line stays, so ids and grammars that name it hold.
+    if (f2 > f1 + 1 && getU8(f1 + 1) == 120) ent[b + 2] = 3;
     ent[b + 3] = f2 + 1;
     ent[b + 4] = f3 - f2 - 1;
     ent[b + 5] = f4 + 1;
@@ -126,8 +128,19 @@ export function propCount(): i32 {
 export function propByName(p: i32, n: i32): i32 {
   init();
   let id = propByText(p, n);
-  if (id >= 0) return id;
-  return aliasTarget(p, n);
+  if (id >= 0) return unlessRemoved(id);
+  return unlessRemoved(aliasTarget(p, n));
+}
+
+function unlessRemoved(id: i32): i32 {
+  if (id >= 0 && propRemoved(id)) return -1;
+  return id;
+}
+
+// Whether a strip step removed property id: no name finds it, and it has no name of its own.
+export function propRemoved(id: i32): boolean {
+  init();
+  return ent[props[id] * ENT_SIZE + 2] == 3;
 }
 
 // The property legacy alias p (n bytes, lowercase) names, or -1 when it isn't one (ALIASES: alias, target pairs).

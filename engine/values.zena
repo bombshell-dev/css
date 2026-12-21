@@ -42,7 +42,7 @@ import {
 import { putColor, CS_SRGB, COLORF_LEGACY, COLORF_NAMED } from './values-color.zena';
 import { setMathDeclaration } from './values-math.zena';
 import {
-  matchProperty, propByName, propCount as countImpl, propInherited as inheritedImpl, propAddr, propLen, aliasCount
+  matchProperty, propByName, propRemoved, propCount as countImpl, propInherited as inheritedImpl, propAddr, propLen, aliasCount
   as aliasCountImpl, aliasWord, aliasWordLen, PART_NAME, PART_INITIAL,
 } from './values-grammar.zena';
 import { KW_RANDOM_ITEM } from './keywords.zena';
@@ -99,6 +99,7 @@ export function propInherited(prop: i32): boolean {
 
 // The property's name as an atom.
 export function propName(prop: i32): i32 {
+  if (propRemoved(prop)) return atomLower(propAddr(prop, PART_NAME), 0);
   return atomLower(propAddr(prop, PART_NAME), propLen(prop, PART_NAME));
 }
 
