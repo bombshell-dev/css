@@ -37,6 +37,12 @@ const USES = {
 	'@supports': /@supports|@import[^;]*supports\(/i,
 	'@container': /@container/i,
 	'container query units': /\dcq(?:w|h|i|b|min|max)\b/i,
+	gradients: /gradient\(/i,
+	'linear gradients': /linear-gradient\(/i,
+	'radial gradients': /radial-gradient\(/i,
+	'conic gradients': /conic-gradient\(/i,
+	'repeating gradients': /repeating-[\w-]*gradient\(/i,
+	'gradient interpolation methods': /gradient\([^;]*\bin\s+[\w-]/i,
 	'math functions':
 		/(?<![\w-])(?:calc|min|max|clamp|round|mod|rem|abs|sign|sin|cos|tan|asin|acos|atan2?|pow|sqrt|hypot|log|exp|progress|calc-mix|random|sibling-index|sibling-count|calc-size)\(/i,
 };

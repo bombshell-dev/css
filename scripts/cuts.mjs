@@ -249,6 +249,15 @@ export const SYSTEMS = {
 		words: { UNITS: 'cqw cqh cqi cqb cqmin cqmax' },
 		stub: { 'cascade-container': 'containerUnitsBegin' },
 	},
+
+	// Images: url() always stays. A gradient form left out is invalid.
+	gradients: { stub: { 'values-image': 'gradient' } },
+	'linear gradients': { stub: { 'values-image': 'linearGeometry' } },
+	'radial gradients': { stub: { 'values-image': 'radialGeometry' } },
+	'conic gradients': { stub: { 'values-image': 'conicGeometry' } },
+	'repeating gradients': { stub: { 'values-image': 'repeatingForm' } },
+	// `in <space>` in a gradient is invalid.
+	'gradient interpolation methods': { stub: { 'values-image': 'interpolation' } },
 };
 
 // Features that need another: cutting the one it names cuts it too.
@@ -266,6 +275,11 @@ export const REQUIRES = {
 	'device and window media features': ['@media'],
 	'@supports functions': ['@supports'],
 	'style() and scroll-state() container queries': ['@container'],
+	'linear gradients': ['gradients'],
+	'radial gradients': ['gradients'],
+	'conic gradients': ['gradients'],
+	'repeating gradients': ['gradients'],
+	'gradient interpolation methods': ['gradients'],
 	// color-mix() without `in` mixes in Oklab.
 	'color-mix()': ['oklab() and oklch()'],
 };

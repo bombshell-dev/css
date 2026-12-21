@@ -606,6 +606,12 @@ const SYSTEM_CASES: Record<keyof typeof SYSTEMS, SystemCase[]> = {
 		['main { container-type: size } .x { width: 1px } @container (min-width: 0) { .x { width: 2px } }', 'width', '1px', true],
 	],
 	'container query units': [['.x { width: 1px; width: 2cqw }', 'width', '1px']],
+	gradients: [['.x { background-image: url(a); background-image: linear-gradient(red, blue) }', 'background-image', 'url("a")']],
+	'linear gradients': [['.x { background-image: url(a); background-image: linear-gradient(45deg, red, blue) }', 'background-image', 'url("a")'], ['.x { background-image: url(a); background-image: repeating-linear-gradient(red, blue 2px) }', 'background-image', 'url("a")']],
+	'radial gradients': [['.x { background-image: url(a); background-image: radial-gradient(circle, red, blue) }', 'background-image', 'url("a")']],
+	'conic gradients': [['.x { background-image: url(a); background-image: conic-gradient(from 45deg, red, blue) }', 'background-image', 'url("a")']],
+	'repeating gradients': [['.x { background-image: url(a); background-image: repeating-radial-gradient(red, blue 2px) }', 'background-image', 'url("a")']],
+	'gradient interpolation methods': [['.x { background-image: url(a); background-image: linear-gradient(in srgb, red, blue) }', 'background-image', 'url("a")']],
 };
 
 describe.skipIf(SUBSET_CUT.size === 0)('stripped systems', () => {
