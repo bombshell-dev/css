@@ -57,13 +57,8 @@ export const FEATURES = {
 			'values-math': 'parseCalcSize calcSize',
 			'values-grammar': 'calcSize',
 			'values-color-compute': 'calcSize',
-		},
-		// Sizes without calc-size() still interpolate; a keyword and a length don't.
-		body: {
-			'anim-type-calc-size': {
-				combineCalcSize:
-					'if (isNumeric(a) != isNumeric(b)) return -1;\n  return combineValue(op, a, b, t);',
-			},
+			// Sizes without calc-size() still interpolate; a keyword and a length don't.
+			'anim-type-calc-size': 'combineAsCalcSize',
 		},
 	},
 

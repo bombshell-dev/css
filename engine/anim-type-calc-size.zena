@@ -278,16 +278,15 @@ function allowKeywords(): boolean {
 }
 
 export function combineCalcSize(p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
-  let ca = isCalcSize(a);
-  let cb = isCalcSize(b);
-  if (!ca && !cb) {
-    let na = isNumeric(a);
-    let nb = isNumeric(b);
-    // Two lengths, or two equal keywords: as any value.
-    if (na == nb) return combineValue(op, a, b, t);
-    // A keyword and a length: as calc-size()s, when the element allows it.
-    if (!allowKeywords()) return -1;
-  }
+  // Two lengths, or two equal keywords: as any value.
+  if (!isCalcSize(a) && !isCalcSize(b) && isNumeric(a) == isNumeric(b)) return combineValue(op, a, b, t);
+  return combineAsCalcSize(p, op, a, b, t);
+}
+
+// Seam for calc-size(): a and b combined as calc-size()s.
+function combineAsCalcSize(p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
+  // A keyword and a length: as calc-size()s, when the element allows it.
+  if (!isCalcSize(a) && !isCalcSize(b) && !allowKeywords()) return -1;
   if (!templates(p)) return -1;
   if (!prepare(a)) return -1;
   let basisA = pBasis;
