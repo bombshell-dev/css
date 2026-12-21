@@ -37,9 +37,8 @@ export const FEATURES = {
 		rules: 'attr()',
 		stub: {
 			'cascade-var':
-				'ifFunction identFunction randomItem attrFunction envFunction taint tainted taintCopy taintTruncate taintedUrl',
+				'ifFunction identFunction randomItem attrFunction envFunction taint tainted taintCopy taintTruncate taintedUrl otherSubstitution=0',
 		},
-		body: { 'cascade-var': { asf: 'if (spells(reg, a, b, KW_VAR)) return F_VAR;\n  return 0;' } },
 	},
 	'trigonometric functions': {
 		words: { FNS: 'sin cos tan asin acos atan atan2' },

@@ -985,9 +985,14 @@ let F_DASHED: i32 = 7;
 let F_IDENT: i32 = 8;
 
 function asf(reg: i32, a: i32, b: i32): i32 {
+  if (spells(reg, a, b, KW_VAR)) return F_VAR;
+  return otherSubstitution(reg, a, b);
+}
+
+// Seam for substitution functions other than var().
+function otherSubstitution(reg: i32, a: i32, b: i32): i32 {
   if (b - a >= 3 && byte(reg, a) == 45 && byte(reg, a + 1) == 45) return F_DASHED;
   if (spells(reg, a, b, KW_IDENT)) return F_IDENT;
-  if (spells(reg, a, b, KW_VAR)) return F_VAR;
   if (spells(reg, a, b, KW_ENV)) return F_ENV;
   if (spells(reg, a, b, KW_ATTR)) return F_ATTR;
   if (spells(reg, a, b, KW_INHERIT)) return F_INHERIT;
