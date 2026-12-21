@@ -10,7 +10,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { FEATURES, PROPERTIES } from '../cuts.mjs';
-import { Reader, concat, functionNames, parse, rebuild, sections, sleb, u32 } from './wasm.mjs';
+import { Reader, SECTION, concat, functionNames, parse, rebuild, sections, sleb, u32, walk } from './wasm.mjs';
 
 const root = new URL('../../', import.meta.url);
 const at = (p) => new URL(p, root).pathname;
@@ -233,11 +233,6 @@ const DEL = 0x7f;
 const SPACE = 0x20;
 // Spaces in place of text, each character as many bytes as the one it replaces: a character from U+0080 up stands for
 // one byte of the table (its low byte), so it becomes U+0120, which stands for a space too.
-/**
- * Removed properties whose grammar the stripped engine still needs. Found by bisection: blanking any one of them
- * breaks values of kept properties (accent-color, align-content, ...) and the cause is not yet known.
- */
-const KEEP_GRAMMAR = new Set(['-webkit-box-flex', '-webkit-box-ordinal-group', '-webkit-text-stroke', 'background-position-block']);
 const blank = (text) => [...text].map((c) => (c.charCodeAt(0) < 0x80 ? ' ' : '\u0120')).join('');
 
 /** Feature name to `[{ segment, at, hex }]`: where its data is overwritten in the module's data segments. */
@@ -278,7 +273,7 @@ function dataPatches(m) {
 					// The leading DEL tells the engine the grammar is gone.
 					const fields = table.text.slice(line, end).split(';');
 					const text = fields.slice(4).join(';');
-					if (text && !KEEP_GRAMMAR.has(name) && !new RegExp(`<['\u0127]${name}['\u0127]`).test(table.text)) {
+					if (text && !new RegExp(`<['\u0127]${name}['\u0127]`).test(table.text)) {
 						const offset = fields.slice(0, 4).join(';').length + 1;
 						const bytes = Buffer.from(utf8(blank(text)));
 						bytes[0] = DEL;
@@ -308,6 +303,131 @@ function dataPatches(m) {
 		out.set(feature, patches);
 	}
 	return out;
+}
+
+// ---- Literals that share the table's bytes ----
+//
+// Zena keeps every string literal in one data blob and reads a literal as an (offset, length) slice of it, through
+// string_from_shared(offset, length). A literal that is a substring of an earlier one gets no bytes of its own: `>`, `[`,
+// `||` and `calc-size()` are slices of the TABLE literal. Patching the TABLE in place would then change those literals
+// too (blanking `<number>` in a removed property's grammar turned the grammar parser's `>` into a space, and no value
+// parsed). So every literal that overlaps a patched byte gets a copy of its own at the end of the blob.
+
+/** Every `i32.const offset; i32.const length; call string_from_shared` in a body: `{ body, at, end, offset, length }`. */
+function sharedLiterals(bytes, m, callee) {
+	const out = [];
+	const call = [0x10, ...u32(callee)];
+	m.bodies.forEach(({ start, end }, body) => {
+		let calls = 0;
+		const r = new Reader(bytes, start, end);
+		const groups = r.u32();
+		for (let i = 0; i < groups; i++) {
+			r.u32();
+			const t = r.u8();
+			if (t === 0x63 || t === 0x64) r.sleb();
+		}
+		walk(r, (kind, index) => {
+			if (kind === 'func' && index === callee) calls++;
+		});
+		for (let p = start; p < end; p++) {
+			if (bytes[p] !== 0x41) continue;
+			const r = new Reader(bytes, p + 1, end);
+			const offset = Number(r.sleb());
+			if (bytes[r.p++] !== 0x41) continue;
+			const length = Number(r.sleb());
+			if (!call.every((b, i) => bytes[r.p + i] === b)) continue;
+			out.push({ body, at: p, end: r.p, offset, length });
+			calls--;
+		}
+		if (calls !== 0) throw new Error(`function ${body + m.imports} calls string_from_shared without constants`);
+	});
+	return out;
+}
+
+/** The module with each literal that overlaps a patched byte moved to bytes of its own at the end of the blob. */
+function unshareLiterals(bytes, patches) {
+	const all = sections(bytes);
+	const m = parse(bytes);
+	const callee = [...functionNames(bytes, all)].find(([, n]) => n === 'string_from_shared')?.[0];
+	if (callee === undefined) throw new Error('the module has no string_from_shared');
+	if (m.data.length !== 1) throw new Error('expected one data segment, the literal blob');
+	const blob = m.data[0];
+	const size = blob.end - blob.payload;
+	const touched = new Uint8Array(size);
+	for (const list of patches.values()) for (const { at, hex } of list) touched.fill(1, at, at + hex.length / 2);
+	const literals = sharedLiterals(bytes, m, callee);
+	// The literals the patches are for: the ones each patch lies wholly inside, longest first.
+	const targets = new Set();
+	for (const list of patches.values()) {
+		for (const { at, hex } of list) {
+			const t = literals
+				.filter((l) => l.offset <= at && at + hex.length / 2 <= l.offset + l.length)
+				.toSorted((a, b) => b.length - a.length)[0];
+			if (!t) throw new Error(`no literal holds the patch at ${at}`);
+			targets.add(t.offset * 2 ** 20 + t.length);
+		}
+	}
+	const moved = literals.filter(
+		(l) =>
+			!targets.has(l.offset * 2 ** 20 + l.length) &&
+			touched.subarray(l.offset, l.offset + l.length).some((b) => b === 1),
+	);
+	if (moved.length === 0) return bytes;
+	const old = bytes.subarray(blob.payload, blob.end);
+	const extra = [];
+	const placed = new Map();
+	let next = size;
+	for (const l of moved) {
+		const text = Buffer.from(old.subarray(l.offset, l.offset + l.length)).toString('latin1');
+		if (!placed.has(text)) {
+			placed.set(text, next);
+			extra.push(old.subarray(l.offset, l.offset + l.length));
+			next += l.length;
+		}
+		l.to = placed.get(text);
+	}
+	// Rewrite the constants, and the blob's length where __start copies it (`i32.const 0; i32.const size; array.new_data`).
+	const edits = new Map();
+	for (const l of moved) {
+		const list = edits.get(l.body) ?? [];
+		list.push({ at: l.at, end: l.end, with: [0x41, ...sleb(l.to), 0x41, ...sleb(l.length)] });
+		edits.set(l.body, list);
+	}
+	const lengthAt = [0x41, 0x00, 0x41, ...sleb(size), 0xfb, 0x09];
+	let copies = 0;
+	m.bodies.forEach(({ start, end }, body) => {
+		for (let p = start; p < end; p++) {
+			if (!lengthAt.every((b, i) => bytes[p + i] === b)) continue;
+			const list = edits.get(body) ?? [];
+			list.push({ at: p, end: p + lengthAt.length - 2, with: [0x41, 0x00, 0x41, ...sleb(next)] });
+			edits.set(body, list);
+			copies++;
+		}
+	});
+	if (copies !== 1) throw new Error(`expected one copy of the literal blob, found ${copies}`);
+	const bodies = m.bodies.map(({ start, end }, body) => {
+		const list = (edits.get(body) ?? []).toSorted((a, b) => a.at - b.at);
+		const parts = [];
+		let p = start;
+		for (const e of list) {
+			parts.push(bytes.subarray(p, e.at), Uint8Array.from(e.with));
+			p = e.end;
+		}
+		parts.push(bytes.subarray(p, end));
+		return concat(parts);
+	});
+	const code = concat([Uint8Array.from(u32(bodies.length)), ...bodies.flatMap((b) => [Uint8Array.from(u32(b.length)), b])]);
+	const payload = concat([old, ...extra]);
+	const data = concat([Uint8Array.from(u32(1)), Uint8Array.from(u32(blob.flag)), Uint8Array.from(u32(payload.length)), payload]);
+	if (blob.flag !== 1) throw new Error('expected a passive literal blob');
+	return rebuild(
+		bytes,
+		all,
+		new Map([
+			[all.find((s) => s.id === SECTION.code), code],
+			[all.find((s) => s.id === SECTION.data), data],
+		]),
+	);
 }
 
 const named = `${OUT}named.zena.wasm`;
@@ -353,7 +473,8 @@ run(`${BIN}wasm-opt`, [
 } else missing = JSON.parse(fs.readFileSync(`${OUT}manifest.json`, 'utf8')).missing;
 // Fails unless the result validates with the shipped feature set (no multivalue).
 run(`${BIN}wasm-opt`, [`${OUT}engine.named.wasm`, ...FEATURE_FLAGS, '-o', '/dev/null']);
-const bytes = fs.readFileSync(`${OUT}engine.named.wasm`);
+const patches = dataPatches(parse(fs.readFileSync(`${OUT}engine.named.wasm`)));
+const bytes = unshareLiterals(fs.readFileSync(`${OUT}engine.named.wasm`), patches);
 const all = sections(bytes);
 const m = parse(bytes);
 const finalNames = functionNames(bytes, all);
@@ -377,7 +498,7 @@ for (const seam of SEAMS) {
 		body: Buffer.from(body).toString('hex'),
 	});
 }
-for (const [feature, patches] of dataPatches(m)) manifest.features[feature].patches.push(...patches);
+for (const [feature, list] of patches) manifest.features[feature].patches.push(...list);
 
 // What ships: the same module without its name section.
 const shipped = rebuild(
