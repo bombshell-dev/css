@@ -2,7 +2,9 @@
 // cut from source (scripts/strip/ref.mjs), and compares the two by size (brotli -11) and by behaviour
 // (test/subset.test.ts in strict mode). Prints one METRIC line.
 //
-//   node scripts/strip/hill.mjs [--no-build] [--no-gate]
+//   node scripts/strip/hill.mjs [--no-build] [--no-gate] [--each 'a|b']
+//
+// --each also gates each named group alone (with the groups that need it): its strip against its compiled cut.
 //
 // Gates: ready, the stripped engine answers as the compiled one does; full, the seamed engine with nothing stripped
 // answers as the engine scripts/build.sh ships (build/css.wasm, or BASELINE).
@@ -10,7 +12,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { compile, run } from './build.mjs';
-import { GROUPS } from './groups.mjs';
+import { GROUPS, closeCut } from './groups.mjs';
 import { strip } from './strip.mjs';
 
 const root = new URL('../../', import.meta.url);
@@ -69,6 +71,16 @@ if (!args.has('--no-gate')) {
 	const readyGate = subset(`${OUT}ready.strip.wasm`, `${OUT}ready.ref.wasm`, ready);
 	const fullGate = subset(`${OUT}engine.wasm`, BASELINE);
 	gates = `ready=${readyGate} full=${fullGate}`;
+}
+
+const argv = process.argv.slice(2);
+const each = argv.includes('--each') ? argv[argv.indexOf('--each') + 1].split('|') : [];
+for (const g of each) {
+	const cut = closeCut([g]);
+	const slug = g.replaceAll(/\W+/g, '-');
+	fs.writeFileSync(`${OUT}${slug}.strip.wasm`, strip(engine, manifest, cut).bytes);
+	compiled(cut, `${slug}.ref`);
+	console.info(`EACH ${g}: ${subset(`${OUT}${slug}.strip.wasm`, `${OUT}${slug}.ref.wasm`, cut)}`);
 }
 
 for (const n of names) {
