@@ -108,6 +108,8 @@ Restyling is incremental. Tree writes mark `Style` on touched nodes and `ChildSt
 
 `computedStyle(element)` brings only the element and its ancestors up to date, like a synchronous `getComputedStyle`. Any element it restyles still receives `Build` for the next `update()`.
 
+`computedStyle(element, { inherit: false })` reads only the element's own record. An inherited property the element doesn't set (and that `environment.inherited` doesn't resolve into records) is `undefined`, and its `usedLength` is `NaN`, for a renderer that inherits it itself. A plain `computedStyle` copies every ancestor's record, so this form also keeps reading a style at the same cost however deep the element is.
+
 ### Animations and transitions
 
 CSS animations (`animation-*` and `@keyframes`) and CSS transitions (`transition-*`) run inside the engine. The engine has no clock; the host supplies the time.

@@ -151,16 +151,21 @@ export class ComputedStyle {
 	// The element's record body, then each ancestor element's, nearest first.
 	readonly #chain: readonly RecordBody[];
 	readonly #props: Properties;
+	readonly #inherit: boolean;
 
 	/** @internal Made by `StyleDocument.computedStyle`. */
-	constructor(chain: readonly RecordBody[], props: Properties) {
+	constructor(
+		chain: readonly RecordBody[],
+		{ props, inherit }: { props: Properties; inherit: boolean },
+	) {
 		this.#chain = chain;
 		this.#props = props;
+		this.#inherit = inherit;
 	}
 
 	/**
-	 * A longhand's or custom property's value, or undefined for a shorthand, an unknown name, or a custom property
-	 * the element doesn't have.
+	 * A longhand's or custom property's value, or undefined for a shorthand, an unknown name, a custom property
+	 * the element doesn't have, or an inherited property the element doesn't set when read with `inherit: false`.
 	 */
 	get(property: string): CssValue | undefined {
 		if (property.startsWith('--')) return this.#chain[0]!.custom(property);
@@ -173,7 +178,7 @@ export class ComputedStyle {
 			if (v !== undefined) return v;
 			if (!this.#props.inherited[p]) break;
 		}
-		return initial;
+		return this.#inherit || !this.#props.inherited[p] ? initial : undefined;
 	}
 
 	/** A property's value as CSS text, as CSSOM's `getPropertyValue`: `''` when `get` has none. */
@@ -204,6 +209,7 @@ export class ComputedStyle {
 			}
 			if (!this.#props.inherited[p]) break;
 		}
+		if (body === undefined && !this.#inherit && this.#props.inherited[p]) return Number.NaN;
 		const x = this.#props.exports;
 		const size = body?.view.byteLength ?? 0;
 		const at = x.inbuf(8 + size);

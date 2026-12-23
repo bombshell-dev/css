@@ -463,7 +463,7 @@ function up(id: i32): i32 {
   return p;
 }
 
-function connected(id: i32): boolean {
+export function connected(id: i32): boolean {
   return (get(id, N_DIRTY) & D_CONNECTED) != 0;
 }
 

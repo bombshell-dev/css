@@ -60,7 +60,7 @@ import { V_WIDE, V_UNPARSED, V_KEYWORD, valKind, valSub, valWord, valMark, valRe
 import {
   NK_ELEMENT, NK_FREE, D_STYLE, D_CHILD, D_BUILD, CHG_TREE, CHG_TEXT, CHG_OVERFLOW, CHG_CUSTOM_STATE, stateChangesOf, changedStateCount, changedStateEl, changedStateBitsOf, nodeCount,
   kindOf, parentOf, firstChild, nextSibling, dirtyOf, markDirty, clearDirty, changesOf, changedAttrCount,
-  changedAttr, changedAttrEl, freedCount, freedId, changesReset, shadowRootOf, hostOf, qOf,
+  changedAttr, changedAttrEl, freedCount, freedId, changesReset, shadowRootOf, hostOf, qOf, connected,
 } from './source.zena';
 import { HA_SLOT } from './source-atoms.zena';
 import { assignedSlot } from './match-dom.zena';
@@ -1274,6 +1274,8 @@ export function cascadeFull(): i32 {
 export function cascadeCompute(el: i32): i32 {
   escalate();
   if (kindOf(el) != NK_ELEMENT) return -1;
+  // D_STYLE marks D_CHILD up to the root, so a clean root means every connected record is current.
+  if (!allPending && connected(el) && recOf(el) >= 0 && (dirtyOf(0) & (D_STYLE | D_CHILD)) == 0) return recOf(el);
   // The chain from the top element down to el.
   var chain = new FixedArray<i32>(16, 0);
   var depth = 0;
@@ -1290,7 +1292,8 @@ export function cascadeCompute(el: i32): i32 {
   var k = depth - 1;
   while (k >= 0) {
     let n = chain[k];
-    let need = allPending || (dirtyOf(n) & D_STYLE) != 0 || spread || recOf(n) < 0 ||
+    // A disconnected element carries no dirty bits (source.zena's touch), so its record is recomputed every time.
+    let need = allPending || !connected(n) || (dirtyOf(n) & D_STYLE) != 0 || spread || recOf(n) < 0 ||
       (changed && (flagsOf(n) & F_READS_PARENT) != 0) || (anc && (flagsOf(n) & F_READS_ANC) != 0);
     spread = false;
     changed = false;

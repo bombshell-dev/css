@@ -87,6 +87,16 @@ export interface StyleDocumentOptions {
 	environment?: Partial<Environment>;
 }
 
+/** Options for `StyleDocument.computedStyle`. */
+export interface ComputedStyleOptions {
+	/**
+	 * Whether inherited properties the element doesn't set itself resolve from its ancestors (the default). With
+	 * `false`, only the element's own record is read, so they are `undefined` for a renderer that inherits them
+	 * itself, and reading the style costs the same at any depth.
+	 */
+	inherit?: boolean;
+}
+
 export interface StyleSheetOptions {
 	/** Defaults to `author`. */
 	origin?: Origin;
@@ -348,17 +358,17 @@ export class StyleDocument {
 	 * An element's computed style, brought up to date first for it and its ancestors only, as a synchronous
 	 * `getComputedStyle`.
 	 */
-	computedStyle(element: number): ComputedStyle {
+	computedStyle(element: number, { inherit = true }: ComputedStyleOptions = {}): ComputedStyle {
 		const x = this.#x;
 		this.#record(element);
 		const chain: RecordBody[] = [];
-		for (let n = element; n >= 0; n = x.nodeParent(n)) {
+		for (let n = element; n >= 0 && (inherit || chain.length === 0); n = x.nodeParent(n)) {
 			const rec = x.recordOf(n);
 			if (rec < 0) continue;
 			const bytes = new Uint8Array(x.memory.buffer, x.recordAddr(rec), x.recordSize(rec)).slice();
 			chain.push(new RecordBody(bytes, this.#props));
 		}
-		return new ComputedStyle(chain, this.#props);
+		return new ComputedStyle(chain, { props: this.#props, inherit });
 	}
 
 	/**
