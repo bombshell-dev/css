@@ -212,7 +212,7 @@ export const GROUPS = {
 // Property values of animation-* and transition-* still compute.
 GROUPS.animations = {
 	stub: {
-		cascade: 'animate=base onBase',
+		cascade: 'animate=base',
 		// Zena inlines anim-abi's tiny entry points into the exports, so the seams are the exports themselves.
 		main: 'animTime=0 animRunning=0',
 		'anim-store': 'ownsAny effectsOn animReset',

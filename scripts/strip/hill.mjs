@@ -51,7 +51,7 @@ const ref = compiled(ready, 'ready.ref');
 function subset(ships, full, cut = []) {
 	const r = spawnSync(
 		'mise',
-		['exec', 'node@22.23.4', '--', at('node_modules/.bin/vitest'), 'run', 'test/subset.test.ts', '--dir', 'test',
+		['exec', 'node@22.23.4', '--', at('node_modules/.bin/vitest'), 'run', 'test/subset.test.ts',
 			'--maxWorkers=1'],
 		{
 			cwd: root.pathname,
