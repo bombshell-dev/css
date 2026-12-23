@@ -88,6 +88,24 @@ function spaceOf(i: i32): i32 {
   if (tokKind(i) != K_IDENT) return -1;
   let s = strIndex(SPACE_NAMES, tokValAddr(i), tokValLen(i));
   if (s == 15) return CS_XYZ_D65;
+  if (s == CS_HSL || s == CS_HWB) return hslSpace(s);
+  if (s == CS_LAB || s == CS_LCH) return labSpace(s);
+  if (s == CS_OKLAB || s == CS_OKLCH) return okLabSpace(s);
+  return s;
+}
+
+// Seam for hsl() and hwb(): space s as an interpolation space.
+function hslSpace(s: i32): i32 {
+  return s;
+}
+
+// Seam for lab() and lch(): space s as an interpolation space.
+function labSpace(s: i32): i32 {
+  return s;
+}
+
+// Seam for oklab() and oklch(): space s as an interpolation space.
+function okLabSpace(s: i32): i32 {
   return s;
 }
 
@@ -669,7 +687,7 @@ function color(i: i32, end: i32): i32 {
     if (tokIs(i, KW_TRANSPARENT)) {
       return putColor(CS_SRGB, COLORF_LEGACY | COLORF_NAMED, atomTokLower(i), 0.0, 0.0, 0.0, 0.0);
     }
-    if (tokIs(i, KW_CURRENTCOLOR) || strIndex(SYSTEM_NAMES, p, n) >= 0 || strIndex(ANSI_NAMES, p, n) >= 0) {
+    if (tokIs(i, KW_CURRENTCOLOR) || systemName(p, n) || strIndex(ANSI_NAMES, p, n) >= 0) {
       return putWord(V_KEYWORD, 0, atomTokLower(i));
     }
     return -1;
@@ -695,14 +713,10 @@ function color(i: i32, end: i32): i32 {
       r = hslFn(false);
     } else if (tokIs(i, KW_HWB)) {
       r = hslFn(true);
-    } else if (tokIs(i, KW_LAB)) {
-      r = labFn(CS_LAB, 100.0, 125.0);
-    } else if (tokIs(i, KW_LCH)) {
-      r = labFn(CS_LCH, 100.0, 150.0);
-    } else if (tokIs(i, KW_OKLAB)) {
-      r = labFn(CS_OKLAB, 1.0, 0.4);
-    } else if (tokIs(i, KW_OKLCH)) {
-      r = labFn(CS_OKLCH, 1.0, 0.4);
+    } else if (tokIs(i, KW_LAB) || tokIs(i, KW_LCH)) {
+      r = cieLabFn(tokIs(i, KW_LCH));
+    } else if (tokIs(i, KW_OKLAB) || tokIs(i, KW_OKLCH)) {
+      r = okLabFn(tokIs(i, KW_OKLCH));
     } else if (false) {
       r = colorFn();
     } else if (false) {
@@ -711,6 +725,23 @@ function color(i: i32, end: i32): i32 {
   }
   setChannelIdents(save);
   return r;
+}
+
+// Seam for system colors: whether the n bytes at p name one.
+function systemName(p: i32, n: i32): boolean {
+  return strIndex(SYSTEM_NAMES, p, n) >= 0;
+}
+
+// Seam for lab() and lch().
+function cieLabFn(lch: boolean): i32 {
+  if (lch) return labFn(CS_LCH, 100.0, 150.0);
+  return labFn(CS_LAB, 100.0, 125.0);
+}
+
+// Seam for oklab() and oklch().
+function okLabFn(lch: boolean): i32 {
+  if (lch) return labFn(CS_OKLCH, 1.0, 0.4);
+  return labFn(CS_OKLAB, 1.0, 0.4);
 }
 
 function lightDark(first: i32, close: i32): i32 {

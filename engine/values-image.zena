@@ -195,9 +195,11 @@ function image(q: i32): i32 {
   if (k == K_URL) return putText(V_URL, tokValAddr(q), tokValLen(q));
   if (k != K_FUNCTION) return -1;
   if (tokIs(q, KW_URL) || tokIs(q, KW_SRC)) return url(q);
-  if (tokIs(q, KW_LINEAR_GRADIENT) || tokIs(q, KW_REPEATING_LINEAR_GRADIENT)) return gradient(q, 0);
-  if (tokIs(q, KW_RADIAL_GRADIENT) || tokIs(q, KW_REPEATING_RADIAL_GRADIENT)) return gradient(q, 1);
-  if (tokIs(q, KW_CONIC_GRADIENT) || tokIs(q, KW_REPEATING_CONIC_GRADIENT)) return gradient(q, 2);
+  if (tokIs(q, KW_LINEAR_GRADIENT)) return gradient(q, 0);
+  if (tokIs(q, KW_RADIAL_GRADIENT)) return gradient(q, 1);
+  if (tokIs(q, KW_CONIC_GRADIENT)) return gradient(q, 2);
+  let form = repeatingForm(q);
+  if (form >= 0) return gradient(q, form);
   if (false) return imageFn(q);
   if (false || false) return imageSet(q, false);
   if (false) return crossFade(q);
@@ -269,7 +271,15 @@ function afterComma(j: i32): i32 {
 
 // ---- Gradients (CSS Images 4 §3) ----
 
-// The gradient function at q; form 0 linear, 1 radial, 2 conic.
+// Seam for repeating gradients: the form of repeating gradient function q (0 linear, 1 radial, 2 conic), or -1.
+function repeatingForm(q: i32): i32 {
+  if (tokIs(q, KW_REPEATING_LINEAR_GRADIENT)) return 0;
+  if (tokIs(q, KW_REPEATING_RADIAL_GRADIENT)) return 1;
+  if (tokIs(q, KW_REPEATING_CONIC_GRADIENT)) return 2;
+  return -1;
+}
+
+// Seam for gradients: the gradient function at q; form 0 linear, 1 radial, 2 conic.
 function gradient(q: i32, form: i32): i32 {
   let from = stackTop();
   var j = enter(q);

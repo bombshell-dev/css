@@ -42,7 +42,7 @@ import {
 import { putColor, CS_SRGB, COLORF_LEGACY, COLORF_NAMED } from './values-color.zena';
 import { setMathDeclaration } from './values-math.zena';
 import {
-  matchProperty, propByName, propCount as countImpl, propInherited as inheritedImpl, propAddr, propLen, aliasCount
+  matchProperty, propByName, propRemoved, propCount as countImpl, propInherited as inheritedImpl, propAddr, propLen, aliasCount
   as aliasCountImpl, aliasWord, aliasWordLen, PART_NAME, PART_INITIAL,
 } from './values-grammar.zena';
 import { KW_RANDOM_ITEM } from './keywords.zena';
@@ -58,6 +58,13 @@ export let W_REVERT: i32 = 3;
 export let W_REVERT_LAYER: i32 = 4;
 export let W_REVERT_RULE: i32 = 5;
 
+// Seam for custom properties: the property a name of n bytes starting `--` is. `--` alone is reserved (CSS
+// Variables 2), not a custom property.
+function customProperty(n: i32): i32 {
+  if (n >= 3) return P_CUSTOM;
+  return -1;
+}
+
 // Atom id + 1 to property id + 1 (0 not looked up yet, -1 not a property), filled as names are looked up.
 var cache: FixedArray<i32> = new FixedArray<i32>(256, 0);
 
@@ -66,9 +73,7 @@ var cache: FixedArray<i32> = new FixedArray<i32>(256, 0);
 export function propertyId(a: i32): i32 {
   let p = atomAddr(a);
   let n = atomLen(a);
-  // `--` alone is reserved (CSS Variables 2), not a custom property.
-  if (n >= 3 && getU8(p) == 45 && getU8(p + 1) == 45) return P_CUSTOM;
-  if (n == 2 && getU8(p) == 45 && getU8(p + 1) == 45) return -1;
+  if (n >= 2 && getU8(p) == 45 && getU8(p + 1) == 45) return customProperty(n);
   if (a >= cache.length) {
     var size = cache.length * 2;
     while (size <= a) size = size * 2;
@@ -99,6 +104,7 @@ export function propInherited(prop: i32): boolean {
 
 // The property's name as an atom.
 export function propName(prop: i32): i32 {
+  if (propRemoved(prop)) return atomLower(propAddr(prop, PART_NAME), 0);
   return atomLower(propAddr(prop, PART_NAME), propLen(prop, PART_NAME));
 }
 
@@ -293,14 +299,17 @@ function namesOk(first: i32, end: i32): boolean {
       let a = skipWS(i + 1, close);
       if (a >= close || tokKind(a) == K_COMMA) return false;
       var depth = 0;
+      var comma = -1;
       var j = i + 1;
       while (j < close) {
         let k = tokKind(j);
         if (depth == 0 && (k == K_SEMICOLON || (k == K_DELIM && getU8(IN_BASE + tokStart(j)) == 33))) return false;
+        if (depth == 0 && k == K_COMMA && comma < 0) comma = j;
         if (k == K_FUNCTION || k == K_LPAREN || k == K_LBRACKET || k == K_LBRACE) depth = depth + 1;
         if (k == K_RPAREN || k == K_RBRACKET || k == K_RBRACE) depth = depth - 1;
         j = j + 1;
       }
+      if (comma >= 0 && varFallback(comma) < 0) return false;
       if (!blocksOk(i + 1, close)) return false;
     }
     if (tokKind(i) == K_FUNCTION && isEnv(i) && !envOk(i, closeOf(i, end))) return false;
@@ -310,6 +319,12 @@ function namesOk(first: i32, end: i32): boolean {
     i = i + 1;
   }
   return true;
+}
+
+// Seam for var() fallbacks: the comma token that starts a var() or inherit() fallback, or -1 when fallbacks are left
+// out, which makes the value invalid.
+function varFallback(comma: i32): i32 {
+  return comma;
 }
 
 // Whether the {} blocks in the arguments of a function, tokens [first, close), are well placed (CSS Values 5 §2.4,

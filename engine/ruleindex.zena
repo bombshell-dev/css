@@ -468,24 +468,29 @@ function depPseudo(id: i32): void {
     id == PS_BLANK || id == PS_VALID || id == PS_INVALID || id == PS_IN_RANGE || id == PS_OUT_OF_RANGE ||
     id == PS_USER_VALID || id == PS_USER_INVALID
   ) {
-    depName(HA_DISABLED, REACH_ALL);
-    depName(HA_READONLY, REACH_ALL);
-    depName(HA_REQUIRED, REACH_ALL);
-    depName(HA_PLACEHOLDER, REACH_ALL);
-    depName(HA_VALUE, REACH_ALL);
-    depName(HA_TYPE, REACH_ALL);
-    depName(HA_CONTENTEDITABLE, REACH_ALL);
-    depName(HA_MULTIPLE, REACH_ALL);
-    depName(HA_MIN, REACH_ALL);
-    depName(HA_MAX, REACH_ALL);
-    depName(HA_NAME, REACH_ALL);
-    depName(HA_CHECKED, REACH_ALL);
-    depName(HA_SELECTED, REACH_ALL);
-    depName(HA_FORM, REACH_ALL);
-    depName(HA_SLOT, REACH_ALL);
-    deps = deps | DEP_TREE | DEP_TEXT;
-    depState(ST_CHECKED_SET | ST_CHECKED | ST_INDETERMINATE | ST_USER_INTERACTED | ST_VALIDITY_FAILED, REACH_ALL);
+    depForm();
   }
+}
+
+// Seam for the form state pseudo-classes: what they read.
+function depForm(): void {
+  depName(HA_DISABLED, REACH_ALL);
+  depName(HA_READONLY, REACH_ALL);
+  depName(HA_REQUIRED, REACH_ALL);
+  depName(HA_PLACEHOLDER, REACH_ALL);
+  depName(HA_VALUE, REACH_ALL);
+  depName(HA_TYPE, REACH_ALL);
+  depName(HA_CONTENTEDITABLE, REACH_ALL);
+  depName(HA_MULTIPLE, REACH_ALL);
+  depName(HA_MIN, REACH_ALL);
+  depName(HA_MAX, REACH_ALL);
+  depName(HA_NAME, REACH_ALL);
+  depName(HA_CHECKED, REACH_ALL);
+  depName(HA_SELECTED, REACH_ALL);
+  depName(HA_FORM, REACH_ALL);
+  depName(HA_SLOT, REACH_ALL);
+  deps = deps | DEP_TREE | DEP_TEXT;
+  depState(ST_CHECKED_SET | ST_CHECKED | ST_INDETERMINATE | ST_USER_INTERACTED | ST_VALIDITY_FAILED, REACH_ALL);
 }
 
 function depCompound(p: i32): void {

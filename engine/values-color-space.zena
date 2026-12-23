@@ -399,17 +399,10 @@ function toXyz(s: i32): void {
       x2 = linSrgb(x2);
     }
     linSrgbToXyz();
-  } else if (s == CS_LCH) {
-    fromPolar();
-    toXyz(CS_LAB);
-  } else if (s == CS_LAB) {
-    labToXyzD50();
-    d50ToD65();
-  } else if (s == CS_OKLCH) {
-    fromPolar();
-    oklabToXyz();
-  } else if (s == CS_OKLAB) {
-    oklabToXyz();
+  } else if (s == CS_LAB || s == CS_LCH) {
+    cieLabToXyz(s);
+  } else if (s == CS_OKLAB || s == CS_OKLCH) {
+    okLabToXyz(s);
   } else if (false) {
     if (s == CS_P3) {
       x0 = linSrgb(x0);
@@ -467,12 +460,9 @@ function fromXyz(s: i32): void {
       x2 = gamSrgb(x2);
     }
   } else if (s == CS_LAB || s == CS_LCH) {
-    d65ToD50();
-    xyzD50ToLab();
-    if (s == CS_LCH) toPolar(0.0015);
+    cieLabFromXyz(s);
   } else if (s == CS_OKLAB || s == CS_OKLCH) {
-    xyzToOklab();
-    if (s == CS_OKLCH) toPolar(0.000004);
+    okLabFromXyz(s);
   } else if (false) {
     mul(446124.0 / 178915.0, -333277.0 / 357830.0, -72051.0 / 178915.0,
       -14852.0 / 17905.0, 63121.0 / 35810.0, 423.0 / 17905.0,
@@ -513,6 +503,49 @@ function fromXyz(s: i32): void {
   }
 }
 
+// Seam for lab() and lch(): toXyz for them.
+function cieLabToXyz(s: i32): void {
+  if (s == CS_LCH) fromPolar();
+  labToXyzD50();
+  d50ToD65();
+}
+
+// Seam for oklab() and oklch(): toXyz for them.
+function okLabToXyz(s: i32): void {
+  if (s == CS_OKLCH) fromPolar();
+  oklabToXyz();
+}
+
+// Seam for lab() and lch(): fromXyz for them.
+function cieLabFromXyz(s: i32): void {
+  d65ToD50();
+  xyzD50ToLab();
+  if (s == CS_LCH) toPolar(0.0015);
+}
+
+// Seam for oklab() and oklch(): fromXyz for them.
+function okLabFromXyz(s: i32): void {
+  xyzToOklab();
+  if (s == CS_OKLCH) toPolar(0.000004);
+}
+
+// Seam for color space conversion: x* from the rectangular or polar form of Lab or Oklab to the other, dst.
+function polarPath(dst: i32): void {
+  if (dst == CS_LCH) {
+    toPolar(0.0015);
+  } else if (dst == CS_OKLCH) {
+    toPolar(0.000004);
+  } else {
+    fromPolar();
+  }
+}
+
+// Seam for color space conversion: x* from space src to space dst, through D65 XYZ. Without it every color is sRGB.
+function crossSpace(src: i32, dst: i32): void {
+  toXyz(src);
+  fromXyz(dst);
+}
+
 function family(s: i32): i32 {
   if (s == CS_SRGB || s == CS_HSL || s == CS_HWB) return 1;
   if (s == CS_LAB || s == CS_LCH) return 2;
@@ -543,16 +576,11 @@ export function convert(a: Col, dst: i32): Col {
       if (src == CS_HWB) hwbToSrgb();
       if (dst == CS_HSL) srgbToHsl();
       if (dst == CS_HWB) srgbToHwb();
-    } else if (dst == CS_LCH) {
-      toPolar(0.0015);
-    } else if (dst == CS_OKLCH) {
-      toPolar(0.000004);
     } else {
-      fromPolar();
+      polarPath(dst);
     }
   } else {
-    toXyz(src);
-    fromXyz(dst);
+    crossSpace(src, dst);
   }
   let out = col(dst, x0, x1, x2, a.alpha, a.none & 8);
   if (hueMissing) {

@@ -456,24 +456,8 @@ function computeCustom(s: i32): void {
           registered(a, r, R_VAL, v + 8, len, start);
           return;
         }
-        floor = start;
-        pending = false;
-        let ok = subst(R_VAL, v + 8, v + 8 + len, s);
-        if (ok < 0) {
-          truncate(start);
-          invalidAtComputedTime(a, r);
-          return;
-        }
-        w = wideText(start, regLen(R_CSCR));
-        if (w < 0) {
-          if (r < 0 || regUniversal(r)) {
-            keep(start);
-            return;
-          }
-          registered(a, r, R_CSCR, start, regLen(R_CSCR) - start, start);
-          return;
-        }
-        truncate(start);
+        w = substituteCustom(s, a, r, v + 8, len, start);
+        if (w == -2) return;
       }
       if (w == W_INITIAL) {
         if (r >= 0) {
@@ -520,6 +504,30 @@ function computeCustom(s: i32): void {
     i = i + 1;
   }
   defaultValue(a);
+}
+
+// Seam for var(): substitutes slot s's declared text (custom property a, registration r or -1), the len bytes at off
+// of R_VAL, into R_CSCR from start. Returns -2 when that set v*, else the CSS-wide keyword (W_*) the result is.
+function substituteCustom(s: i32, a: i32, r: i32, off: i32, len: i32, start: i32): i32 {
+  floor = start;
+  pending = false;
+  let ok = subst(R_VAL, off, off + len, s);
+  if (ok < 0) {
+    truncate(start);
+    invalidAtComputedTime(a, r);
+    return -2;
+  }
+  let w = wideText(start, regLen(R_CSCR));
+  if (w < 0) {
+    if (r < 0 || regUniversal(r)) {
+      keep(start);
+      return -2;
+    }
+    registered(a, r, R_CSCR, start, regLen(R_CSCR) - start, start);
+    return -2;
+  }
+  truncate(start);
+  return w;
 }
 
 // A custom property invalid at computed-value time: a registered one (not universal) acts as unset, any other is
@@ -870,6 +878,7 @@ let F_RANDOM_ITEM: i32 = 6;
 let F_DASHED: i32 = 7;
 let F_IDENT: i32 = 8;
 
+// Seam for var(): which substitution function bytes [a, b) of reg name, or 0. Without var() no text has one.
 function asf(reg: i32, a: i32, b: i32): i32 {
   if (spells(reg, a, b, KW_VAR)) return F_VAR;
   return 0;
@@ -2674,6 +2683,7 @@ export function customsWalk(): void {
   ri = 0;
 }
 
+// Seam for custom properties: the next custom property with a value, in cAtom and v*; false after the last.
 export function customsNext(): boolean {
   let pc = recCustomCount(parentRec);
   let rc = regSortedCount();

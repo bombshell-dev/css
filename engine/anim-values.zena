@@ -222,8 +222,13 @@ export function combineCalc(op: i32, a: i32, b: i32, t: f64): i32 {
     return mkNum(u, 0, 0.0);
   }
   if (n == 1 && tTree[order[0]] < 0) return mkNum(tUnit[order[0]], tAux[order[0]], tVal[order[0]]);
+  return calcOfTerms(order, n);
+}
+
+// Seam for math functions: calc() around the sum of the terms order names.
+function calcOfTerms(order: FixedArray<i32>, n: i32): i32 {
   var terms = new FixedArray<i32>(n, 0);
-  i = 0;
+  var i = 0;
   while (i < n) {
     let k = order[i];
     if (tTree[k] < 0) {
@@ -271,9 +276,17 @@ export function combineColor(op: i32, a: i32, b: i32, t: f64): i32 {
   let A = copyCol(outCol);
   if (!resolveColor(R_VAL, 0, b)) return -1;
   let B = copyCol(outCol);
-  let legacy = (A.none & LEGACY) != 0 && (B.none & LEGACY) != 0;
-  var space = CS_OKLAB;
-  if (legacy) space = CS_SRGB;
+  if ((A.none & LEGACY) != 0 && (B.none & LEGACY) != 0) return combineIn(op, A, B, t, CS_SRGB);
+  return combineOkLab(op, A, B, t);
+}
+
+// Seam for oklab() and oklch(): colors other than two legacy sRGB ones combine in Oklab.
+function combineOkLab(op: i32, A: Col, B: Col, t: f64): i32 {
+  return combineIn(op, A, B, t, CS_OKLAB);
+}
+
+function combineIn(op: i32, A: Col, B: Col, t: f64, space: i32): i32 {
+  let legacy = space == CS_SRGB;
   var C = A;
   if (op == OP_INTERP) {
     C = interpolate(A, B, t, space, 0);

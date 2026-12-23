@@ -316,6 +316,11 @@ function ev(off: i32): f64 {
     bad = true;
     return 0.0;
   }
+  return evMath(off);
+}
+
+// Seam for math functions: the value of a V_MATH tree.
+function evMath(off: i32): f64 {
   let op = subOf(off);
   let n = rw(off, 1);
   if (op >= M_PROGRESS && op < M_CALC_SIZE) {
@@ -348,6 +353,19 @@ function ev(off: i32): f64 {
     if (op == M_HYPOT) return sqrt(acc);
     return acc;
   }
+  if (op >= M_MIN && op <= M_CLAMP) return evComparison(op, off, n);
+  if (op < M_ROUND || op > M_EXP) {
+    bad = true;
+    return 0.0;
+  }
+  let a = ev(kid(off, 0));
+  var b = 0.0;
+  if (n > 1) b = ev(kid(off, 1));
+  return foldScalar(op, (flagsOf(off) >> 8) & 3, n, a, b, typeAt(kid(off, 0)) == T_ANGLE);
+}
+
+// Seam for min(), max() and clamp(): the value of one.
+function evComparison(op: i32, off: i32, n: i32): f64 {
   if (op == M_MIN || op == M_MAX) {
     var acc = ev(kid(off, 0));
     var i = 1;
@@ -362,28 +380,18 @@ function ev(off: i32): f64 {
     }
     return acc;
   }
-  if (op == M_CLAMP) {
-    var v = ev(kid(off, 1));
-    let lo = kid(off, 0);
-    let hi = kid(off, 2);
-    if (hi >= 0) {
-      let h = ev(hi);
-      if (v > h) v = h;
-    }
-    if (lo >= 0) {
-      let l = ev(lo);
-      if (v < l) v = l;
-    }
-    return v;
+  var v = ev(kid(off, 1));
+  let lo = kid(off, 0);
+  let hi = kid(off, 2);
+  if (hi >= 0) {
+    let h = ev(hi);
+    if (v > h) v = h;
   }
-  if (op < M_ROUND || op > M_EXP) {
-    bad = true;
-    return 0.0;
+  if (lo >= 0) {
+    let l = ev(lo);
+    if (v < l) v = l;
   }
-  let a = ev(kid(off, 0));
-  var b = 0.0;
-  if (n > 1) b = ev(kid(off, 1));
-  return foldScalar(op, (flagsOf(off) >> 8) & 3, n, a, b, typeAt(kid(off, 0)) == T_ANGLE);
+  return v;
 }
 
 // The CSS Values 5 functions computed values keep because they hold a percentage: progress(), calc-mix() and a
@@ -419,15 +427,20 @@ function srgbBytes(v: i32): Col {
     1.0, LEGACY);
 }
 
+// Seam for system colors: the system color atom a names (a deprecated one's replacement), or -1.
+function systemIndex(a: i32): i32 {
+  let s = strIndex(SYSTEM, atomAddr(a), atomLen(a));
+  if (s >= SYSTEM_COUNT) return DEPRECATED[s - SYSTEM_COUNT];
+  return s;
+}
+
 function keywordCol(off: i32): Col {
   if (keywordIs(off, KW_CURRENTCOLOR)) {
     if (!hasCurrent || absoluteOnly) return failCol();
     return copyCol(current);
   }
-  let a = rw(off, 1);
-  var s = strIndex(SYSTEM, atomAddr(a), atomLen(a));
+  let s = systemIndex(rw(off, 1));
   if (s < 0) return failCol();
-  if (s >= SYSTEM_COUNT) s = DEPRECATED[s - SYSTEM_COUNT];
   if (absoluteOnly) sysRead = true;
   if (sysSet[s] >= 0) return srgbBytes(sysSet[s]);
   if (absoluteOnly) return failCol();
