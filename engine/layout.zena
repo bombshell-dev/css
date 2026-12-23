@@ -4,15 +4,16 @@
 //
 // Memory, low to high:
 //   [1024, 1536)   REG, the region table (engine/region.zena), 16 bytes per region
-//   [1536, 1704)   ENV, the environment record the host writes before evaluating conditions
+//   [1856, 2024)   ENV, the environment record the host writes before evaluating conditions
 //   [2048, 131072) static tables, copied in at instantiation (mem.zena's loadBytes), one area per owner below
 //   IN_BASE        the input (inbuf's capacity), then the arena of decoded token values (3 bytes per input byte)
 //   then           the regions, in R_* order, each growing in place by moving the ones above it
 // Everything stays above 1 KiB, which --low-memory-unused (scripts/build.sh) reserves.
 
 export let REG: i32 = 1024;
-export let ENV: i32 = 1536;
-export let IN_BASE: i32 = 131072;
+export let ENV: i32 = 1856;
+// [131072, 204032): @bomb.sh/html's static tables, in the merged engine.
+export let IN_BASE: i32 = 204800;
 
 // Static table areas, in the module's first two memory pages: loadValueTables (engine/values-data.zena) grows memory
 // to T_END before it copies its table in. A generated table module checks its size against its area's end
@@ -25,38 +26,40 @@ export let T_END: i32 = 131072;
 // Regions. Records in a region are addressed by index or byte offset, never by address: growing a region moves every
 // region above it. Scratch regions are cleared by the compile that fills them; persistent ones live as long as the
 // instance.
-export let R_TOK: i32 = 0; // scratch: token records (engine/tokens.zena)
-export let R_RULE: i32 = 1; // scratch: the parsed stylesheet (engine/parser.zena)
-export let R_ASTR: i32 = 2; // persistent: atom text (engine/atoms.zena)
-export let R_ATOM: i32 = 3; // persistent: atom records
-export let R_AIDX: i32 = 4; // persistent: the atom hash index
-export let R_SEL: i32 = 5; // compiled: selectors (engine/selectors.zena)
-export let R_COND: i32 = 6; // compiled: conditions (engine/conditions.zena)
-export let R_VAL: i32 = 7; // compiled: values (engine/values.zena)
-export let R_FLAT: i32 = 8; // compiled: flat style rules (engine/flatten.zena)
-export let R_NODE: i32 = 9; // persistent: the tree store's node records (engine/source.zena)
-export let R_NATTR: i32 = 10; // persistent: the tree store's attribute records
-export let R_NSTR: i32 = 11; // persistent: the tree store's string arena (attribute values, text)
-export let R_AMAP: i32 = 12; // persistent: per css atom, what matching derives from it (engine/match.zena)
-export let R_RENT: i32 = 13; // persistent: the rule index's entries (engine/ruleindex.zena)
-export let R_RHASH: i32 = 14; // persistent: the rule index's buckets
-export let R_MOUT: i32 = 15; // scratch: matcher and rule index results; the store's compaction space
-export let R_NREC: i32 = 16; // persistent: the store's interned names past html's atoms (engine/source.zena)
-export let R_NBYTES: i32 = 17; // persistent: their bytes
-export let R_NHASH: i32 = 18; // persistent: their seeded hash index
-export let R_RDEP: i32 = 19; // persistent: the rule index's attribute-name dependencies (engine/ruleindex.zena)
-export let R_CRULE: i32 = 20; // persistent: the cascade's rule table, one record per flat rule of every sheet (engine/cascade-sheets.zena)
-export let R_CENT: i32 = 21; // persistent: rule index entry to cascade rule
-export let R_CDECL: i32 = 22; // persistent: every sheet's declarations, shorthands expanded, split by importance
-export let R_CNODE: i32 = 23; // persistent: per node id, its computed style record and cascade flags (engine/cascade.zena)
-export let R_CREC: i32 = 24; // persistent: computed style records, shared between elements (engine/cascade-record.zena)
-export let R_CHASH: i32 = 25; // persistent: the record hash table
-export let R_CSCR: i32 = 26; // scratch: var() substitution output (engine/cascade-var.zena)
-export let R_CMEMO: i32 = 27; // scratch: an element's computed custom property values
-export let R_CPACK: i32 = 28; // scratch: a record packed as tty property groups (engine/pack.zena)
-export let R_AVAL: i32 = 29; // persistent: animation values, kept across sheet changes (engine/anim-store.zena)
-export let R_CBUILD: i32 = 30; // scratch: the record being built, last so building moves nothing it reads
-export let R_LAST: i32 = 30;
+export let R_TOK: i32 = 14; // scratch: token records (engine/tokens.zena)
+export let R_RULE: i32 = 15; // scratch: the parsed stylesheet (engine/parser.zena)
+export let R_ASTR: i32 = 16; // persistent: atom text (engine/atoms.zena)
+export let R_ATOM: i32 = 17; // persistent: atom records
+export let R_AIDX: i32 = 18; // persistent: the atom hash index
+export let R_SEL: i32 = 19; // compiled: selectors (engine/selectors.zena)
+export let R_COND: i32 = 20; // compiled: conditions (engine/conditions.zena)
+export let R_VAL: i32 = 21; // compiled: values (engine/values.zena)
+export let R_FLAT: i32 = 22; // compiled: flat style rules (engine/flatten.zena)
+export let R_NODE: i32 = 23; // persistent: the tree store's node records (engine/source.zena)
+export let R_NATTR: i32 = 24; // persistent: the tree store's attribute records
+export let R_NSTR: i32 = 25; // persistent: the tree store's string arena (attribute values, text)
+export let R_AMAP: i32 = 26; // persistent: per css atom, what matching derives from it (engine/match.zena)
+export let R_RENT: i32 = 27; // persistent: the rule index's entries (engine/ruleindex.zena)
+export let R_RHASH: i32 = 28; // persistent: the rule index's buckets
+export let R_MOUT: i32 = 29; // scratch: matcher and rule index results; the store's compaction space
+export let R_NREC: i32 = 30; // persistent: the store's interned names past html's atoms (engine/source.zena)
+export let R_NBYTES: i32 = 31; // persistent: their bytes
+export let R_NHASH: i32 = 32; // persistent: their seeded hash index
+export let R_RDEP: i32 = 33; // persistent: the rule index's attribute-name dependencies (engine/ruleindex.zena)
+export let R_CRULE: i32 = 34; // persistent: the cascade's rule table, one record per flat rule of every sheet (engine/cascade-sheets.zena)
+export let R_CENT: i32 = 35; // persistent: rule index entry to cascade rule
+export let R_CDECL: i32 = 36; // persistent: every sheet's declarations, shorthands expanded, split by importance
+export let R_CNODE: i32 = 37; // persistent: per node id, its computed style record and cascade flags (engine/cascade.zena)
+export let R_CREC: i32 = 38; // persistent: computed style records, shared between elements (engine/cascade-record.zena)
+export let R_CHASH: i32 = 39; // persistent: the record hash table
+export let R_CSCR: i32 = 40; // scratch: var() substitution output (engine/cascade-var.zena)
+export let R_CMEMO: i32 = 41; // scratch: an element's computed custom property values
+export let R_CPACK: i32 = 42; // scratch: a record packed as tty property groups (engine/pack.zena)
+export let R_AVAL: i32 = 43; // persistent: animation values, kept across sheet changes (engine/anim-store.zena)
+export let R_CBUILD: i32 = 44; // scratch: the record being built, last so building moves nothing it reads
+// The merged engine's terminal output (ui/engine/render.zena), filled after the cascade has run.
+export let R_TTY: i32 = 45;
+export let R_LAST: i32 = 45;
 
 // A token record in R_TOK, 24 bytes: kind | flags << 8, then byte offsets from IN_BASE. A value at or past the input's
 // length lives in the arena. engine/tokenizer.zena's K_* and F_* name the kinds and flags.

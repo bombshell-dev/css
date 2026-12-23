@@ -136,6 +136,9 @@ export let ST_VALIDITY_FAILED: i32 = 16777216;
 export let D_STYLE: i32 = 1;
 export let D_CHILD: i32 = 2;
 export let D_BUILD: i32 = 4;
+// The merged engine's Layout and Paint bits (ui/engine/main.zena): D_LAYOUT goes up the ancestors, D_PAINT stays.
+export let D_LAYOUT: i32 = 8;
+export let D_PAINT: i32 = 16;
 
 // Quirks modes, as html's op log writes them.
 export let QM_NO_QUIRKS: i32 = 0;
@@ -181,7 +184,7 @@ let N_BUILT: i32 = 88;
 
 // Under node 0. Lives in N_DIRTY above the host's bits.
 let D_CONNECTED: i32 = 0x40000000;
-let D_HOST: i32 = 7;
+let D_HOST: i32 = 31;
 
 let ATTR_SIZE: i32 = 16;
 let A_Q: i32 = 0;
@@ -486,6 +489,16 @@ function buildUp(id: i32): void {
     if ((d & D_BUILD) != 0 && get(c, N_BUILT) == buildGen) return;
     put(c, N_DIRTY, d | D_BUILD);
     put(c, N_BUILT, buildGen);
+    c = up(c);
+  }
+}
+
+function layoutUp(id: i32): void {
+  var c = id;
+  while (c >= 0) {
+    let d = get(c, N_DIRTY);
+    if ((d & D_LAYOUT) != 0) return;
+    put(c, N_DIRTY, d | D_LAYOUT);
     c = up(c);
   }
 }
@@ -1086,6 +1099,8 @@ export function markDirty(node: i32, bits: i32): void {
   if ((bits & D_STYLE) != 0) markStyle(node);
   if ((bits & D_CHILD) != 0) childUp(node);
   if ((bits & D_BUILD) != 0) buildUp(node);
+  if ((bits & D_LAYOUT) != 0) layoutUp(node);
+  if ((bits & D_PAINT) != 0) put(node, N_DIRTY, get(node, N_DIRTY) | D_PAINT);
 }
 
 // Clears D_* bits on node only.
