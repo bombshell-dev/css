@@ -24,12 +24,10 @@
 // - env(name indices, fallback): the host's environment variables (customsEnvSet), then the terminal's defaults:
 //   safe-area-inset-*, safe-area-max-inset-* and keyboard-inset-* are 0px, preferred-text-scale is 1. An indexed
 //   name has no value unless the host set one.
-// - attr(name type, fallback) (CSS Values 5 §7.7): the element's attribute (no namespace, or any with `*|`; any case
-//   on an HTML element). With no type or raw-string, its value as a string; with number or a unit, its value when it
-//   is one number, as that number or dimension; with type(<syntax>), its value substituted (a guarded context), when
-//   that matches the syntax. Otherwise the fallback, else an empty string when there's no type, else invalid. Text an
-//   attr() produced is attr-tainted, also through custom properties on the element: a tainted string or url token in
-//   a url, src, image or image-set function makes a property invalid at computed-value time (§7.7.3).
+// - attr(name unit, fallback) (CSS Values 5 §7.7): the element's attribute (without a namespace; any case on an HTML
+//   element). With no unit, its value as a string; with one (or `number`), its value when it is one number, as that
+//   dimension. Otherwise the fallback, else an empty string when there's no unit, else invalid. raw-string and type()
+//   aren't supported.
 // - if(condition: value; ...; else: value) (CSS Values 5 §7.3): the first branch whose condition is true, else
 //   nothing. Conditions combine media(), supports() and style() with not, and, or; style() tests the element's
 //   custom properties: `--x` that it isn't the initial value, `--x: value` that the computed values are the same
@@ -872,6 +870,7 @@ let F_IDENT: i32 = 8;
 
 function asf(reg: i32, a: i32, b: i32): i32 {
   if (spells(reg, a, b, KW_VAR)) return F_VAR;
+  if (spells(reg, a, b, KW_ATTR)) return F_ATTR;
   return 0;
 }
 
@@ -1908,16 +1907,49 @@ function outLiteral(s: String): void {
 
 // ---- attr() ----
 
-// attr()'s type: none, raw-string, number, a unit, type(<syntax>).
-let AT_NONE: i32 = 0;
-let AT_RAW: i32 = 1;
-let AT_NUMBER: i32 = 2;
-let AT_UNIT: i32 = 3;
-let AT_SYNTAX: i32 = 4;
-
 // attr() with its first argument substituted at [t, end) of R_CSCR and its fallback at [sa, sb) of reg.
 function attrFunction(t: i32, reg: i32, sa: i32, sb: i32): i32 {
-  return -1;
+  trim(R_CSCR, t, regLen(R_CSCR));
+  let na = tA;
+  let nb = tB;
+  let ne = nameEnd(R_CSCR, na, nb);
+  let u = skipSpace(R_CSCR, ne, nb);
+  let un = nb - u;
+  let bare = spells(R_CSCR, u, nb, KW_NUMBER);
+  if (ne == na || (un > 0 && !bare && !(un == 1 && byte(R_CSCR, u) == 37) &&
+    wordIndex(UNITS, regBase(R_CSCR) + u, un) < 0)) {
+    truncate(t);
+    return -1;
+  }
+  let at = findAttr(na, ne, false);
+  if (un == 0 && (at >= 0 || sa < 0)) {
+    truncate(t);
+    if (at < 0) outLiteral('""');
+    else quoteAttr(at);
+    return 0;
+  }
+  if (at >= 0) {
+    // One number, then the unit.
+    let n = attrValueLen(curEl, at);
+    ensureInput(n);
+    memMove(IN_BASE, attrValueAddr(curEl, at), n);
+    let count = fillTokens(n);
+    var k = 0;
+    if (tokKind(0) == K_WHITESPACE) k = 1;
+    var e = k + 1;
+    if (e < count && tokKind(e) == K_WHITESPACE) e = e + 1;
+    if (k < count && tokKind(k) == K_NUMBER && (e >= count || tokKind(e) == K_EOF)) {
+      let d = regLen(R_CSCR);
+      let from = IN_BASE + tokStart(k);
+      let len = tokEnd(k) - tokStart(k);
+      memMove(regPush(R_CSCR, len), from, len);
+      if (!bare) memMove(regPush(R_CSCR, un), regBase(R_CSCR) + u, un);
+      outMoved(d, t);
+      return 0;
+    }
+  }
+  truncate(t);
+  return fallback(reg, sa, sb);
 }
 
 // Whether every block and function in bytes [a, b) of reg is closed (an attribute parsed against a syntax must be a

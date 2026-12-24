@@ -25,10 +25,12 @@ import { parseDeclarationList } from './parser.zena';
 import { atomTok, atomTokLower } from './atoms.zena';
 import { propertyId, compileValue, initialValue, P_CUSTOM } from './values.zena';
 import { riCandidates, riComplex } from './ruleindex.zena';
-import { matchesIn, matchesPseudo } from './match.zena';
+import { matchesIn, matchesPseudo, subjectPseudo } from './match.zena';
 import { treeRoot, treeRank } from './match-dom.zena';
 import { ruleScope } from './flatten.zena';
-import { specificity } from './selectors.zena';
+import {
+  specificity, PS_AFTER, PS_BEFORE, PS_CHECKMARK, PS_PICKER_ICON, PS_PLACEHOLDER,
+} from './selectors.zena';
 import { attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen, qOf, NS_SVG } from './source.zena';
 import {
   entryRule, ruleFlat, ruleOn, ruleOrigin, ruleNormalFirst, ruleNormalCount, ruleImportantFirst, ruleImportantCount,
@@ -37,6 +39,7 @@ import {
 import {
   expandDecl, ensureInput, cdCount, cdProp, cdValue, cdName, cdSrc, CDV_INITIAL,
 } from './cascade-expand.zena';
+import { PID_CONTENT } from './values-data.zena';
 
 // The pseudo rule records of the style attribute and of a presentation hint.
 export let RULE_STYLE: i32 = -2;
@@ -154,6 +157,30 @@ function pend(rule: i32, spec: i32, prox: i32, rank: i32): void {
   np = np + 1;
 }
 
+// The pseudo-elements that get records, and those (bit i for PSEUDOS[i]) that the last orderMatch of an element found
+// rules for. ::before and ::after count only with a rule that sets content: without it they make no box, and resets
+// like `*, ::before { box-sizing: border-box }` reach every element.
+export let PSEUDOS: FixedArray<i32> = [PS_BEFORE, PS_AFTER, PS_PLACEHOLDER, PS_CHECKMARK, PS_PICKER_ICON];
+export var pseudoBits: i32 = 0;
+
+function notePseudo(pe: i32, c: i32, el: i32, tree: i32, rule: i32): void {
+  var i = 0;
+  while (i < PSEUDOS.length && PSEUDOS[i] != pe) i = i + 1;
+  if (i == PSEUDOS.length || (pseudoBits & (1 << i)) != 0 || !ruleOn(rule)) return;
+  if (i < 2 && !setsContent(ruleNormalFirst(rule), ruleNormalCount(rule)) &&
+    !setsContent(ruleImportantFirst(rule), ruleImportantCount(rule))) return;
+  if (matchesPseudo(c, el, -1, tree, pe)) pseudoBits = pseudoBits | (1 << i);
+}
+
+function setsContent(first: i32, count: i32): boolean {
+  var e = first;
+  while (e < first + count) {
+    if (cdProp(e) == PID_CONTENT) return true;
+    e = e + 1;
+  }
+  return false;
+}
+
 // Builds the list of element el, or of its pseudo-element pe (a PS_* id; -1 for el itself), in two steps: orderMatch
 // finds the rules whose selectors match in their sheet's tree and whose @media conditions apply; the caller then drops
 // the ones whose per-element conditions (@container) don't (orderPendingDrop); orderFinish adds the rest and, for el
@@ -163,6 +190,7 @@ let PROX_NONE: i32 = 0x7fffffff;
 
 export function orderMatch(el: i32, pe: i32): void {
   np = 0;
+  if (pe < 0) pseudoBits = 0;
   let own = treeRoot(el);
   let count = riCandidates(el);
   var lastRule = -1;
@@ -182,7 +210,9 @@ export function orderMatch(el: i32, pe: i32): void {
     if (scope >= 0) {
       hit = false;
     } else if (pe < 0) {
-      hit = matchesIn(c, el, -1, tree);
+      let q = subjectPseudo(c);
+      if (q >= 0) notePseudo(q, c, el, tree, rule);
+      else hit = matchesIn(c, el, -1, tree);
     } else {
       hit = matchesPseudo(c, el, -1, tree, pe);
     }

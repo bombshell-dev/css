@@ -44,13 +44,14 @@
 // element assigned to a slot from the slot, every other element from its parent. The walk visits a host's shadow tree
 // before its children, so a slot is current before the elements assigned to it, which recompute when it changed.
 //
-// cascadeComputePseudo computes one pseudo-element's record on demand, inheriting from its element; it isn't kept
-// past the next call. Only the properties that apply to the pseudo-element are cascaded (engine/match-pseudo.zena).
+// An element's pseudo-elements (cascade-order.zena's PSEUDOS) are computed with it, inheriting from it, when some rule
+// matches one, and an element whose pseudo-elements changed gets D_BUILD as if its own record had. pseudoId names one
+// wherever a node id is only read for its style: recOf takes either.
 import { getI32, setI32, getF64, setF64 } from './mem.zena';
 import { regBase, regLen, regPush, statusOf } from './region.zena';
 import {
   R_CNODE, R_CREC, R_VAL, ENV, ENV_WIDTH, ENV_HEIGHT, CN_SIZE, CN_REC, CN_FLAGS, CN_FS, CN_LHV, CN_RFS, CN_RLH, CN_FW,
-  CN_LHK, CN_WM, CN_PASS,
+  CN_LHK, CN_WM, CN_PASS, CN_PSEUDO,
 } from './layout.zena';
 import {
   propCount, propInherited, compileValue, P_CUSTOM, W_INITIAL, W_INHERIT, W_UNSET, W_REVERT,
@@ -76,7 +77,7 @@ import {
 } from './cascade-expand.zena';
 import {
   orderMatch, orderCollect, orderCandidate, orderSort, listCount, listEntry, listKey, listOrigin, listRule,
-  KEY_ANIMATION, KEY_TRANSITION,
+  KEY_ANIMATION, KEY_TRANSITION, PSEUDOS, pseudoBits,
 } from './cascade-order.zena';
 import { animSample, animMetrics, animCommitSample, animBaseBlob } from './cascade-anim.zena';
 import { cssAnimationsUpdate, transitionsUpdate, cssReset } from './anim-css.zena';
@@ -198,11 +199,61 @@ function ensureNodes(): void {
     setI32(p + CN_LHK, 0);
     setI32(p + CN_WM, 0);
     setI32(p + CN_PASS, 0);
+    setI32(p + CN_PSEUDO, -1);
     have = have + CN_SIZE;
   }
 }
 
+// Pseudo-element records, PSEUDOS.length to an element that has had any (from its CN_PSEUDO), -1 for none.
+var peRec: FixedArray<i32> = new FixedArray<i32>(0, 0);
+var peCount: i32 = 0;
+
+// The id of element el's pseudo-element PSEUDOS[k]: below -1, so it is never a node's.
+export function pseudoId(el: i32, k: i32): i32 {
+  return (el * 8 + k) ^ -1;
+}
+
+// The element of pseudo-element id n, or node n itself.
+export function elementOf(n: i32): i32 {
+  if (n < -1) return (n ^ -1) >> 3;
+  return n;
+}
+
+function pseudosAt(el: i32): i32 {
+  if (el < 0 || el * CN_SIZE >= regLen(R_CNODE)) return -1;
+  return getI32(regBase(R_CNODE) + el * CN_SIZE + CN_PSEUDO);
+}
+
+// Whether element el may have pseudo-elements with records.
+export function hasPseudos(el: i32): boolean {
+  return pseudosAt(el) >= 0;
+}
+
+function dropPseudos(el: i32): void {
+  let at = pseudosAt(el);
+  var k = 0;
+  while (at >= 0 && k < PSEUDOS.length) {
+    recRelease(peRec[at + k]);
+    peRec[at + k] = -1;
+    k = k + 1;
+  }
+}
+
+// Forgets every pseudo-element's record, as recReset does with the records themselves.
+function forgetPseudos(): void {
+  var p = 0;
+  while (p < peCount) {
+    peRec[p] = -1;
+    p = p + 1;
+  }
+}
+
 export function recOf(n: i32): i32 {
+  if (n < -1) {
+    let at = pseudosAt(elementOf(n));
+    if (at < 0) return -1;
+    return peRec[at + ((n ^ -1) & 7)];
+  }
   if (n < 0 || n * CN_SIZE >= regLen(R_CNODE)) return -1;
   return getI32(regBase(R_CNODE) + n * CN_SIZE + CN_REC);
 }
@@ -658,6 +709,8 @@ function computePass(el: i32, parent: i32): i32 {
   if (pseudoTarget < 0) {
     setFlags(el, curFlags);
     storeMetrics(el);
+  } else {
+    setFlags(el, flagsOf(el) | (curFlags & F_READS_ANC));
   }
   // Viewport units in the element's values, or relative lengths in its @container conditions.
   if (viewportUsed || containerViewportRead) vpUsed = true;
@@ -678,10 +731,7 @@ function applyList(count: i32, pass: i32): void {
     if (p == P_ALL) {
       var q = 1;
       while (q < count) {
-        if (
-          !isShorthand(q) && q != P_DIRECTION && q != P_UNICODE_BIDI && !isLogical(q) && inPass(q, pass) &&
-          applies(q)
-        ) {
+        if (!isShorthand(q) && q != P_DIRECTION && q != P_UNICODE_BIDI && !isLogical(q) && inPass(q, pass)) {
           curDecl = q;
           apply(q, i, e);
         }
@@ -690,18 +740,13 @@ function applyList(count: i32, pass: i32): void {
     } else if (p != P_CUSTOM) {
       var t = p;
       if (wmFirst) t = physicalOf(p, curWm);
-      if (inPass(t, pass) && applies(t)) {
+      if (inPass(t, pass)) {
         curDecl = p;
         apply(t, i, e);
       }
     }
     i = i + 1;
   }
-}
-
-// Whether longhand p applies to what is being computed.
-function applies(p: i32): boolean {
-  return pseudoTarget < 0;
 }
 
 function inPass(p: i32, pass: i32): boolean {
@@ -1053,6 +1098,11 @@ function escalate(): void {
       setRec(n, recForward(recOf(n)));
       n = n + 1;
     }
+    var p = 0;
+    while (p < peCount) {
+      peRec[p] = recForward(peRec[p]);
+      p = p + 1;
+    }
     recCompactFinish();
   }
 }
@@ -1072,6 +1122,7 @@ function drop(id: i32): void {
   if (id < 0 || id >= nodeCount()) return;
   recRelease(recOf(id));
   setRec(id, -1);
+  dropPseudos(id);
   setFlags(id, 0);
   containerForget(id);
 }
@@ -1098,7 +1149,10 @@ function markBelow(n: i32, every: boolean): void {
 }
 
 function markReaders(n: i32): void {
-  if (ancUsed) markBelow(n, false);
+  if (!ancUsed) return;
+  markBelow(n, false);
+  // Its pseudo-elements read it as well.
+  if (hasPseudos(n)) markDirty(n, D_STYLE);
 }
 
 // The host's report of query container n's content box, in CSS px (NaN: unknown). What reads it restyles on the next
@@ -1110,6 +1164,40 @@ export function cascadeContainerSize(n: i32, w: f64, h: f64): void {
 // The host's report of scroll container n's scroll state (cascade-container.zena's bits).
 export function cascadeContainerScroll(n: i32, bits: i32): void {
   if (containerSetScroll(n, bits)) markReaders(n);
+}
+
+// Computes the records of el's pseudo-elements in bits, whose own record is current, and drops its others. Returns
+// whether any changed.
+function recomputePseudos(el: i32, bits: i32): boolean {
+  var at = pseudosAt(el);
+  if (at < 0) {
+    if (bits == 0) return false;
+    at = peCount;
+    peCount = at + PSEUDOS.length;
+    peRec = grown(peRec, peCount);
+    var i = at;
+    while (i < peCount) {
+      peRec[i] = -1;
+      i = i + 1;
+    }
+    setI32(regBase(R_CNODE) + el * CN_SIZE + CN_PSEUDO, at);
+  }
+  var changed = false;
+  var k = 0;
+  while (k < PSEUDOS.length) {
+    let old = peRec[at + k];
+    var made = -1;
+    if ((bits & (1 << k)) != 0) {
+      pseudoTarget = PSEUDOS[k];
+      made = computeFor(el, el);
+      pseudoTarget = -1;
+    }
+    peRec[at + k] = made;
+    recRelease(old);
+    if (made != old) changed = true;
+    k = k + 1;
+  }
+  return changed;
 }
 
 // Recomputes el and stores its record. Returns 0 unchanged, 1 changed (inheritable part the same), 2 changed in
@@ -1125,12 +1213,13 @@ function recompute(el: i32): i32 {
   let wm = wmOf(el);
   let made = computeElement(el);
   let moved = metricsDiffer(el, fs, lk, lv, rfs, rlh, fw, wm);
+  setRec(el, made);
+  if (recomputePseudos(el, pseudoBits)) markDirty(el, D_BUILD);
   if (made == old) {
     recRelease(made);
     if (moved) return 2;
     return 0;
   }
-  setRec(el, made);
   containerRecordChanged(old, made);
   markDirty(el, D_BUILD);
   var result = 1;
@@ -1265,6 +1354,7 @@ export function cascadeFull(): i32 {
     setFlags(id, 0);
     id = id + 1;
   }
+  forgetPseudos();
   recReset();
   allPending = true;
   return cascadeUpdate();
@@ -1310,21 +1400,6 @@ export function cascadeCompute(el: i32): i32 {
     k = k - 1;
   }
   return recOf(el);
-}
-
-var pseudoRec: i32 = -1;
-
-// Computes the record of element el's pseudo-element pe (a PS_* id), its element's first. Returns it; it lives until
-// the next call.
-export function cascadeComputePseudo(el: i32, pe: i32): i32 {
-  recRelease(pseudoRec);
-  pseudoRec = -1;
-  if (cascadeCompute(el) < 0) return -1;
-  pseudoTarget = pe;
-  let made = computeFor(el, el);
-  pseudoTarget = -1;
-  pseudoRec = made;
-  return made;
 }
 
 // Runs element el's effect stack up to and including animation a over its base style (Web Animations 1 §6.4.6
@@ -1377,6 +1452,7 @@ export function cascadeInitial(p: i32): i32 {
 
 // Forgets every record (the store was reset): the next pass computes everything.
 export function cascadeReset(): void {
+  forgetPseudos();
   recReset();
   animReset();
   cssReset();

@@ -14,15 +14,16 @@
 
 | Category | Omitted |
 | --- | --- |
-| Values | `env()`, `attr()`, `inherit()`, `if()`, `ident()`, `random-item()`, custom functions (`--f()`), trigonometric functions (`sin()`, `cos()`, `tan()`, `asin()`, `acos()`, `atan()`, `atan2()`), `progress()`, `calc-mix()`, `random()`, `sibling-index()`, `sibling-count()`, `calc-size()` |
+| Values | `env()`, `inherit()`, `if()`, `ident()`, `random-item()`, custom functions (`--f()`), trigonometric functions (`sin()`, `cos()`, `tan()`, `asin()`, `acos()`, `atan()`, `atan2()`), `progress()`, `calc-mix()`, `random()`, `sibling-index()`, `sibling-count()`, `calc-size()` |
 | Colors | `color()`, relative colors (`rgb(from ...)`), `alpha()`, `contrast-color()`, `color-layers()`; mixing or interpolating in spaces other than `srgb`, `srgb-linear`, `hsl`, `hwb`, `lab`, `lch`, `oklab`, `oklch`, and `xyz` / `xyz-d65` |
 | Images | `image()`, `image-set()`, `cross-fade()`, `element()`, `light-dark()` of images |
 | Rules | `@function`, `@property`, `@scope`, `@custom-media`, `@namespace`, `style()` and `scroll-state()` container queries, `selector()` and other functions in `@supports` |
 | Selectors | `:lang()`, `:dir()`, `:heading` |
 | Properties | 446 properties outside terminal rendering: print, speech, ruby, math, SVG painting, masks, `font-variant-*` and OpenType font features, scroll snapping, scroll-driven animations, view transitions, motion paths, and writing modes |
 
-Three areas are kept in a smaller form:
+Four areas are kept in a smaller form:
 
 - **Animation.** Lengths, colors, numbers, sizes, and matching transforms interpolate. Shapes, shadows, filters, images, grid tracks, and transforms requiring matrix decomposition flip at the midpoint, like discrete values. Adding or accumulating them replaces the underlying value.
 - **Logical properties.** Flow-relative properties (`padding-inline`, `margin-block-start`, `inset-inline`, and so on) map as horizontal, left-to-right text.
-- **Pseudo-elements and shadow selectors.** Selectors such as `::before`, `::slotted()`, `::part()`, and `:host` parse as valid so selector lists containing them are not dropped, and match nothing. SVG presentation attributes are ignored.
+- **`attr()`.** `attr(name)` gives a string, and `attr(name unit, fallback)` a number with that unit (or `%`, or `number`). `raw-string`, `type()`, and namespaces are not supported.
+- **Pseudo-elements and shadow selectors.** `::before`, `::after`, `::placeholder`, `::checkmark`, and `::picker-icon` get styles, without animations or transitions; `::before` and `::after` only when a matching rule sets `content`. Other pseudo-elements, a pseudo-class after a pseudo-element, `::slotted()`, `::part()`, and `:host` parse as valid so selector lists containing them are not dropped, and match nothing. SVG presentation attributes are ignored.

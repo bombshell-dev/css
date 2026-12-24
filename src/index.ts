@@ -6,6 +6,7 @@ export {
 	type Environment,
 	type SystemColor,
 	type Origin,
+	type PseudoElement,
 	type StyleDocumentOptions,
 	type StyleSheet,
 	type StyleSheetOptions,

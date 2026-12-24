@@ -40,6 +40,10 @@ const SELECTORS = [
 	':not(:has(p))',
 	':is(.a, [title]) > p',
 	':where(.b) p',
+	'::before',
+	'*::before',
+	'.a::before',
+	':hover > p::after',
 ];
 const DECLARATIONS = [
 	'width: 1px',
@@ -62,6 +66,10 @@ const DECLARATIONS = [
 	'margin-inline-start: 3px',
 	'all: unset',
 	'border: 1px solid',
+	"content: 'x'",
+	"content: 'y'; width: inherit",
+	'content: attr(title)',
+	'height: attr(title px, 7px)',
 ];
 const PROPERTIES = ['width', 'height', 'margin-left', 'margin-top', 'border-top-width', '--v'];
 const INHERITED = ['color', 'font-size', 'line-height'];
@@ -188,8 +196,16 @@ class Model {
 
 	read(document: StyleDocument, names: string[]): string[] {
 		return document.querySelectorAll(0, '*').map((el) => {
-			const style = document.computedStyle(el);
-			return names.map((name) => `${name}: ${style.getPropertyValue(name)}`).join('; ');
+			const styles = [
+				document.computedStyle(el),
+				document.computedStyle(el, '::before'),
+				document.computedStyle(el, '::after'),
+			];
+			return styles
+				.flatMap((style) =>
+					['content', ...names].map((name) => `${name}: ${style?.getPropertyValue(name)}`),
+				)
+				.join('; ');
 		});
 	}
 

@@ -12,6 +12,16 @@ import {
 } from './errors.ts';
 import { StoreError, Tree } from './tree-source.ts';
 
+/** The pseudo-elements the engine computes styles for, in the order of engine/cascade-order.zena's PSEUDOS. */
+const PSEUDO_ELEMENTS = [
+	'::before',
+	'::after',
+	'::placeholder',
+	'::checkmark',
+	'::picker-icon',
+] as const;
+export type PseudoElement = (typeof PSEUDO_ELEMENTS)[number];
+
 /** A style sheet's cascade origin. */
 export type Origin = 'user-agent' | 'user' | 'author';
 
@@ -346,18 +356,26 @@ export class StyleDocument {
 
 	/**
 	 * An element's computed style, brought up to date first for it and its ancestors only, as a synchronous
-	 * `getComputedStyle`.
+	 * `getComputedStyle`. With `pseudo`, the style of that pseudo-element, or `undefined` when no rule matches it; for
+	 * `::before` and `::after`, when none that sets `content` does.
 	 */
-	computedStyle(element: number): ComputedStyle {
+	computedStyle(element: number): ComputedStyle;
+	computedStyle(element: number, pseudo: PseudoElement): ComputedStyle | undefined;
+	computedStyle(element: number, pseudo?: PseudoElement): ComputedStyle | undefined {
 		const x = this.#x;
 		this.#record(element);
 		const chain: RecordBody[] = [];
-		for (let n = element; n >= 0; n = x.nodeParent(n)) {
-			const rec = x.recordOf(n);
-			if (rec < 0) continue;
+		const add = (rec: number) => {
+			if (rec < 0) return;
 			const bytes = new Uint8Array(x.memory.buffer, x.recordAddr(rec), x.recordSize(rec)).slice();
 			chain.push(new RecordBody(bytes, this.#props));
+		};
+		if (pseudo !== undefined) {
+			// engine/cascade.zena's pseudoId.
+			add(x.recordOf(~(element * 8 + PSEUDO_ELEMENTS.indexOf(pseudo))));
+			if (chain.length === 0) return undefined;
 		}
+		for (let n = element; n >= 0; n = x.nodeParent(n)) add(x.recordOf(n));
 		return new ComputedStyle(chain, this.#props);
 	}
 
