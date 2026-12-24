@@ -538,7 +538,8 @@ export function resolveInherited(prop: i32, on: i32): i32 {
 }
 
 // Sets system color i (0 canvas, 1 canvastext, then values-color-compute.zena's SYSTEM order up to 18
-// accentcolortext) to rgb, 0xRRGGBB, in both color schemes; rgb < 0 clears it. The next update restyles everything
+// accentcolortext) to rgb, 0xRRGGBB, in both color schemes; -1 clears it, and -2 says the
+// host's color is unknown, so nothing interpolates it. The next update restyles everything
 // when a computed value read a system color. -ST_INPUT for an index past 18.
 export function setSystemColor(i: i32, rgb: i32): i32 {
   return if (setSysColor(i, rgb)) 0 else -ST_INPUT;

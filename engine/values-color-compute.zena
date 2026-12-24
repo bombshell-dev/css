@@ -84,7 +84,8 @@ let SYS_DARK: FixedArray<i32> = [
   0xffffff, 0x1f5fbf, 0xffffff, 0xffff00, 0x000000, 0x8e8e8e, 0x3b82f6, 0xffffff,
 ];
 
-// System colors the host set (setSystemColor), 0xRRGGBB by SYSTEM index, -1 when not set. A set one is that color
+// System colors the host set (setSystemColor), 0xRRGGBB by SYSTEM index, -1 when not set, -2 when the host
+// draws one in a color it doesn't know, as a terminal's palette: that doesn't resolve. A set one is that color
 // in both color schemes: a terminal has one foreground and background whatever scheme an element uses.
 let SYSTEM_COUNT: i32 = 19;
 var sysSet: FixedArray<i32> = new FixedArray<i32>(SYSTEM_COUNT, -1);
@@ -93,12 +94,12 @@ var sysSet: FixedArray<i32> = new FixedArray<i32>(SYSTEM_COUNT, -1);
 var sysChanged: boolean = false;
 var sysRead: boolean = false;
 
-// Sets system color i (0 canvas, 1 canvastext, ... in SYSTEM's order) to rgb, 0xRRGGBB; rgb < 0 clears it. False
+// Sets system color i (0 canvas, 1 canvastext, ... in SYSTEM's order) to rgb, 0xRRGGBB; -2 is unknown and -1 clears it. False
 // for an index past the 19 system colors.
 export function setSystemColor(i: i32, rgb: i32): boolean {
   if (i < 0 || i >= SYSTEM_COUNT) return false;
   var v = rgb & 0xffffff;
-  if (rgb < 0) v = -1;
+  if (rgb < 0) v = if (rgb == -2) -2 else -1;
   if (sysSet[i] != v) {
     sysSet[i] = v;
     sysChanged = true;
@@ -430,7 +431,7 @@ function keywordCol(off: i32): Col {
   if (s >= SYSTEM_COUNT) s = DEPRECATED[s - SYSTEM_COUNT];
   if (absoluteOnly) sysRead = true;
   if (sysSet[s] >= 0) return srgbBytes(sysSet[s]);
-  if (absoluteOnly) return failCol();
+  if (absoluteOnly || sysSet[s] == -2) return failCol();
   if (scheme == 1) return srgbBytes(SYS_DARK[s]);
   return srgbBytes(SYS_LIGHT[s]);
 }
