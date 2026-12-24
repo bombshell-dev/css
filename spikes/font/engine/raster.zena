@@ -1,0 +1,221 @@
+// Exact-area antialiasing with a signed accumulation buffer, as in font-rs and stb_truetype. Each edge adds the area
+// it covers to the cells it crosses, and a running sum along each row then gives every pixel's coverage. There is no
+// supersampling, and the cost follows the outline's length instead of the bitmap's area.
+//
+// The path is walked twice. The first pass (measuring) only finds the bounds; the second adds edges.
+import { getF32, setF32, setU8, clear, reserve, fail, ST_MEMORY } from './mem.zena';
+
+@intrinsic('f64.floor')
+declare function floor(x: f64): f64;
+
+@intrinsic('f64.ceil')
+declare function ceil(x: f64): f64;
+
+@intrinsic('f64.sqrt')
+declare function sqrt(x: f64): f64;
+
+@intrinsic('i32.trunc_sat_f64_s')
+declare function toInt(x: f64): i32;
+
+// The furthest a flattened curve may stray from the real one, in pixels.
+let TOLERANCE: f64 = 0.02;
+let MAX_STEPS: f64 = 64.0;
+
+var measuring: boolean = false;
+var x0: f64 = 0.0;
+var y0: f64 = 0.0;
+var x1: f64 = 0.0;
+var y1: f64 = 0.0;
+
+// The bitmap: its size, and where its top left pixel is from the pen's start on the baseline, y down.
+export var width: i32 = 0;
+export var height: i32 = 0;
+export var left: i32 = 0;
+export var top: i32 = 0;
+
+// Rows are two cells wider than the bitmap, because an edge writes up to one cell past its own.
+var cells: i32 = 0;
+var stride: i32 = 0;
+
+var startX: f64 = 0.0;
+var startY: f64 = 0.0;
+var penX: f64 = 0.0;
+var penY: f64 = 0.0;
+
+export function beginBounds(): void {
+  measuring = true;
+  x0 = 1000000000.0;
+  y0 = 1000000000.0;
+  x1 = -1000000000.0;
+  y1 = -1000000000.0;
+}
+
+// Ends the bounds pass and clears a buffer for them at base. Returns the address after it.
+export function beginEdges(base: i32): i32 {
+  measuring = false;
+  width = 0;
+  height = 0;
+  left = 0;
+  top = 0;
+  cells = base;
+  if (x1 < x0) return base;
+  left = toInt(floor(x0));
+  top = toInt(floor(y0));
+  let w = ceil(x1) - floor(x0);
+  let h = ceil(y1) - floor(y0);
+  // 64 million cells: 256 MB here, and far past what a terminal takes.
+  if ((w + 2.0) * h > 67108864.0) fail(ST_MEMORY);
+  width = toInt(w);
+  height = toInt(h);
+  stride = (width + 2) * 4;
+  let end = reserve(base, stride * height);
+  clear(base, end);
+  return end;
+}
+
+function bound(x: f64, y: f64): void {
+  if (x < x0) x0 = x;
+  if (x > x1) x1 = x;
+  if (y < y0) y0 = y;
+  if (y > y1) y1 = y;
+}
+
+export function moveTo(x: f64, y: f64): void {
+  startX = x;
+  startY = y;
+  penX = x;
+  penY = y;
+  if (measuring) bound(x, y);
+}
+
+export function lineTo(x: f64, y: f64): void {
+  if (measuring) bound(x, y);
+  else edge(penX, penY, x, y);
+  penX = x;
+  penY = y;
+}
+
+export function closePath(): void {
+  lineTo(startX, startY);
+}
+
+export function quadTo(cx: f64, cy: f64, x: f64, y: f64): void {
+  if (measuring) {
+    // The control point is outside the curve, so this can only be too big.
+    bound(cx, cy);
+    lineTo(x, y);
+    return;
+  }
+  let ax = penX;
+  let ay = penY;
+  // n chords stray from a quadratic by |p0 - 2p1 + p2| / 4n².
+  let ddx = ax - 2.0 * cx + x;
+  let ddy = ay - 2.0 * cy + y;
+  var n = ceil(sqrt(sqrt(ddx * ddx + ddy * ddy) / (4.0 * TOLERANCE)));
+  if (n > MAX_STEPS) n = MAX_STEPS;
+  var i = 1.0;
+  while (i < n) {
+    let t = i / n;
+    let s = 1.0 - t;
+    lineTo(s * s * ax + 2.0 * s * t * cx + t * t * x, s * s * ay + 2.0 * s * t * cy + t * t * y);
+    i = i + 1.0;
+  }
+  lineTo(x, y);
+}
+
+function add(p: i32, v: f64): void {
+  setF32(p, getF32(p) + (v as f32));
+}
+
+function edge(ax: f64, ay: f64, bx: f64, by: f64): void {
+  if (ay == by) return;
+  let down = ay < by;
+  // A point on a curve can round to an ulp outside the bounds its control points gave; hold it inside them.
+  var from = (if (down) ay else by) - (top as f64);
+  if (from < 0.0) from = 0.0;
+  let end = (if (down) by else ay) - (top as f64);
+  var x = (if (down) ax else bx) - (left as f64);
+  let slope = (bx - ax) / (by - ay);
+  let maxX = width as f64;
+  if (x < 0.0) x = 0.0;
+  if (x > maxX) x = maxX;
+  var row = toInt(floor(from));
+  while (from < end && row < height) {
+    let bottom = (row + 1) as f64;
+    let to = if (end < bottom) end else bottom;
+    let dy = to - from;
+    var nx = x + slope * dy;
+    if (nx < 0.0) nx = 0.0;
+    if (nx > maxX) nx = maxX;
+    span(cells + row * stride, x, nx, if (down) dy else -dy);
+    x = nx;
+    from = to;
+    row = row + 1;
+  }
+}
+
+// Adds an edge that stays in one row, crossing it from x to nx over a signed height d.
+function span(row: i32, x: f64, nx: f64, d: f64): void {
+  let lo = if (x < nx) x else nx;
+  let hi = if (x < nx) nx else x;
+  let first = floor(lo);
+  let last = ceil(hi);
+  let p = row + toInt(first) * 4;
+  let count = toInt(last - first);
+  if (count <= 1) {
+    let mid = (x + nx) / 2.0 - first;
+    add(p, d * (1.0 - mid));
+    add(p + 4, d * mid);
+    return;
+  }
+  // Across several cells, the covered area grows as a triangle, then by equal steps, then as a triangle again.
+  let s = 1.0 / (hi - lo);
+  let into = 1.0 - (lo - first);
+  let out = hi - (last - 1.0);
+  let a0 = 0.5 * s * into * into;
+  let am = 0.5 * s * out * out;
+  add(p, d * a0);
+  if (count == 2) {
+    add(p + 4, d * (1.0 - a0 - am));
+  } else {
+    let a1 = s * (into + 0.5);
+    add(p + 4, d * (a1 - a0));
+    var i = 2;
+    while (i < count - 1) {
+      add(p + i * 4, d * s);
+      i = i + 1;
+    }
+    let a2 = a1 + ((count - 3) as f64) * s;
+    add(p + i * 4, d * (1.0 - a2 - am));
+  }
+  add(p + count * 4, d * am);
+}
+
+// Writes the bitmap at out as straight-alpha RGBA, every pixel rgb (0xRRGGBB) with its coverage as alpha.
+export function paint(out: i32, rgb: i32): void {
+  let r = (rgb >> 16) & 255;
+  let g = (rgb >> 8) & 255;
+  let b = rgb & 255;
+  var o = out;
+  var y = 0;
+  while (y < height) {
+    let row = cells + y * stride;
+    var sum: f32 = 0.0;
+    var x = 0;
+    while (x < width) {
+      sum = sum + getF32(row + x * 4);
+      // Either winding direction covers. Where contours overlap, a pixel both only partly cover gets the sum of their
+      // coverage, not the union, so corners where strokes cross come out slightly dark. FreeType does the same.
+      var v = sum as f64;
+      if (v < 0.0) v = -v;
+      if (v > 1.0) v = 1.0;
+      setU8(o, r);
+      setU8(o + 1, g);
+      setU8(o + 2, b);
+      setU8(o + 3, toInt(v * 255.0 + 0.5));
+      o = o + 4;
+      x = x + 1;
+    }
+    y = y + 1;
+  }
+}

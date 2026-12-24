@@ -1,0 +1,117 @@
+// Linear memory: bare loads and stores, the bounds-checked big-endian reads every font access goes through, and
+// failure. An instance holds one font, so memory is a few areas in a row that main.zena lays out.
+import { Memory } from 'zena:memory';
+
+@intrinsic('i32.load8_u')
+export declare function getU8(ptr: i32): i32;
+
+@intrinsic('i32.store8')
+export declare function setU8(ptr: i32, value: i32): void;
+
+@intrinsic('i32.load')
+export declare function getI32(ptr: i32): i32;
+
+@intrinsic('i32.store')
+export declare function setI32(ptr: i32, value: i32): void;
+
+@intrinsic('f32.load')
+export declare function getF32(ptr: i32): f32;
+
+@intrinsic('f32.store')
+export declare function setF32(ptr: i32, value: f32): void;
+
+@intrinsic('i64.store')
+declare function setI64(ptr: i32, value: i64): void;
+
+@intrinsic('i32.div_u')
+export declare function divU(a: i32, b: i32): i32;
+
+// Zeroes from p to end, both multiples of 16.
+export function clear(from: i32, end: i32): void {
+  var p = from;
+  while (p < end) {
+    setI64(p, 0);
+    setI64(p + 8, 0);
+    p = p + 16;
+  }
+}
+
+// Everything lives above 1 KiB, which is what lets wasm-opt run with --low-memory-unused.
+export let IN_BASE: i32 = 1024;
+
+// Below 2 GiB, so addresses never wrap as i32 and signed compares hold.
+let MEM_LIMIT: i32 = 0x7fff0000;
+
+// Statuses an export returns, negated. font.ts has their messages.
+export let ST_MEMORY: i32 = 1;
+export let ST_NOT_WOFF2: i32 = 2;
+export let ST_COLLECTION: i32 = 3;
+export let ST_CFF: i32 = 4;
+export let ST_PLAIN_GLYF: i32 = 5;
+export let ST_MISSING_TABLE: i32 = 6;
+export let ST_CORRUPT: i32 = 7;
+export let ST_UNSUPPORTED: i32 = 8;
+
+// One instance, so failing allocates nothing.
+class Fail extends Error {
+  var status: i32 = 0;
+  new() : super('') {}
+}
+let FAIL = new Fail();
+
+export function fail(status: i32): void {
+  FAIL.status = status;
+  throw FAIL;
+}
+
+export function statusOf(e: Error): i32 {
+  if (e is Fail) return (e as Fail).status;
+  throw e;
+}
+
+// Grows memory to hold len bytes at base and returns the first 16-aligned address after them.
+export function reserve(base: i32, len: i32): i32 {
+  if (len < 0 || len > MEM_LIMIT - base) fail(ST_MEMORY);
+  let end = (base + len + 15) & -16;
+  let have = Memory.default.size() << 16;
+  if (have < end && Memory.default.grow((end - have + 65535) >> 16) < 0) fail(ST_MEMORY);
+  return end;
+}
+
+// The bytes fonts are read from. A font is untrusted, so a read outside them fails instead of returning whatever the
+// module keeps there.
+var readEnd: i32 = 0;
+
+export function setReadEnd(end: i32): void {
+  readEnd = end;
+}
+
+function check(p: i32, n: i32): void {
+  if (p < IN_BASE || p > readEnd - n) fail(ST_CORRUPT);
+}
+
+export function u8(p: i32): i32 {
+  check(p, 1);
+  return getU8(p);
+}
+
+export function u16(p: i32): i32 {
+  check(p, 2);
+  return (getU8(p) << 8) | getU8(p + 1);
+}
+
+export function i16(p: i32): i32 {
+  return (u16(p) << 16) >> 16;
+}
+
+// As i32: a value past 2^31 is negative.
+export function u32(p: i32): i32 {
+  return (u16(p) << 16) | u16(p + 2);
+}
+
+// A u32 that is an offset or a size, which has to be positive.
+export function offset32(p: i32): i32 {
+  let v = u32(p);
+  if (v < 0) fail(ST_CORRUPT);
+  return v;
+}

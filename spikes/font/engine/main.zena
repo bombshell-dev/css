@@ -1,0 +1,156 @@
+// The font module's ABI, which font.ts drives. An instance holds one font. Calls that can fail return a negative
+// status (mem.zena's ST_*).
+//
+//   inbuf(n), write the WOFF2 file, open(n)          -> the size of its decompressed tables
+//   inbuf(size), write the decompressed stream, load(size)
+//   textbuf(n), write n code points, shape(n)        -> glyphs and positions in font units
+//   draw(n, size, rgb)                               -> an RGBA bitmap of the shaped run
+//
+// Memory: the file or its tables at IN_BASE, then the glyph index, then the run, then the bitmap being drawn.
+import { IN_BASE, reserve, setReadEnd, statusOf, i16, u16, getI32, fail, ST_CORRUPT } from './mem.zena';
+import {
+  readDirectory, streamAt as streamAtVar, streamLen as streamLenVar, table, needTable, T_HEAD, T_HHEA,
+  T_OS2,
+} from './woff2.zena';
+import { indexGlyphs, drawGlyph, minX, glyphCount } from './glyf.zena';
+import { loadText, shapeRun, hasBearing, bearingOf } from './text.zena';
+import { beginBounds, beginEdges, paint, width, height, left, top } from './raster.zena';
+
+var run: i32 = 0;
+var bitmap: i32 = 0;
+var unitsPerEm: i32 = 0;
+
+export function inbuf(n: i32): i32 {
+  return try {
+    reserve(IN_BASE, n);
+    IN_BASE
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function open(n: i32): i32 {
+  return try {
+    setReadEnd(IN_BASE + n);
+    readDirectory()
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// Where the Brotli stream is in the file open() read.
+export function streamAt(): i32 {
+  return streamAtVar;
+}
+
+export function streamLen(): i32 {
+  return streamLenVar;
+}
+
+export function load(n: i32): i32 {
+  return try {
+    setReadEnd(IN_BASE + n);
+    unitsPerEm = u16(needTable(T_HEAD) + 18);
+    if (unitsPerEm == 0) fail(ST_CORRUPT);
+    loadText();
+    run = indexGlyphs(reserve(IN_BASE, n));
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// Vertical metrics in font units: 0 units per em, 1 ascent, 2 descent (negative), 3 line gap, 4 cap height,
+// 5 x-height, 6 glyph count. As browsers do, the line metrics are hhea's unless OS/2 sets USE_TYPO_METRICS.
+export function metric(i: i32): i32 {
+  return try {
+    if (i == 0) unitsPerEm else if (i == 6) glyphCount else readMetric(i)
+  } catch (e) {
+    0
+  };
+}
+
+function readMetric(i: i32): i32 {
+  let os2 = table(T_OS2);
+  if (i >= 4) {
+    if (os2 == 0 || u16(os2) < 2) return 0;
+    return i16(os2 + (if (i == 4) 88 else 86));
+  }
+  if (os2 != 0 && (u16(os2 + 62) & 128) != 0) return i16(os2 + 66 + i * 2);
+  return i16(needTable(T_HHEA) + 2 + i * 2);
+}
+
+export function textbuf(n: i32): i32 {
+  return try {
+    reserve(run, n * 12);
+    run
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// The run's advance is at advance(), because kerning could in theory make it negative.
+var runAdvance: i32 = 0;
+
+export function shape(n: i32): i32 {
+  return try {
+    runAdvance = shapeRun(run, n);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function advance(): i32 {
+  return runAdvance;
+}
+
+// Draws the n shaped glyphs at size pixels per em, the pen starting at x = 0 on a baseline at y = 0. Returns the
+// bitmap's address: bitmapWidth × bitmapHeight RGBA pixels whose top left is at (bitmapLeft, bitmapTop).
+export function draw(n: i32, size: f64, rgb: i32): i32 {
+  return try {
+    let scale = size / (unitsPerEm as f64);
+    let after = reserve(run, n * 12);
+    beginBounds();
+    drawRun(n, scale);
+    bitmap = beginEdges(after);
+    drawRun(n, scale);
+    reserve(bitmap, width * height * 4);
+    paint(bitmap, rgb);
+    bitmap
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+function drawRun(n: i32, scale: f64): void {
+  var i = 0;
+  while (i < n) {
+    let e = run + i * 12;
+    let g = getI32(e);
+    var x = getI32(e + 8) as f64;
+    // An outline is placed so its leftmost point is at the left side bearing, which almost always means not moving it.
+    if (hasBearing(g)) {
+      drawGlyph(g, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, true);
+      if (minX < 100000000.0) x = x + (bearingOf(g) as f64) - minX;
+    }
+    drawGlyph(g, scale, 0.0, 0.0, -scale, x * scale, 0.0, false);
+    i = i + 1;
+  }
+}
+
+export function bitmapWidth(): i32 {
+  return width;
+}
+
+export function bitmapHeight(): i32 {
+  return height;
+}
+
+export function bitmapLeft(): i32 {
+  return left;
+}
+
+export function bitmapTop(): i32 {
+  return top;
+}

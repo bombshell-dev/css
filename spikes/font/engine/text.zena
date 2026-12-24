@@ -1,0 +1,325 @@
+// Text to positioned glyphs: cmap, hmtx and GPOS pair kerning, all in font units, so positions are exact integers and
+// don't depend on the size drawn. One code point is one glyph. There is no GSUB, so no ligatures or contextual forms.
+import { u8, u16, i16, u32, offset32, getI32, setI32, ST_MISSING_TABLE, fail } from './mem.zena';
+import {
+  table, needTable, tableLen, hmtxTransformed, T_CMAP, T_HHEA, T_HMTX, T_GPOS,
+} from './woff2.zena';
+
+// ---- cmap ----
+
+// The chosen subtable: format 12 (all of Unicode) over 4 (the first 65,536).
+var cmap: i32 = 0;
+var cmapFormat: i32 = 0;
+
+function loadCmap(): void {
+  let t = needTable(T_CMAP);
+  cmap = 0;
+  cmapFormat = 0;
+  let n = u16(t + 2);
+  var i = 0;
+  while (i < n) {
+    let r = t + 4 + i * 8;
+    let platform = u16(r);
+    // Unicode, or Windows with a Unicode encoding.
+    if (platform == 0 || (platform == 3 && (u16(r + 2) == 1 || u16(r + 2) == 10))) {
+      let sub = t + offset32(r + 4);
+      let format = u16(sub);
+      if ((format == 4 || format == 12) && format > cmapFormat) {
+        cmap = sub;
+        cmapFormat = format;
+      }
+    }
+    i = i + 1;
+  }
+  if (cmap == 0) fail(ST_MISSING_TABLE);
+}
+
+export function glyphFor(c: i32): i32 {
+  if (cmapFormat == 12) {
+    var lo = 0;
+    var hi = offset32(cmap + 12);
+    while (lo < hi) {
+      let mid = lo + ((hi - lo) >> 1);
+      let group = cmap + 16 + mid * 12;
+      if (c > u32(group + 4)) lo = mid + 1;
+      else if (c < u32(group)) hi = mid;
+      else return (u32(group + 8) + c - u32(group)) & 0xffff;
+    }
+    return 0;
+  }
+  if (c > 0xffff) return 0;
+  let segments2 = u16(cmap + 6);
+  let ends = cmap + 14;
+  let starts = ends + segments2 + 2;
+  var lo = 0;
+  var hi = segments2 >> 1;
+  while (lo < hi) {
+    let mid = (lo + hi) >> 1;
+    if (c > u16(ends + mid * 2)) lo = mid + 1;
+    else hi = mid;
+  }
+  if (lo * 2 >= segments2) return 0;
+  let s = starts + lo * 2;
+  if (c < u16(s)) return 0;
+  let delta = u16(s + segments2);
+  let rangeAt = s + segments2 * 2;
+  let range = u16(rangeAt);
+  if (range == 0) return (c + delta) & 0xffff;
+  let g = u16(rangeAt + range + (c - u16(s)) * 2);
+  return if (g == 0) 0 else (g + delta) & 0xffff;
+}
+
+// ---- hmtx ----
+
+var hmtx: i32 = 0;
+var fullMetrics: i32 = 0;
+var bearings: i32 = 0;
+
+function loadHmtx(): void {
+  hmtx = needTable(T_HMTX);
+  fullMetrics = u16(needTable(T_HHEA) + 34);
+  if (fullMetrics == 0) fail(ST_MISSING_TABLE);
+}
+
+export function advanceOf(g: i32): i32 {
+  let i = if (g < fullMetrics) g else fullMetrics - 1;
+  // The transformed table is a flags byte and then the advances on their own.
+  return if (hmtxTransformed) u16(hmtx + 1 + i * 2) else u16(hmtx + i * 4);
+}
+
+// Whether g has a left side bearing in the file. The transform drops the ones that equal the outline's xMin.
+export function hasBearing(g: i32): boolean {
+  if (!hmtxTransformed) return true;
+  return (u8(hmtx) & (if (g < fullMetrics) 1 else 2)) == 0;
+}
+
+export function bearingOf(g: i32): i32 {
+  if (!hmtxTransformed) {
+    if (g < fullMetrics) return i16(hmtx + g * 4 + 2);
+    return i16(hmtx + fullMetrics * 4 + (g - fullMetrics) * 2);
+  }
+  let after = hmtx + 1 + fullMetrics * 2;
+  if (g < fullMetrics) return i16(after + g * 2);
+  let rest = if ((u8(hmtx) & 1) == 0) after + fullMetrics * 2 else after;
+  return i16(rest + (g - fullMetrics) * 2);
+}
+
+// ---- GPOS ----
+
+// The lookups the Latin script's kern feature (or the default script's) runs, by their index in the font's list.
+var lookupList: i32 = 0;
+let MAX_KERN: i32 = 32;
+let kernLookups: FixedArray<i32> = new FixedArray<i32>(MAX_KERN, 0);
+var kernCount: i32 = 0;
+
+let TAG_LATN: i32 = 0x6c61746e;
+let TAG_DFLT: i32 = 0x44464c54;
+let TAG_KERN: i32 = 0x6b65726e;
+
+function loadKerning(): void {
+  kernCount = 0;
+  let gpos = table(T_GPOS);
+  if (gpos == 0 || tableLen(T_GPOS) == 0) return;
+  let scripts = gpos + u16(gpos + 4);
+  let features = gpos + u16(gpos + 6);
+  lookupList = gpos + u16(gpos + 8);
+  var script = 0;
+  let n = u16(scripts);
+  var i = 0;
+  while (i < n) {
+    let r = scripts + 2 + i * 6;
+    let tag = u32(r);
+    if (tag == TAG_LATN || (tag == TAG_DFLT && script == 0)) script = scripts + u16(r + 4);
+    i = i + 1;
+  }
+  if (script == 0 || u16(script) == 0) return;
+  let lang = script + u16(script);
+  let count = u16(lang + 4);
+  i = 0;
+  while (i < count) {
+    let r = features + 2 + u16(lang + 6 + i * 2) * 6;
+    if (u32(r) == TAG_KERN) {
+      let feature = features + u16(r + 4);
+      let m = u16(feature + 2);
+      var k = 0;
+      while (k < m) {
+        addLookup(u16(feature + 4 + k * 2));
+        k = k + 1;
+      }
+    }
+    i = i + 1;
+  }
+}
+
+// Lookups run in the order of the font's list, each once, whatever order features name them in.
+function addLookup(l: i32): void {
+  var i = 0;
+  while (i < kernCount && kernLookups[i] < l) i = i + 1;
+  if (i < kernCount && kernLookups[i] == l) return;
+  if (kernCount == MAX_KERN) return;
+  var k = kernCount;
+  while (k > i) {
+    kernLookups[k] = kernLookups[k - 1];
+    k = k - 1;
+  }
+  kernLookups[i] = l;
+  kernCount = kernCount + 1;
+}
+
+// g's index in a coverage table, or -1.
+function covered(t: i32, g: i32): i32 {
+  let ranges = u16(t) == 2;
+  let n = u16(t + 2);
+  var lo = 0;
+  var hi = n;
+  while (lo < hi) {
+    let mid = (lo + hi) >> 1;
+    if (ranges) {
+      let r = t + 4 + mid * 6;
+      if (g < u16(r)) hi = mid;
+      else if (g > u16(r + 2)) lo = mid + 1;
+      else return u16(r + 4) + g - u16(r);
+    } else {
+      let v = u16(t + 4 + mid * 2);
+      if (g < v) hi = mid;
+      else if (g > v) lo = mid + 1;
+      else return mid;
+    }
+  }
+  return -1;
+}
+
+function classOf(t: i32, g: i32): i32 {
+  if (u16(t) == 1) {
+    let i = g - u16(t + 2);
+    return if (i >= 0 && i < u16(t + 4)) u16(t + 6 + i * 2) else 0;
+  }
+  var lo = 0;
+  var hi = u16(t + 2);
+  while (lo < hi) {
+    let mid = (lo + hi) >> 1;
+    let r = t + 4 + mid * 6;
+    if (g < u16(r)) hi = mid;
+    else if (g > u16(r + 2)) lo = mid + 1;
+    else return u16(r + 4);
+  }
+  return 0;
+}
+
+// The size of a value record: two bytes for each bit of its format.
+function valueSize(format: i32): i32 {
+  var n = 0;
+  var f = format & 0xff;
+  while (f != 0) {
+    n = n + (f & 1) * 2;
+    f = f >> 1;
+  }
+  return n;
+}
+
+// Adds a value record to the glyph's entry: x placement (bit 0) and x advance (bit 2). Vertical values don't matter
+// to one line, and device tables are corrections for sizes or variations this doesn't have.
+function applyValue(p: i32, format: i32, entry: i32): void {
+  if ((format & 1) != 0) setI32(entry + 8, getI32(entry + 8) + i16(p));
+  if ((format & 4) != 0) setI32(entry + 4, getI32(entry + 4) + i16(p + valueSize(format & 3)));
+}
+
+// A pair that also moves its second glyph uses it up: the next pair starts after it.
+var skipSecond: boolean = false;
+
+// Whether the pair subtable at t applies to the entries at a and b, applying it when it does.
+function pair(t: i32, a: i32, b: i32): boolean {
+  let first = covered(t + u16(t + 2), getI32(a));
+  if (first < 0) return false;
+  let f1 = u16(t + 4);
+  let f2 = u16(t + 6);
+  let s1 = valueSize(f1);
+  var value = 0;
+  if (u16(t) == 1) {
+    let set = t + u16(t + 10 + first * 2);
+    let size = 2 + s1 + valueSize(f2);
+    let g = getI32(b);
+    var lo = 0;
+    var hi = u16(set);
+    while (lo < hi && value == 0) {
+      let mid = (lo + hi) >> 1;
+      let r = set + 2 + mid * size;
+      if (g < u16(r)) hi = mid;
+      else if (g > u16(r)) lo = mid + 1;
+      else value = r + 2;
+    }
+    if (value == 0) return false;
+  } else {
+    let c1 = classOf(t + u16(t + 8), getI32(a));
+    let c2 = classOf(t + u16(t + 10), getI32(b));
+    if (c1 >= u16(t + 12) || c2 >= u16(t + 14)) return false;
+    value = t + 16 + (c1 * u16(t + 14) + c2) * (s1 + valueSize(f2));
+  }
+  applyValue(value, f1, a);
+  applyValue(value + s1, f2, b);
+  skipSecond = f2 != 0;
+  return true;
+}
+
+function applyLookup(l: i32, run: i32, count: i32): void {
+  let t = lookupList + u16(lookupList + 2 + l * 2);
+  let type = u16(t);
+  if (type != 2 && type != 9) return;
+  let n = u16(t + 4);
+  var i = 0;
+  while (i + 1 < count) {
+    let a = run + i * 12;
+    skipSecond = false;
+    var s = 0;
+    while (s < n) {
+      var sub = t + u16(t + 6 + s * 2);
+      var kind = type;
+      if (type == 9) {
+        kind = u16(sub + 2);
+        sub = sub + offset32(sub + 4);
+      }
+      // The first subtable that has the pair wins, even when its value is 0.
+      if (kind == 2 && pair(sub, a, a + 12)) break;
+      s = s + 1;
+    }
+    i = i + (if (skipSecond) 2 else 1);
+  }
+}
+
+// ---- Runs ----
+
+export function loadText(): void {
+  loadCmap();
+  loadHmtx();
+  loadKerning();
+}
+
+// Shapes count entries at run, 12 bytes each. An entry goes in as a code point and comes out as its glyph id, the
+// pen's x before it, and the x it draws at. Returns the run's advance.
+export function shapeRun(run: i32, count: i32): i32 {
+  var i = 0;
+  while (i < count) {
+    let e = run + i * 12;
+    let g = glyphFor(getI32(e));
+    setI32(e, g);
+    setI32(e + 4, advanceOf(g));
+    setI32(e + 8, 0);
+    i = i + 1;
+  }
+  var k = 0;
+  while (k < kernCount) {
+    applyLookup(kernLookups[k], run, count);
+    k = k + 1;
+  }
+  var x = 0;
+  i = 0;
+  while (i < count) {
+    let e = run + i * 12;
+    let advance = getI32(e + 4);
+    setI32(e + 4, x);
+    setI32(e + 8, x + getI32(e + 8));
+    x = x + advance;
+    i = i + 1;
+  }
+  return x;
+}

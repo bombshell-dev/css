@@ -1,0 +1,305 @@
+// Outlines, read straight from WOFF2's transformed glyf table (§5.1 of the format). It splits what a plain glyf table
+// keeps per glyph into seven streams, and has no index: a glyph's place in a stream is the sum of everything before
+// it. indexGlyphs walks the streams once and records where each glyph starts, so an outline is decoded only when it
+// is drawn. The walk reads flags and counts but no coordinates.
+import { u8, u16, i16, offset32, getI32, setI32, divU, reserve, fail, ST_CORRUPT, ST_UNSUPPORTED } from './mem.zena';
+import { needTable, tableLen, T_GLYF } from './woff2.zena';
+import { moveTo, lineTo, quadTo, closePath } from './raster.zena';
+
+export var glyphCount: i32 = 0;
+
+var contourStream: i32 = 0;
+// 16 bytes per glyph: its address in the nPoints, flag, glyph and composite streams.
+var index: i32 = 0;
+
+// Composite component flags.
+let ARGS_ARE_WORDS: i32 = 0x1;
+let ARGS_ARE_XY: i32 = 0x2;
+let HAS_SCALE: i32 = 0x8;
+let MORE: i32 = 0x20;
+let HAS_XY_SCALE: i32 = 0x40;
+let HAS_2X2: i32 = 0x80;
+let HAS_INSTRUCTIONS: i32 = 0x100;
+let SCALED_OFFSET: i32 = 0x800;
+
+// Limits on what one glyph can ask for, far above real fonts, so a hostile one can't keep the module busy.
+let MAX_DEPTH: i32 = 8;
+let MAX_COMPONENTS: i32 = 256;
+var components: i32 = 0;
+
+// A cursor for 255UInt16, the format's other variable-length number.
+var at: i32 = 0;
+
+function short(): i32 {
+  let b = u8(at);
+  at = at + 1;
+  if (b == 253) {
+    at = at + 2;
+    return u16(at - 2);
+  }
+  if (b >= 254) {
+    at = at + 1;
+    return u8(at - 1) + (if (b == 254) 506 else 253);
+  }
+  return b;
+}
+
+// The coordinate bytes a point takes, by its flag.
+function tripletSize(flag: i32): i32 {
+  let f = flag & 0x7f;
+  if (f < 84) return 1;
+  if (f < 120) return 2;
+  if (f < 124) return 3;
+  return 4;
+}
+
+// The bytes a component record takes after its flags and glyph id.
+function componentSize(flags: i32): i32 {
+  var n = if ((flags & ARGS_ARE_WORDS) != 0) 4 else 2;
+  if ((flags & HAS_SCALE) != 0) n = n + 2;
+  else if ((flags & HAS_XY_SCALE) != 0) n = n + 4;
+  else if ((flags & HAS_2X2) != 0) n = n + 8;
+  return n;
+}
+
+// Builds the index at base and returns the address after it.
+export function indexGlyphs(base: i32): i32 {
+  let glyf = needTable(T_GLYF);
+  glyphCount = u16(glyf + 4);
+  index = base;
+  let end = reserve(base, glyphCount * 16);
+  contourStream = glyf + 36;
+  let limit = glyf + tableLen(T_GLYF);
+  var points = next(contourStream, glyf + 8, limit);
+  var flags = next(points, glyf + 12, limit);
+  var coords = next(flags, glyf + 16, limit);
+  var parts = next(coords, glyf + 20, limit);
+  var g = 0;
+  while (g < glyphCount) {
+    let e = index + g * 16;
+    setI32(e, points);
+    setI32(e + 4, flags);
+    setI32(e + 8, coords);
+    setI32(e + 12, parts);
+    let contours = i16(contourStream + g * 2);
+    if (contours > 0) {
+      at = points;
+      var n = 0;
+      var c = 0;
+      while (c < contours) {
+        n = n + short();
+        c = c + 1;
+      }
+      points = at;
+      while (n > 0) {
+        coords = coords + tripletSize(u8(flags));
+        flags = flags + 1;
+        n = n - 1;
+      }
+      at = coords;
+      short();
+      coords = at;
+    } else if (contours < 0) {
+      var f = MORE;
+      var instructions = false;
+      while ((f & MORE) != 0) {
+        f = u16(parts);
+        if ((f & HAS_INSTRUCTIONS) != 0) instructions = true;
+        parts = parts + 4 + componentSize(f);
+      }
+      if (instructions) {
+        at = coords;
+        short();
+        coords = at;
+      }
+    }
+    g = g + 1;
+  }
+  return end;
+}
+
+// The stream after the one at p, whose size is at sizeAt.
+function next(p: i32, sizeAt: i32, limit: i32): i32 {
+  let size = offset32(sizeAt);
+  if (size > limit - p) fail(ST_CORRUPT);
+  return p + size;
+}
+
+function f2dot14(p: i32): f64 {
+  return (i16(p) as f64) / 16384.0;
+}
+
+// The leftmost point drawGlyph has seen, in the coordinates it draws in.
+export var minX: f64 = 0.0;
+
+// Sends glyph g to the rasterizer through the matrix [a c e; b d f], or only measures minX.
+export function drawGlyph(g: i32, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, measure: boolean): void {
+  components = 0;
+  minX = 1000000000.0;
+  draw(g, a, b, c, d, e, f, measure, 0);
+}
+
+function draw(g: i32, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, measure: boolean, depth: i32): void {
+  if (g >= glyphCount || depth > MAX_DEPTH) fail(ST_CORRUPT);
+  let contours = i16(contourStream + g * 2);
+  if (contours > 0) simple(g, contours, a, b, c, d, e, f, measure);
+  else if (contours < 0) composite(g, a, b, c, d, e, f, measure, depth);
+}
+
+function composite(g: i32, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, measure: boolean, depth: i32): void {
+  var p = getI32(index + g * 16 + 12);
+  var flags = MORE;
+  while ((flags & MORE) != 0) {
+    components = components + 1;
+    if (components > MAX_COMPONENTS) fail(ST_CORRUPT);
+    flags = u16(p);
+    let child = u16(p + 2);
+    p = p + 4;
+    // Components placed by matching two points. No font this was tried on has one.
+    if ((flags & ARGS_ARE_XY) == 0) fail(ST_UNSUPPORTED);
+    var dx = 0.0;
+    var dy = 0.0;
+    if ((flags & ARGS_ARE_WORDS) != 0) {
+      dx = i16(p) as f64;
+      dy = i16(p + 2) as f64;
+      p = p + 4;
+    } else {
+      dx = ((u8(p) << 24) >> 24) as f64;
+      dy = ((u8(p + 1) << 24) >> 24) as f64;
+      p = p + 2;
+    }
+    var ma = 1.0;
+    var mb = 0.0;
+    var mc = 0.0;
+    var md = 1.0;
+    if ((flags & HAS_SCALE) != 0) {
+      ma = f2dot14(p);
+      md = ma;
+      p = p + 2;
+    } else if ((flags & HAS_XY_SCALE) != 0) {
+      ma = f2dot14(p);
+      md = f2dot14(p + 2);
+      p = p + 4;
+    } else if ((flags & HAS_2X2) != 0) {
+      ma = f2dot14(p);
+      mb = f2dot14(p + 2);
+      mc = f2dot14(p + 4);
+      md = f2dot14(p + 6);
+      p = p + 8;
+    }
+    if ((flags & SCALED_OFFSET) != 0) {
+      dx = dx * sqrt(ma * ma + mb * mb);
+      dy = dy * sqrt(mc * mc + md * md);
+    }
+    draw(child, a * ma + c * mb, b * ma + d * mb, a * mc + c * md, b * mc + d * md,
+      a * dx + c * dy + e, b * dx + d * dy + f, measure, depth + 1);
+  }
+}
+
+@intrinsic('f64.sqrt')
+declare function sqrt(x: f64): f64;
+
+function signed(flag: i32, v: i32): i32 {
+  return if ((flag & 1) != 0) v else -v;
+}
+
+function simple(g: i32, contours: i32, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, measure: boolean): void {
+  let entry = index + g * 16;
+  at = getI32(entry);
+  var flagAt = getI32(entry + 4);
+  var p = getI32(entry + 8);
+  var x = 0;
+  var y = 0;
+  var k = 0;
+  while (k < contours) {
+    var n = short();
+    // A contour can start on a control point. `start` is then the last point when that one is on the curve, or
+    // midway between the two, but the last point isn't known yet: hold the first control point back until the end.
+    var started = false;
+    var startX = 0.0;
+    var startY = 0.0;
+    var heldFirst = false;
+    var firstX = 0.0;
+    var firstY = 0.0;
+    var pending = false;
+    var ctrlX = 0.0;
+    var ctrlY = 0.0;
+    while (n > 0) {
+      let flag = u8(flagAt);
+      flagAt = flagAt + 1;
+      let t = flag & 0x7f;
+      // §5.2: each point is a flag and 1 to 4 bytes holding the step from the last point.
+      if (t < 10) {
+        y = y + signed(t, ((t & 14) << 7) + u8(p));
+      } else if (t < 20) {
+        x = x + signed(t, (((t - 10) & 14) << 7) + u8(p));
+      } else if (t < 84) {
+        let v = t - 20;
+        let w = u8(p);
+        x = x + signed(t, 1 + (v & 0x30) + (w >> 4));
+        y = y + signed(t >> 1, 1 + ((v & 0x0c) << 2) + (w & 0x0f));
+      } else if (t < 120) {
+        let v = t - 84;
+        x = x + signed(t, 1 + (divU(v, 12) << 8) + u8(p));
+        y = y + signed(t >> 1, 1 + (((v % 12) >> 2) << 8) + u8(p + 1));
+      } else if (t < 124) {
+        let w = u8(p + 1);
+        x = x + signed(t, (u8(p) << 4) + (w >> 4));
+        y = y + signed(t >> 1, ((w & 0x0f) << 8) + u8(p + 2));
+      } else {
+        x = x + signed(t, u16(p));
+        y = y + signed(t >> 1, u16(p + 2));
+      }
+      p = p + tripletSize(flag);
+      let fx = x as f64;
+      let fy = y as f64;
+      let px = a * fx + c * fy + e;
+      let py = b * fx + d * fy + f;
+      if (px < minX) minX = px;
+      if (!measure) {
+        let on = flag < 128;
+        if (!started) {
+          if (on) {
+            started = true;
+            startX = px;
+            startY = py;
+            moveTo(px, py);
+          } else if (!heldFirst) {
+            heldFirst = true;
+            firstX = px;
+            firstY = py;
+          } else {
+            started = true;
+            startX = (firstX + px) / 2.0;
+            startY = (firstY + py) / 2.0;
+            moveTo(startX, startY);
+            pending = true;
+            ctrlX = px;
+            ctrlY = py;
+          }
+        } else if (on) {
+          if (pending) quadTo(ctrlX, ctrlY, px, py);
+          else lineTo(px, py);
+          pending = false;
+        } else {
+          if (pending) quadTo(ctrlX, ctrlY, (ctrlX + px) / 2.0, (ctrlY + py) / 2.0);
+          pending = true;
+          ctrlX = px;
+          ctrlY = py;
+        }
+      }
+      n = n - 1;
+    }
+    if (started) {
+      // Close through the held control point, if the contour began with one.
+      if (heldFirst) {
+        if (pending) quadTo(ctrlX, ctrlY, (ctrlX + firstX) / 2.0, (ctrlY + firstY) / 2.0);
+        quadTo(firstX, firstY, startX, startY);
+      } else if (pending) {
+        quadTo(ctrlX, ctrlY, startX, startY);
+      }
+      closePath();
+    }
+    k = k + 1;
+  }
+}

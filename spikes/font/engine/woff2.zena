@@ -1,0 +1,113 @@
+// The WOFF2 container (https://www.w3.org/TR/WOFF2/): the header and table directory. Everything after the directory
+// is one Brotli stream holding the tables back to back. The host decompresses it, so this module only says where the
+// stream is and, once the tables are in memory, where each one starts.
+import {
+  u8, u16, u32, offset32, fail, IN_BASE, ST_NOT_WOFF2, ST_COLLECTION, ST_CFF, ST_PLAIN_GLYF, ST_MISSING_TABLE,
+  ST_CORRUPT,
+} from './mem.zena';
+
+// Tables by their index in the format's list of known tags, which is how the directory names them.
+export let T_CMAP: i32 = 0;
+export let T_HEAD: i32 = 1;
+export let T_HHEA: i32 = 2;
+export let T_HMTX: i32 = 3;
+export let T_OS2: i32 = 6;
+export let T_GLYF: i32 = 10;
+export let T_GPOS: i32 = 27;
+let T_CFF: i32 = 13;
+let T_CUSTOM: i32 = 63;
+let TAG_CFF2: i32 = 0x43464632;
+
+let offsets: FixedArray<i32> = new FixedArray<i32>(64, 0);
+let lengths: FixedArray<i32> = new FixedArray<i32>(64, 0);
+
+export var hmtxTransformed: boolean = false;
+export var streamAt: i32 = 0;
+export var streamLen: i32 = 0;
+
+// A cursor for the variable-length numbers.
+var at: i32 = 0;
+
+// UIntBase128: 7 bits a byte, most significant first, at most 5 bytes and no leading zeros.
+function base128(): i32 {
+  var v = 0;
+  var i = 0;
+  while (i < 5) {
+    let b = u8(at);
+    at = at + 1;
+    if ((i == 0 && b == 0x80) || (v & 0xfe000000) != 0) fail(ST_CORRUPT);
+    v = (v << 7) | (b & 0x7f);
+    if (b < 128) {
+      if (v < 0) fail(ST_CORRUPT);
+      return v;
+    }
+    i = i + 1;
+  }
+  fail(ST_CORRUPT);
+  return 0;
+}
+
+// Reads the header and directory of the file at IN_BASE. Returns the size of the decompressed tables.
+export function readDirectory(): i32 {
+  if (u32(IN_BASE) != 0x774f4632) fail(ST_NOT_WOFF2);
+  let flavor = u32(IN_BASE + 4);
+  if (flavor == 0x74746366) fail(ST_COLLECTION);
+  if (flavor == 0x4f54544f) fail(ST_CFF);
+  var k = 0;
+  while (k < 64) {
+    offsets[k] = -1;
+    lengths[k] = 0;
+    k = k + 1;
+  }
+  hmtxTransformed = false;
+  let count = u16(IN_BASE + 12);
+  streamLen = offset32(IN_BASE + 20);
+  at = IN_BASE + 48;
+  var total = 0;
+  var i = 0;
+  while (i < count) {
+    let flags = u8(at);
+    at = at + 1;
+    let tag = flags & 63;
+    let version = flags >> 6;
+    if (tag == T_CUSTOM) {
+      if (u32(at) == TAG_CFF2) fail(ST_CFF);
+      at = at + 4;
+    }
+    if (tag == T_CFF) fail(ST_CFF);
+    var len = base128();
+    // glyf and loca are transformed at version 0 and plain at 3. Every other table is plain at 0.
+    let outlines = tag == T_GLYF || tag == T_GLYF + 1;
+    if (outlines) {
+      if (version != 0) fail(ST_PLAIN_GLYF);
+      len = base128();
+    } else if (version != 0) {
+      len = base128();
+      if (tag == T_HMTX) hmtxTransformed = true;
+    }
+    if (tag != T_CUSTOM) {
+      offsets[tag] = total;
+      lengths[tag] = len;
+    }
+    total = total + len;
+    if (total < 0) fail(ST_CORRUPT);
+    i = i + 1;
+  }
+  streamAt = at - IN_BASE;
+  return total;
+}
+
+// The address of a table, the decompressed tables being at IN_BASE, or 0 when the font doesn't have it.
+export function table(tag: i32): i32 {
+  return if (offsets[tag] < 0) 0 else IN_BASE + offsets[tag];
+}
+
+export function needTable(tag: i32): i32 {
+  let p = table(tag);
+  if (p == 0) fail(ST_MISSING_TABLE);
+  return p;
+}
+
+export function tableLen(tag: i32): i32 {
+  return lengths[tag];
+}
