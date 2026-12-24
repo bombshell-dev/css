@@ -278,3 +278,61 @@ describe('not computed yet', () => {
 		expect(computes('float: left; display: inline-flex')('display')).toBe('flex');
 	});
 });
+
+describe('vertical-align', () => {
+	const longhands = ['baseline-source', 'alignment-baseline', 'baseline-shift'];
+	it.each([
+		['top', 'auto', 'baseline', 'top'],
+		['bottom', 'auto', 'baseline', 'bottom'],
+		['middle', 'auto', 'middle', '0px'],
+		['baseline', 'auto', 'baseline', '0px'],
+		['sub', 'auto', 'baseline', 'sub'],
+		['super', 'auto', 'baseline', 'super'],
+		['text-top', 'auto', 'text-top', '0px'],
+		['2px', 'auto', 'baseline', '2px'],
+		['-1em', 'auto', 'baseline', '-20px'],
+		['50%', 'auto', 'baseline', '50%'],
+		['first', 'first', 'baseline', '0px'],
+	])('expands %s', (value, ...want) => {
+		const read = computes(`font-size: 20px; vertical-align: ${value}`);
+		expect(longhands.map(read)).toEqual(want);
+	});
+
+	it('is not inherited', () => {
+		const read = computes('', 'vertical-align: middle 2px');
+		expect(longhands.map(read)).toEqual(['auto', 'baseline', '0px']);
+	});
+});
+
+describe('hyphens and fragmentation', () => {
+	it('inherits hyphens, orphans and widows, but not the break properties', () => {
+		const read = computes('', 'hyphens: none; orphans: 5; widows: 6; break-inside: avoid');
+		expect(['hyphens', 'orphans', 'widows', 'break-inside'].map(read)).toEqual([
+			'none',
+			'5',
+			'6',
+			'auto',
+		]);
+	});
+});
+
+describe('invalid values of restored properties', () => {
+	it.each([
+		['vertical-align', 'top bottom', 'baseline-shift', 'top'],
+		['vertical-align', '2', 'baseline-shift', 'top'],
+		['vertical-align', 'nonsense', 'baseline-shift', 'top'],
+		['alignment-baseline', 'top', 'alignment-baseline', 'middle'],
+		['baseline-shift', 'middle', 'baseline-shift', 'top'],
+		['baseline-source', 'both', 'baseline-source', 'last'],
+		['hyphens', 'all', 'hyphens', 'auto'],
+		['break-before', 'never', 'break-before', 'page'],
+		['break-after', 'none', 'break-after', 'page'],
+		['break-inside', 'page', 'break-inside', 'avoid'],
+		['orphans', '0', 'orphans', '3'],
+		['orphans', '1.5', 'orphans', '3'],
+		['widows', '-1', 'widows', '3'],
+	])('drops %s: %s', (property, value, longhand, before) => {
+		const read = computes(`${longhand}: ${before}; ${property}: ${value}`);
+		expect(read(longhand)).toBe(before);
+	});
+});

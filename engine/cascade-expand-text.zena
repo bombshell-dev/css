@@ -364,7 +364,22 @@ export function expandTextAlign(prop: i32, v: i32): void {
 // ---- vertical-align ----
 
 export function expandVerticalAlign(prop: i32, v: i32): void {
-  
+  init();
+  let mark = outCount();
+  let it = itemsOf(v);
+  var i = 0;
+  while (i < it.length) {
+    let x = it[i];
+    if (kwIs(x, KW_FIRST) || kwIs(x, KW_LAST)) {
+      put(pBaselineSource, x);
+    } else if (isKeyword(x) && kwAccepts(pAlignBaseline, x)) {
+      put(pAlignBaseline, x);
+    } else {
+      put(pBaselineShift, x);
+    }
+    i = i + 1;
+  }
+  putRest(prop, mark);
 }
 
 // ---- text-box ----
