@@ -30,7 +30,7 @@ import { NK_ELEMENT, kindOf, parentOf, nodeCount, treeEpoch } from './source.zen
 import { V_KEYWORD, V_LIST } from './values-core.zena';
 import { recValue, recBody } from './cascade-record.zena';
 import { ruleFlat, ruleContained } from './cascade-sheets.zena';
-import { ruleCondition, condKind, condRecord, condParent, FCK_CONTAINER } from './flatten.zena';
+import { ruleCondition, condKind, condRecord, condParent, FCK_CONTAINER, FCK_STARTING } from './flatten.zena';
 import {
   containerName, containerNext, containerNeeds, containerStyleFirst, containerStyleNext, containerStyleText,
   containerStyleResult, containerContext, containerUnits, evalContainer, containerViewport, NEED_WIDTH, NEED_HEIGHT,
@@ -294,6 +294,13 @@ function rtl(n: i32): boolean {
   return w >= 0 && w == KW_RTL;
 }
 
+// Whether record rec's display is none.
+export function displaysNone(rec: i32): boolean {
+  props();
+  let a = valueAt(rec, P_DISPLAY);
+  return a >= 0 && (getI32(a) & 0xff) == V_KEYWORD && getI32(a + 4) == KW_NONE;
+}
+
 // Whether element n is a container that supports what needs asks for.
 function supports(n: i32, rec: i32, needs: i32): boolean {
   if (needs == 0) return true;
@@ -461,9 +468,20 @@ export function clearContainerViewportRead(): void {
   containerViewportRead = false;
 }
 
-// Drops element el's pending rules whose @container conditions don't hold.
+// Set when containerFilter found a rule in @starting-style for the element.
+export var startingSeen: boolean = false;
+// Whether those rules apply: the cascade is computing a starting style (CSS Transitions 2 §3.1).
+var startingOn: boolean = false;
+
+export function startingStyle(on: boolean): void {
+  startingOn = on;
+}
+
+// Drops element el's pending rules whose @container conditions don't hold, and the ones in @starting-style unless
+// this computes a starting style.
 export function containerFilter(el: i32, pseudo: boolean): void {
   containerRead = false;
+  startingSeen = false;
   forPseudo = pseudo;
   let n = orderPendingCount();
   var i = 0;
@@ -484,10 +502,20 @@ export function functionContainers(el: i32, pseudo: boolean): void {
 
 function ruleHolds(el: i32, r: i32): boolean {
   props();
-  containerRead = true;
   var c = ruleCondition(r);
   while (c >= 0) {
-    if (condKind(c) == FCK_CONTAINER && !listHolds(el, condRecord(c))) return false;
+    if (condKind(c) == FCK_STARTING) {
+      startingSeen = true;
+      if (!startingOn) return false;
+    }
+    c = condParent(c);
+  }
+  c = ruleCondition(r);
+  while (c >= 0) {
+    if (condKind(c) == FCK_CONTAINER) {
+      containerRead = true;
+      if (!listHolds(el, condRecord(c))) return false;
+    }
     c = condParent(c);
   }
   return true;

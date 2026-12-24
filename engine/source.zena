@@ -191,6 +191,8 @@ let N_BUILT: i32 = 88;
 
 // Under node 0. Lives in N_DIRTY above the host's bits.
 let D_CONNECTED: i32 = 0x40000000;
+// The node was inserted, or moved, since takeInserted.
+let D_INSERTED: i32 = 0x20000000;
 let D_HOST: i32 = 31;
 
 let ATTR_SIZE: i32 = 16;
@@ -557,7 +559,6 @@ function shadowOf(c: i32): i32 {
   return get(c, N_SHADOW);
 }
 
-// Marks every node of a connected subtree, shadow trees included, D_STYLE, and those with children D_CHILD.
 // Notes that element c came or went, for the selectors that read form elements other than the one they match.
 function noteForm(c: i32): void {
   let q = get(c, N_Q);
@@ -572,10 +573,14 @@ function noteValue(p: i32): void {
   if (p >= 0 && get(p, N_KIND) == NK_ELEMENT && get(p, N_Q) == HA_TEXTAREA) changes = changes | CHG_VALUE;
 }
 
+// Bits markSubtree adds to the ones it sets.
+var insertedBit: i32 = 0;
+
+// Marks every node of a connected subtree, shadow trees included, D_STYLE, and those with children D_CHILD.
 function markSubtree(root: i32): void {
   var c = root;
   while (c >= 0) {
-    var bits = get(c, N_DIRTY) | D_STYLE | D_CONNECTED;
+    var bits = get(c, N_DIRTY) | D_STYLE | D_CONNECTED | insertedBit;
     let sr = shadowOf(c);
     if (get(c, N_FIRST) >= 0 || sr >= 0) bits = bits | D_CHILD;
     put(c, N_DIRTY, bits);
@@ -909,7 +914,9 @@ export function insertAt(child: i32, parent: i32, ref: i32): void {
     put(parent, N_LAST, child);
   }
   if (connected(parent)) {
+    insertedBit = D_INSERTED;
     markSubtree(child);
+    insertedBit = 0;
     if (prev >= 0) markStyle(prev);
     if (before >= 0) markStyle(before);
     markStyle(parent);
@@ -1129,6 +1136,14 @@ export function markDirty(node: i32, bits: i32): void {
   if ((bits & D_BUILD) != 0) buildUp(node);
   if ((bits & D_LAYOUT) != 0) layoutUp(node);
   if ((bits & D_PAINT) != 0) put(node, N_DIRTY, get(node, N_DIRTY) | D_PAINT);
+}
+
+// Whether node was inserted or moved since the last call for it.
+export function takeInserted(node: i32): boolean {
+  let d = get(node, N_DIRTY);
+  if ((d & D_INSERTED) == 0) return false;
+  put(node, N_DIRTY, d ^ D_INSERTED);
+  return true;
 }
 
 // Clears D_* bits on node only.

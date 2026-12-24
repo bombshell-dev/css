@@ -285,7 +285,7 @@ export function ruleOn(i: i32): boolean {
   return rr(i, CR_ON) != 0;
 }
 
-// Whether rule i is on only where its @container conditions hold.
+// Whether rule i is on only where its @container conditions hold, or only in a starting style.
 export function ruleContained(i: i32): boolean {
   return rr(i, CR_ON) == 2;
 }
@@ -395,7 +395,7 @@ function ensureLayer(origin: i32, l: i32): i32 {
   return g;
 }
 
-// Whether condition chain c applies for layer order and @property: every @media is true; an @container counts.
+// Whether condition chain c applies for layer order and @property: every @media is true; the others count.
 function condOn(c: i32): boolean {
   var k = c;
   while (k >= 0) {

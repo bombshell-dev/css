@@ -60,7 +60,7 @@ import {
 import { V_WIDE, V_UNPARSED, V_KEYWORD, valKind, valSub, valWord, valMark, valReset } from './values-core.zena';
 import {
   NK_ELEMENT, NK_FREE, D_STYLE, D_CHILD, D_BUILD, CHG_TREE, CHG_TEXT, CHG_OVERFLOW, CHG_CUSTOM_STATE, CHG_FORM, CHG_VALUE, stateChangesOf, changedStateCount, changedStateEl, changedStateBitsOf, nodeCount,
-  kindOf, parentOf, firstChild, nextSibling, dirtyOf, markDirty, clearDirty, changesOf, changedAttrCount,
+  kindOf, parentOf, firstChild, nextSibling, dirtyOf, markDirty, clearDirty, takeInserted, changesOf, changedAttrCount,
   changedAttr, changedAttrEl, freedCount, freedId, changesReset, shadowRootOf, hostOf, qOf,
 } from './source.zena';
 import { HA_SLOT } from './source-atoms.zena';
@@ -80,11 +80,11 @@ import {
   KEY_ANIMATION, KEY_TRANSITION, PSEUDOS, pseudoBits,
 } from './cascade-order.zena';
 import { animSample, animMetrics, animCommitSample, animBaseBlob } from './cascade-anim.zena';
-import { cssAnimationsUpdate, cssAnimationsDrop, transitionsUpdate, cssReset } from './anim-css.zena';
+import { cssAnimationsUpdate, cssAnimationsDrop, transitionsUpdate, transitionsDrop, cssReset } from './anim-css.zena';
 import { effectsOn, ownsAny, animReset, AK_CSS_ANIMATION, AK_CSS_TRANSITION } from './anim-store.zena';
 import { easingReset } from './anim-easing.zena';
 import {
-  containerFilter, functionContainers, containerRead, containerUnitsBegin, containerSetSize, containerSetScroll, containerForget,
+  containerFilter, startingSeen, startingStyle, displaysNone, functionContainers, containerRead, containerUnitsBegin, containerSetSize, containerSetScroll, containerForget,
   containerRecordChanged, containerRecordsCleared,
   containerReset, containerViewportRead, clearContainerViewportRead,
 } from './cascade-container.zena';
@@ -119,9 +119,10 @@ import { KW_CURRENTCOLOR } from './keywords.zena';
 import { systemColorsDirty } from './values-color-compute.zena';
 
 // Node table flags (layout.zena's CN_*): the element reads a non-inherited property from its parent; it read an
-// ancestor beyond (a container query or container query units).
+// ancestor beyond (a container query or container query units); it or an ancestor is display: none.
 let F_READS_PARENT: i32 = 1;
 let F_READS_ANC: i32 = 2;
+let F_HIDDEN: i32 = 4;
 
 // Decision states.
 let S_VALUE: i32 = 1;
@@ -557,6 +558,9 @@ var candAFirst: i32 = 0;
 var candACount: i32 = 0;
 var candTFirst: i32 = 0;
 var candTCount: i32 = 0;
+// Whether the element being computed has no before-change style (CSS Transitions 2 §3): it is new to the document, or
+// it or an ancestor was display: none.
+var isNew: boolean = false;
 var P_ANIM_NAME: i32 = -1;
 var P_T_DURATION: i32 = -1;
 var P_T_DELAY: i32 = -1;
@@ -569,6 +573,7 @@ function computeFor(el: i32, parent: i32): i32 {
   candACount = 0;
   candTCount = 0;
   let base = computePass(el, parent);
+  let starts = startingSeen;
   if (P_ANIM_NAME < 0) {
     P_ANIM_NAME = PID_ANIMATION_NAME;
     P_T_DURATION = PID_TRANSITION_DURATION;
@@ -578,10 +583,10 @@ function computeFor(el: i32, parent: i32): i32 {
   let trans = pseudoTarget < 0 && (recValue(base, P_T_DURATION) >= 0 || recValue(base, P_T_DELAY) >= 0 ||
     ownsAny(el, AK_CSS_TRANSITION));
   if (!css && !trans && effectsOn(el) < 0) return base;
-  return animate(el, parent, base, css, trans);
+  return animate(el, parent, base, css, trans, starts);
 }
 
-function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean): i32 {
+function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean, starts: boolean): i32 {
   let vmark = valMark();
   let cmark = cdCount();
   if (css) cssAnimationsUpdate(el, base);
@@ -594,7 +599,20 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean):
     shareForget(el);
     after = computePass(el, parent);
   }
-  if (trans) transitionsUpdate(el, recOf(el), after);
+  if (trans && !isNew) transitionsUpdate(el, recOf(el), after);
+  if (trans && isNew) {
+    transitionsDrop(el);
+    // Its starting style stands in, when it has one and is rendered.
+    if (starts && !hidden(parent) && !displaysNone(after)) {
+      startingStyle(true);
+      let from = computePass(el, parent);
+      startingStyle(false);
+      // Leaves the font metrics and custom properties as the element's own style does.
+      recRelease(computePass(el, parent));
+      transitionsUpdate(el, from, after);
+      recRelease(from);
+    }
+  }
   passMetrics();
   let first = cdCount();
   let n2 = animSample(el, pseudoTarget, after, true);
@@ -612,6 +630,11 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean):
   cdTruncate(cmark);
   valReset(vmark);
   return fin;
+}
+
+// Whether element n (-1: none) or an ancestor was display: none when last styled.
+function hidden(n: i32): boolean {
+  return n >= 0 && (flagsOf(n) & F_HIDDEN) != 0;
 }
 
 // Gives the sampler the font metrics keyframe values compute against: the parent's and the element's, as the last
@@ -1251,13 +1274,22 @@ function recompute(el: i32): i32 {
   let rlh = metric(el, CN_RLH);
   let fw = metric(el, CN_FW);
   let wm = wmOf(el);
+  let was = hidden(el);
+  let inserted = takeInserted(el);
+  if (inserted) cssAnimationsDrop(el);
+  isNew = inserted || was || old < 0;
   let made = computeElement(el);
+  let hides = hidden(styleParent(el)) || displaysNone(made);
+  if (hides) setFlags(el, flagsOf(el) | F_HIDDEN);
+  // What is below is hidden, or new, with it.
+  if (hides != was) markKids(el, 2);
   let moved = metricsDiffer(el, fs, lk, lv, rfs, rlh, fw, wm);
   setRec(el, made);
   if (recomputePseudos(el, pseudoBits)) markDirty(el, D_BUILD);
   if (made == old) {
     recRelease(made);
     if (moved) return 2;
+    if (hides != was) return 1;
     return 0;
   }
   containerRecordChanged(old, made);
