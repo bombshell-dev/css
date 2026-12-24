@@ -1,0 +1,30 @@
+// Combining `filter` and `backdrop-filter` (Filter Effects 1 §14 "Animation of Filters"): AT_FILTER.
+//
+// Of the filter functions only one blur() combines, with another or with `none`, which is blur(0px). Any other list is
+// discrete, and so is addition, which would concatenate.
+import { V_NUM, U_PX, valKind, valSub, valWord, valF64 } from './values-core.zena';
+import { mkNum } from './values-math-simplify.zena';
+import { OP_ADD, OP_INTERP, combineValue } from './anim-values.zena';
+import { add, argAt, argCount, begin, end, funcIs, funcNamed, kwIs } from './anim-type-build.zena';
+import { KW_BLUR, KW_NONE } from './keywords.zena';
+
+// The radius of filter value v, or -1 when it is anything but one blur() or `none`.
+function radius(v: i32): i32 {
+  if (kwIs(v, KW_NONE)) return mkNum(U_PX, 0, 0.0);
+  if (!funcIs(v, KW_BLUR)) return -1;
+  if (argCount(v) == 0) return mkNum(U_PX, 0, 0.0);
+  return argAt(v, 0);
+}
+
+export function combineFilter(p: i32, op: i32, a: i32, b: i32, t: f64): i32 {
+  if (op == OP_INTERP && kwIs(a, KW_NONE) && kwIs(b, KW_NONE)) return a;
+  let ra = radius(a);
+  let rb = radius(b);
+  if (op == OP_ADD || ra < 0 || rb < 0) return -1;
+  var r = combineValue(op, ra, rb, t);
+  if (r < 0) return -1;
+  if (valKind(r) == V_NUM && valF64(r, 8) < 0.0) r = mkNum(valSub(r), valWord(r, 1), 0.0);
+  let m = begin();
+  add(r);
+  return funcNamed(KW_BLUR, end(m, 1));
+}
