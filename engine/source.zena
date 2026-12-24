@@ -68,6 +68,9 @@
 import { getI32, setI32, memMove, divU } from './mem.zena';
 import { regBase, regLen, regClear, regPush, fail } from './region.zena';
 import { IN_BASE, R_NODE, R_NATTR, R_NSTR, R_MOUT } from './layout.zena';
+import {
+  HA_BUTTON, HA_FIELDSET, HA_FORM, HA_INPUT, HA_LEGEND, HA_OPTGROUP, HA_OPTION, HA_SELECT, HA_TEXTAREA,
+} from './source-atoms.zena';
 import { nameEnd, nameIntern, nameFind, nameAddrOf, nameLenOf, namesReset } from './source-names.zena';
 
 export let NK_DOCUMENT: i32 = 0;
@@ -152,6 +155,10 @@ export let CHG_TEXT: i32 = 2;
 export let CHG_OVERFLOW: i32 = 4;
 // An element's custom states changed.
 export let CHG_CUSTOM_STATE: i32 = 8;
+// With CHG_TREE: the subtree that came or went has a form element, or slots changed.
+export let CHG_FORM: i32 = 16;
+// The value of a form control may have changed: it was set, or a textarea's children changed.
+export let CHG_VALUE: i32 = 32;
 
 // The status a writer fails with when given a node that isn't live, or asked for a tree the store doesn't allow (a
 // cycle, a child under a text node, a ref that isn't the parent's child).
@@ -551,6 +558,20 @@ function shadowOf(c: i32): i32 {
 }
 
 // Marks every node of a connected subtree, shadow trees included, D_STYLE, and those with children D_CHILD.
+// Notes that element c came or went, for the selectors that read form elements other than the one they match.
+function noteForm(c: i32): void {
+  let q = get(c, N_Q);
+  if (get(c, N_KIND) == NK_ELEMENT && (q == HA_INPUT || q == HA_OPTION || q == HA_BUTTON || q == HA_SELECT ||
+    q == HA_TEXTAREA || q == HA_FIELDSET || q == HA_LEGEND || q == HA_OPTGROUP || q == HA_FORM)) {
+    changes = changes | CHG_FORM;
+  }
+}
+
+// Notes that a child of node p changed, for the textarea that takes its value from it.
+function noteValue(p: i32): void {
+  if (p >= 0 && get(p, N_KIND) == NK_ELEMENT && get(p, N_Q) == HA_TEXTAREA) changes = changes | CHG_VALUE;
+}
+
 function markSubtree(root: i32): void {
   var c = root;
   while (c >= 0) {
@@ -558,6 +579,7 @@ function markSubtree(root: i32): void {
     let sr = shadowOf(c);
     if (get(c, N_FIRST) >= 0 || sr >= 0) bits = bits | D_CHILD;
     put(c, N_DIRTY, bits);
+    noteForm(c);
     if (sr >= 0) markSubtree(sr);
     c = nextIn(c, root);
   }
@@ -567,6 +589,7 @@ function clearSubtree(root: i32): void {
   var c = root;
   while (c >= 0) {
     put(c, N_DIRTY, 0);
+    noteForm(c);
     let sr = shadowOf(c);
     if (sr >= 0) clearSubtree(sr);
     c = nextIn(c, root);
@@ -712,6 +735,7 @@ function detach(child: i32): void {
     let sr = shadowOf(parent);
     if (sr >= 0) markSubtree(sr);
     changes = changes | CHG_TREE;
+    noteValue(parent);
   }
   unlink(child);
 }
@@ -894,6 +918,7 @@ export function insertAt(child: i32, parent: i32, ref: i32): void {
     let sr = shadowOf(parent);
     if (sr >= 0) markSubtree(sr);
     changes = changes | CHG_TREE;
+    noteValue(parent);
   }
 }
 
@@ -986,8 +1011,11 @@ function needData(node: i32): void {
 }
 
 function touchData(node: i32): void {
-  if (touch(node)) changes = changes | CHG_TEXT;
   let p = get(node, N_PARENT);
+  if (touch(node)) {
+    changes = changes | CHG_TEXT;
+    noteValue(p);
+  }
   if (get(node, N_KIND) == NK_TEXT && p >= 0 && get(p, N_KIND) == NK_ELEMENT) touch(p);
 }
 
@@ -1007,7 +1035,7 @@ export function setValue(el: i32, dataOff: i32, dataLen: i32): void {
   } else {
     replaceString(el, N_VALUE, N_VLEN, dataOff, dataLen);
   }
-  if (touch(el)) changes = changes | CHG_TEXT;
+  if (touch(el)) changes = changes | CHG_TEXT | CHG_VALUE;
 }
 
 // Replaces a text, comment or PI node's data with dataLen input bytes at dataOff.
@@ -1089,7 +1117,7 @@ function slotsChanged(host: i32): void {
   let sr = get(host, N_SHADOW);
   if (sr >= 0) markSubtree(sr);
   childUp(host);
-  changes = changes | CHG_TREE;
+  changes = changes | CHG_TREE | CHG_FORM;
 }
 
 // Sets D_* bits on a connected node: D_STYLE adds D_CHILD up the ancestors, D_CHILD and D_BUILD go up themselves.

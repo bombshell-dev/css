@@ -356,8 +356,9 @@ export function riMatches(node: i32, scope: i32): i32 {
 // cover the structural features, riStateDeps and riStateReach the state bits (ST_*); R_RDEP holds one REACH_* byte per css lowercase
 // atom: how far a change of that attribute on an element can change what selectors match. Class and ID selectors count as reading the `class` and `id` attributes, :any-link and
 // :link `href`, and :checked `checked`, `selected` and `type`. The pseudo-classes the matcher derives from the tree
-// (:lang(), :dir(), the form ones, :heading()) read their attributes on other elements too, so they add DEP_TREE;
-// those that read a control's value or text add DEP_TEXT, and those that read attributes without an atom DEP_ATTRS.
+// (:lang(), :dir(), :heading()) read their attributes on other elements too, so they add DEP_TREE, and :dir(), which
+// reads text, DEP_TEXT. The form ones add DEP_FORM, and those that read a control's value DEP_VALUE. Those that read
+// attributes without an atom add DEP_ATTRS.
 
 export let DEP_CLASS: i32 = 1;
 export let DEP_ID: i32 = 2;
@@ -371,12 +372,16 @@ export let DEP_SIBLING: i32 = 32;
 export let DEP_HAS: i32 = 64;
 // A tree change can change what the selector matches anywhere (it reads ancestors, descendants or other elements).
 export let DEP_TREE: i32 = 128;
-// A text change (or a control's value) can change what it matches.
+// Any text change can change what it matches.
 export let DEP_TEXT: i32 = 1 << 24;
 // Any attribute change can change what it matches.
 export let DEP_ATTRS: i32 = 1 << 25;
 // :state(): a change of custom states can change what it matches.
 export let DEP_CUSTOM_STATE: i32 = 256;
+// It reads form elements other than the one it matches: a tree change with one in it can change what it matches.
+export let DEP_FORM: i32 = 512;
+// It reads a form control's value.
+export let DEP_VALUE: i32 = 1024;
 
 
 function depAttrAtom(a: i32, at: i32): void {
@@ -426,7 +431,7 @@ function depPseudo(id: i32): void {
     depName(HA_CHECKED, REACH_ALL);
     depName(HA_SELECTED, REACH_ALL);
     depName(HA_TYPE, REACH_ALL);
-    deps = deps | DEP_TREE;
+    deps = deps | DEP_FORM;
     depState(ST_CHECKED_SET | ST_CHECKED, REACH_ALL);
   }
   if (id == PS_TARGET) depState(ST_TARGET, reach);
@@ -483,8 +488,14 @@ function depPseudo(id: i32): void {
     depName(HA_SELECTED, REACH_ALL);
     depName(HA_FORM, REACH_ALL);
     depName(HA_SLOT, REACH_ALL);
-    deps = deps | DEP_TREE | DEP_TEXT;
+    deps = deps | DEP_FORM;
     depState(ST_CHECKED_SET | ST_CHECKED | ST_INDETERMINATE | ST_USER_INTERACTED | ST_VALIDITY_FAILED, REACH_ALL);
+  }
+  if (
+    id == PS_PLACEHOLDER_SHOWN || id == PS_BLANK || id == PS_VALID || id == PS_INVALID || id == PS_IN_RANGE ||
+    id == PS_OUT_OF_RANGE || id == PS_USER_VALID || id == PS_USER_INVALID
+  ) {
+    deps = deps | DEP_VALUE;
   }
 }
 
