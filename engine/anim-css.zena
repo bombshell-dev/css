@@ -32,7 +32,7 @@ import { easingCompile, easingAt, EASE_LINEAR } from './anim-easing.zena';
 import { tDirected, FILL_NONE, FILL_FORWARDS, FILL_BACKWARDS, FILL_BOTH, DIR_NORMAL, DIR_REVERSE, DIR_ALTERNATE,
   DIR_ALTERNATE_REVERSE } from './anim-timing.zena';
 import {
-  effectNew, effectSetNeutralEasing, effectSetTarget, effectSetTiming, effectSetComposite, effectTimingAt, keyframesClear, keyframeAddRaw,
+  animUpdateFinished, effectNew, effectSetNeutralEasing, effectSetTarget, effectSetTiming, effectSetComposite, effectTimingAt, keyframesClear, keyframeAddRaw,
   keyframeDecl, keyframeDecls, keyframesSort, keyframeAt, kfEasing, kfSetEasingBlob, effectSetKfEasing, computeOffsets, animNew,
   animLive, animKind, animOwner, animName, animEffect, animOverride, animSetCss, animSetIndex, animPlay, animPause,
   animCancel, animCollect, animPlayState, animsOwned, animNextOwned, blobStore, blobLoad, logAdd, setCompositionProp,
@@ -261,6 +261,15 @@ function ownedAfter(el: i32, after: i32): i32 {
   return best;
 }
 
+// Lets go of every animation and transition of el, whose id is freed: the next element to take the id has none.
+export function cssAnimationsDrop(el: i32): void {
+  var a = ownedAfter(el, -1);
+  while (a >= 0) {
+    cancelCss(a);
+    a = ownedAfter(el, a);
+  }
+}
+
 function isCssAnimationOf(a: i32, el: i32): boolean {
   return animLive(a) && animKind(a) == AK_CSS_ANIMATION && animOwner(a) == el;
 }
@@ -352,7 +361,10 @@ function updateCss(a: i32, el: i32, rec: i32, i: i32, kf: i32): void {
   let e = animEffect(a);
   if (e < 0) return;
   let ov = animOverride(a);
-  if ((ov & OV_EFFECT) == 0) updateTiming(e, el, rec, i, ov);
+  if ((ov & OV_EFFECT) == 0) {
+    updateTiming(e, el, rec, i, ov);
+    animUpdateFinished(a, false);
+  }
   if ((ov & OV_EFFECT) == 0) {
     effectSetComposite(e, compOf(item(computedOn(el, rec, P_COMPOSITION), i)), KC_REPLACE);
     let tf = item(computedOn(el, rec, P_TIMING), i);
