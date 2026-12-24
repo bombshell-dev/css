@@ -79,7 +79,7 @@ import { condKind, condRecord, condParent, FCK_MEDIA } from './flatten.zena';
 import { functionLookup, fnFound, fnFoundScope, referenceTree, functionContainerHolds } from './cascade-function.zena';
 import { textByte, textStr, textNumber, textIdent, textString, textAtom } from './cascade-property-text.zena';
 import { compileMediaQueryList, evalMedia, evalSupports } from './conditions.zena';
-import { setRandomNode } from './values-math-simplify.zena';
+import { noteElementRead, setRandomNode } from './values-math-simplify.zena';
 import {
   KW_AND, KW_ATTR, KW_ELSE, KW_ENV, KW_IDENT, KW_IF, KW_IMAGE, KW_IMAGE_SET, KW_IMPORTANT, KW_INHERIT, KW_INITIAL,
   KW_KEYBOARD_INSET_BOTTOM, KW_KEYBOARD_INSET_HEIGHT, KW_KEYBOARD_INSET_LEFT, KW_KEYBOARD_INSET_RIGHT,
@@ -1979,6 +1979,7 @@ function closed(reg: i32, a: i32, b: i32): boolean {
 
 // The index of the element's attribute named by bytes [a, b) of R_CSCR (no namespace unless anyNs), or -1.
 function findAttr(a: i32, b: i32, anyNs: boolean): i32 {
+  noteElementRead();
   let html = (qOf(curEl) >> 16) == 0;
   let n = attrCount(curEl);
   let len = b - a;

@@ -1,0 +1,138 @@
+// Style sharing: an element whose matched declarations, style attribute and parent's style are the same as those of one
+// computed earlier in the same cascadeUpdate has the same record, so the cascade takes it from there instead of
+// computing it. computePass looks for one once the element's list is sorted, and offers what it computes otherwise,
+// unless a value read the element itself or its ancestors.
+import { getU8, getI32 } from './mem.zena';
+import { regBase } from './region.zena';
+import { R_CNODE, CN_SIZE, CN_FS, CN_PASS } from './layout.zena';
+import { attrValueAddr, attrValueLen } from './source.zena';
+import { listCount, listEntry, styleAttr } from './cascade-order.zena';
+import { recRefs } from './cascade-record.zena';
+
+let SLOTS: i32 = 256;
+// The most list entries kept at once.
+let MAX_KEPT: i32 = 65536;
+
+// Each slot: the pass that filled it, the element and its parent, both records, and its list in kept.
+var sPass: FixedArray<i32> = new FixedArray<i32>(256, 0);
+var sEl: FixedArray<i32> = new FixedArray<i32>(256, 0);
+var sParent: FixedArray<i32> = new FixedArray<i32>(256, 0);
+var sParentRec: FixedArray<i32> = new FixedArray<i32>(256, 0);
+var sRec: FixedArray<i32> = new FixedArray<i32>(256, 0);
+var sFirst: FixedArray<i32> = new FixedArray<i32>(256, 0);
+var sCount: FixedArray<i32> = new FixedArray<i32>(256, 0);
+var kept: FixedArray<i32> = new FixedArray<i32>(256, 0);
+var nKept: i32 = 0;
+
+var pass: i32 = 0;
+var on: boolean = false;
+// The slot of the element last looked for.
+var slot: i32 = 0;
+
+export function shareBegin(): void {
+  pass = pass + 1;
+  nKept = 0;
+  on = true;
+}
+
+export function shareEnd(): void {
+  on = false;
+}
+
+// The element whose record, shareRecord(), element el (whose parent's record is parentRec) shares, or -1.
+export function shareFind(el: i32, parent: i32, parentRec: i32): i32 {
+  if (!on) return -1;
+  let n = listCount();
+  var h = parentRec;
+  var i = 0;
+  while (i < n) {
+    h = (h ^ listEntry(i)) * 0x01000193;
+    i = i + 1;
+  }
+  slot = (h ^ (h >>> 16)) & (SLOTS - 1);
+  if (sPass[slot] != pass || sParentRec[slot] != parentRec || sCount[slot] != n || recRefs(sRec[slot]) <= 0) return -1;
+  let first = sFirst[slot];
+  i = 0;
+  while (i < n) {
+    if (kept[first + i] != listEntry(i)) return -1;
+    i = i + 1;
+  }
+  if (!sameMetrics(parent, sParent[slot]) || !sameStyleAttr(el, sEl[slot])) return -1;
+  return sEl[slot];
+}
+
+export function shareRecord(): i32 {
+  return sRec[slot];
+}
+
+// Offers the record computed for element el, the one last looked for.
+export function shareAdd(el: i32, parent: i32, parentRec: i32, rec: i32): void {
+  let n = listCount();
+  if (!on || n > MAX_KEPT) return;
+  if (nKept + n > MAX_KEPT) {
+    pass = pass + 1;
+    nKept = 0;
+  }
+  if (nKept + n > kept.length) grow(nKept + n);
+  var i = 0;
+  while (i < n) {
+    kept[nKept + i] = listEntry(i);
+    i = i + 1;
+  }
+  sPass[slot] = pass;
+  sEl[slot] = el;
+  sParent[slot] = parent;
+  sParentRec[slot] = parentRec;
+  sRec[slot] = rec;
+  sFirst[slot] = nKept;
+  sCount[slot] = n;
+  nKept = nKept + n;
+}
+
+// Stops sharing from element el, the one last looked for: animating it changes what its node holds.
+export function shareForget(el: i32): void {
+  if (sEl[slot] == el) sPass[slot] = 0;
+}
+
+function grow(n: i32): void {
+  var size = kept.length;
+  while (size < n) size = size * 2;
+  let b = new FixedArray<i32>(size, 0);
+  var i = 0;
+  while (i < nKept) {
+    b[i] = kept[i];
+    i = i + 1;
+  }
+  kept = b;
+}
+
+// Whether nodes a and b (-1: none) pass the same font metrics and writing mode on.
+function sameMetrics(a: i32, b: i32): boolean {
+  if (a == b) return true;
+  if (a < 0 || b < 0) return false;
+  let p = regBase(R_CNODE) + a * CN_SIZE;
+  let q = regBase(R_CNODE) + b * CN_SIZE;
+  var f = CN_FS;
+  while (f < CN_PASS) {
+    if (getI32(p + f) != getI32(q + f)) return false;
+    f = f + 4;
+  }
+  return true;
+}
+
+// The list holds a style attribute's declarations under the numbers any other's get.
+function sameStyleAttr(a: i32, b: i32): boolean {
+  let i = styleAttr(a);
+  let j = styleAttr(b);
+  if (i < 0 || j < 0) return i < 0 && j < 0;
+  let n = attrValueLen(a, i);
+  if (attrValueLen(b, j) != n) return false;
+  let p = attrValueAddr(a, i);
+  let q = attrValueAddr(b, j);
+  var k = 0;
+  while (k < n) {
+    if (getU8(p + k) != getU8(q + k)) return false;
+    k = k + 1;
+  }
+  return true;
+}

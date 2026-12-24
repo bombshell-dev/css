@@ -148,6 +148,18 @@ var cNode: i32 = -1;
 var cSibIndex: i32 = 0;
 var cSibCount: i32 = 0;
 
+// Whether a value read the element itself (an attribute, its place among its siblings, or its identity, for random())
+// since clearElementRead().
+export var elementRead: boolean = false;
+
+export function clearElementRead(): void {
+  elementRead = false;
+}
+
+export function noteElementRead(): void {
+  elementRead = true;
+}
+
 // The element an element-scoped random() keys on when it isn't cNode: a custom function's hypothetical element
 // (CSS Functions and Mixins §3.1), -1 for none.
 var cRandomNode: i32 = -1;
@@ -168,6 +180,7 @@ export function setElementContext(node: i32): void {
 // Counts the element's position among its parent's element children (CSS Values 5 §10). A parentless element is the
 // only one.
 function findPosition(): void {
+  elementRead = true;
   let parent = parentOf(cNode);
   if (parent < 0) {
     cSibIndex = 1;
@@ -1244,6 +1257,7 @@ function baseOf(key: i32): f64 {
   }
   mixByte(0);
   if ((flags & RK_ELEMENT) != 0) {
+    elementRead = true;
     if (cRandomNode >= 0) {
       mixInt(cRandomNode);
     } else {
