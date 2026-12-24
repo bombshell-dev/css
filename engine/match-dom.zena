@@ -83,7 +83,7 @@ export function isHtml(el: i32): boolean {
 }
 
 // Whether el is the HTML element with html atom name a.
-function isA(el: i32, a: i32): boolean {
+export function isA(el: i32, a: i32): boolean {
   return qOf(el) == a;
 }
 
@@ -494,28 +494,28 @@ function firstStrong(p: i32, n: i32): i32 {
 }
 
 // The input types (codes for inputType).
-let IT_TEXT: i32 = 0;
-let IT_HIDDEN: i32 = 1;
-let IT_SEARCH: i32 = 2;
-let IT_TEL: i32 = 3;
-let IT_URL: i32 = 4;
-let IT_EMAIL: i32 = 5;
-let IT_PASSWORD: i32 = 6;
-let IT_DATE: i32 = 7;
-let IT_MONTH: i32 = 8;
-let IT_WEEK: i32 = 9;
-let IT_TIME: i32 = 10;
-let IT_DATETIME: i32 = 11;
-let IT_NUMBER: i32 = 12;
-let IT_RANGE: i32 = 13;
-let IT_COLOR: i32 = 14;
-let IT_CHECKBOX: i32 = 15;
-let IT_RADIO: i32 = 16;
-let IT_FILE: i32 = 17;
-let IT_SUBMIT: i32 = 18;
-let IT_IMAGE: i32 = 19;
-let IT_RESET: i32 = 20;
-let IT_BUTTON: i32 = 21;
+export let IT_TEXT: i32 = 0;
+export let IT_HIDDEN: i32 = 1;
+export let IT_SEARCH: i32 = 2;
+export let IT_TEL: i32 = 3;
+export let IT_URL: i32 = 4;
+export let IT_EMAIL: i32 = 5;
+export let IT_PASSWORD: i32 = 6;
+export let IT_DATE: i32 = 7;
+export let IT_MONTH: i32 = 8;
+export let IT_WEEK: i32 = 9;
+export let IT_TIME: i32 = 10;
+export let IT_DATETIME: i32 = 11;
+export let IT_NUMBER: i32 = 12;
+export let IT_RANGE: i32 = 13;
+export let IT_COLOR: i32 = 14;
+export let IT_CHECKBOX: i32 = 15;
+export let IT_RADIO: i32 = 16;
+export let IT_FILE: i32 = 17;
+export let IT_SUBMIT: i32 = 18;
+export let IT_IMAGE: i32 = 19;
+export let IT_RESET: i32 = 20;
+export let IT_BUTTON: i32 = 21;
 
 let INPUT_TYPES = [
   KW_TEXT, KW_HIDDEN, KW_SEARCH, KW_TEL, KW_URL, KW_EMAIL, KW_PASSWORD, KW_DATE, KW_MONTH, KW_WEEK, KW_TIME,
@@ -524,7 +524,7 @@ let INPUT_TYPES = [
 ];
 
 // An input element's type state (HTML §4.10.5): missing and invalid values are text.
-function inputType(el: i32): i32 {
+export function inputType(el: i32): i32 {
   let a = findAttr(el, HA_TYPE);
   if (a < 0) return IT_TEXT;
   let p = attrValueAddr(el, a);
@@ -537,7 +537,7 @@ function inputType(el: i32): i32 {
   return IT_TEXT;
 }
 
-function isInput(el: i32): boolean {
+export function isInput(el: i32): boolean {
   return isA(el, HA_INPUT);
 }
 
@@ -552,10 +552,10 @@ function autoDirControl(el: i32): boolean {
 
 // Form control el's value: the host's (setValue), else its default value (an input's `value` attribute, a textarea's
 // child text). Sets valP and valN.
-var valP: i32 = 0;
-var valN: i32 = 0;
+export var valP: i32 = 0;
+export var valN: i32 = 0;
 
-function controlValue(el: i32): void {
+export function controlValue(el: i32): void {
   if (hasValue(el)) {
     valP = valueAddr(el);
     valN = valueLen(el);
@@ -765,6 +765,13 @@ function selectDisabled(el: i32): boolean {
   return false;
 }
 
+// Whether option el is disabled by itself or its optgroup, whatever its select is.
+function optionDisabled(el: i32): boolean {
+  if (has(el, HA_DISABLED)) return true;
+  let p = parentOf(el);
+  return isElement(p) && isA(p, HA_OPTGROUP) && has(p, HA_DISABLED);
+}
+
 // Whether el is actually disabled (HTML §4.16.3 :disabled). -1 when el can't be disabled at all.
 function disabledState(el: i32): i32 {
   if (!isElement(el) || !isHtml(el)) return -1;
@@ -774,9 +781,7 @@ function disabledState(el: i32): i32 {
     return if (selectDisabled(el)) 1 else 0;
   }
   if (q == HA_OPTION) {
-    if (has(el, HA_DISABLED)) return 1;
-    let p = parentOf(el);
-    if (isElement(p) && isA(p, HA_OPTGROUP) && has(p, HA_DISABLED)) return 1;
+    if (optionDisabled(el)) return 1;
     return if (selectDisabled(el)) 1 else 0;
   }
   if (!disablable(el)) return -1;
@@ -824,8 +829,13 @@ export function isReadWrite(el: i32): boolean {
   return isHtml(el) && editable(el);
 }
 
+// Whether el is a form control that ::placeholder, ::checkmark or ::picker-icon can be part of.
+export function hasParts(el: i32): boolean {
+  return isInput(el) || isA(el, HA_TEXTAREA) || isA(el, HA_SELECT);
+}
+
 // Whether the placeholder attribute applies to el.
-function placeholderApplies(el: i32): boolean {
+export function placeholderApplies(el: i32): boolean {
   if (isA(el, HA_TEXTAREA)) return true;
   if (!isInput(el)) return false;
   let t = inputType(el);
@@ -871,7 +881,7 @@ function formOwner(el: i32): i32 {
 }
 
 // The select element an option belongs to, or -1.
-function selectOf(opt: i32): i32 {
+export function selectOf(opt: i32): i32 {
   var p = parentOf(opt);
   if (isElement(p) && isA(p, HA_OPTGROUP)) p = parentOf(p);
   if (isElement(p) && isA(p, HA_SELECT)) return p;
@@ -886,7 +896,7 @@ function ownSelected(el: i32): boolean {
 }
 
 // The options of select s in tree order: the first after option o (o -1 for the first), or -1.
-function nextOption(s: i32, o: i32): i32 {
+export function nextOption(s: i32, o: i32): i32 {
   var c = -1;
   if (o < 0) {
     c = following(s, s);
@@ -902,20 +912,20 @@ function nextOption(s: i32, o: i32): i32 {
 
 // The option a single-choice select displays as selected (HTML's selectedness setting algorithm): the last with
 // selectedness, else the first that isn't disabled.
-function selectedOption(s: i32): i32 {
+export function selectedOption(s: i32): i32 {
   var last = -1;
   var first = -1;
   var o = nextOption(s, -1);
   while (o >= 0) {
     if (ownSelected(o)) last = o;
-    if (first < 0 && !isDisabled(o)) first = o;
+    if (first < 0 && !optionDisabled(o)) first = o;
     o = nextOption(s, o);
   }
   if (last >= 0) return last;
   return first;
 }
 
-function isMultiple(s: i32): boolean {
+export function isMultiple(s: i32): boolean {
   if (has(s, HA_MULTIPLE)) return true;
   let a = findAttrNamed(s, KW_SIZE);
   return a >= 0 && nonNegative(s, a) > 1;

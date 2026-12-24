@@ -26,7 +26,7 @@ import { atomTok, atomTokLower } from './atoms.zena';
 import { propertyId, compileValue, initialValue, P_CUSTOM } from './values.zena';
 import { riCandidates, riComplex } from './ruleindex.zena';
 import { matchesIn, matchesPseudo, subjectPseudo } from './match.zena';
-import { treeRoot, treeRank } from './match-dom.zena';
+import { hasParts, treeRoot, treeRank } from './match-dom.zena';
 import { ruleScope } from './flatten.zena';
 import {
   specificity, PS_AFTER, PS_BEFORE, PS_CHECKMARK, PS_PICKER_ICON, PS_PLACEHOLDER,
@@ -159,7 +159,7 @@ function pend(rule: i32, spec: i32, prox: i32, rank: i32): void {
 
 // The pseudo-elements that get records, and those (bit i for PSEUDOS[i]) that the last orderMatch of an element found
 // rules for. ::before and ::after count only with a rule that sets content: without it they make no box, and resets
-// like `*, ::before { box-sizing: border-box }` reach every element.
+// like `*, ::before { box-sizing: border-box }` reach every element. The others are parts of form controls.
 export let PSEUDOS: FixedArray<i32> = [PS_BEFORE, PS_AFTER, PS_PLACEHOLDER, PS_CHECKMARK, PS_PICKER_ICON];
 export var pseudoBits: i32 = 0;
 
@@ -167,6 +167,7 @@ function notePseudo(pe: i32, c: i32, el: i32, tree: i32, rule: i32): void {
   var i = 0;
   while (i < PSEUDOS.length && PSEUDOS[i] != pe) i = i + 1;
   if (i == PSEUDOS.length || (pseudoBits & (1 << i)) != 0 || !ruleOn(rule)) return;
+  if (i >= 2 && !hasParts(el)) return;
   if (i < 2 && !setsContent(ruleNormalFirst(rule), ruleNormalCount(rule)) &&
     !setsContent(ruleImportantFirst(rule), ruleImportantCount(rule))) return;
   if (matchesPseudo(c, el, -1, tree, pe)) pseudoBits = pseudoBits | (1 << i);

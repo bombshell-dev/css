@@ -46,15 +46,20 @@ describe('pseudo-elements', () => {
 		expect(before(`p::part(a)::before { content: 'x' }`)('content')).toBeUndefined();
 	});
 
-	it('have no style without content, except those the element makes by itself', () => {
+	it('have no style without content, except the parts of form controls', () => {
 		const css = `*, ::before, ::after { box-sizing: border-box } ::placeholder { width: 1px } ::checkmark { width: 2px }
 			::picker-icon { width: 3px } ::marker { width: 4px }`;
-		const p = small(css);
+		const p = page(['body', {}, ['p', { id: 'p' }], ['input', { id: 'input' }]], { css });
+		const input = (pseudo: PseudoElement) => read(p, { property: 'width', pseudo, el: 'input' });
 		expect(read(p, { property: 'width' })).toBeUndefined();
+		expect(input('::before')).toBeUndefined();
+		expect(input('::placeholder')).toBe('1px');
+		expect(input('::checkmark')).toBe('2px');
+		expect(input('::picker-icon')).toBe('3px');
 		expect(read(p, { property: 'width', pseudo: '::after' })).toBeUndefined();
-		expect(read(p, { property: 'width', pseudo: '::placeholder' })).toBe('1px');
-		expect(read(p, { property: 'width', pseudo: '::checkmark' })).toBe('2px');
-		expect(read(p, { property: 'width', pseudo: '::picker-icon' })).toBe('3px');
+		expect(read(p, { property: 'width', pseudo: '::placeholder' })).toBeUndefined();
+		expect(read(p, { property: 'width', pseudo: '::checkmark' })).toBeUndefined();
+		expect(read(p, { property: 'width', pseudo: '::picker-icon' })).toBeUndefined();
 	});
 
 	it('inherit from their element', () => {
