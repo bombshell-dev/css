@@ -259,6 +259,18 @@ describe('form pseudo-classes', () => {
 		expect(query('option:checked')).toEqual(['b', 'c']);
 	});
 
+	it('selects the first option of a disabled select that is not disabled itself', () => {
+		const { query } = page([
+			'select',
+			{ disabled: '' },
+			['option', { id: 'a', disabled: '' }],
+			['optgroup', { disabled: '' }, ['option', { id: 'b' }]],
+			['option', { id: 'c' }],
+		]);
+		expect(query('option:checked')).toEqual(['c']);
+		expect(query('option:disabled')).toEqual(['a', 'b', 'c']);
+	});
+
 	it('groups radio buttons by form', () => {
 		const { query } = page([
 			'body',
