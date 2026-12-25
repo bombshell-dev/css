@@ -261,6 +261,24 @@ function ownedAfter(el: i32, after: i32): i32 {
   return best;
 }
 
+// Lets go of every animation and transition of el.
+export function cssAnimationsDrop(el: i32): void {
+  var a = ownedAfter(el, -1);
+  while (a >= 0) {
+    cancelCss(a);
+    a = ownedAfter(el, a);
+  }
+}
+
+// Lets go of every transition of el, completed ones too.
+export function transitionsDrop(el: i32): void {
+  var a = ownedAfter(el, -1);
+  while (a >= 0) {
+    if (isTransitionOf(a, el)) endTransition(a);
+    a = ownedAfter(el, a);
+  }
+}
+
 function isCssAnimationOf(a: i32, el: i32): boolean {
   return animLive(a) && animKind(a) == AK_CSS_ANIMATION && animOwner(a) == el;
 }
@@ -475,20 +493,26 @@ export function transitionsUpdate(el: i32, before: i32, after: i32): void {
   if (before < 0 || after < 0) return;
   let mark = valMark();
   let props = computedOn(el, after, P_T_PROPERTY);
-  // Transitions of properties no longer listed are canceled, completed ones forgotten. (An element becoming
-  // display: none keeps them: with transition-behavior: allow-discrete, display itself transitions to none.)
+  // Transitions of properties no longer listed are canceled, completed ones forgotten.
   var a = ownedAfter(el, -1);
   while (a >= 0) {
     if (isTransitionOf(a, el) && listedIndex(props, animName(a)) < 0) endTransition(a);
     a = ownedAfter(el, a);
   }
-  // An element that was display: none has no before-change style (CSS Transitions 2 §3), so starts none.
-  if (kwIs(computedOn(el, before, P_DISPLAY), KW_NONE)) {
-    valReset(mark);
-    return;
-  }
   // Whether a pair transitions is combine's answer, which may read the element's other values.
   combineSetContext(el, -1, after);
+  // An element that becomes display: none has transitions only while display itself transitions to it
+  // (transition-behavior: allow-discrete).
+  if (kwIs(computedOn(el, after, P_DISPLAY), KW_NONE)) {
+    considerListed(el, P_DISPLAY, before, after, props);
+    let d = runningFor(el, P_DISPLAY);
+    if (d < 0 || animPlayState(d) == PS_FINISHED) {
+      transitionsDrop(el);
+      combineSetContext(-1, -1, -1);
+      valReset(mark);
+      return;
+    }
+  }
   var all = false;
   var i = 0;
   while (i < count(props)) {

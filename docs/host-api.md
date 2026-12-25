@@ -118,7 +118,7 @@ CSS animations (`animation-*` and `@keyframes`) and CSS transitions (`transition
 | `time` | The time last passed to `setTime`, or `NaN` before the first call. |
 | `animating` | Whether any animation or transition is running or pending as of the last `setTime`. |
 
-A frame is `setTime(now)`, then `update()`, then rebuilding what `update()` returned. Between two `setTime` calls, time stands still so repeated reads in one frame agree. Transitions start during `update()` or `computedStyle()` when a transitioned property changes at the current time. While `animating` is `false`, the host does not need to keep calling `setTime`.
+A frame is `setTime(now)`, then `update()`, then rebuilding what `update()` returned. Between two `setTime` calls, time stands still so repeated reads in one frame agree. Transitions start during `update()` or `computedStyle()` when a transitioned property changes at the current time. An element that was just inserted or moved, or that comes back from `display: none`, transitions only from its `@starting-style`; inserting or moving it also restarts its CSS animations. While `animating` is `false`, the host does not need to keep calling `setTime`.
 
 ### Computed styles
 
