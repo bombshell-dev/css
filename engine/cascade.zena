@@ -58,7 +58,7 @@ import {
 } from './values.zena';
 import { V_WIDE, V_UNPARSED, V_KEYWORD, valKind, valSub, valWord, valMark, valReset } from './values-core.zena';
 import {
-  NK_ELEMENT, NK_FREE, D_STYLE, D_CHILD, D_BUILD, CHG_TREE, CHG_TEXT, CHG_OVERFLOW, CHG_CUSTOM_STATE, stateChangesOf, changedStateCount, changedStateEl, changedStateBitsOf, nodeCount,
+  NK_ELEMENT, NK_FREE, D_STYLE, D_CHILD, D_BUILD, CHG_TREE, CHG_TEXT, CHG_OVERFLOW, CHG_CUSTOM_STATE, CHG_FORM, CHG_VALUE, stateChangesOf, changedStateCount, changedStateEl, changedStateBitsOf, nodeCount,
   kindOf, parentOf, firstChild, nextSibling, dirtyOf, markDirty, clearDirty, changesOf, changedAttrCount,
   changedAttr, changedAttrEl, freedCount, freedId, changesReset, shadowRootOf, hostOf, qOf,
 } from './source.zena';
@@ -67,7 +67,7 @@ import { assignedSlot } from './match-dom.zena';
 import { nameAddrOf, nameLenOf } from './source-names.zena';
 import {
   riDeps, riStateDeps, riStateReach, riAttrReach, REACH_DESC, REACH_SIB, REACH_ALL, DEP_NTH, DEP_EDGE, DEP_EMPTY, DEP_SIBLING, DEP_HAS, DEP_TREE, DEP_TEXT,
-  DEP_ATTRS, DEP_CUSTOM_STATE,
+  DEP_ATTRS, DEP_CUSTOM_STATE, DEP_FORM, DEP_VALUE,
 } from './ruleindex.zena';
 import { sheetsRebuild, sheetsEnvRefresh, sheetsViewport, entryTree, O_UA, O_AUTHOR } from './cascade-sheets.zena';
 import {
@@ -1016,6 +1016,8 @@ function escalate(): void {
     allPending = true;
   }
   if ((chg & CHG_TEXT) != 0 && (deps & (DEP_HAS | DEP_TEXT)) != 0) allPending = true;
+  if ((chg & CHG_FORM) != 0 && (deps & DEP_FORM) != 0) allPending = true;
+  if ((chg & CHG_VALUE) != 0 && (deps & DEP_VALUE) != 0) allPending = true;
   if ((chg & CHG_CUSTOM_STATE) != 0 && (deps & DEP_CUSTOM_STATE) != 0) allPending = true;
   if (changedAttrCount() > 0 && (deps & DEP_ATTRS) != 0) allPending = true;
   // The store marked each changed element Style. A selector that reads the attribute or state further left reaches
