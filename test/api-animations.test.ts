@@ -115,7 +115,7 @@ describe('StyleDocument animation clock', () => {
 		expect(px('margin-left')).toBe(50);
 	});
 
-	it('starts the animations of an element that takes a released one\'s id', () => {
+	it("starts the animations of an element that takes a released one's id", () => {
 		const { doc, html, el, frame } = setup(
 			'@keyframes w { from { width: 0px } } .a { width: 100px; animation: w 200ms linear backwards }',
 		);
