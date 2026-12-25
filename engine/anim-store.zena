@@ -17,12 +17,12 @@ import { regBase, regClear } from './region.zena';
 import { R_VAL, R_AVAL, R_RULE, IN_BASE, NODE_SIZE, NODE_KIND, NODE_CHILD, NODE_NEXT, NODE_NAME, NODE_FIRST, NODE_END,
   NK_DECL, NF_IMPORTANT } from './layout.zena';
 import { animatable } from './anim-types.zena';
-import { valAddr, valMark, valReset, valCopy, V_LIST, V_UNPARSED } from './values-core.zena';
+import { valAddr, valKind, valMark, valReset, valCopy, V_LIST, V_UNPARSED } from './values-core.zena';
 import { fillTokens } from './tokens.zena';
 import { parseDeclarationList } from './parser.zena';
 import { atomTok, atomTokLower } from './atoms.zena';
 import { propertyId, compileValue, P_CUSTOM } from './values.zena';
-import { expandDecl, cdCount, cdTruncate, cdProp, cdValue, cdName, CDV_INITIAL } from './cascade-expand.zena';
+import { expandDecl, cdCount, cdTruncate, cdProp, cdSrc, cdValue, cdName, CDV_INITIAL } from './cascade-expand.zena';
 import { easingCompile, EASE_LINEAR } from './anim-easing.zena';
 import {
   timingAt, timingEndTime, timingActiveDuration, tPhase, tActive, tIteration, PH_IDLE, PH_BEFORE, PH_ACTIVE, PH_AFTER,
@@ -198,6 +198,8 @@ var nKeyframes: i32 = 0;
 var dProp: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var dName: FixedArray<i32> = new FixedArray<i32>(64, -1);
 var dBlob: FixedArray<i32> = new FixedArray<i32>(64, -1);
+// The shorthand whose text a value with var() is, -1 for a longhand's own.
+var dSrc: FixedArray<i32> = new FixedArray<i32>(64, -1);
 var nDecls: i32 = 0;
 
 export function effectCount(): i32 {
@@ -501,6 +503,10 @@ export function kfDeclBlob(r: i32, i: i32): i32 {
   return dBlob[kDeclFirst[r] + i];
 }
 
+export function kfDeclSrc(r: i32, i: i32): i32 {
+  return dSrc[kDeclFirst[r] + i];
+}
+
 function nodeWord(n: i32, f: i32): i32 {
   return getI32(regBase(R_RULE) + n * NODE_SIZE + f);
 }
@@ -572,12 +578,13 @@ function copyKeyframe(src: i32): void {
   kDeclCount[k] = kDeclCount[src];
 }
 
-function addDecl(k: i32, prop: i32, name: i32, blob: i32): void {
+function addDecl(k: i32, prop: i32, name: i32, blob: i32, src: i32): void {
   // A later declaration of the same property in one keyframe replaces the earlier.
   var i = kDeclFirst[k];
   while (i < nDecls) {
     if (dProp[i] == prop && (prop != P_CUSTOM || dName[i] == name)) {
       dBlob[i] = blob;
+      dSrc[i] = src;
       return;
     }
     i = i + 1;
@@ -585,9 +592,11 @@ function addDecl(k: i32, prop: i32, name: i32, blob: i32): void {
   dProp = growI(dProp, nDecls, 0);
   dName = growI(dName, nDecls, -1);
   dBlob = growI(dBlob, nDecls, -1);
+  dSrc = growI(dSrc, nDecls, -1);
   dProp[nDecls] = prop;
   dName[nDecls] = name;
   dBlob[nDecls] = blob;
+  dSrc[nDecls] = src;
   nDecls = nDecls + 1;
   kDeclCount[k] = kDeclCount[k] + 1;
 }
@@ -630,9 +639,10 @@ export function keyframeDecls(k: i32, n: i32, easingProp: i32): void {
     let p = cdProp(i);
     if (p == P_CUSTOM || animatable(p)) {
       let v = cdValue(i);
+      let src = if (v != CDV_INITIAL && valKind(v) == V_UNPARSED) cdSrc(i) else -1;
       var b = BLOB_INITIAL;
       if (v != CDV_INITIAL) b = blobStore(v);
-      addDecl(k, p, cdName(i), b);
+      addDecl(k, p, cdName(i), b, src);
     }
     i = i + 1;
   }
@@ -676,7 +686,7 @@ export function keyframeAddRaw(e: i32, offset: f64, easing: i32, comp: i32): i32
 // Gives keyframe record k (the last added) a declaration of longhand prop (name: a custom property's atom) whose value
 // is R_VAL record off.
 export function keyframeDecl(k: i32, prop: i32, name: i32, off: i32): void {
-  addDecl(k, prop, name, blobStore(off));
+  addDecl(k, prop, name, blobStore(off), -1);
 }
 
 // Moves effect e's keyframes to the end of the keyframe table, so one can be added.

@@ -79,7 +79,7 @@ import {
   KEY_ANIMATION, KEY_TRANSITION,
 } from './cascade-order.zena';
 import { animSample, animMetrics, animCommitSample, animBaseBlob } from './cascade-anim.zena';
-import { cssAnimationsUpdate, transitionsUpdate, cssReset } from './anim-css.zena';
+import { cssAnimationsUpdate, cssAnimationsDrop, transitionsUpdate, cssReset } from './anim-css.zena';
 import { effectsOn, ownsAny, animReset, AK_CSS_ANIMATION, AK_CSS_TRANSITION } from './anim-store.zena';
 import { easingReset } from './anim-easing.zena';
 import {
@@ -1112,6 +1112,7 @@ function drop(id: i32): void {
   if (id < 0 || id >= nodeCount()) return;
   recRelease(recOf(id));
   setRec(id, -1);
+  cssAnimationsDrop(id);
   setFlags(id, 0);
   containerForget(id);
 }

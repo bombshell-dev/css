@@ -24,7 +24,7 @@ function setup(css: string) {
 		return changed;
 	};
 	const px = (p: string) => Number.parseFloat(doc.computedStyle(el).getPropertyValue(p));
-	return { doc, el, frame, px };
+	return { doc, html, el, frame, px };
 }
 
 describe('StyleDocument animation clock', () => {
@@ -32,6 +32,104 @@ describe('StyleDocument animation clock', () => {
 		const { doc } = setup('');
 		expect(doc.time).toBeNaN();
 		expect(doc.animating).toBe(false);
+	});
+
+	it('keeps a finished animation finished when its delay grows', () => {
+		const { doc, el, frame, px } = setup(
+			'@keyframes w { from { width: 0px } } .a { width: 100px; animation: w 200ms linear backwards } .a.b { animation-delay: 100ms }',
+		);
+		frame(0);
+		frame(10);
+		frame(1000);
+		expect(px('width')).toBe(100);
+		doc.tree.setAttribute(el, attr('class', 'a b'));
+		frame(1016);
+		expect(px('width')).toBe(100);
+	});
+
+	it('resolves var() in a keyframe against the animated element', () => {
+		const { doc, el, frame, px } = setup(
+			'@keyframes w { from { width: var(--w) } } .a { --w: 300px; width: 100px; animation: w 100ms linear } .b { --w: 200px }',
+		);
+		frame(0);
+		frame(10);
+		frame(60);
+		expect(px('width')).toBe(200);
+		doc.tree.setAttribute(el, attr('class', 'a b'));
+		frame(60);
+		expect(px('width')).toBe(150);
+	});
+
+	it('resolves var() in a keyframe for siblings that start together', () => {
+		const { doc, html, frame } = setup(
+			'@keyframes w { from { width: var(--w) } } .p { --w: 300px } .q { --w: 500px } .c { width: 100px; animation: w 100ms linear backwards }',
+		);
+		const kids = ['p', 'q'].flatMap((name) => {
+			const parent = doc.tree.createElement('div', HTML, [attr('class', name)]);
+			doc.tree.insert(html, parent, null);
+			return [0, 1].map(() => {
+				const kid = doc.tree.createElement('div', HTML, [attr('class', 'c')]);
+				doc.tree.insert(parent, kid, null);
+				return kid;
+			});
+		});
+		frame(0);
+		expect(kids.map((kid) => doc.computedStyle(kid).getPropertyValue('width'))).toEqual([
+			'300px',
+			'300px',
+			'500px',
+			'500px',
+		]);
+	});
+
+	it('resolves a CSS-wide keyword and a fallback from var() in a keyframe', () => {
+		const { frame, px } = setup(
+			'@keyframes w { from { width: var(--none, 300px); margin-left: var(--w) } } .a { --w: initial; width: 100px; margin-left: 40px; animation: w 100ms linear }',
+		);
+		frame(0);
+		frame(10);
+		frame(60);
+		expect(px('width')).toBe(200);
+		expect(px('margin-left')).toBe(20);
+	});
+
+	it('expands a shorthand in a keyframe once its var() resolves', () => {
+		const { frame, px } = setup(
+			'@keyframes w { from { margin: 1px var(--m) } } .a { --m: 80px 3px; animation: w 100ms linear }',
+		);
+		frame(0);
+		frame(10);
+		frame(60);
+		expect(px('margin-right')).toBe(40);
+		expect(px('margin-bottom')).toBe(1.5);
+		expect(px('margin-left')).toBe(40);
+	});
+
+	it('takes a keyframe value whose var() cannot resolve as unset', () => {
+		const { frame, px } = setup(
+			'@keyframes w { from { margin-left: var(--none) } } .a { margin-left: 100px; animation: w 100ms linear }',
+		);
+		frame(0);
+		frame(10);
+		frame(60);
+		expect(px('margin-left')).toBe(50);
+	});
+
+	it('starts the animations of an element that takes a released one\'s id', () => {
+		const { doc, html, el, frame } = setup(
+			'@keyframes w { from { width: 0px } } .a { width: 100px; animation: w 200ms linear backwards }',
+		);
+		frame(0);
+		frame(10);
+		frame(1000);
+		doc.tree.release(el);
+		const next = doc.tree.createElement('div', HTML, [attr('class', 'a')]);
+		expect(next).toBe(el);
+		doc.tree.insert(html, next, null);
+		frame(1016);
+		frame(1032);
+		frame(1132);
+		expect(doc.computedStyle(next).getPropertyValue('width')).toBe('50px');
 	});
 
 	it('runs a CSS animation from the time the host gives it', () => {
