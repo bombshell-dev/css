@@ -1,12 +1,13 @@
 // Adding, replacing and removing style sheets: a document that has had many must style its elements as a new one with
 // the sheets that are left, and at the same cost.
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { StyleDocument } from '../src/index.ts';
 import type { Origin, StyleSheet } from '../src/index.ts';
 import { attribute } from './page.ts';
 
 const HTML = 'http://www.w3.org/1999/xhtml';
 const PROPERTIES = ['width', 'height', 'color', 'margin-left', 'opacity'];
+const USED = ['padding-top', 'margin-left', 'min-width', 'width'];
 const SHEETS = [
 	'.a { width: 1px; height: 2px }',
 	'.a { width: 3px !important } .b { color: red }',
@@ -17,6 +18,8 @@ const SHEETS = [
 	'.a { --v: 8px } .a > .b { width: var(--v); margin: 9px }',
 	'@keyframes k { from, to { height: 10px } } .b { animation: k 1s infinite }',
 	'@keyframes k { from, to { height: 11px } }',
+	// Compiling this shorthand overwrites the engine's copy of the text.
+	'.a { width: 21px; flex: none }',
 	'',
 ];
 
@@ -33,7 +36,10 @@ function open() {
 	const read = () =>
 		[a, b].map((el) => {
 			const style = document.computedStyle(el);
-			return PROPERTIES.map((name) => style.getPropertyValue(name)).join(' ');
+			return [
+				...PROPERTIES.map((name) => style.getPropertyValue(name)),
+				...USED.map((name) => style.usedLength(name, 100)),
+			].join(' ');
 		});
 	return { document, read };
 }
@@ -103,4 +109,36 @@ it.each([
 	const early = best();
 	cycles(16_000);
 	expect(best()).toBeLessThan(early * 2.5);
+});
+
+it.each([
+	['removed and added', false],
+	['replaced', true],
+])('holds no memory for text that was %s', (_, replace) => {
+	const { Instance } = WebAssembly;
+	let memory: WebAssembly.Memory | undefined;
+	vi.spyOn(WebAssembly, 'Instance').mockImplementation(function (module, imports) {
+		const made = new Instance(module, imports);
+		memory = made.exports.memory as WebAssembly.Memory;
+		return made;
+	});
+	const { document, read } = open();
+	vi.restoreAllMocks();
+	const css = '.a { margin: 1px; color: red } '.repeat(100);
+	let first = document.addStyleSheet(css);
+	document.addStyleSheet('.b { color: blue }');
+	const cycles = (n: number) => {
+		for (let i = 0; i < n; i++) {
+			if (replace) document.replaceStyleSheet(first, css);
+			else {
+				document.removeStyleSheet(first);
+				first = document.addStyleSheet(css);
+			}
+			read();
+		}
+	};
+	cycles(20);
+	const early = memory!.buffer.byteLength;
+	cycles(1000);
+	expect(memory!.buffer.byteLength).toBe(early);
 });

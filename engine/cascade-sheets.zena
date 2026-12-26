@@ -38,7 +38,7 @@
 //   CR_ON      0 when its conditions don't apply, 1 when they do, 2 when its @media do and it has @container ones
 import { getI32, setI32, divU } from './mem.zena';
 import { regBase, regLen, regClear, regPush, regTruncate } from './region.zena';
-import { R_CRULE, R_CENT, R_FLAT, R_SEL, R_COND, R_VAL, R_CDECL, ENV, ENV_SIZE, K3_TRUE } from './layout.zena';
+import { R_CRULE, R_CENT, R_FLAT, R_SEL, R_COND, R_VAL, R_CDECL, IN_BASE, ENV, ENV_SIZE, K3_TRUE } from './layout.zena';
 import { fillTokens } from './tokens.zena';
 import { parseStylesheet } from './parser.zena';
 import {
@@ -148,10 +148,25 @@ export function sheetAdd(len: i32, origin: i32): i32 {
   return s;
 }
 
-// Replaces sheet s's contents with the len input bytes, keeping its origin and place.
+// Replaces sheet s's contents with the len input bytes, keeping its origin and place. The new records first go after
+// the old ones, so running out of memory comes before the old ones are dropped; then they are compiled again in the
+// place both leave, or every replacement would strand a copy. Compiling overwrites the input, so it is kept.
 export function sheetReplace(s: i32, len: i32): void {
+  let words = (len + 3) >> 2;
+  let text = new FixedArray<i32>(words, 0);
+  var i = 0;
+  while (i < words) {
+    text[i] = getI32(IN_BASE + i * 4);
+    i = i + 1;
+  }
   load(s, len);
-  giveBack();
+  giveBack(s);
+  i = 0;
+  while (i < words) {
+    setI32(IN_BASE + i * 4, text[i]);
+    i = i + 1;
+  }
+  load(s, len);
 }
 
 export function sheetRemove(s: i32): void {
@@ -164,7 +179,7 @@ export function sheetRemove(s: i32): void {
     at = at + 1;
   }
   shOrder[nLive] = s;
-  giveBack();
+  giveBack(s);
   changed = true;
 }
 
@@ -180,16 +195,16 @@ function compiled(k: i32): i32 {
   return R_CDECL;
 }
 
-// Drops what the compiled regions hold past the last live sheet's records. What was derived from it (the rule index,
+// Drops what the compiled regions hold past the records of the last live sheet other than s. What was derived from it (the rule index,
 // registrations, functions, keyframes) is rebuilt before it is next read, because the list changed.
-function giveBack(): void {
+function giveBack(s: i32): void {
   var k = 0;
   while (k < COMPILED_COUNT) {
     var end = 0;
     var at = 0;
     while (at < nLive) {
       let e = shEnd[shOrder[at] * COMPILED_COUNT + k];
-      if (e > end) end = e;
+      if (shOrder[at] != s && e > end) end = e;
       at = at + 1;
     }
     regTruncate(compiled(k), end);
