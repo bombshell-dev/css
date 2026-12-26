@@ -1,5 +1,26 @@
 # @bomb.sh/css
 
+## 0.3.0
+
+### Minor Changes
+
+- 9857843: Adds an `inherit: false` option to `computedStyle()` that reads only the element's own values, leaving inherited properties it doesn't set `undefined` for a renderer that inherits them itself. Custom properties always resolve
+
+### Patch Changes
+
+- a5bfdfd: Fixes `option:checked` keeping its old match when `disabled`, `multiple` or `size` changes on the option, its `optgroup` or its `select`
+- a5bfdfd: Fixes `:checked` in a disabled `select` without a `selected` option: it now matches the first option that is not disabled itself.
+- 9857843: Fixes `computedStyle()` returning a stale style for an element outside the document. Such an element no longer runs CSS animations and transitions
+- a5bfdfd: Fixes selectors such as `:empty + p` and `:empty p` not updating when a text change empties or fills an element
+- 07ef210: Refactors how the engine is built from source, with no change to the published package
+- 1f1e36f: Fixes a finished animation when its `animation-delay` or `animation-duration` grows: it stays finished if it still ends in the past and resumes if it doesn't, instead of replaying or freezing
+- a5bfdfd: Improves updates in documents with form pseudo-classes such as `:disabled` and `:checked`: a change to text or elements outside form controls no longer restyles every element.
+- 1f1e36f: Fixes `var()` in `@keyframes`, which was ignored: it now resolves against the animated element, in shorthands too
+- 1f1e36f: Fixes memory growing with every animated or transitioning element that is removed
+- 279b312: Fixes `addStyleSheet()`, `update()` and `computedStyle()` getting slower with every style sheet ever removed, and memory growing each time a style sheet is replaced, or removed and added again
+- 1f1e36f: Fixes new elements not animating, or transitioning from another element's style, when they reuse the id of a released one
+- 41c01bc: Improves the speed of first renders and full restyles when many elements have the same style, such as the cells of a table
+
 ## 0.2.0
 
 ### Minor Changes
