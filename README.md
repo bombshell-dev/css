@@ -44,6 +44,17 @@ doc.querySelectorAll(0, 'div.card'); // [card]
 - [docs/benchmarks.md](docs/benchmarks.md) covers payload size and per-frame benchmark scripts.
 - [examples/animation.ts](examples/animation.ts) drives CSS animations and transitions from a host frame loop.
 
+## Development
+
+The engine is written in [Zena](https://zena-lang.dev) and compiled to `src/wasm.ts`, which is not committed. Build it once after cloning, and again after changing `engine/`:
+
+```sh
+pnpm install
+pnpm build:engine
+```
+
+`pnpm build` and `pnpm test` do this for you. The build downloads the pinned Zena compiler for Linux and Apple Silicon. On other platforms, put that version of `zena` on your `PATH`.
+
 Visit our [official documentation][docs], or ask questions in the [Bombshell Discord][discord].
 
 [docs]: https://bomb.sh/docs/css

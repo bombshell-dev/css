@@ -12,8 +12,8 @@ Run them on Node 22.23+ (`devEngines`). Pass `--json` for machine-readable outpu
 
 ## Workflow
 
-1. Record the base: `pnpm size --base main` and `pnpm bench:frame --base main`.
-2. Edit the engine, then run `./scripts/build.sh` (which compiles `build/css.wasm` and updates `src/wasm.ts`).
+1. Run `pnpm build:engine`, then record the base: `pnpm size --base main` and `pnpm bench:frame --base main`. The first run against a commit builds its engine into `build/base/`.
+2. Edit the engine, then run `pnpm build:engine` (which compiles `build/css.wasm` and `src/wasm.ts`).
 3. Rerun both against the base. Keep a change only if it holds its gains in brotli and does not regress frame p50.
 
 To inspect binary size by function, run `NAMES=1 ./scripts/build.sh` (writes `build/named/css.wasm`) and then `pnpm size --top 40` (requires [twiggy](https://github.com/rustwasm/twiggy)). To profile CPU time with function names, run `pnpm bench:frame --base-wasm build/named/css.wasm --runs 1 --cpu-prof`, then `node scripts/profile.ts build/prof`.
