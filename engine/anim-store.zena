@@ -1130,8 +1130,8 @@ function updateFinished(a: i32, didSeek: boolean): void {
     } else if (r != 0.0 && !isNaN(timeOf(a))) {
       if (didSeek && !isNaN(aHold[a])) {
         aStart[a] = timeOf(a) - aHold[a] / r;
-        aHold[a] = NAN;
       }
+      aHold[a] = NAN;
     }
   }
   aPrev[a] = animCurrentTime(a);

@@ -115,6 +115,95 @@ describe('StyleDocument animation clock', () => {
 		expect(px('margin-left')).toBe(50);
 	});
 
+	it('takes a keyframe value whose var() is invalid for the property as unset', () => {
+		const { doc, el, frame } = setup(
+			'@keyframes w { from, to { color: var(--m); font: var(--m) } } html { color: rgb(1, 2, 3); font-size: 40px } .a { --m: 10px; animation: w 100ms linear }',
+		);
+		frame(0);
+		frame(10);
+		const style = doc.computedStyle(el);
+		expect(style.getPropertyValue('color')).toBe('rgb(1, 2, 3)');
+		expect(style.getPropertyValue('font-size')).toBe('40px');
+	});
+
+	it('resolves var() in a keyframe against custom properties of the style attribute', () => {
+		const { doc, el, frame } = setup(
+			'@keyframes w { from, to { width: var(--y); margin-left: var(--z, 9px) } } .a { animation: w 100ms linear }',
+		);
+		doc.tree.setAttribute(el, attr('style', '--y: 70px; --z: 5px'));
+		frame(0);
+		frame(10);
+		const style = doc.computedStyle(el);
+		expect(style.getPropertyValue('width')).toBe('70px');
+		expect(style.getPropertyValue('margin-left')).toBe('5px');
+	});
+
+	it.each([
+		['the same animation', '@keyframes w { from, to { --x: 20px; width: var(--x) } }', 'w 100ms'],
+		[
+			'another animation',
+			'@keyframes w { from, to { width: var(--x) } } @keyframes x { from, to { --x: 20px } }',
+			'w 100ms, x 100ms',
+		],
+		[
+			'a chain of them',
+			'@keyframes w { from, to { width: var(--x); --x: var(--y) } } @keyframes y { from, to { --y: 20px } }',
+			'w 100ms, y 100ms',
+		],
+	])('reads a custom property animated by %s through var()', (_, keyframes, animation) => {
+		const { frame, px } = setup(
+			`${keyframes} .a { --x: 300px; --y: 5px; width: 100px; animation: ${animation} }`,
+		);
+		frame(0);
+		frame(10);
+		expect(px('width')).toBe(20);
+	});
+
+	it.each([
+		['animation-delay: 900ms', 50],
+		['animation-duration: 5000ms', 20],
+	])('resumes a finished animation when %s puts its end ahead', (longer, width) => {
+		const { doc, el, frame, px } = setup(
+			`@keyframes w { from { width: 0px } } .a { width: 100px; animation: w 200ms linear backwards } .a.b { ${longer} }`,
+		);
+		frame(0);
+		frame(10);
+		frame(1010);
+		expect(px('width')).toBe(100);
+		doc.tree.setAttribute(el, attr('class', 'a b'));
+		frame(1010);
+		expect(px('width')).toBeCloseTo(width);
+		frame(1030);
+		expect(px('width')).toBeGreaterThan(width);
+	});
+
+	it('starts afresh on every id reused, however many are released at once', () => {
+		const { doc, html, frame } = setup(
+			'@keyframes w { from { width: 0px } } .a { width: 100px; animation: w 200ms linear backwards } .t { height: 10px } .u { height: 90px; transition: height 100ms linear }',
+		);
+		const add = (name: string) =>
+			Array.from({ length: 200 }, () => {
+				const node = doc.tree.createElement('div', HTML, [attr('class', name)]);
+				doc.tree.insert(html, node, null);
+				return node;
+			});
+		const old = add('a t');
+		frame(0);
+		frame(10);
+		frame(1000);
+		for (const node of old) doc.tree.release(node);
+		const next = add('a u');
+		expect(next.toSorted()).toEqual(old.toSorted());
+		frame(1016);
+		frame(1032);
+		frame(1132);
+		const values = (p: string) => [
+			...new Set(next.map((n) => doc.computedStyle(n).getPropertyValue(p))),
+		];
+		expect(values('width')).toEqual(['50px']);
+		expect(values('height')).toEqual(['90px']);
+	});
+
 	it("starts the animations of an element that takes a released one's id", () => {
 		const { doc, html, el, frame } = setup(
 			'@keyframes w { from { width: 0px } } .a { width: 100px; animation: w 200ms linear backwards }',

@@ -2,4 +2,4 @@
 '@bomb.sh/css': patch
 ---
 
-Fixes a finished animation replaying for a frame when its `animation-delay` grows, and new elements not animating when they reuse the id of a released one
+Fixes a finished animation when its `animation-delay` or `animation-duration` grows: it stays finished if it still ends in the past and resumes if it doesn't, instead of replaying or freezing
