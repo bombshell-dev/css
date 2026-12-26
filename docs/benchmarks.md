@@ -42,9 +42,9 @@ Sizes measured on Apple Silicon (Node 22.23):
 
 | Metric | Result |
 | --- | --- |
-| `css.wasm` | 286,328 B raw; 111,339 B gzip -9; 96,133 B brotli -11 |
-| `code` section | 223,970 B raw (~83% of brotli) |
-| `data` section | 54,347 B raw |
+| `css.wasm` | 265,353 B raw; 106,492 B gzip -9; 91,869 B brotli -11 |
+| `code` section | 202,799 B raw (~82% of brotli) |
+| `data` section | 54,293 B raw |
 | import, then build + first frame (1,029 elements) | ~30 ms, then ~33 ms |
 
 Frame p50 in ms (p95 within 0.2 ms of p50 except `resize`):
