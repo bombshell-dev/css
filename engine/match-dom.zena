@@ -765,6 +765,13 @@ function selectDisabled(el: i32): boolean {
   return false;
 }
 
+// Whether option el is disabled by itself or its optgroup, whatever its select is.
+function optionDisabled(el: i32): boolean {
+  if (has(el, HA_DISABLED)) return true;
+  let p = parentOf(el);
+  return isElement(p) && isA(p, HA_OPTGROUP) && has(p, HA_DISABLED);
+}
+
 // Whether el is actually disabled (HTML §4.16.3 :disabled). -1 when el can't be disabled at all.
 function disabledState(el: i32): i32 {
   if (!isElement(el) || !isHtml(el)) return -1;
@@ -774,9 +781,7 @@ function disabledState(el: i32): i32 {
     return if (selectDisabled(el)) 1 else 0;
   }
   if (q == HA_OPTION) {
-    if (has(el, HA_DISABLED)) return 1;
-    let p = parentOf(el);
-    if (isElement(p) && isA(p, HA_OPTGROUP) && has(p, HA_DISABLED)) return 1;
+    if (optionDisabled(el)) return 1;
     return if (selectDisabled(el)) 1 else 0;
   }
   if (!disablable(el)) return -1;
@@ -908,7 +913,7 @@ function selectedOption(s: i32): i32 {
   var o = nextOption(s, -1);
   while (o >= 0) {
     if (ownSelected(o)) last = o;
-    if (first < 0 && !isDisabled(o)) first = o;
+    if (first < 0 && !optionDisabled(o)) first = o;
     o = nextOption(s, o);
   }
   if (last >= 0) return last;
