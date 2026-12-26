@@ -19,7 +19,7 @@ import { recCustomFind, recCustomValue, recBody } from './cascade-record.zena';
 import { easingAt } from './anim-easing.zena';
 import { tProgress, tIteration, tActive, PH_BEFORE } from './anim-timing.zena';
 import { physicalOf } from './cascade-logical.zena';
-import { isLive } from './source.zena';
+import { isLive, connected } from './source.zena';
 import {
   effectsOn, effectNextOn, effectLive, effectTarget, effectPseudo, effectAnimation, effectComposite, effectIterComposite,
   effectTimingAt, effectNeutralEasing, keyframeCount, keyframeAt, kfOffset, kfEasing, kfComposite, kfDeclCount, kfDeclProp, kfDeclName,
@@ -147,11 +147,13 @@ export function animSample(el: i32, pe: i32, rec: i32, transitions: boolean): i3
   return nS;
 }
 
-// Whether effect e targets el and pe, through an animation of the origin, and isn't replaced.
+// Whether effect e targets el and pe, through an animation of the origin, and isn't replaced. CSS animations and
+// transitions don't apply to an element outside the document.
 function applies(e: i32, el: i32, pe: i32, transitions: boolean): boolean {
   if (!effectLive(e) || effectTarget(e) != el || effectPseudo(e) != pe) return false;
   let a = effectAnimation(e);
   if (!animLive(a) || animReplaceState(a) == RS_REMOVED) return false;
+  if (animOwner(a) >= 0 && !connected(el)) return false;
   return (animKind(a) == AK_CSS_TRANSITION) == transitions;
 }
 

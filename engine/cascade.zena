@@ -60,7 +60,7 @@ import { V_WIDE, V_UNPARSED, V_KEYWORD, valKind, valSub, valWord, valMark, valRe
 import {
   NK_ELEMENT, NK_FREE, D_STYLE, D_CHILD, D_BUILD, CHG_TREE, CHG_TEXT, CHG_OVERFLOW, CHG_CUSTOM_STATE, CHG_FORM, CHG_VALUE, stateChangesOf, changedStateCount, changedStateEl, changedStateBitsOf, nodeCount,
   kindOf, parentOf, firstChild, nextSibling, dirtyOf, markDirty, clearDirty, changesOf, changedAttrCount,
-  changedAttr, changedAttrEl, freedCount, freedId, changesReset, shadowRootOf, hostOf, qOf,
+  changedAttr, changedAttrEl, freedCount, freedId, changesReset, shadowRootOf, hostOf, qOf, connected,
 } from './source.zena';
 import { HA_SLOT } from './source-atoms.zena';
 import { assignedSlot } from './match-dom.zena';
@@ -115,9 +115,10 @@ import { KW_CURRENTCOLOR } from './keywords.zena';
 import { systemColorsDirty } from './values-color-compute.zena';
 
 // Node table flags (layout.zena's CN_*): the element reads a non-inherited property from its parent; it read an
-// ancestor beyond (a container query or container query units).
+// ancestor beyond (a container query or container query units); its record was computed outside the document.
 let F_READS_PARENT: i32 = 1;
 let F_READS_ANC: i32 = 2;
+let F_DETACHED: i32 = 4;
 
 // Decision states.
 let S_VALUE: i32 = 1;
@@ -508,8 +509,10 @@ function computeFor(el: i32, parent: i32): i32 {
     P_T_DURATION = PID_TRANSITION_DURATION;
     P_T_DELAY = PID_TRANSITION_DELAY;
   }
-  let css = pseudoTarget < 0 && (recValue(base, P_ANIM_NAME) >= 0 || ownsAny(el, AK_CSS_ANIMATION));
-  let trans = pseudoTarget < 0 && (recValue(base, P_T_DURATION) >= 0 || recValue(base, P_T_DELAY) >= 0 ||
+  // An element outside the document neither starts nor ends CSS animations and transitions.
+  let live = pseudoTarget < 0 && connected(el);
+  let css = live && (recValue(base, P_ANIM_NAME) >= 0 || ownsAny(el, AK_CSS_ANIMATION));
+  let trans = live && (recValue(base, P_T_DURATION) >= 0 || recValue(base, P_T_DELAY) >= 0 ||
     ownsAny(el, AK_CSS_TRANSITION));
   if (!css && !trans && effectsOn(el) < 0) return base;
   return animate(el, parent, base, css, trans);
@@ -656,7 +659,7 @@ function computePass(el: i32, parent: i32): i32 {
     ancUsed = true;
   }
   if (pseudoTarget < 0) {
-    setFlags(el, curFlags);
+    setFlags(el, if (connected(el)) curFlags else curFlags | F_DETACHED);
     storeMetrics(el);
   }
   // Viewport units in the element's values, or relative lengths in its @container conditions.
@@ -1117,6 +1120,12 @@ export function cascadeContainerScroll(n: i32, bits: i32): void {
 // Recomputes el and stores its record. Returns 0 unchanged, 1 changed (inheritable part the same), 2 changed in
 // what children inherit.
 function recompute(el: i32): i32 {
+  if ((flagsOf(el) & F_DETACHED) != 0 && connected(el)) {
+    // The document never showed the style read while the element was outside it, so there is no style to compare with.
+    containerRecordChanged(recOf(el), -1);
+    recRelease(recOf(el));
+    setRec(el, -1);
+  }
   let old = recOf(el);
   let fs = metric(el, CN_FS);
   let lk = lhKindOf(el);
@@ -1276,6 +1285,8 @@ export function cascadeFull(): i32 {
 export function cascadeCompute(el: i32): i32 {
   escalate();
   if (kindOf(el) != NK_ELEMENT) return -1;
+  // D_STYLE marks D_CHILD up to the root, so a clean root means every connected record is current.
+  if (!allPending && connected(el) && recOf(el) >= 0 && (dirtyOf(0) & (D_STYLE | D_CHILD)) == 0) return recOf(el);
   // The chain from the top element down to el.
   var chain = new FixedArray<i32>(16, 0);
   var depth = 0;
@@ -1292,7 +1303,8 @@ export function cascadeCompute(el: i32): i32 {
   var k = depth - 1;
   while (k >= 0) {
     let n = chain[k];
-    let need = allPending || (dirtyOf(n) & D_STYLE) != 0 || spread || recOf(n) < 0 ||
+    // A disconnected element carries no dirty bits (source.zena's touch), so its record is recomputed every time.
+    let need = allPending || !connected(n) || (dirtyOf(n) & D_STYLE) != 0 || spread || recOf(n) < 0 ||
       (changed && (flagsOf(n) & F_READS_PARENT) != 0) || (anc && (flagsOf(n) & F_READS_ANC) != 0);
     spread = false;
     changed = false;
