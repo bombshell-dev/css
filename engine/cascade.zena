@@ -78,8 +78,8 @@ import {
   orderMatch, orderCollect, orderCandidate, orderSort, listCount, listEntry, listKey, listOrigin, listRule,
   KEY_ANIMATION, KEY_TRANSITION,
 } from './cascade-order.zena';
-import { animSample, animMetrics, animCommitSample, animBaseBlob } from './cascade-anim.zena';
-import { cssAnimationsUpdate, transitionsUpdate, cssReset } from './anim-css.zena';
+import { animSample, animVarsStale, animMetrics, animCommitSample, animBaseBlob } from './cascade-anim.zena';
+import { cssAnimationsUpdate, cssAnimationsDrop, animationsCompact, transitionsUpdate, cssReset } from './anim-css.zena';
 import { effectsOn, ownsAny, animReset, AK_CSS_ANIMATION, AK_CSS_TRANSITION } from './anim-store.zena';
 import { easingReset } from './anim-easing.zena';
 import {
@@ -538,17 +538,25 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean):
   if (css) cssAnimationsUpdate(el, base);
   passMetrics();
   var after = base;
-  let n1 = animSample(el, pseudoTarget, base, false);
+  let n1 = animSample(el, pseudoTarget, base, base, false);
   if (n1 > 0) {
     candAFirst = cmark;
     candACount = n1;
     shareForget(el);
     after = computePass(el, parent);
+    if (animVarsStale()) {
+      // var() in a keyframe reads custom properties as animated, which that pass computed.
+      let vars = after;
+      candAFirst = cdCount();
+      candACount = animSample(el, pseudoTarget, base, vars, false);
+      after = computePass(el, parent);
+      recRelease(vars);
+    }
   }
   if (trans) transitionsUpdate(el, recOf(el), after);
   passMetrics();
   let first = cdCount();
-  let n2 = animSample(el, pseudoTarget, after, true);
+  let n2 = animSample(el, pseudoTarget, after, after, true);
   var fin = after;
   if (n2 > 0) {
     candTFirst = first;
@@ -558,8 +566,9 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean):
   }
   candACount = 0;
   candTCount = 0;
-  if (after != base && after != fin) recRelease(after);
-  if (base != fin) recRelease(base);
+  // Each pass took a reference, to the same record when it changed nothing: fin's is the one to keep.
+  if (n2 > 0) recRelease(after);
+  if (n1 > 0) recRelease(base);
   cdTruncate(cmark);
   valReset(vmark);
   return fin;
@@ -1033,7 +1042,7 @@ function inheritableDiffers(a: i32, b: i32): boolean {
 // ---- Escalation ----
 
 // Applies the policy for what changed since the last pass: sets allPending when everything must restyle, drops the
-// records of released nodes, compacts records when due.
+// records of released nodes, compacts records and the animation stores when due.
 function escalate(): void {
   shareEnd();
   init();
@@ -1078,14 +1087,8 @@ function escalate(): void {
     drop(freedId(f));
     f = f + 1;
   }
-  if ((chg & CHG_OVERFLOW) != 0) {
-    var id2 = 0;
-    while (id2 < nodeCount()) {
-      if (kindOf(id2) == NK_FREE) drop(id2);
-      id2 = id2 + 1;
-    }
-  }
   changesReset();
+  animationsCompact();
   if (recCompactDue()) {
     recCompactPlan();
     var n = 0;
@@ -1112,6 +1115,7 @@ function drop(id: i32): void {
   if (id < 0 || id >= nodeCount()) return;
   recRelease(recOf(id));
   setRec(id, -1);
+  cssAnimationsDrop(id);
   setFlags(id, 0);
   containerForget(id);
 }
@@ -1404,7 +1408,7 @@ function onBase(el: i32, a: i32, p: i32, name: i32): i32 {
   passMetrics();
   var r = -1;
   if (a >= 0) {
-    r = animCommitSample(el, base, a);
+    r = animCommitSample(el, base, recOf(el), a);
   } else {
     r = animBaseBlob(el, base, p, name);
   }

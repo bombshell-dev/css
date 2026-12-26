@@ -9,7 +9,7 @@
 import { getI32, memMove, divU } from './mem.zena';
 import { IN_BASE, R_RULE, NODE_SIZE, NODE_KIND, NODE_CHILD, NODE_NEXT, NODE_FIRST, NODE_END, NK_QUALIFIED } from
   './layout.zena';
-import { regBase } from './region.zena';
+import { regBase, statusOf } from './region.zena';
 import { valAddr, valKind, valSub, valWord, valF64, valMark, valReset, V_NUM, V_KEYWORD, V_STRING, V_LIST, V_MATH,
   U_S, valSame } from './values-core.zena';
 import { M_CALC } from './values-math-ops.zena';
@@ -32,10 +32,10 @@ import { easingCompile, easingAt, EASE_LINEAR } from './anim-easing.zena';
 import { tDirected, FILL_NONE, FILL_FORWARDS, FILL_BACKWARDS, FILL_BOTH, DIR_NORMAL, DIR_REVERSE, DIR_ALTERNATE,
   DIR_ALTERNATE_REVERSE } from './anim-timing.zena';
 import {
-  effectNew, effectSetNeutralEasing, effectSetTarget, effectSetTiming, effectSetComposite, effectTimingAt, keyframesClear, keyframeAddRaw,
-  keyframeDecl, keyframeDecls, keyframesSort, keyframeAt, kfEasing, kfSetEasingBlob, effectSetKfEasing, computeOffsets, animNew,
+  animUpdateFinished, effectNew, effectSetNeutralEasing, effectSetTarget, effectSetTiming, effectSetComposite, effectTimingAt, keyframesClear, keyframeAddRaw,
+  keyframeDecl, keyframeDecls, keyframesSort, keyframeAt, kfEasing, kfSetEasingBlob, effectSetKfEasing, computeOffsets, animNew, animCount,
   animLive, animKind, animOwner, animName, animEffect, animOverride, animSetCss, animSetIndex, animPlay, animPause,
-  animCancel, animCollect, animPlayState, animsOwned, animNextOwned, blobStore, blobLoad, logAdd, setCompositionProp,
+  animCancel, animCollect, animPlayState, animsOwned, animNextOwned, blobStore, blobLoad, compactDue, compactBegin, compactBlob, compactEnd, compactCancel, logAdd, setCompositionProp,
   AK_CSS_ANIMATION, AK_CSS_TRANSITION, KC_REPLACE, KC_ADD, KC_ACCUMULATE, KC_AUTO, OV_DELAY, OV_DURATION, OV_ITERATIONS, OV_FILL, OV_DIRECTION, OV_PLAY_STATE, OV_EFFECT,
   effectDelay, effectEndDelay, effectIterStart, effectIterations, effectRawFill, effectRawDuration, effectDirection,
   PS_FINISHED, PS_IDLE, AL_CREATED, AL_CANCELLED,
@@ -218,6 +218,41 @@ export function cssReset(): void {
   }
 }
 
+// Compacts what freed animations and replaced keyframes left in the stores, when due. Moves every keyframe record,
+// blob and easing id, so nothing may hold one across it. Without the memory to copy what is in use, it leaves the
+// stores as they are, and the next pass tries again.
+export function animationsCompact(): void {
+  if (!compactDue()) return;
+  try {
+    compact();
+    0
+  } catch (e) {
+    compactCancel();
+    statusOf(e)
+  };
+}
+
+function compact(): void {
+  compactBegin();
+  side(animCount());
+  let tf = new FixedArray<i32>(cTf.length, -1);
+  let end = new FixedArray<i32>(tEnd.length, -1);
+  let rev = new FixedArray<i32>(tRev.length, -1);
+  var a = 0;
+  while (a < animCount()) {
+    if (animLive(a) && animKind(a) == AK_CSS_ANIMATION) tf[a] = compactBlob(cTf[a]);
+    if (animLive(a) && animKind(a) == AK_CSS_TRANSITION) {
+      end[a] = compactBlob(tEnd[a]);
+      rev[a] = compactBlob(tRev[a]);
+    }
+    a = a + 1;
+  }
+  compactEnd();
+  cTf = tf;
+  tEnd = end;
+  tRev = rev;
+}
+
 // ---- CSS Animations ----
 
 var matched: FixedArray<i32> = new FixedArray<i32>(16, 0);
@@ -259,6 +294,15 @@ function ownedAfter(el: i32, after: i32): i32 {
     a = animNextOwned(a);
   }
   return best;
+}
+
+// Lets go of every animation and transition of el, whose id is freed: the next element to take the id has none.
+export function cssAnimationsDrop(el: i32): void {
+  var a = ownedAfter(el, -1);
+  while (a >= 0) {
+    cancelCss(a);
+    a = ownedAfter(el, a);
+  }
 }
 
 function isCssAnimationOf(a: i32, el: i32): boolean {
@@ -352,8 +396,9 @@ function updateCss(a: i32, el: i32, rec: i32, i: i32, kf: i32): void {
   let e = animEffect(a);
   if (e < 0) return;
   let ov = animOverride(a);
-  if ((ov & OV_EFFECT) == 0) updateTiming(e, el, rec, i, ov);
   if ((ov & OV_EFFECT) == 0) {
+    updateTiming(e, el, rec, i, ov);
+    animUpdateFinished(a, false);
     effectSetComposite(e, compOf(item(computedOn(el, rec, P_COMPOSITION), i)), KC_REPLACE);
     let tf = item(computedOn(el, rec, P_TIMING), i);
     let kgen = keyframesGeneration();

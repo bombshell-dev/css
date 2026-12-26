@@ -148,7 +148,7 @@ export let QM_QUIRKS: i32 = 2;
 // The change log's flags (changesOf). CHG_TEXT covers text data and form control values.
 export let CHG_TREE: i32 = 1;
 export let CHG_TEXT: i32 = 2;
-// Too many attribute names or freed ids to list: treat every attribute as changed and every record as void.
+// Too many attribute names or states to list: treat every one as changed.
 export let CHG_OVERFLOW: i32 = 4;
 // An element's custom states changed.
 export let CHG_CUSTOM_STATE: i32 = 8;
@@ -659,12 +659,18 @@ function freeNode(id: i32): void {
   setI32(r + N_DATA, freeHead);
   freeHead = id;
   live = live - 1;
-  if (nFreed == LOG_CAP) {
-    changes = changes | CHG_OVERFLOW;
-  } else {
-    freed[nFreed] = id;
-    nFreed = nFreed + 1;
+  // Every one is listed: the id may be taken again before the cascade next looks, and nothing else tells.
+  if (nFreed == freed.length) {
+    let more = new FixedArray<i32>(nFreed * 2, 0);
+    var i = 0;
+    while (i < nFreed) {
+      more[i] = freed[i];
+      i = i + 1;
+    }
+    freed = more;
   }
+  freed[nFreed] = id;
+  nFreed = nFreed + 1;
 }
 
 // Frees a detached subtree, leaves first.

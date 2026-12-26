@@ -7,8 +7,9 @@
 // result of the effect below it. The results are computed values, which it writes to R_CDECL as declarations for the
 // cascade to put in the origin (engine/cascade.zena); it returns how many, and which properties in animProps.
 import { valKind, valSub, valWord, valCopy, V_WIDE, V_UNPARSED } from './values-core.zena';
-import { W_INITIAL, W_INHERIT, W_UNSET, P_CUSTOM, propInherited } from './values.zena';
-import { emit, CDV_INITIAL } from './cascade-expand.zena';
+import { W_INITIAL, W_INHERIT, W_UNSET, P_CUSTOM, propInherited, compileValue } from './values.zena';
+import { substituteFrom, wideResult } from './cascade-var.zena';
+import { emit, expandPick, CDV_INITIAL } from './cascade-expand.zena';
 import { computeBegin, computedValue, computedInitial, fontSizeOf, lineHeightOf, lineHeightRecord, lhKind, lhValue, fontWeightOf,
   P_FONT_SIZE, P_LINE_HEIGHT, P_FONT_WEIGHT } from './cascade-compute.zena';
 import { mkNum } from './values-math-simplify.zena';
@@ -23,7 +24,7 @@ import { isLive, connected } from './source.zena';
 import {
   effectsOn, effectNextOn, effectLive, effectTarget, effectPseudo, effectAnimation, effectComposite, effectIterComposite,
   effectTimingAt, effectNeutralEasing, keyframeCount, keyframeAt, kfOffset, kfEasing, kfComposite, kfDeclCount, kfDeclProp, kfDeclName,
-  kfDeclBlob, blobLoad, blobStore, effectSetBoundaryFill, animLive, animKind, animOrder, animIndex, animOwner, animReplaceState, animCount,
+  kfDeclBlob, kfDeclSrc, blobLoad, blobStore, effectSetBoundaryFill, animLive, animKind, animOrder, animIndex, animOwner, animReplaceState, animCount,
   animTimeline, animPlayState, animEffect, animRemove, AK_CSS_ANIMATION, AK_CSS_TRANSITION, AK_SCRIPT, KC_REPLACE,
   KC_ADD, KC_ACCUMULATE, KC_AUTO, RS_REMOVED, RS_ACTIVE, PS_FINISHED,
 } from './anim-store.zena';
@@ -107,12 +108,30 @@ export function animated(p: i32, name: i32): boolean {
 
 var curEl: i32 = -1;
 var curRec: i32 = -1;
+// The record var() in a keyframe reads custom properties from, and whether one did since animSample began.
+var varRec: i32 = -1;
+var varRead: boolean = false;
 
-// Runs the stack and writes the declarations; returns their count.
-export function animSample(el: i32, pe: i32, rec: i32, transitions: boolean): i32 {
+// Whether the last animSample read var() and animated a custom property, which that var() may name.
+export function animVarsStale(): boolean {
+  if (!varRead) return false;
+  var i = 0;
+  while (i < nS) {
+    if (sProp[i] == P_CUSTOM) return true;
+    i = i + 1;
+  }
+  return false;
+}
+
+// Runs the stack over style rec, with var() in keyframes reading vars, and writes the declarations; returns their
+// count.
+export function animSample(el: i32, pe: i32, rec: i32, vars: i32, transitions: boolean): i32 {
   nS = 0;
   curEl = el;
   curRec = rec;
+  varRec = vars;
+  varRead = false;
+  computeBegin(eFs, eRfs, eLh, eRlh);
   combineSetContext(el, pe, rec);
   // The effects, in composite order: selection by repeated minimum keeps this allocation-free and lists are short.
   var last = -1;
@@ -346,11 +365,11 @@ function combineAt(p: i32, name: i32, op: i32, a: i32, b: i32, t: f64): i32 {
 // the iteration composite, composited onto the underlying value by its composite operation. -1 when it can't be.
 function endpoint(e: i32, r: i32, p: i32, name: i32, under: i32, iteration: f64, final: i32): i32 {
   if (r < 0) return under;
-  var v = keyframeValue(p, name, kfDeclBlob(r, declIn(r, p, name)));
+  var v = keyframeValue(p, name, r);
   if (v < 0) return -1;
   if (effectIterComposite(e) == KC_ACCUMULATE && iteration > 0.0 && iteration == iteration) {
     var fv = under;
-    if (final >= 0) fv = keyframeValue(p, name, kfDeclBlob(final, declIn(final, p, name)));
+    if (final >= 0) fv = keyframeValue(p, name, final);
     if (fv >= 0) {
       let acc = combineAt(p, name, OP_ACCUM, v, fv, iteration);
       if (acc >= 0) v = acc;
@@ -366,19 +385,41 @@ function endpoint(e: i32, r: i32, p: i32, name: i32, under: i32, iteration: f64,
   return c;
 }
 
-// A keyframe's value for p as a computed value on the element: CSS-wide keywords resolved, font metrics as the
-// element's. -1 for one this can't compute (var(), revert).
-function keyframeValue(p: i32, name: i32, blob: i32): i32 {
-  let v = blobLoad(blob);
+// Keyframe r's value for p as a computed value on the element: CSS-wide keywords resolved, font metrics as the
+// element's, var() from varRec's custom properties. -1 for one this can't compute (revert).
+function keyframeValue(p: i32, name: i32, r: i32): i32 {
+  let d = declIn(r, p, name);
+  var v = blobLoad(kfDeclBlob(r, d));
   if (v == CDV_INITIAL) return computedInitial(p);
   if (v < 0) return -1;
-  let kind = valKind(v);
+  var kind = valKind(v);
   if (p == P_CUSTOM) {
     if (kind == V_UNPARSED) return customComputed(name, v);
     return -1;
   }
-  if (kind == V_WIDE) {
-    var w = valSub(v);
+  var w = -1;
+  if (kind == V_UNPARSED) {
+    // Invalid at computed-value time is unset (CSS Variables 1 §3.1).
+    let src = kfDeclSrc(r, d);
+    let count = substituteFrom(varRec, v + 8, valWord(v, 1));
+    varRead = true;
+    w = if (count < 0) W_UNSET else wideResult;
+    if (w < 0) {
+      v = compileValue(if (src < 0) p else src, 0, count - 1);
+      if (v < 0) {
+        w = W_UNSET;
+      } else {
+        if (src >= 0) {
+          v = expandPick(src, v, p);
+          if (v == CDV_INITIAL) return computedInitial(p);
+        }
+        if (v < 0) w = W_UNSET;
+        else kind = valKind(v);
+      }
+    }
+  }
+  if (kind == V_WIDE) w = valSub(v);
+  if (w >= 0) {
     if (w == W_UNSET) {
       w = W_INITIAL;
       if (propInherited(p)) w = W_INHERIT;
@@ -391,7 +432,6 @@ function keyframeValue(p: i32, name: i32, blob: i32): i32 {
     }
     return -1;
   }
-  if (kind == V_UNPARSED) return -1;
   if (p == P_FONT_SIZE) {
     let fs = fontSizeOf(v, pFs, pLh, pRfs, pRlh);
     computeBegin(eFs, eRfs, eLh, eRlh);
@@ -561,11 +601,12 @@ function inStack(e: i32, el: i32, pe: i32): boolean {
 // Runs the effect stack of el up to and including animation last's effect, over rec as the base style, and
 // records last's properties' values (the stack's result, or the underlying value for one that nothing in the stack
 // produced) as blobs: flow-relative longhands as the physical ones they map to. Returns how many.
-export function animCommitSample(el: i32, rec: i32, last: i32): i32 {
+export function animCommitSample(el: i32, rec: i32, vars: i32, last: i32): i32 {
   nS = 0;
   nC = 0;
   curEl = el;
   curRec = rec;
+  varRec = vars;
   let le = animEffect(last);
   let pe = effectPseudo(le);
   combineSetContext(el, pe, rec);

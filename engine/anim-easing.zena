@@ -56,6 +56,47 @@ export function easingReset(): void {
   used = 1;
 }
 
+// The table as it will be once compacted, and each kept easing's place in it by its old id (0: not kept yet).
+var keptTab: FixedArray<f64> = new FixedArray<f64>(1, 0.0);
+var keptAt: FixedArray<i32> = new FixedArray<i32>(1, 0);
+var keptUsed: i32 = 1;
+
+export function easingUsed(): i32 {
+  return used;
+}
+
+// Compacting: easingKeep every easing in use, for its new id, between these two. Until easingCompactEnd the old ids
+// stand.
+export function easingCompactBegin(): void {
+  keptTab = new FixedArray<f64>(if (used < 256) 256 else used, 0.0);
+  keptAt = new FixedArray<i32>(used, 0);
+  keptUsed = 1;
+}
+
+export function easingKeep(id: i32): i32 {
+  if (id <= 0) return id;
+  if (keptAt[id] == 0) {
+    var n = 3;
+    if (tab[id] == E_BEZIER) n = 5;
+    if (tab[id] == E_POINTS) n = 2 + (tab[id + 1] as i32) * 2;
+    keptAt[id] = keptUsed;
+    var i = 0;
+    while (i < n) {
+      keptTab[keptUsed] = tab[id + i];
+      keptUsed = keptUsed + 1;
+      i = i + 1;
+    }
+  }
+  return keptAt[id];
+}
+
+export function easingCompactEnd(): void {
+  tab = keptTab;
+  used = keptUsed;
+  keptTab = new FixedArray<f64>(1, 0.0);
+  keptAt = new FixedArray<i32>(1, 0);
+}
+
 function bezier(x1: f64, y1: f64, x2: f64, y2: f64): i32 {
   let id = used;
   push(E_BEZIER);
