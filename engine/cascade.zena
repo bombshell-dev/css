@@ -550,7 +550,7 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean):
       candAFirst = cdCount();
       candACount = animSample(el, pseudoTarget, base, vars, false);
       after = computePass(el, parent);
-      if (vars != base && vars != after) recRelease(vars);
+      recRelease(vars);
     }
   }
   if (trans) transitionsUpdate(el, recOf(el), after);
@@ -566,8 +566,9 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean):
   }
   candACount = 0;
   candTCount = 0;
-  if (after != base && after != fin) recRelease(after);
-  if (base != fin) recRelease(base);
+  // Each pass took a reference, to the same record when it changed nothing: fin's is the one to keep.
+  if (n2 > 0) recRelease(after);
+  if (n1 > 0) recRelease(base);
   cdTruncate(cmark);
   valReset(vmark);
   return fin;

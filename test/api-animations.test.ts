@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Dirty, StyleDocument } from '../src/index.ts';
 
 const HTML = 'http://www.w3.org/1999/xhtml';
@@ -58,6 +58,24 @@ describe('StyleDocument animation clock', () => {
 		doc.tree.setAttribute(el, attr('class', 'a b'));
 		frame(60);
 		expect(px('width')).toBe(150);
+	});
+
+	it('holds no memory from frame to frame for var() beside an animated custom property', () => {
+		const { Instance } = WebAssembly;
+		let memory: WebAssembly.Memory | undefined;
+		vi.spyOn(WebAssembly, 'Instance').mockImplementation(function (module, imports) {
+			const made = new Instance(module, imports);
+			memory = made.exports.memory as WebAssembly.Memory;
+			return made;
+		});
+		const { frame } = setup(
+			'@keyframes w { from { --x: 1px; height: 0px; width: var(--w) } to { --x: 2px; height: 900px; width: var(--w) } } .a { --w: 5px; animation: w 7919ms linear infinite }',
+		);
+		vi.restoreAllMocks();
+		for (let i = 0; i < 100; i++) frame(i * 17);
+		const early = memory!.buffer.byteLength;
+		for (let i = 100; i < 10_000; i++) frame(i * 17);
+		expect(memory!.buffer.byteLength).toBe(early);
 	});
 
 	it('resolves var() in a keyframe for siblings that start together', () => {
