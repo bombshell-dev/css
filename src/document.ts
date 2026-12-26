@@ -169,12 +169,14 @@ export class StyleDocument {
 	replaceStyleSheet(sheet: StyleSheet, css: string): void {
 		const s = this.#sheet(sheet, 'replace a style sheet');
 		const [, len] = write(this.#x, css);
+		this.#props.forgetOffsets();
 		this.#check(this.#x.sheetReplace(s.id, len), { what: 'replace a style sheet', len });
 	}
 
 	/** Removes a sheet. Its handle can't be used again. */
 	removeStyleSheet(sheet: StyleSheet): void {
 		const s = this.#sheet(sheet, 'remove a style sheet');
+		this.#props.forgetOffsets();
 		this.#x.sheetRemove(s.id);
 		s.removed = true;
 	}

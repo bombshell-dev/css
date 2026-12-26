@@ -65,7 +65,10 @@ export class Properties {
 		return v;
 	}
 
-	/** The offset from `values()` of a longhand's initial value, compiled once; -1 for a shorthand. */
+	/**
+	 * The offset from `values()` of a longhand's initial value, compiled once until `forgetOffsets()`; -1 for a
+	 * shorthand.
+	 */
 	initialOffset(p: number): number {
 		let off = this.#initialOffsets.get(p);
 		if (off === undefined) {
@@ -73,6 +76,11 @@ export class Properties {
 			this.#initialOffsets.set(p, off);
 		}
 		return off;
+	}
+
+	/** Drops the offsets: removing or replacing a sheet can cut `values()` back to before them. */
+	forgetOffsets(): void {
+		this.#initialOffsets.clear();
 	}
 }
 
