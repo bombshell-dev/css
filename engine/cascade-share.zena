@@ -39,6 +39,12 @@ export function shareEnd(): void {
   on = false;
 }
 
+// Shares nothing computed so far: records take another form from here on.
+export function shareClear(): void {
+  pass = pass + 1;
+  nKept = 0;
+}
+
 // The element whose record, shareRecord(), element el (whose parent's record is parentRec) shares, or -1.
 export function shareFind(el: i32, parent: i32, parentRec: i32): i32 {
   if (!on) return -1;

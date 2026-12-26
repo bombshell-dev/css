@@ -103,7 +103,7 @@ import {
   P_FONT_SIZE, P_LINE_HEIGHT, P_FONT_WEIGHT, defaultInitial, isMatchParent, sideKeywordAt, alignKeyword,
 } from './cascade-compute.zena';
 import { mkNum, viewportUsed, containerUsed, setElementContext } from './values-math-simplify.zena';
-import { shareBegin, shareEnd, shareFind, shareRecord, shareAdd, shareForget } from './cascade-share.zena';
+import { shareBegin, shareEnd, shareClear, shareFind, shareRecord, shareAdd, shareForget } from './cascade-share.zena';
 import { U_NONE, U_PX } from './values-core.zena';
 import {
   logicalInit, isLogical, isWritingModeProp, physicalOf, logicalFor, wmKey, wmMode, wmRtl, wmOrient, writingModeOf,
@@ -156,6 +156,7 @@ export function cascadeResolve(prop: i32, on: i32): void {
   if (prop <= 0 || prop >= resolve.length || !propInherited(prop)) return;
   if (resolve[prop] == on) return;
   resolve[prop] = on;
+  shareClear();
   nResolve = 0;
   var p = 1;
   while (p < resolve.length) {
