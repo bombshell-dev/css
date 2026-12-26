@@ -94,7 +94,7 @@ import {
 import { propertiesAny, propertiesReset } from './cascade-property.zena';
 import { functionsAny } from './cascade-function.zena';
 import {
-  buildBegin, buildProp, buildCustom, buildWrite, intern, recRelease, recBody, recValue, recSameProp,
+  buildBegin, buildProp, buildCustom, buildWrite, intern, recRetain, recRelease, recBody, recValue, recSameProp,
   recSameCustoms, recCompactDue, recCompactPlan, recForward, recCompactFinish, recReset,
 } from './cascade-record.zena';
 import {
@@ -103,6 +103,7 @@ import {
   P_FONT_SIZE, P_LINE_HEIGHT, P_FONT_WEIGHT, defaultInitial, isMatchParent, sideKeywordAt, alignKeyword,
 } from './cascade-compute.zena';
 import { mkNum, viewportUsed, containerUsed, setElementContext } from './values-math-simplify.zena';
+import { shareBegin, shareEnd, shareClear, shareFind, shareRecord, shareAdd, shareForget } from './cascade-share.zena';
 import { U_NONE, U_PX } from './values-core.zena';
 import {
   logicalInit, isLogical, isWritingModeProp, physicalOf, logicalFor, wmKey, wmMode, wmRtl, wmOrient, writingModeOf,
@@ -155,6 +156,7 @@ export function cascadeResolve(prop: i32, on: i32): void {
   if (prop <= 0 || prop >= resolve.length || !propInherited(prop)) return;
   if (resolve[prop] == on) return;
   resolve[prop] = on;
+  shareClear();
   nResolve = 0;
   var p = 1;
   while (p < resolve.length) {
@@ -417,6 +419,18 @@ function metrics(parent: i32): void {
   computeBegin(fs, rfs, lh, rlh);
 }
 
+// Takes node el's metrics and writing mode as those of the element being computed.
+function loadMetrics(el: i32): void {
+  mFs = metric(el, CN_FS);
+  mLhK = lhKindOf(el);
+  mLhV = metric(el, CN_LHV);
+  mRfs = metric(el, CN_RFS);
+  mRlh = metric(el, CN_RLH);
+  mFw = metric(el, CN_FW);
+  curWm = wmOf(el);
+  computeBegin(mFs, mRfs, lineHeightPx(mLhK, mLhV, mFs), mRlh);
+}
+
 function storeMetrics(el: i32): void {
   setMetric(el, CN_FS, mFs);
   setMetric(el, CN_LHV, mLhV);
@@ -528,6 +542,7 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean):
   if (n1 > 0) {
     candAFirst = cmark;
     candACount = n1;
+    shareForget(el);
     after = computePass(el, parent);
   }
   if (trans) transitionsUpdate(el, recOf(el), after);
@@ -538,6 +553,7 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean):
   if (n2 > 0) {
     candTFirst = first;
     candTCount = n2;
+    shareForget(el);
     fin = computePass(el, parent);
   }
   candACount = 0;
@@ -596,6 +612,21 @@ function computePass(el: i32, parent: i32): i32 {
   if (candTCount > 0) orderCandidate(KEY_TRANSITION, candTFirst, candTCount, O_AUTHOR);
   orderSort();
   let read = containerRead;
+  // An element with animations of its own computes in full: they read what computing leaves behind.
+  let shares = pseudoTarget < 0 && candACount == 0 && candTCount == 0 && !read && effectsOn(el) < 0 &&
+    !ownsAny(el, AK_CSS_ANIMATION) && !ownsAny(el, AK_CSS_TRANSITION);
+  if (shares) {
+    let from = shareFind(el, parent, curParentRec);
+    if (from >= 0) {
+      loadMetrics(from);
+      setFlags(el, 0);
+      storeMetrics(el);
+      recRetain(shareRecord());
+      valReset(vmark);
+      cdTruncate(cmark);
+      return shareRecord();
+    }
+  }
   containerUnitsBegin(el);
   customsBegin(el, curParentRec);
   stamp = stamp + 1;
@@ -665,6 +696,9 @@ function computePass(el: i32, parent: i32): i32 {
   // Viewport units in the element's values, or relative lengths in its @container conditions.
   if (viewportUsed || containerViewportRead) vpUsed = true;
   clearContainerViewportRead();
+  if (shares && curFlags == 0 && recValue(id, PID_ANIMATION_NAME) < 0) {
+    shareAdd(el, parent, curParentRec, id);
+  }
   return id;
 }
 
@@ -1001,6 +1035,7 @@ function inheritableDiffers(a: i32, b: i32): boolean {
 // Applies the policy for what changed since the last pass: sets allPending when everything must restyle, drops the
 // records of released nodes, compacts records when due.
 function escalate(): void {
+  shareEnd();
   init();
   ensureNodes();
   if (sheetsRebuild()) allPending = true;
@@ -1177,6 +1212,7 @@ function slotChanged(n: i32): i32 {
 // Brings every connected element's record up to date. Returns the number of elements recomputed.
 export function cascadeUpdate(): i32 {
   escalate();
+  shareBegin();
   let all = allPending;
   allPending = false;
   pass = (pass + 1) & 0x3fffffff;
@@ -1261,6 +1297,7 @@ export function cascadeUpdate(): i32 {
       }
     }
   }
+  shareEnd();
   return computed;
 }
 
