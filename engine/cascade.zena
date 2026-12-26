@@ -79,7 +79,7 @@ import {
   KEY_ANIMATION, KEY_TRANSITION,
 } from './cascade-order.zena';
 import { animSample, animVarsStale, animMetrics, animCommitSample, animBaseBlob } from './cascade-anim.zena';
-import { cssAnimationsUpdate, cssAnimationsDrop, transitionsUpdate, cssReset } from './anim-css.zena';
+import { cssAnimationsUpdate, cssAnimationsDrop, animationsCompact, transitionsUpdate, cssReset } from './anim-css.zena';
 import { effectsOn, ownsAny, animReset, AK_CSS_ANIMATION, AK_CSS_TRANSITION } from './anim-store.zena';
 import { easingReset } from './anim-easing.zena';
 import {
@@ -1042,7 +1042,7 @@ function inheritableDiffers(a: i32, b: i32): boolean {
 // ---- Escalation ----
 
 // Applies the policy for what changed since the last pass: sets allPending when everything must restyle, drops the
-// records of released nodes, compacts records when due.
+// records of released nodes, compacts records and the animation stores when due.
 function escalate(): void {
   shareEnd();
   init();
@@ -1088,6 +1088,7 @@ function escalate(): void {
     f = f + 1;
   }
   changesReset();
+  animationsCompact();
   if (recCompactDue()) {
     recCompactPlan();
     var n = 0;

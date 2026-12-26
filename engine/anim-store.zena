@@ -6,14 +6,15 @@
 //
 // An effect's keyframes are runs of keyframe records (offset, computed offset, easing, composite) and each keyframe's
 // declarations are runs of (property, name atom, value). A value is kept as a copy of its R_VAL record in R_AVAL, so a
-// sheet change, which clears R_VAL, doesn't drop it. Replaced keyframes leave their records behind until animReset.
+// sheet change, which clears R_VAL, doesn't drop it. Replaced and freed keyframes leave their records behind until
+// the next compaction (compactDue).
 //
 // The animation procedures (§4.5.4 to §4.5.16) are the engine's: setting the current time, the start time and the
 // playback rate, play, pause, finish, cancel, reverse, updatePlaybackRate, and "updating the finished state". They
 // return 0, or ST_ANIM_STATE where the spec throws an InvalidStateError (ST_ANIM_TYPE for its TypeError). Promises
 // and events are the host's, from the log.
 import { getI32, memMove } from './mem.zena';
-import { regBase, regClear } from './region.zena';
+import { regBase, regLen, regClear, regTruncate } from './region.zena';
 import { R_VAL, R_AVAL, R_RULE, IN_BASE, NODE_SIZE, NODE_KIND, NODE_CHILD, NODE_NEXT, NODE_NAME, NODE_FIRST, NODE_END,
   NK_DECL, NF_IMPORTANT } from './layout.zena';
 import { animatable } from './anim-types.zena';
@@ -23,7 +24,9 @@ import { parseDeclarationList } from './parser.zena';
 import { atomTok, atomTokLower } from './atoms.zena';
 import { propertyId, compileValue, P_CUSTOM } from './values.zena';
 import { expandDecl, cdCount, cdTruncate, cdProp, cdSrc, cdValue, cdName, CDV_INITIAL } from './cascade-expand.zena';
-import { easingCompile, EASE_LINEAR } from './anim-easing.zena';
+import {
+  easingCompile, easingUsed, easingCompactBegin, easingKeep, easingCompactEnd, EASE_LINEAR,
+} from './anim-easing.zena';
 import {
   timingAt, timingEndTime, timingActiveDuration, tPhase, tActive, tIteration, PH_IDLE, PH_BEFORE, PH_ACTIVE, PH_AFTER,
   FILL_NONE, FILL_BOTH, FILL_AUTO, DIR_NORMAL,
@@ -230,6 +233,158 @@ function growEffects(n: i32): void {
   eKfFirst = growI(eKfFirst, n, 0);
   eKfCount = growI(eKfCount, n, 0);
   eKfEasing = growI(eKfEasing, n, -1);
+}
+
+// ---- Compaction ----
+
+// The keyframes, declarations, blobs and easings the last compaction kept.
+var keptKeyframes: i32 = 0;
+var keptDecls: i32 = 0;
+var keptBlobs: i32 = 0;
+var keptEasings: i32 = 0;
+
+// Whether the stores have grown to over twice what the last compaction kept: at least half is new, and likely waste.
+export function compactDue(): boolean {
+  return nKeyframes > keptKeyframes * 2 + 256 || nDecls > keptDecls * 2 + 256 ||
+    regLen(R_AVAL) > keptBlobs * 2 + 8192 || easingUsed() > keptEasings * 2 + 512;
+}
+
+// While compacting: the length R_AVAL had, and each kept blob's new offset + 1 by its old offset / 8.
+var blobEnd: i32 = 0;
+var blobAt: FixedArray<i32> = new FixedArray<i32>(1, 0);
+
+// Compacting copies what is in use to the end of R_AVAL, then slides it down over the rest. compactBlob gives a blob's
+// new offset. compactEnd compacts the effects' keyframes too; it can run out of memory only before it changes anything,
+// so a caller puts its own new offsets in place after it.
+export function compactBegin(): void {
+  blobEnd = regLen(R_AVAL);
+  blobAt = new FixedArray<i32>((blobEnd >> 3) + 1, 0);
+}
+
+export function compactBlob(b: i32): i32 {
+  if (b < 0) return b;
+  if (blobAt[b >> 3] == 0) blobAt[b >> 3] = valCopy(R_AVAL, 0, b, R_AVAL, blobEnd) + 1;
+  return blobAt[b >> 3] - 1;
+}
+
+export function compactEnd(): void {
+  var n = 0;
+  var m = 0;
+  var e = 0;
+  while (e < nEffects) {
+    if (eLive[e] != 0) {
+      n = n + eKfCount[e];
+      var k = 0;
+      while (k < eKfCount[e]) {
+        m = m + kDeclCount[eKfFirst[e] + k];
+        k = k + 1;
+      }
+    }
+    e = e + 1;
+  }
+  // The kept keyframes and declarations, by their old index.
+  let ks = new FixedArray<i32>(n, 0);
+  let ds = new FixedArray<i32>(m, 0);
+  let first = new FixedArray<i32>(n + 64, 0);
+  n = 0;
+  m = 0;
+  e = 0;
+  while (e < nEffects) {
+    if (eLive[e] != 0) {
+      compactBlob(eKfEasing[e]);
+      var k = 0;
+      while (k < eKfCount[e]) {
+        let r = eKfFirst[e] + k;
+        compactBlob(kEasingBlob[r]);
+        ks[n] = r;
+        first[n] = m;
+        n = n + 1;
+        var d = 0;
+        while (d < kDeclCount[r]) {
+          compactBlob(dBlob[kDeclFirst[r] + d]);
+          ds[m] = kDeclFirst[r] + d;
+          m = m + 1;
+          d = d + 1;
+        }
+        k = k + 1;
+      }
+    }
+    e = e + 1;
+  }
+  // Nothing below takes memory from the regions.
+  easingCompactBegin();
+  kOffset = pickF(kOffset, ks);
+  kComputed = pickF(kComputed, ks);
+  kEasing = pickI(kEasing, ks);
+  kEasingBlob = pickI(kEasingBlob, ks);
+  kComp = pickI(kComp, ks);
+  kDeclCount = pickI(kDeclCount, ks);
+  kDeclFirst = first;
+  dProp = pickI(dProp, ds);
+  dName = pickI(dName, ds);
+  dBlob = pickI(dBlob, ds);
+  dSrc = pickI(dSrc, ds);
+  nKeyframes = n;
+  nDecls = m;
+  var i = 0;
+  while (i < n) {
+    kEasing[i] = easingKeep(kEasing[i]);
+    kEasingBlob[i] = compactBlob(kEasingBlob[i]);
+    i = i + 1;
+  }
+  i = 0;
+  while (i < m) {
+    dBlob[i] = compactBlob(dBlob[i]);
+    i = i + 1;
+  }
+  n = 0;
+  e = 0;
+  while (e < nEffects) {
+    if (eLive[e] != 0) {
+      eKfFirst[e] = n;
+      n = n + eKfCount[e];
+      eKfEasing[e] = compactBlob(eKfEasing[e]);
+      eEasing[e] = easingKeep(eEasing[e]);
+      eNeutral[e] = easingKeep(eNeutral[e]);
+    }
+    e = e + 1;
+  }
+  easingCompactEnd();
+  let size = regLen(R_AVAL) - blobEnd;
+  memMove(regBase(R_AVAL), regBase(R_AVAL) + blobEnd, size);
+  regTruncate(R_AVAL, size);
+  blobAt = new FixedArray<i32>(1, 0);
+  keptKeyframes = nKeyframes;
+  keptDecls = nDecls;
+  keptBlobs = size;
+  keptEasings = easingUsed();
+}
+
+// Drops the copies of a compaction that ran out of memory.
+export function compactCancel(): void {
+  regTruncate(R_AVAL, blobEnd);
+  blobAt = new FixedArray<i32>(1, 0);
+}
+
+// a's elements at the indexes in from, in that order, with room for more.
+function pickI(a: FixedArray<i32>, from: FixedArray<i32>): FixedArray<i32> {
+  let b = new FixedArray<i32>(from.length + 64, 0);
+  var i = 0;
+  while (i < from.length) {
+    b[i] = a[from[i]];
+    i = i + 1;
+  }
+  return b;
+}
+
+function pickF(a: FixedArray<f64>, from: FixedArray<i32>): FixedArray<f64> {
+  let b = new FixedArray<f64>(from.length + 64, NAN);
+  var i = 0;
+  while (i < from.length) {
+    b[i] = a[from[i]];
+    i = i + 1;
+  }
+  return b;
 }
 
 // ---- Per-node indexes ----
@@ -1449,6 +1604,10 @@ export function animReset(): void {
   nKeyframes = 0;
   nDecls = 0;
   regClear(R_AVAL);
+  keptKeyframes = 0;
+  keptDecls = 0;
+  keptBlobs = 0;
+  keptEasings = 0;
   nLog = 0;
   nextOrder = 0;
   timelineTime = NAN;

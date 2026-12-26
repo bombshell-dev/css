@@ -27,6 +27,20 @@ function setup(css: string) {
 	return { doc, html, el, frame, px };
 }
 
+/** setup(), with the memory of the document's engine. */
+function setupMeasured(css: string) {
+	const { Instance } = WebAssembly;
+	let memory: WebAssembly.Memory | undefined;
+	const spy = vi.spyOn(WebAssembly, 'Instance').mockImplementation(function (module, imports) {
+		const made = new Instance(module, imports);
+		memory = made.exports.memory as WebAssembly.Memory;
+		return made;
+	});
+	const page = setup(css);
+	spy.mockRestore();
+	return { ...page, memory: memory! };
+}
+
 describe('StyleDocument animation clock', () => {
 	it('starts with no time and nothing animating', () => {
 		const { doc } = setup('');
@@ -61,21 +75,41 @@ describe('StyleDocument animation clock', () => {
 	});
 
 	it('holds no memory from frame to frame for var() beside an animated custom property', () => {
-		const { Instance } = WebAssembly;
-		let memory: WebAssembly.Memory | undefined;
-		vi.spyOn(WebAssembly, 'Instance').mockImplementation(function (module, imports) {
-			const made = new Instance(module, imports);
-			memory = made.exports.memory as WebAssembly.Memory;
-			return made;
-		});
-		const { frame } = setup(
+		const { memory, frame } = setupMeasured(
 			'@keyframes w { from { --x: 1px; height: 0px; width: var(--w) } to { --x: 2px; height: 900px; width: var(--w) } } .a { --w: 5px; animation: w 7919ms linear infinite }',
 		);
-		vi.restoreAllMocks();
 		for (let i = 0; i < 100; i++) frame(i * 17);
-		const early = memory!.buffer.byteLength;
+		const early = memory.buffer.byteLength;
 		for (let i = 100; i < 10_000; i++) frame(i * 17);
-		expect(memory!.buffer.byteLength).toBe(early);
+		expect(memory.buffer.byteLength).toBe(early);
+	});
+
+	it('holds no memory for released animated elements, and keeps the running ones going', () => {
+		const { doc, html, el, memory, frame, px } = setupMeasured(
+			'@keyframes w { from { width: 0px; color: red } 50% { height: 10px } to { width: 100px } } .a { width: 5px; animation: w 1000s steps(1000) } .b { width: 0px; transition: width 1s cubic-bezier(0.1, 0.2, 0.3, 0.4) } .b.c { width: 100px }',
+		);
+		frame(0);
+		frame(0);
+		let time = 0;
+		const cycles = (n: number) => {
+			for (let i = 0; i < n; i++) {
+				const kids = ['a', 'b'].map((name) =>
+					doc.tree.createElement('div', HTML, [attr('class', name)]),
+				);
+				for (const kid of kids) doc.tree.insert(html, kid, null);
+				frame(++time);
+				doc.tree.setAttribute(kids[1]!, attr('class', 'b c'));
+				frame(++time);
+				for (const kid of kids) doc.tree.release(kid);
+			}
+		};
+		cycles(1000);
+		const early = memory.buffer.byteLength;
+		cycles(9000);
+		expect(memory.buffer.byteLength).toBe(early);
+		frame(500_000);
+		expect(px('width')).toBe(50);
+		expect(doc.computedStyle(el).getPropertyValue('height')).toBe('10px');
 	});
 
 	it('resolves var() in a keyframe for siblings that start together', () => {
