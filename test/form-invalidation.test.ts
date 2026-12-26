@@ -3,6 +3,7 @@
 // style a new document gives it.
 import { describe, expect, it } from 'vitest';
 import { loadTree, State, StyleDocument } from '../src/index.ts';
+import type { Attribute } from '../src/index.ts';
 import { attribute, page } from './page.ts';
 import type { Page, Spec } from './page.ts';
 
@@ -96,6 +97,14 @@ const setValue =
 	(id: string, value: string): Change =>
 	(p) =>
 		p.document.tree.setValue(p.id(id), value);
+const set =
+	(id: string, { name, value }: Attribute): Change =>
+	(p) =>
+		p.setAttribute(id, name, value);
+const unset =
+	(id: string, name: string): Change =>
+	(p) =>
+		p.document.tree.removeAttribute(p.id(id), attribute(name, ''));
 
 // A change to one element, and whether #t matches the selector before and after it.
 const CASES: [
@@ -188,6 +197,54 @@ const CASES: [
 		false,
 		true,
 	],
+	[
+		'the selected option is disabled',
+		':checked',
+		['select', { disabled: '' }, ['option', { id: 'a' }], ['option', { id: 't' }]],
+		set('a', attribute('disabled', '')),
+		false,
+		true,
+	],
+	[
+		'an option before it is enabled',
+		':checked',
+		['select', { disabled: '' }, ['option', { id: 'a', disabled: '' }], ['option', { id: 't' }]],
+		unset('a', 'disabled'),
+		true,
+		false,
+	],
+	[
+		"the selected option's group is disabled",
+		':checked',
+		['select', {}, ['optgroup', { id: 'a' }, ['option', {}]], ['option', { id: 't' }]],
+		set('a', attribute('disabled', '')),
+		false,
+		true,
+	],
+	[
+		'its select takes multiple',
+		':checked',
+		['select', { id: 'a' }, ['option', { id: 't' }]],
+		set('a', attribute('multiple', '')),
+		true,
+		false,
+	],
+	[
+		'its select grows to a list',
+		':checked',
+		['select', { id: 'a' }, ['option', { id: 't' }]],
+		set('a', attribute('size', '4')),
+		true,
+		false,
+	],
+	[
+		"a form's select grows to a list",
+		':valid',
+		['form', { id: 't' }, ['select', { id: 'a', required: '' }, ['option', {}]]],
+		set('a', attribute('size', '4')),
+		true,
+		false,
+	],
 ];
 
 describe('incremental restyling of forms', () => {
@@ -198,6 +255,18 @@ describe('incremental restyling of forms', () => {
 		change(p);
 		p.document.update();
 		expect(p.text('t', 'width')).toBe(after ? '7px' : 'auto');
+	});
+
+	it('restyles what follows an element that text empties, whatever else the sheet reads', () => {
+		const css = ':empty + b { width: 7px } :valid { height: 1px }';
+		const p = page(['main', {}, ['i', { id: 'a' }, 'x'], ['b', { id: 't' }]], { css });
+		p.document.update();
+		setText('a', '')(p);
+		p.document.update();
+		expect(p.text('t', 'width')).toBe('7px');
+		setText('a', 'x')(p);
+		p.document.update();
+		expect(p.text('t', 'width')).toBe('auto');
 	});
 
 	it.each<[string, Change]>([
@@ -276,6 +345,8 @@ describe('incremental restyling of forms', () => {
 					attribute('type', pick(['text', 'radio', 'checkbox', 'number', 'submit', 'email'])),
 					attribute('max', '9'),
 					attribute('contenteditable', ''),
+					attribute('multiple', ''),
+					attribute('size', '4'),
 				]);
 			const add = () => {
 				if (elements.length > 0 && below(3) === 0) {
