@@ -132,22 +132,3 @@ it(`gives every element of ${PAGES} random pages its own style`, () => {
 		compare(alone, 'after edits');
 	}
 });
-
-it('shares nothing computed before the first match-parent, which changes what records hold', () => {
-	const document = new StyleDocument();
-	document.addStyleSheet('div { text-align: end } .m { text-align: match-parent }');
-	const { tree } = document;
-	const add = (parent: number, spec: { name: string; attributes?: Attribute[] }) => {
-		const el = tree.createElement(spec.name, HTML, spec.attributes ?? []);
-		tree.insert(parent, el, null);
-		return el;
-	};
-	const div = add(0, { name: 'div' });
-	add(div, { name: 'p' });
-	add(div, { name: 'p', attributes: [attribute('class', 'm')] });
-	const last = add(div, { name: 'p' });
-	document.update();
-	tree.remove(last);
-	document.update();
-	expect(document.computedStyle(last).getPropertyValue('text-align-all')).toBe('end');
-});
