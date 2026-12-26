@@ -8,7 +8,7 @@
 //
 //   node scripts/frame.ts                     the working tree's engine (src/), 200 rows (~1,030 elements)
 //   node scripts/frame.ts --rows 800          a bigger tree (~4,030 elements); restyle cost should not track this
-//   node scripts/frame.ts --base main         and the engine committed at main, alternating runs
+//   node scripts/frame.ts --base main         and the engine at main, alternating runs
 //   node scripts/frame.ts --base-wasm x.wasm  and a wasm file under the working tree's src/
 //   node scripts/frame.ts --only select       one scenario (names below); with --cpu-prof for a profile
 //   node scripts/frame.ts --json              one JSON object per engine instead of the table

@@ -40,9 +40,8 @@
 	"scripts": {
 		"build": "pnpm run build:engine && bsh build --dts src/index.ts",
 		"build:engine": "node scripts/engine.mjs",
-		"check:engine": "node scripts/engine.mjs --check",
 		"prepack": "test -f dist/wasm.mjs || { echo \"prepack: run pnpm build first\" >&2; exit 1; }",
-		"test": "./scripts/build.sh && vitest run test/",
+		"test": "pnpm run build:engine && vitest run test/",
 		"bench": "node scripts/bench.ts",
 		"bench:frame": "node scripts/frame.ts",
 		"size": "node scripts/size.ts",

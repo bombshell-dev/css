@@ -1,11 +1,8 @@
 #!/bin/sh
 set -e
 cd "$(dirname "$0")/.."
-ZENA=${ZENA:-$(command -v zena || true)}
-if [ ! -x "$ZENA" ]; then
-  echo "build: no Zena compiler. Put zena on PATH or set ZENA; scripts/zena.sh downloads the pinned release." >&2
-  exit 1
-fi
+# ZENA overrides the pinned compiler, to try another one. scripts/engine.mjs clears it.
+ZENA=${ZENA:-$(./scripts/zena.sh)}
 BIN=./node_modules/.bin
 # The features @bomb.sh/html's engine uses, so wasm-opt cannot introduce features engines don't ship and the two
 # engines keep the same runtime floor.

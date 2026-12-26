@@ -2,8 +2,8 @@
 // Brotli of the whole module is what ships (src/wasm.ts embeds it); a section's brotli is that section compressed
 // alone, so those don't sum to the total. The build is deterministic, so one measurement is exact.
 //
-//   node scripts/size.ts                         build/css.wasm (run ./scripts/build.sh first), else src/wasm.ts
-//   node scripts/size.ts --base main             and the change from the engine committed at main
+//   node scripts/size.ts                         build/css.wasm (run pnpm build:engine first), else src/wasm.ts
+//   node scripts/size.ts --base main             and the change from the engine at main
 //   node scripts/size.ts --base-wasm old.wasm    and the change from a wasm file
 //   node scripts/size.ts --top 30                and the largest functions of build/named/css.wasm, through twiggy
 //                                                (NAMES=1 ./scripts/build.sh writes that build)

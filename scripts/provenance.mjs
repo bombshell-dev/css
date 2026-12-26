@@ -1,5 +1,5 @@
-// What src/wasm.ts was built from. Its header records a SHA-256 over every input of scripts/build.sh and one over the
-// raw css.wasm it embeds, so scripts/engine.mjs can tell whether the committed file is current without a compiler.
+// What src/wasm.ts was built from. Its header records a SHA-256 over every input of scripts/build.sh, so
+// scripts/engine.mjs can tell whether the file is current without rebuilding it.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 
@@ -16,17 +16,17 @@ export class ProvenanceError extends Error {
 	}
 }
 
-export const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 /** The Zena release scripts/zena.sh pins, e.g. `v0.0.2-preview.2`. */
-export function zenaTag() {
+function zenaTag() {
 	const tag = /^TAG=(\S+)$/m.exec(fs.readFileSync(new URL('scripts/zena.sh', root), 'utf8'))?.[1];
 	if (!tag) throw new ProvenanceError('scripts/zena.sh', 'no TAG= line');
 	return tag;
 }
 
 /** The engine's inputs: one `<sha256>  <path>` line per file, sorted, then the pinned tool versions. */
-export function manifest() {
+function manifest() {
 	const engine = fs.readdirSync(new URL('engine/', root)).map((name) => `engine/${name}`);
 	const lines = [...engine, ...SCRIPTS].toSorted().map((path) => {
 		// A checkout with CRLF line endings builds the same engine, so it hashes the same.
@@ -38,16 +38,5 @@ export function manifest() {
 	return `${lines.join('\n')}\n`;
 }
 
-export const inputsHash = () => sha256(manifest());
-
-/** The hashes a src/wasm.ts header records, or null when it has none. */
-export function readHeader(source) {
-	const inputs = /^\/\/ inputs: sha256 ([0-9a-f]{64})$/m.exec(source)?.[1];
-	const wasm = /^\/\/ css\.wasm: sha256 ([0-9a-f]{64})/m.exec(source)?.[1];
-	return inputs && wasm ? { inputs, wasm } : null;
-}
-
-/** The header lines for wasm built from inputs. */
-export function header(inputs, wasm) {
-	return `// inputs: sha256 ${inputs}\n// css.wasm: sha256 ${sha256(wasm)}, ${wasm.length} bytes\n`;
-}
+/** The header line of a src/wasm.ts built from the current inputs. */
+export const header = () => `// inputs: sha256 ${sha256(manifest())}\n`;
