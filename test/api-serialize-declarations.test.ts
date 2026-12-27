@@ -74,6 +74,7 @@ describe('serializeDeclarations', () => {
 			'color: rgb(1 2 3 / none);',
 			'color: light-dark(rgb(none 1 2), red);',
 			'color: color-mix(in srgb, rgb(none 1 2), red);',
+			'color: rgb(from rgb(none 1 2) r g calc(2 * b) / 50%);',
 			'background: linear-gradient(rgb(none 1 2), red);',
 		]) {
 			expect(css(text)).toBe(text);

@@ -369,12 +369,40 @@ var origin: i32 = -1;
 // first channel argument, 0 when there is no `from`, -1 when invalid.
 function readFrom(): i32 {
   origin = -1;
-  if (nargs != 0 && tokKind(argTok[0]) == K_IDENT && tokIs(argTok[0], KW_FROM)) return -1;
-  return 0;
+  if (nargs == 0 || tokKind(argTok[0]) != K_IDENT || !tokIs(argTok[0], KW_FROM)) return 0;
+  if (nargs < 2 || argSep[1] != 0) return -1;
+  let c = argTok[1];
+  // The origin's own arguments overwrite these.
+  var toks = new FixedArray<i32>(MAX_ARGS, 0);
+  var seps = new FixedArray<i32>(MAX_ARGS, 0);
+  var i = 0;
+  while (i < nargs) {
+    toks[i] = argTok[i];
+    seps[i] = argSep[i];
+    i = i + 1;
+  }
+  let n = nargs;
+  let end = argEnd;
+  let o = parseColor(c, end);
+  nargs = n;
+  argEnd = end;
+  i = 0;
+  while (i < n) {
+    argTok[i] = toks[i];
+    argSep[i] = seps[i];
+    i = i + 1;
+  }
+  origin = o;
+  if (origin < 0 || compEnd(c, argEnd) != nextArg(1)) return -1;
+  return 2;
 }
 
 function idents(space: i32): i32 {
-  return 0;
+  if (space == CS_HSL) return CH_SET_HSL;
+  if (space == CS_HWB) return CH_SET_HWB;
+  if (space == CS_LAB || space == CS_OKLAB) return CH_SET_LAB;
+  if (space == CS_LCH || space == CS_OKLCH) return CH_SET_LCH;
+  return CH_SET_RGB;
 }
 
 // Reads the three channels from argument s and the alpha after them, with the space's channel keywords when the
