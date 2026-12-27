@@ -81,7 +81,7 @@ describe('relative colors', () => {
 		expectClose(background(value), { want });
 	});
 
-	it('keeps one made from currentcolor for the host to resolve', () => {
+	it('keeps one made from an unknown color for the host to resolve', () => {
 		for (const [value, want] of [
 			['rgb(from currentColor r g b / 50%)', 'rgb(from currentcolor r g b / 50%)'],
 			['hsl(from canvastext calc(h + 1) s l)', 'hsl(from canvastext calc(1 + h) s l)'],

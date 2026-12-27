@@ -8,9 +8,9 @@
 // A color that still can't be resolved (currentcolor with no color set, a unit with no context) fails.
 //
 // computeColor resolves at computed-value time instead, with no element context: only a color whose every input is
-// absolute (CSS Color 5 §2), light-dark() of such colors, a system color the host set or a palette color resolves, and
-// anything else (currentcolor, contrast-color(), a system color the host didn't set) fails, so the record keeps its
-// function.
+// absolute (CSS Color 5 §2), light-dark() of such colors, a system color the host set, a palette color or, after
+// setCurrent, currentcolor resolves, and anything else (contrast-color(), a system color the host didn't set) fails,
+// so the record keeps its function.
 //
 // The math function evaluator here also serves the parser (values-color.zena), for channels known at parse time, and
 // layout hosts (evalLength), for the used value of a computed <length-percentage>.
@@ -151,9 +151,10 @@ export function bareSystem(slot: i32): i32 {
   return -2 - v;
 }
 
-// Whether a set system color changed that a computed value read: everything restyles then. Clears both.
-export function systemColorsDirty(): boolean {
-  let d = sysChanged && sysRead;
+// Whether a set system color changed that a computed value read, or may have through currentcolor (current):
+// everything restyles then. Clears both.
+export function systemColorsDirty(current: boolean): boolean {
+  let d = sysChanged && (sysRead || current);
   sysChanged = false;
   if (d) sysRead = false;
   return d;
@@ -203,15 +204,28 @@ function keywordIs(off: i32, w: i32): boolean {
 
 // ---- Context ----
 
+// What resolveColor resolved last.
+export var outCol: Col = new Col();
+
 var hasCurrent: boolean = false;
 var current: Col = new Col();
 var scheme: i32 = 0;
 var emPx: f64 = 0.0 / 0.0;
 var remPx: f64 = 0.0 / 0.0;
 
-export function setCurrent(space: i32, c0: f64, c1: f64, c2: f64, alpha: f64, none: i32): void {
-  current = col(space, c0, c1, c2, alpha, none);
-  hasCurrent = true;
+// Whether computeColor met a currentcolor since the caller last cleared this.
+export var currentRead: boolean = false;
+
+export function setCurrentRead(to: boolean): void {
+  currentRead = to;
+}
+
+// Makes the computed color at off in the frame at address frame the one currentcolor stands for, until clearCurrent.
+// When it can't be resolved itself, neither can what reads it.
+export function setCurrent(frame: i32, off: i32): void {
+  hasCurrent = false;
+  hasCurrent = usedColor(frame, off);
+  current = outCol;
 }
 
 export function clearCurrent(): void {
@@ -495,7 +509,8 @@ function srgbBytes(v: i32): Col {
 
 function keywordCol(off: i32): Col {
   if (keywordIs(off, KW_CURRENTCOLOR)) {
-    if (!hasCurrent || absoluteOnly) return failCol();
+    if (absoluteOnly) currentRead = true;
+    if (!hasCurrent) return failCol();
     return copyCol(current);
   }
   var s = flagsOf(off) - 1;
@@ -840,17 +855,19 @@ function cfn(off: i32): Col {
 
 // ---- The result ----
 
-export var outCol: Col = new Col();
-
 // Resolves the color record at off in frame (reg, base) into outCol, in the space it serializes in: hsl and hwb with
 // nothing missing become sRGB (legacy ones clamped, serialized as rgb(); the rest as color(srgb)). False when it
 // can't be resolved.
 export function resolveColor(reg: i32, base: i32, off: i32): boolean {
+  return resolveAt(regBase(reg) + base, reg == R_VAL && base == 0, off);
+}
+
+function resolveAt(frame: i32, val: boolean, off: i32): boolean {
   let sa = rAddr;
   let sv = rVal;
   let sc = computing;
-  rAddr = regBase(reg) + base;
-  rVal = reg == R_VAL && base == 0;
+  rAddr = frame;
+  rVal = val;
   computing = true;
   failed = false;
   bound = false;
@@ -874,10 +891,19 @@ export function resolveColor(reg: i32, base: i32, off: i32): boolean {
 }
 
 // Resolves the color record at off in R_VAL into outCol at computed-value time (CSS Color 5 §10.1, §10.2): false
-// unless every input is absolute or a system color the host set.
+// unless every input is absolute, a system color the host set, or currentcolor after setCurrent.
 export function computeColor(off: i32): boolean {
+  return absolute(regBase(R_VAL), true, off);
+}
+
+// As computeColor, for a computed color in the frame at address frame.
+export function usedColor(frame: i32, off: i32): boolean {
+  return absolute(frame, false, off);
+}
+
+function absolute(frame: i32, val: boolean, off: i32): boolean {
   absoluteOnly = true;
-  let ok = resolveColor(R_VAL, 0, off);
+  let ok = resolveAt(frame, val, off);
   absoluteOnly = false;
   return ok;
 }

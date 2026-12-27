@@ -91,6 +91,8 @@ An environment change costs nothing until the next `update()`, which restyles on
 
 **`light-dark()`** computes to its first color in the light scheme and its second in the dark one. `color-scheme: light` or `dark` on the element or an ancestor picks the scheme. `light dark` and `normal`, the initial value, take `colorScheme`: browsers read `normal` as light, but a terminal's own colors already follow its scheme.
 
+**`currentcolor`** inside `color-mix()` or a relative color resolves when a style is read, against the element's own or inherited `color`, also with `inherit: false`. `update()` reports the elements that use it when that color changes. The function stays unresolved while the color is one the engine doesn't know, such as an unset `canvastext`. On its own, `currentcolor` stays a keyword for the renderer.
+
 **`systemColors`** sets the system colors the host knows, by lowercase name, as `0xRRGGBB` numbers. `SYSTEM_COLORS` lists the 35 supported names: the 19 standard ones, then the terminal palette's `-ansi-black` to `-ansi-bright-white`. A terminal host can set `canvas` and `canvastext` from its OSC 11 and OSC 10 replies, and the palette from OSC 4's. Any of the 19 can also name a palette color:
 
 ```ts

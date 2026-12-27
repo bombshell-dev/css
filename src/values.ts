@@ -107,6 +107,8 @@ const OPEN = ['(', '[', '(', '{'] as const;
 export interface ValueSource {
 	readonly view: DataView;
 	atom(id: number): string;
+	/** The resolved form of the color function at an offset, or undefined to decode it as it is. */
+	resolve?(offset: number): CssValue | undefined;
 }
 
 const decoder = new TextDecoder();
@@ -124,6 +126,10 @@ export function decodeValue(from: ValueSource, offset: number): CssValue {
 		const kind = h & 0xff;
 		const sub = (h >> 8) & 0xff;
 		const flags = h >>> 16;
+		if (kind === 11 || kind === 14) {
+			const color = from.resolve?.(o);
+			if (color) return color;
+		}
 		switch (kind) {
 			case 1: {
 				let unit = '';

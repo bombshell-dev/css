@@ -28,15 +28,18 @@ import {
 } from './cascade-sheets.zena';
 import {
   cascadeResolve, cascadeUpdate, cascadeCompute, cascadeReset, cascadeViewport, recOf,
-  cascadeInitial, cascadeContainerSize,
+  cascadeInitial, cascadeContainerSize, colorRecord, readsCurrent,
 } from './cascade.zena';
 import { styleList } from './cascade-order.zena';
 import { cdCount, cdTruncate } from './cascade-expand.zena';
 import { valMark, valReset } from './values-core.zena';
+import { putColor } from './values-color.zena';
 import { containerList } from './cascade-container.zena';
 import { recBody, recSize } from './cascade-record.zena';
 import { packRecord } from './pack.zena';
-import { setSystemColor as setSysColor, evalLength } from './values-color-compute.zena';
+import {
+  setSystemColor as setSysColor, evalLength, setCurrent, clearCurrent, usedColor, outCol,
+} from './values-color-compute.zena';
 import { fitLength } from './cascade-compute.zena';
 import { animTimeImpl, animRunningImpl } from './anim-abi.zena';
 
@@ -639,6 +642,30 @@ export function recordSize(rec: i32): i32 {
   return recSize(rec);
 }
 
+// The record that holds the color currentcolor stands for in node's style, -1 when no element sets one (the initial
+// color), or -2 when nothing in the style reads it. With inherited 0, the style is node's record alone.
+export function currentRecord(node: i32, inherited: i32): i32 {
+  if (inherited == 0 && !readsCurrent(node)) return -2;
+  return colorRecord(node);
+}
+
+// The color function at offset off in the frame at address frame (as usedLength takes them) with currentcolor
+// standing for the computed color at offset curOff in the frame at address cur. Returns the resolved color's offset
+// from values(), good until the next call, or -1 when it can't be resolved.
+export function resolveCurrent(frame: i32, off: i32, cur: i32, curOff: i32): i32 {
+  return try {
+    setCurrent(cur, curOff);
+    let ok = usedColor(frame, off);
+    clearCurrent();
+    let mark = valMark();
+    let r = if (ok) putColor(outCol.space, outCol.none, -1, outCol.c0, outCol.c1, outCol.c2, outCol.alpha) else -1;
+    valReset(mark);
+    r
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
 // The used value in px of the computed <length-percentage> at offset off in the frame at address frame: a record
 // body (recordAddr), values() for an initial value, or a copy of either in the input. Percentages resolve against the
 // f64 basis at inbuf (NaN when unknown) and the result is clamped to longhand prop's range (-1: none). Writes the
@@ -699,11 +726,11 @@ export function atomLen(a: i32): i32 {
 
 // ---- Packing (engine/pack.zena) ----
 
-// Packs record rec as @bomb.sh/tty's property groups (the bytes after an OP_OPEN_ELEMENT id) at packed(); returns
-// their length.
-export function pack(rec: i32): i32 {
+// Packs node's record as last computed as @bomb.sh/tty's property groups (the bytes after an OP_OPEN_ELEMENT id) at
+// packed(); returns their length.
+export function pack(node: i32): i32 {
   return try {
-    packRecord(rec)
+    packRecord(node, recOf(node))
   } catch (e) {
     -statusOf(e)
   };
