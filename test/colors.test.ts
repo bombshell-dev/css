@@ -50,9 +50,8 @@ describe('color syntax', () => {
 		},
 	);
 
-	it('keeps light-dark(), system colors and currentcolor for the host to resolve', () => {
-		for (const value of ['light-dark(red, blue)', 'canvas', 'linktext', '-ansi-red'])
-			expect(color(value)).toBe(value);
+	it('keeps system colors and currentcolor for the host to resolve', () => {
+		for (const value of ['canvas', 'linktext', '-ansi-red']) expect(color(value)).toBe(value);
 		expect(computes('background-color: currentcolor')('background-color')).toBe('currentcolor');
 	});
 });

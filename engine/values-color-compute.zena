@@ -9,8 +9,8 @@
 // with no context) fails.
 //
 // computeColor resolves at computed-value time instead, with no element context: only a color whose every input is
-// absolute (CSS Color 5 §2) or a system color the host set resolves, and anything else (currentcolor, light-dark(),
-// contrast-color(), a system color the host didn't set) fails, so the record keeps its function.
+// absolute (CSS Color 5 §2), light-dark() of absolute colors or a system color the host set resolves, and anything else
+// (currentcolor, contrast-color(), a system color the host didn't set) fails, so the record keeps its function.
 //
 // The math function evaluator here also serves the parser (values-color.zena), for channels known at parse time, and
 // layout hosts (evalLength), for the used value of a computed <length-percentage>.
@@ -30,7 +30,7 @@ import {
 } from './values-math-simplify.zena';
 import { RK_FIXED } from './values-math.zena';
 import { censor } from './cascade-compute-calc.zena';
-import { R_VAL } from './layout.zena';
+import { R_VAL, ENV, ENV_SCHEME } from './layout.zena';
 import { fsqrt as sqrt } from './cascade-compute-math.zena';
 import {
   Col, col, copyCol, convert, convertCarry, getC, setC, isPolar, hueIndex, normHue, CS_SRGB, CS_HSL, CS_HWB, CS_LAB,
@@ -178,6 +178,35 @@ export function setContext(s: i32, em: f64, rem: f64): void {
   scheme = s;
   emPx = em;
   remPx = rem;
+}
+
+// Whether a computed value read the environment's color scheme since schemeDirty last said it changed, and the one it
+// was.
+var schemeRead: boolean = false;
+var lastScheme: i32 = 0;
+var ownScheme: i32 = 0;
+
+// The scheme of the element being computed: 0 the environment's, 1 light, 2 dark.
+export function setScheme(s: i32): void {
+  ownScheme = s;
+}
+
+// That scheme as light-dark() reads it at computed-value time: 0 light, 1 dark.
+export function usedScheme(): i32 {
+  if (ownScheme != 0) return ownScheme - 1;
+  schemeRead = true;
+  return lastScheme;
+}
+
+// Takes the environment's color scheme. Returns whether it changed and a computed value read it: everything restyles
+// then.
+export function schemeDirty(): boolean {
+  let s = getI32(ENV + ENV_SCHEME) & 1;
+  if (s == lastScheme) return false;
+  lastScheme = s;
+  let d = schemeRead;
+  schemeRead = false;
+  return d;
 }
 
 // ---- Math functions ----
@@ -446,8 +475,12 @@ function resolve(off: i32): Col {
     return col(subOf(off), rf(off, 8), rf(off, 16), rf(off, 24), rf(off, 32), none);
   }
   if (k == V_KEYWORD) return keywordCol(off);
-  if (absoluteOnly && (k == V_LIGHT_DARK || k == V_CONTRAST)) return failCol();
-  if (k == V_LIGHT_DARK) return resolve(kid(off, scheme & 1));
+  if (absoluteOnly && k == V_CONTRAST) return failCol();
+  if (k == V_LIGHT_DARK) {
+    var s = scheme & 1;
+    if (absoluteOnly) s = usedScheme();
+    return resolve(kid(off, s));
+  }
   if (k == V_CONTRAST) return contrast(resolve(kid(off, 0)));
   if (k == V_MIX) return mix(off);
   if (k == V_CFN) return cfn(off);

@@ -54,18 +54,16 @@ describe('computed color-mix()', () => {
 		expect(text('box-shadow')).toBe('color(srgb 0.5 0 0.5) 1px 1px');
 	});
 
-	it('keeps a mix that reads currentcolor, light-dark() or a system color the host has not set', () => {
+	it('keeps a mix that reads currentcolor or a system color the host has not set', () => {
 		const { frame, text, words } = setup(`
 			.a {
 				color: color-mix(in srgb, currentcolor 50%, red);
 				background-color: color-mix(in srgb, canvastext 20%, transparent);
-				border-top-color: color-mix(in srgb, light-dark(red, blue), white);
 			}
 		`);
 		frame(0);
 		expect(text('color')).toBe('color-mix(in srgb, currentcolor, red)');
 		expect(text('background-color')).toBe('color-mix(in srgb, canvastext 20%, transparent 80%)');
-		expect(text('border-top-color')).toMatch(/^color-mix\(/);
 		expect(words()).toEqual([0]);
 	});
 });

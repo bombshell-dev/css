@@ -52,7 +52,7 @@ export interface Environment {
 	readonly height: number;
 	/** Dots per CSS px, for `resolution`. Defaults to 1. */
 	readonly resolution: number;
-	/** `prefers-color-scheme`. Defaults to `light`. */
+	/** `prefers-color-scheme`, and the scheme `light-dark()` reads unless `color-scheme` picks one. Defaults to `light`. */
 	readonly colorScheme: 'light' | 'dark';
 	/** `prefers-reduced-motion`. Defaults to `no-preference`. */
 	readonly reducedMotion: 'no-preference' | 'reduce';
@@ -241,7 +241,7 @@ export class StyleDocument {
 		return this.#env;
 	}
 
-	/** Changes part of the environment. The next `update` restyles only if a media query's result changed. */
+	/** Changes part of the environment. The next `update` restyles only if a media query's or `light-dark()`'s result changed. */
 	setEnvironment(changes: Partial<Environment>): void {
 		// A field given as undefined keeps its value, as one left out does.
 		const given = Object.entries(changes).filter(([, v]) => v !== undefined);

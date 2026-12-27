@@ -19,8 +19,8 @@
 //
 // Colors are left as written, except color-mix() and relative colors whose inputs are all absolute colors or system
 // colors the host set (values-color-compute.zena's computeColor): CSS Color 5 §10.1 and §10.2 compute those to the
-// color they resolve to. The rest wait on the element: currentcolor on its color, light-dark() and the other system
-// colors on its color scheme, which no engine element has (getComputedStyle resolves them, src/cssom/computed.ts).
+// color they resolve to. The rest wait: currentcolor on the element's color, the other system
+// colors on the host. light-dark() computes to the color of the element's color scheme, also inside another color.
 //
 // A property's range and whether it takes an integer are read from its grammar (D's): probed once per property and
 // type by compiling sample values, such as `-1px` and `2.5`, against it.
@@ -33,13 +33,13 @@ import { atomAddr, atomLen, atomLower } from './atoms.zena';
 import { propCount, propInherited, initialValue, compileValue } from './values.zena';
 import { propAddr, propLen } from './values-grammar.zena';
 import {
-  V_NUM, V_KEYWORD, V_LIST, V_FUNC, V_MATH, V_MIX, V_CFN, U_NONE, U_PERCENT, U_PX, U_DEG, T_NUMBER, T_LENGTH, T_ANGLE, T_TIME,
+  V_NUM, V_KEYWORD, V_LIST, V_FUNC, V_MATH, V_MIX, V_CFN, V_LIGHT_DARK, U_NONE, U_PERCENT, U_PX, U_DEG, T_NUMBER, T_LENGTH, T_ANGLE, T_TIME,
   T_FREQ, T_RES, T_FLEX, T_PERCENT, valKind, valSub, valWord, valF64, valMark, valReset, valNew, valAddr, header,
   putWord, unitType,
 } from './values-core.zena';
 import { setFontContext, setPercent, canon, mkNum, readViewport, clearViewportUse } from './values-math-simplify.zena';
 import { computeMath } from './cascade-compute-calc.zena';
-import { computeColor, outCol } from './values-color-compute.zena';
+import { computeColor, outCol, usedScheme } from './values-color-compute.zena';
 import { putColor } from './values-color.zena';
 import { ffloor, isNaN } from './cascade-compute-math.zena';
 import {
@@ -53,8 +53,8 @@ import {
   PID_TEXT_COMBINE_UPRIGHT, PID_TEXT_ORIENTATION, PID_WORD_SPACING, PID_WRITING_MODE,
 } from './values-data.zena';
 import {
-  KW_BLOCK, KW_BOLD, KW_BOLDER, KW_DIGITS, KW_FLEX, KW_FLOW, KW_FLOW_ROOT, KW_GRID, KW_HORIZONTAL_TB, KW_INLINE,
-  KW_INLINE_BLOCK, KW_INLINE_FLEX, KW_INLINE_GRID, KW_INLINE_TABLE, KW_LARGE, KW_LARGER, KW_LEFT, KW_LIGHTER,
+  KW_BLOCK, KW_BOLD, KW_BOLDER, KW_DARK, KW_DIGITS, KW_FLEX, KW_FLOW, KW_FLOW_ROOT, KW_GRID, KW_HORIZONTAL_TB, KW_INLINE,
+  KW_INLINE_BLOCK, KW_INLINE_FLEX, KW_INLINE_GRID, KW_INLINE_TABLE, KW_LARGE, KW_LARGER, KW_LEFT, KW_LIGHT, KW_LIGHTER,
   KW_LIST_ITEM, KW_LR, KW_LR_TB, KW_MATCH_PARENT, KW_MEDIUM, KW_NORMAL, KW_RIGHT, KW_RL, KW_RL_TB, KW_RUBY, KW_RUN_IN,
   KW_SIDEWAYS, KW_SIDEWAYS_RIGHT, KW_SMALL, KW_SMALLER, KW_START, KW_TABLE, KW_TB, KW_TB_RL, KW_THICK, KW_THIN,
   KW_VERTICAL_RL, KW_XXX_LARGE, KW_XX_LARGE, KW_XX_SMALL, KW_X_LARGE, KW_X_SMALL,
@@ -327,35 +327,12 @@ function walk(p: i32, off: i32): i32 {
     if (valKind(r) == V_NUM) return fitRange(p, r);
     return r;
   }
+  if (k == V_LIGHT_DARK) return walk(p, valWord(off, 2 + usedScheme()));
   if (k == V_MIX || k == V_CFN) {
-    if (!computeColor(off)) return off;
+    if (!computeColor(off)) return walkKids(p, off);
     return putColor(outCol.space, outCol.none, -1, outCol.c0, outCol.c1, outCol.c2, outCol.alpha);
   }
-  if (k == V_LIST) {
-    let n = valWord(off, 1);
-    var items = new FixedArray<i32>(n, -1);
-    var changed = false;
-    var i = 0;
-    while (i < n) {
-      let c = valWord(off, 2 + i);
-      var r = c;
-      if (c >= 0) r = walk(p, c);
-      items[i] = r;
-      if (r != c) changed = true;
-      i = i + 1;
-    }
-    if (!changed) return off;
-    let d = valNew(8 + n * 4);
-    let a = valAddr(d);
-    setI32(a, valWord(off, 0));
-    setI32(a + 4, n);
-    i = 0;
-    while (i < n) {
-      setI32(a + 8 + i * 4, items[i]);
-      i = i + 1;
-    }
-    return d;
-  }
+  if (k == V_LIST) return walkKids(p, off);
   if (k == V_FUNC) {
     let args = valWord(off, 2);
     if (args < 0) return off;
@@ -369,6 +346,57 @@ function walk(p: i32, off: i32): i32 {
     return d;
   }
   return off;
+}
+
+// Record off, one with children (hasKids), with each child computed; of a color, only the colors among them.
+function walkKids(p: i32, off: i32): i32 {
+  let list = valKind(off) == V_LIST;
+  let n = valWord(off, 1);
+  var items = new FixedArray<i32>(n, -1);
+  var changed = false;
+  var i = 0;
+  while (i < n) {
+    let c = valWord(off, 2 + i);
+    var r = c;
+    if (c >= 0 && (list || isColorFunction(c))) r = walk(p, c);
+    items[i] = r;
+    if (r != c) changed = true;
+    i = i + 1;
+  }
+  if (!changed) return off;
+  let d = valNew(8 + n * 4);
+  let a = valAddr(d);
+  setI32(a, valWord(off, 0));
+  setI32(a + 4, n);
+  i = 0;
+  while (i < n) {
+    setI32(a + 8 + i * 4, items[i]);
+    i = i + 1;
+  }
+  return d;
+}
+
+function isColorFunction(off: i32): boolean {
+  let k = valKind(off);
+  return k == V_MIX || k == V_CFN || k == V_LIGHT_DARK;
+}
+
+// The color scheme that color-scheme's specified value v asks for: 1 light, 2 dark, 0 the environment's, for both or
+// neither (`normal`).
+export function colorSchemeOf(v: i32): i32 {
+  var n = 1;
+  if (valKind(v) == V_LIST) n = valWord(v, 1);
+  var bits = 0;
+  var i = 0;
+  while (i < n) {
+    var c = v;
+    if (valKind(v) == V_LIST) c = valWord(v, 2 + i);
+    if (kwIs(c, KW_LIGHT)) bits = bits | 1;
+    if (kwIs(c, KW_DARK)) bits = bits | 2;
+    i = i + 1;
+  }
+  if (bits == 3) return 0;
+  return bits;
 }
 
 // ---- The element's context ----

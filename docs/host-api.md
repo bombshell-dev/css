@@ -75,7 +75,7 @@ Queries read the store immediately with no `update()` first. A query never retur
 | --- | --- | --- |
 | `width`, `height` | `NaN` (unknown) | viewport media features, in CSS px |
 | `resolution` | `1` | `resolution`, in dots per CSS px |
-| `colorScheme` | `'light'` | `prefers-color-scheme` |
+| `colorScheme` | `'light'` | `prefers-color-scheme`, and `light-dark()` (below) |
 | `reducedMotion` | `'no-preference'` | `prefers-reduced-motion` |
 | `contrast` | `'no-preference'` | `prefers-contrast` (`'more'`, `'less'`, `'custom'`) |
 | `reducedTransparency` | `'no-preference'` | `prefers-reduced-transparency` |
@@ -85,9 +85,11 @@ Queries read the store immediately with no `update()` first. A query never retur
 | `inherited` | `[]` | inherited properties resolved into records (below) |
 | `systemColors` | `{}` | host system colors (below) |
 
-An environment change costs nothing until the next `update()`, which restyles only if a media query's result flipped. `doc.viewportDependent` reports whether any live sheet reads the viewport, as of the last update, so a host can skip scheduling a frame on resize.
+An environment change costs nothing until the next `update()`, which restyles only if a media query's result flipped, or if `colorScheme` changed and a `light-dark()` read it. `doc.viewportDependent` reports whether any live sheet reads the viewport, as of the last update, so a host can skip scheduling a frame on resize.
 
 **`inherited`** names the inherited properties whose inheritance the engine resolves into records. For those properties, each record holds the inherited value and a parent's change restyles its children. Every other inherited property is omitted from records so the renderer can inherit it directly (for example, `@bomb.sh/tty` inherits `color` itself). Passing a name that is not an inherited property throws `PropertyError`.
+
+**`light-dark()`** computes to its first color in the light scheme and its second in the dark one. `color-scheme: light` or `dark` on the element or an ancestor picks the scheme. `light dark` and `normal`, the initial value, take `colorScheme`: browsers read `normal` as light, but a terminal's own colors already follow its scheme.
 
 **`systemColors`** sets the system colors the host knows as `0xRRGGBB` numbers by lowercase name (`SYSTEM_COLORS` lists the 19 supported names). A terminal host can set `canvas` and `canvastext` from its OSC 11 and OSC 10 replies so `color-mix(in srgb, canvastext 20%, transparent)` resolves to a concrete color and transitions from `CanvasText` start from the terminal's foreground. A set color applies in both color schemes; an unset one uses the engine's light or dark default. Passing `systemColors` replaces the entire map, so `{}` clears all overrides. A bare `canvas` or `canvastext` still packs as `@bomb.sh/tty`'s symbolic default color. An unknown name or out-of-range value throws `SystemColorError`.
 
