@@ -998,15 +998,24 @@ export function matchesIn(c: i32, node: i32, scope: i32, tree: i32): boolean {
 
 // Whether complex selector c, from a stylesheet of tree, applies to pseudo-element pe (a PS_* id, not functional) of
 // element node: its subject ends with pe, and what originates it matches node (the compound before it, or a
-// ::slotted() or ::part() that node is). Pseudo-classes after pe apply to the pseudo-element, which has no state:
-// such a selector doesn't apply.
+// ::slotted() or ::part() that node is, neither of which is matched). Pseudo-classes after pe apply to the
+// pseudo-element, which has no state: such a selector doesn't apply.
 export function matchesPseudo(c: i32, node: i32, scope: i32, tree: i32, pe: i32): boolean {
-  return false;
+  if (subjectPseudo(c) != pe || !isElement(node)) return false;
+  prepare(scope);
+  inTree(tree);
+  if (node != ctxHost && treeRoot(node) != tree) return false;
+  filtered(node);
+  return chainMatches(w(c + SC_SUBJECT), node);
 }
 
 // The pseudo-element id the subject of complex c ends with, or -1.
 export function subjectPseudo(c: i32): i32 {
-  return -1;
+  let p = w(c + SC_SUBJECT);
+  if ((w(p + SP_FLAGS) & PF_PSEUDO_ELEMENT) == 0) return -1;
+  let s = peAt(p);
+  if (s + SS_SIZE != compoundEnd(p)) return -1;
+  return peId(s);
 }
 
 // node or its nearest ancestor element that matches list, or -1.

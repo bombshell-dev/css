@@ -102,7 +102,7 @@ import {
   KW_SELECTION, KW_SLOTTED, KW_SPELLING_ERROR, KW_STALLED, KW_STATE, KW_TARGET, KW_TARGET_CURRENT, KW_TARGET_TEXT,
   KW_TARGET_WITHIN, KW_UNSET, KW_UP, KW_URL, KW_USER_INVALID, KW_USER_VALID, KW_VALID, KW_VIEW_TRANSITION,
   KW_VIEW_TRANSITION_GROUP, KW_VIEW_TRANSITION_IMAGE_PAIR, KW_VIEW_TRANSITION_NEW, KW_VIEW_TRANSITION_OLD, KW_VISITED,
-  KW_VOLUME_LOCKED, KW_WHERE, KW__WEBKIT_,
+  KW_VOLUME_LOCKED, KW_WHERE, KW__WEBKIT_, KW__WEBKIT_RESIZER,
 } from './keywords.zena';
 
 // ---- Record layout ----
@@ -284,8 +284,9 @@ export let PS_HAS_SLOTTED: i32 = 98;
 export let PS_ACTIVE_VIEW_TRANSITION: i32 = 99;
 export let PS_ACTIVE_VIEW_TRANSITION_TYPE: i32 = 100;
 export let PS_TARGET_CURRENT: i32 = 101;
+export let PS_WEBKIT_RESIZER: i32 = 102;
 // Any `::-webkit-` pseudo-element this table doesn't name (Selectors 4 §17, compatibility): valid, matching nothing.
-export let PS_WEBKIT: i32 = 102;
+export let PS_WEBKIT: i32 = 103;
 
 let ID_NOT: i32 = 0;
 let ID_IS: i32 = 1;
@@ -338,7 +339,7 @@ let NAMES = [
   KW_CHECKMARK, KW_PICKER_ICON, KW_SCROLL_MARKER, KW_SCROLL_MARKER_GROUP, KW_CUE, KW_PART, KW_SLOTTED, KW_HIGHLIGHT,
   KW_VIEW_TRANSITION_GROUP, KW_VIEW_TRANSITION_IMAGE_PAIR, KW_VIEW_TRANSITION_OLD, KW_VIEW_TRANSITION_NEW, KW_PICKER,
   KW_SEARCH_TEXT, KW_SCROLL_BUTTON, KW_HAS_SLOTTED, KW_ACTIVE_VIEW_TRANSITION, KW_ACTIVE_VIEW_TRANSITION_TYPE,
-  KW_TARGET_CURRENT, KW__WEBKIT_,
+  KW_TARGET_CURRENT, KW__WEBKIT_RESIZER, KW__WEBKIT_,
 ];
 
 let INFO = [
@@ -367,8 +368,8 @@ let INFO = [
   PEF | NI_TREE | (A_FORM_IDENTS << 8),
   // search-text scroll-button has-slotted active-view-transition active-view-transition-type target-current
   PEB, PEF | NI_TREE | (A_SCROLL_DIR << 8), PCB | NI_FUNC | (A_SIBLINGS << 8), PCB, PCF | (A_IDENT_LIST << 8), PCB,
-  // -webkit-
-  PEB,
+  // -webkit-resizer -webkit-
+  PEB, PEB,
 ];
 
 // Contexts a nested list inherits.
