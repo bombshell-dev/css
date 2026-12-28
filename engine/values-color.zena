@@ -25,7 +25,8 @@
 // V_CONTRAST: header, the count 1, the color's offset.
 // V_LAYERS: header (V_LAYERS, the blend mode's index in BLEND_NAMES, 0 for normal), the count n, then n color offsets, the
 // topmost layer first. Not resolved to a color yet: Color 6 leaves the blend's color space and alpha open.
-// currentcolor and the system colors are V_KEYWORD records.
+// currentcolor and the system colors are V_KEYWORD records, a system color's with its slot + 1 in its flags
+// (values-color-compute.zena's systemSlot), which tells it from any other property's keyword of the same name.
 import { getU8, setI32, setF64 } from './mem.zena';
 import { tokKind, tokValAddr, tokValLen, tokStart, tokNumAddr, tokNumLen } from './tokens.zena';
 import {
@@ -49,7 +50,7 @@ import {
   CS_HSL, CS_HWB, CS_LAB, CS_LCH, CS_OKLAB, CS_OKLCH, CS_XYZ_D50, CS_XYZ_D65, CS_P3_LINEAR, CS_SRGB_LINEAR,
   normHue,
 } from './values-color-space.zena';
-import { evalRecord, evalFailed, strIndex } from './values-color-compute.zena';
+import { evalRecord, evalFailed, strIndex, systemSlot } from './values-color-compute.zena';
 import {
   KW_ALPHA, KW_COLOR, KW_COLOR_LAYERS, KW_COLOR_MIX, KW_CONTRAST_COLOR, KW_CURRENTCOLOR, KW_FROM, KW_HSL, KW_HSLA,
   KW_HUE, KW_HWB, KW_IN, KW_LAB, KW_LCH, KW_LIGHT_DARK, KW_NONE, KW_OKLAB, KW_OKLCH, KW_RGB, KW_RGBA, KW_TRANSPARENT,
@@ -71,18 +72,6 @@ let BLEND_NAMES: String =
   'hue saturation color luminosity ';
 // Hue interpolation methods, HUE_* order: shorter longer increasing decreasing.
 let HUE_NAMES: String = 'shorter longer increasing decreasing ';
-// The system colors (CSS Color 4 §6.2), then the deprecated ones (Appendix A), in values-color-compute.zena's order.
-export let SYSTEM_NAMES: String =
-  'canvas canvastext linktext visitedtext activetext buttonface buttontext buttonborder field fieldtext ' +
-  'highlight highlighttext selecteditem selecteditemtext mark marktext graytext accentcolor accentcolortext ' +
-  'activeborder activecaption appworkspace background buttonhighlight buttonshadow captiontext inactiveborder ' +
-  'inactivecaption inactivecaptiontext infobackground infotext menu menutext scrollbar threeddarkshadow ' +
-  'threedface threedhighlight threedlightshadow threedshadow window windowframe windowtext ';
-// tty's terminal palette, an extension that stays a keyword (values-data.zena's SYSTEM holds the same names).
-export let ANSI_NAMES: String =
-  '-ansi-black -ansi-red -ansi-green -ansi-yellow -ansi-blue -ansi-magenta -ansi-cyan -ansi-white ' +
-  '-ansi-bright-black -ansi-bright-red -ansi-bright-green -ansi-bright-yellow -ansi-bright-blue ' +
-  '-ansi-bright-magenta -ansi-bright-cyan -ansi-bright-white ';
 
 function spaceOf(i: i32): i32 {
   if (tokKind(i) != K_IDENT) return -1;
@@ -100,6 +89,13 @@ export function putColor(space: i32, flags: i32, name: i32, c0: f64, c1: f64, c2
   setF64(p + 16, c1);
   setF64(p + 24, c2);
   setF64(p + 32, a);
+  return off;
+}
+
+// The keyword record of system color slot (values-color-compute.zena's systemSlot), whose atom is a.
+export function putSystem(slot: i32, a: i32): i32 {
+  let off = putWord(V_KEYWORD, 0, a);
+  setI32(valAddr(off), header(V_KEYWORD, 0, slot + 1));
   return off;
 }
 
@@ -669,10 +665,10 @@ function color(i: i32, end: i32): i32 {
     if (tokIs(i, KW_TRANSPARENT)) {
       return putColor(CS_SRGB, COLORF_LEGACY | COLORF_NAMED, atomTokLower(i), 0.0, 0.0, 0.0, 0.0);
     }
-    if (tokIs(i, KW_CURRENTCOLOR) || strIndex(SYSTEM_NAMES, p, n) >= 0 || strIndex(ANSI_NAMES, p, n) >= 0) {
-      return putWord(V_KEYWORD, 0, atomTokLower(i));
-    }
-    return -1;
+    if (tokIs(i, KW_CURRENTCOLOR)) return putWord(V_KEYWORD, 0, atomTokLower(i));
+    let slot = systemSlot(p, n);
+    if (slot < 0) return -1;
+    return putSystem(slot, atomTokLower(i));
   }
   if (k != K_FUNCTION) return -1;
   let close = closeOf(i, end);

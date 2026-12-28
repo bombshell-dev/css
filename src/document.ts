@@ -17,7 +17,8 @@ export type Origin = 'user-agent' | 'user' | 'author';
 
 /**
  * The system colors a host can set, in the engine's order (engine/values-color-compute.zena's SYSTEM). The deprecated
- * ones (CSS Color 4 Appendix A) are aliases of these and follow them.
+ * ones (CSS Color 4 Appendix A) are aliases of these and follow them. The last 16 are the terminal palette's, colors 0
+ * to 15.
  */
 export const SYSTEM_COLORS = [
 	'canvas',
@@ -39,10 +40,34 @@ export const SYSTEM_COLORS = [
 	'graytext',
 	'accentcolor',
 	'accentcolortext',
+	'-ansi-black',
+	'-ansi-red',
+	'-ansi-green',
+	'-ansi-yellow',
+	'-ansi-blue',
+	'-ansi-magenta',
+	'-ansi-cyan',
+	'-ansi-white',
+	'-ansi-bright-black',
+	'-ansi-bright-red',
+	'-ansi-bright-green',
+	'-ansi-bright-yellow',
+	'-ansi-bright-blue',
+	'-ansi-bright-magenta',
+	'-ansi-bright-cyan',
+	'-ansi-bright-white',
 ] as const;
 
 /** A system color keyword, lowercase. */
 export type SystemColor = (typeof SYSTEM_COLORS)[number];
+
+/** A terminal palette color's keyword, lowercase. */
+export type PaletteColor = Extract<SystemColor, `-ansi-${string}`>;
+
+/** What a host sets each system color to: 0xRRGGBB, or for all but the palette's own, a palette color's name. */
+export type SystemColors = {
+	readonly [K in SystemColor]?: K extends PaletteColor ? number : number | PaletteColor;
+};
 
 /** What media queries and inheritance read from outside the tree. */
 export interface Environment {
@@ -74,11 +99,17 @@ export interface Environment {
 	readonly inherited: readonly string[];
 	/**
 	 * System colors the host knows, as 0xRRGGBB: a terminal's Canvas and CanvasText from its OSC 11 and OSC 10
-	 * replies. A set color holds in both color schemes. Each one left out takes the engine's own light or dark value.
-	 * Defaults to none.
+	 * replies, and its palette (`-ansi-*`) from OSC 4's. One can also name a palette color, as `accentcolor:
+	 * '-ansi-cyan'`. A set color holds in both color schemes, and styles that use it compute to it. Each one
+	 * left out keeps its keyword. Defaults to none.
 	 */
-	readonly systemColors: Readonly<Partial<Record<SystemColor, number>>>;
+	readonly systemColors: SystemColors;
 }
+
+const isPalette = (name: unknown): name is PaletteColor =>
+	typeof name === 'string' &&
+	name.startsWith('-ansi-') &&
+	(SYSTEM_COLORS as readonly string[]).includes(name);
 
 const CONTRAST: readonly Environment['contrast'][] = ['no-preference', 'more', 'less', 'custom'];
 
@@ -241,7 +272,10 @@ export class StyleDocument {
 		return this.#env;
 	}
 
-	/** Changes part of the environment. The next `update` restyles only if a media query's or `light-dark()`'s result changed. */
+	/**
+	 * Changes part of the environment. The next `update` restyles only if a media query's or `light-dark()`'s result
+	 * changed, or a system color that a style reads.
+	 */
 	setEnvironment(changes: Partial<Environment>): void {
 		// A field given as undefined keeps its value, as one left out does.
 		const given = Object.entries(changes).filter(([, v]) => v !== undefined);
@@ -264,14 +298,22 @@ export class StyleDocument {
 	}
 
 	#setSystemColors(colors: Environment['systemColors']): void {
-		for (const [name, rgb] of Object.entries(colors)) {
+		for (const [name, color] of Object.entries(colors)) {
 			if (!(SYSTEM_COLORS as readonly string[]).includes(name))
 				throw new SystemColorError(name, 'is not a system color a host can set');
-			if (rgb !== undefined && !(Number.isInteger(rgb) && rgb >= 0 && rgb <= 0xffffff))
-				throw new SystemColorError(name, `must be an integer 0xRRGGBB, not ${rgb}`);
+			if (color === undefined || (isPalette(color) && !isPalette(name))) continue;
+			if (!(Number.isInteger(color) && Number(color) >= 0 && Number(color) <= 0xffffff)) {
+				const or = isPalette(name) ? '' : ' or the name of a palette color';
+				throw new SystemColorError(name, `must be an integer 0xRRGGBB${or}, not ${color}`);
+			}
 		}
-		const map: Partial<Record<string, number>> = colors;
-		SYSTEM_COLORS.forEach((name, i) => this.#x.setSystemColor(i, map[name] ?? -1));
+		this.#props.forgetInitial();
+		const x = this.#x;
+		SYSTEM_COLORS.forEach((name, i) => {
+			const color = colors[name] ?? -1;
+			// A name goes through the input, its length n as -1 - n.
+			x.setSystemColor(i, typeof color === 'string' ? -1 - write(x, color)[1] : color);
+		});
 	}
 
 	// ---- Query containers ----

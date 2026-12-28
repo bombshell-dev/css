@@ -36,8 +36,11 @@ export interface Exports extends StoreExports {
 	env(): number;
 	viewportDependent(): number;
 	resolveInherited(prop: number, on: number): number;
-	/** Sets system color i (`SYSTEM_COLORS`' order) to 0xRRGGBB, or clears it (rgb < 0). */
-	setSystemColor(i: number, rgb: number): number;
+	/**
+	 * Sets system color i (`SYSTEM_COLORS`' order) to 0xRRGGBB, clears it (-1), or sets it to the palette color that
+	 * the input's first n bytes name (-1 - n).
+	 */
+	setSystemColor(i: number, v: number): number;
 	containerSize(node: number): number;
 	containers(): number;
 	update(): number;

@@ -17,10 +17,14 @@
 //   them), text-orientation (sideways-right is sideways) and text-combine-upright (`digits` is `digits 2`; a math
 //   function in it rounds to an integer clamped to [2, 4], CSS Values 4 §10.9).
 //
-// Colors are left as written, except color-mix() and relative colors whose inputs are all absolute colors or system
-// colors the host set (values-color-compute.zena's computeColor): CSS Color 5 §10.1 and §10.2 compute those to the
-// color they resolve to. The rest wait: currentcolor on the element's color, the other system
+// Colors are left as written, except color-mix() and relative colors whose inputs are all absolute colors, system
+// colors the host set or palette colors (values-color-compute.zena's computeColor): CSS Color 5 §10.1 and §10.2
+// compute those to the color they resolve to. The rest wait: currentcolor on the element's color, the other system
 // colors on the host. light-dark() computes to the color of the element's color scheme, also inside another color.
+//
+// A system color the host set computes to that color too, though CSS Color 4 computes it to its keyword so
+// that a descendant with another color scheme resolves it again: a set color is the same in every scheme, and a
+// changed record is how a renderer learns that the host changed the color.
 //
 // A property's range and whether it takes an integer are read from its grammar (D's): probed once per property and
 // type by compiling sample values, such as `-1px` and `2.5`, against it.
@@ -35,12 +39,14 @@ import { propAddr, propLen } from './values-grammar.zena';
 import {
   V_NUM, V_KEYWORD, V_LIST, V_FUNC, V_MATH, V_MIX, V_CFN, V_LIGHT_DARK, U_NONE, U_PERCENT, U_PX, U_DEG, T_NUMBER, T_LENGTH, T_ANGLE, T_TIME,
   T_FREQ, T_RES, T_FLEX, T_PERCENT, valKind, valSub, valWord, valF64, valMark, valReset, valNew, valAddr, header,
-  putWord, unitType,
+  putWord, unitType, valFlags,
 } from './values-core.zena';
 import { setFontContext, setPercent, canon, mkNum, readViewport, clearViewportUse } from './values-math-simplify.zena';
 import { computeMath } from './cascade-compute-calc.zena';
-import { computeColor, outCol, usedScheme } from './values-color-compute.zena';
-import { putColor } from './values-color.zena';
+import {
+  computeColor, outCol, usedScheme, bareSystem, BARE_KEEP, BARE_COLOR, SYSTEM_COUNT,
+} from './values-color-compute.zena';
+import { putColor, putSystem } from './values-color.zena';
 import { ffloor, isNaN } from './cascade-compute-math.zena';
 import {
   PID_BORDER_BLOCK_END_STYLE, PID_BORDER_BLOCK_END_WIDTH, PID_BORDER_BLOCK_START_STYLE, PID_BORDER_BLOCK_START_WIDTH,
@@ -328,8 +334,15 @@ function walk(p: i32, off: i32): i32 {
     return r;
   }
   if (k == V_LIGHT_DARK) return walk(p, valWord(off, 2 + usedScheme()));
-  if (k == V_MIX || k == V_CFN) {
-    if (!computeColor(off)) return walkKids(p, off);
+  if (k == V_KEYWORD) {
+    let slot = valFlags(off) - 1;
+    if (slot < 0) return off;
+    let b = bareSystem(slot);
+    if (b == BARE_KEEP) return off;
+    if (b != BARE_COLOR) return putSystem(SYSTEM_COUNT + (b & 15), b >> 4);
+  }
+  if (k == V_MIX || k == V_CFN || k == V_KEYWORD) {
+    if (!computeColor(off)) return if (k == V_KEYWORD) off else walkKids(p, off);
     return putColor(outCol.space, outCol.none, -1, outCol.c0, outCol.c1, outCol.c2, outCol.alpha);
   }
   if (k == V_LIST) return walkKids(p, off);
