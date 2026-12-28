@@ -90,7 +90,7 @@ import {
 } from './cascade-container.zena';
 import {
   customsBegin, customsWalk, customsNext, cAtom, vReg, vOff, vLen, substituteToInput, wideResult, customsGuard,
-  customsEnvChanged, revertLayerLow, revertLayerLow2, revertLayerHigh2,
+  attrRead, customsEnvChanged, revertLayerLow, revertLayerLow2, revertLayerHigh2,
 } from './cascade-var.zena';
 import { propertiesAny, propertiesReset } from './cascade-property.zena';
 import { functionsAny } from './cascade-function.zena';
@@ -770,7 +770,7 @@ function computePass(el: i32, parent: i32): i32 {
   // Viewport units in the element's values, or relative lengths in its @container conditions.
   if (viewportUsed || containerViewportRead) vpUsed = true;
   clearContainerViewportRead();
-  if (shares && curFlags == 0 && recValue(id, PID_ANIMATION_NAME) < 0) {
+  if (shares && curFlags == 0 && !attrRead && recValue(id, PID_ANIMATION_NAME) < 0) {
     shareAdd(el, parent, curParentRec, id);
   }
   return id;

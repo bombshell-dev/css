@@ -1,7 +1,7 @@
 // Style sharing: an element whose matched declarations, style attribute and parent's style are the same as those of one
 // computed earlier in the same cascadeUpdate has the same record, so the cascade takes it from there instead of
 // computing it. computePass looks for one once the element's list is sorted, and offers what it computes otherwise,
-// unless a value read its parent or an ancestor.
+// unless a value read its parent, an ancestor or its attributes.
 import { getU8, getI32 } from './mem.zena';
 import { regBase } from './region.zena';
 import { R_CNODE, CN_SIZE, CN_FS, CN_PASS } from './layout.zena';
