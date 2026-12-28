@@ -20,7 +20,10 @@ import {
 export interface Engine {
 	readonly memory: WebAssembly.Memory;
 	glyph(c: number): number;
+	variant(c: number, selector: number): number;
 	glyphAdvance(g: number): number;
+	tableAt(tag: number): number;
+	extent(g: number, side: number): number;
 	script(i: number): number;
 	scratch(bytes: number): number;
 	plan(bytes: number): number;
@@ -95,6 +98,8 @@ export interface ScriptShaper {
 	 * never go together. Left out, only what has marks after it comes apart.
 	 */
 	thorough?: boolean;
+	/** It has nothing to do with fallback.ts. */
+	strict?: boolean;
 	/** Features the caller asks for wait until all others are done. */
 	userLast?: boolean;
 	prepare?(chars: Char[], font: ScriptFont, plan: Plan): Char[];
@@ -111,11 +116,16 @@ export interface ScriptShaper {
 
 /** What shapers can ask of a font. */
 export interface ScriptFont {
+	readonly unitsPerEm: number;
 	words(): Int32Array;
 	/** Makes room for n records where the run is. */
 	reserve(n: number): void;
 	glyph(c: number): number;
 	advance(g: number): number;
+	/** A side of a glyph's outline: 0 its left, 1 its width, 2 its top, 3 its bottom from there. */
+	extent(g: number, side: number): number;
+	/** Where a table is in bytes, by its index in WOFF2's list of tags, or 0. */
+	table(tag: number): number;
 	/** A copy of `from` that stands for another character. */
 	char(from: Char, code: number): Char;
 	/** Adds a plan with just one feature and returns the word indices its GSUB lookups are between. */
@@ -129,6 +139,14 @@ const finders: FindShaper[] = [];
 export function addShapers(find: FindShaper): void {
 	finders.push(find);
 }
+type Fallback = (at: number, n: number, font: ScriptFont, plan: Plan) => void;
+let fallback: Fallback | undefined;
+/** fallback.ts puts itself here. It is for runs whose plan has `kern` or `placeMarks`. */
+export function setFallback(use: Fallback): void {
+	fallback = use;
+}
+/** The scripts that text is split by even if the font has no rules for them. rtl.ts and complex.ts add theirs. */
+export const SCRIPTS: string[] = [];
 /** The scripts that run right to left, or, when false, either way. */
 export const RIGHT_TO_LEFT = new Map<string, boolean>();
 /** Characters to draw as another one when the text runs right to left. rtl.ts has the rest. */
@@ -154,6 +172,10 @@ const P_GPOS = 2;
 const P_END = 3;
 const P_SCRIPTS = 4;
 
+/** Tables, by their index in WOFF2's list of tags. */
+export const T_KERN = 19;
+const T_GPOS = 27;
+
 /** Every script gets these. Marks see joiners so that one can keep a mark off a letter. */
 const COMMON = 'abvm blwm ccmp locl rlig calt clig curs dist kern liga rclt'.split(' ');
 const MARKS = ['mark', 'mkmk'];
@@ -164,19 +186,19 @@ export const untag = (t: number) => String.fromCharCode(t >>> 24, (t >> 16) & 25
 
 /** Script tags that aren't the script's own name in lowercase, the newer first. */
 const SCRIPT_TAGS: Readonly<Record<string, string>> = {
-	Beng: 'bng2beng',
-	Deva: 'dev2deva',
-	Gujr: 'gjr2gujr',
-	Guru: 'gur2guru',
+	Beng: 'bng3bng2beng',
+	Deva: 'dev3dev2deva',
+	Gujr: 'gjr3gjr2gujr',
+	Guru: 'gur3gur2guru',
 	Hira: 'kana',
-	Knda: 'knd2knda',
+	Knda: 'knd3knd2knda',
 	Laoo: 'lao ',
-	Mlym: 'mlm2mlym',
+	Mlym: 'mlm3mlm2mlym',
 	Mymr: 'mym2mymr',
 	Nkoo: 'nko ',
-	Orya: 'ory2orya',
-	Taml: 'tml2taml',
-	Telu: 'tel2telu',
+	Orya: 'ory3ory2orya',
+	Taml: 'tml3tml2taml',
+	Telu: 'tel3tel2telu',
 	Vaii: 'vai ',
 	Yiii: 'yi  ',
 };
@@ -220,8 +242,13 @@ export interface Plan {
 	/** The tag it is under in GSUB. */
 	tag: string;
 	shaper: ScriptShaper | undefined;
+	leftward: boolean;
 	/** GPOS has places for marks. */
 	marks: boolean;
+	/** There is kerning, but not in GPOS. */
+	kern: boolean;
+	/** There is no GPOS to place marks. */
+	placeMarks: boolean;
 	/** Whatever the shaper keeps. */
 	state: unknown;
 }
@@ -237,19 +264,36 @@ const SIMPLE = 0x300;
 const KNOWN = 1 << 16;
 const LATIN = 1 << 17;
 
+const scriptTests = new Map<string, RegExp>();
+/** What tells a script's characters. */
+function isIn(script: string): RegExp {
+	let test = scriptTests.get(script);
+	if (!test) {
+		try {
+			test = new RegExp(`\\p{Script=${script}}`, 'u');
+		} catch {
+			// The tag isn't a script's, or it is newer than this JavaScript engine.
+			test = /[]/;
+		}
+		scriptTests.set(script, test);
+	}
+	return test;
+}
+
 const isShared = /[\p{Script=Zyyy}\p{Script=Zinh}]/u;
 const isLetter = /\p{L}/u;
 const isPictograph = /\p{ExtPict}/u;
+const isSelector = (c: number) =>
+	(c >= 0xfe00 && c <= 0xfe0f) || (c >= 0xe0100 && c <= 0xe01ef) || (c >= 0x180b && c <= 0x180f && c !== 0x180e);
 const isFlag = (c: number) => c >= 0x1f1e6 && c <= 0x1f1ff;
 
-/** Spaces a font without them gets: an em over this, or one of the last three. */
+/** Spaces a font without them gets: an em over this, one of the last three, or 0 for its own. engine/shape.zena has them. */
 const FIGURE = 20;
 const PUNCTUATION = 21;
 const NARROW = 22;
 const MEDIUM = 23;
-const PLAIN = 24;
 const SPACES: Readonly<Record<number, number>> = {
-	0xa0: PLAIN,
+	0xa0: 0,
 	0x2000: 2,
 	0x2001: 1,
 	0x2002: 2,
@@ -269,23 +313,17 @@ const SPACES: Readonly<Record<number, number>> = {
 /** Scripts that need nothing of their own, and those whose shapers are in rtl.ts. The others are in complex.ts. */
 const PLAIN_SCRIPTS = 'Latn Cyrl Grek Armn Geor Ethi Cher Cans Hani Hira Kana Bopo Yiii';
 const RTL_SCRIPTS = 'Arab Hebr Syrc Thaa';
-/** Scripts whose text needs work even in a font with no rules for them, and a letter to tell by. */
-const PROBES: readonly [script: string, letter: number][] = [
-	['Hebr', 0x5d0],
-	['Arab', 0x627],
-	['Thai', 0xe01],
-	['Laoo', 0xe81],
-	['Mymr', 0x1000],
-	['Khmr', 0x1780],
-	['Hang', 0x1100],
-	['Hang', 0xac00],
+/** A letter of each script whose text needs work even in a font with no rules for it: Hebrew's and Arabic's, then others. */
+const RTL_PROBES = [0x5d0, 0x627];
+const PROBES = [
+	0x905, 0x985, 0xa05, 0xa85, 0xb05, 0xb85, 0xc05, 0xc85, 0xd05, 0xd85, 0xe01, 0xe81, 0xf40, 0x1000, 0x1100, 0x1780, 0xac00,
 ];
 
 export class Shaper implements ScriptFont {
 	readonly #x: Engine;
-	readonly #unitsPerEm: number;
-	/** The scripts the font has rules for, and what tells their characters. */
-	readonly #scripts: [name: string, has: RegExp][] = [];
+	readonly unitsPerEm: number;
+	/** The scripts the font has rules for. */
+	readonly #scripts = new Set<string>();
 	readonly #known = new Map<number, Known>();
 	/** For characters below SIMPLE: 0 when not looked up, -1 for the general path, else its glyph and flags. */
 	readonly #simple = new Int32Array(SIMPLE);
@@ -294,29 +332,23 @@ export class Shaper implements ScriptFont {
 
 	constructor(x: Engine, unitsPerEm: number) {
 		this.#x = x;
-		this.#unitsPerEm = unitsPerEm;
-		const names = new Set<string>();
+		this.unitsPerEm = unitsPerEm;
 		for (let i = 0, t; (t = x.script(i)) !== 0; i++) {
 			const s = untag(t);
 			const known = Object.keys(SCRIPT_TAGS).find((k) => SCRIPT_TAGS[k]!.includes(s));
-			names.add(known ?? s[0]!.toUpperCase() + s.slice(1));
-			if (known === 'Hira') names.add('Kana');
-		}
-		for (const [name, letter] of PROBES) if (x.glyph(letter) !== 0) names.add(name);
-		for (const name of names) {
-			try {
-				this.#scripts.push([name, new RegExp(`\\p{Script=${name}}`, 'u')]);
-			} catch {
-				// DFLT, or a tag that isn't a script's.
-			}
+			if (s !== 'DFLT') this.#scripts.add(known ?? s[0]!.toUpperCase() + s.slice(1));
+			if (known === 'Hira') this.#scripts.add('Kana');
 		}
 	}
 
 	/** Loads the shapers the font's scripts need, if they aren't yet. Without them its text is shaped as if it were Latin. */
 	async prepare(): Promise<void> {
-		const others = this.#scripts.map(([name]) => name).filter((name) => !PLAIN_SCRIPTS.includes(name));
-		if (others.some((name) => !RTL_SCRIPTS.includes(name))) await import('./complex.ts');
-		else if (others.length > 0) await import('./rtl.ts');
+		const has = (c: number) => this.glyph(c) !== 0;
+		const others = [...this.#scripts].filter((name) => !PLAIN_SCRIPTS.includes(name));
+		if (others.some((name) => !RTL_SCRIPTS.includes(name)) || PROBES.some(has)) await import('./complex.ts');
+		else if (others.length > 0 || RTL_PROBES.some(has)) await import('./rtl.ts');
+		if (this.table(T_KERN) !== 0 || this.table(T_GPOS) === 0) await import('./fallback.ts');
+		this.#known.clear();
 	}
 
 	/** Forgets the plans, which the engine drops when the font's axes move. */
@@ -350,6 +382,14 @@ export class Shaper implements ScriptFont {
 
 	advance(g: number): number {
 		return this.#x.glyphAdvance(g);
+	}
+
+	extent(g: number, side: number): number {
+		return this.#x.extent(g, side);
+	}
+
+	table(tag: number): number {
+		return this.#x.tableAt(tag);
 	}
 
 	lookups({ script, language }: Plan, feature: string): readonly [number, number] {
@@ -386,8 +426,7 @@ export class Shaper implements ScriptFont {
 			words[r + F_CHAR] = 0;
 		}
 		check(this.#x.start(plan.address, n));
-		this.#x.position();
-		return this.#read(plan, false);
+		return this.#finish(at, plan);
 	}
 
 	#lookSimple(c: number): number {
@@ -396,10 +435,7 @@ export class Shaper implements ScriptFont {
 	}
 
 	#scriptOf(s: string): string {
-		const own = this.#scripts.find(([, has]) => has.test(s));
-		if (own) return own[0];
-		// Which way a script runs matters even when the font has no rules for it.
-		for (const name of RIGHT_TO_LEFT.keys()) if (new RegExp(`\\p{Script=${name}}`, 'u').test(s)) return name;
+		for (const names of [this.#scripts, SCRIPTS]) for (const name of names) if (isIn(name).test(s)) return name;
 		return 'Zzzz';
 	}
 
@@ -505,9 +541,18 @@ export class Shaper implements ScriptFont {
 		const { address, at } = this.#request(script, language, (leftward ? PLAN_LEFTWARD : 0) | zeroMarks, words);
 		const memory = this.#memory();
 		const p = address >> 2;
-		if (shaper?.gpos && untag(memory[p + P_SCRIPTS + 1]!) !== shaper.gpos) memory[p + P_END] = memory[p + P_GPOS]!;
-		const marks = (memory[at + words.indexOf(tag('mark')) + 2]! & IN_GPOS) !== 0;
-		plan = { address, mask, bits, script, language, tag: gsub, shaper, marks, state: undefined };
+		let gpos = this.table(T_GPOS) !== 0;
+		if (shaper?.gpos && untag(memory[p + P_SCRIPTS + 1]!) !== shaper.gpos) {
+			memory[p + P_END] = memory[p + P_GPOS]!;
+			gpos = false;
+		}
+		const inGpos = (feature: string) => (memory[at + words.indexOf(tag(feature)) + 2]! & IN_GPOS) !== 0;
+		const marks = inGpos('mark');
+		const strict = shaper?.strict ?? false;
+		const kern = !strict && bits.get('kern') !== 0 && !(gpos && inGpos('kern')) && this.table(T_KERN) !== 0;
+		plan = {
+			address, mask, bits, script, language, tag: gsub, shaper, leftward, marks, kern, placeMarks: !strict && !gpos, state: undefined,
+		};
 		this.#plans.set(key, plan);
 		return plan;
 	}
@@ -575,8 +620,13 @@ export class Shaper implements ScriptFont {
 			n = shaper!.pause!(stop, at, this.#x.count(), this, plan);
 			stop = check(this.#x.resume(n));
 		}
+		return this.#finish(at, plan);
+	}
+
+	#finish(at: number, plan: Plan): Shaped {
 		this.#x.position();
-		return this.#read(plan, leftward);
+		if (plan.kern || plan.placeMarks) fallback?.(at, this.#x.count(), this, plan);
+		return this.#read(plan);
 	}
 
 	/** Swaps brackets and the like for the ones facing the other way. */
@@ -605,12 +655,29 @@ export class Shaper implements ScriptFont {
 			let end = i + 1;
 			while (end < chars.length && chars[end]!.props & MARK) end++;
 			const alone = end === i + 1;
-			if (!alone) marks = true;
+			if (!alone) {
+				marks = true;
+				if (chars.slice(i, end).some((c) => isSelector(c.code))) {
+					this.#select(chars.slice(i, end), out);
+					i = end;
+				}
+			}
 			for (; i < end; i++) this.#takeApart(chars[i]!, whole || (alone && brief), out, shaper?.decompose ?? decompose);
 		}
 		if (!marks) return out;
 		sortMarks(out, shaper);
 		return whole ? out : this.#putTogether(out, plan);
+	}
+
+	/** A character with a variation selector after it takes the glyph for the two, if there is one, and nothing comes apart. */
+	#select(chars: readonly Char[], out: Char[]): void {
+		let last: Char | undefined;
+		for (const c of chars) {
+			const glyph = last && isSelector(c.code) && !isSelector(last.code) ? this.#x.variant(last.code, c.code) : 0;
+			if (glyph !== 0) last!.glyph = glyph;
+			else out.push(c);
+			last = c;
+		}
 	}
 
 	#takeApart(c: Char, shortest: boolean, out: Char[], undo: typeof decompose): void {
@@ -669,7 +736,7 @@ export class Shaper implements ScriptFont {
 		return out;
 	}
 
-	#read({ shaper }: Plan, leftward: boolean): Shaped {
+	#read({ shaper, leftward }: Plan): Shaped {
 		const n = this.#x.count();
 		const words = this.#memory();
 		const at = check(this.#x.scratch(0)) >> 2;
@@ -683,7 +750,11 @@ export class Shaper implements ScriptFont {
 				// Something the font has no way not to show. What is next to it takes over its cluster if that is lower.
 				const cluster = words[r + F_CLUSTER]!;
 				const last = glyphs[to - GLYPH + 1]!;
-				if (to === 0 && i + 1 < n) words[r + (leftward ? -RECORD : RECORD) + F_CLUSTER] = cluster;
+				if (to === 0) {
+					const step = leftward ? -RECORD : RECORD;
+					const next = words[r + step + F_CLUSTER]!;
+					for (let k = i + 1, q = r + step; k < n && words[q + F_CLUSTER] === next; k++, q += step) words[q + F_CLUSTER] = cluster;
+				}
 				for (let k = to - GLYPH + 1; k > 0 && last > cluster && glyphs[k] === last; k -= GLYPH) glyphs[k] = cluster;
 				continue;
 			}

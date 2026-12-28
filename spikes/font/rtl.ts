@@ -10,6 +10,7 @@ import {
 	mirror,
 	RECORD,
 	RIGHT_TO_LEFT,
+	SCRIPTS,
 	type Char,
 	type Plan,
 	type ScriptFont,
@@ -281,7 +282,10 @@ const hebrew: ScriptShaper = {
 
 const isOneOf = (c: Char, a: number, b: number) => classOf(c) === a || classOf(c) === b;
 
-for (const script of ['Arab', 'Hebr', 'Syrc', 'Thaa']) RIGHT_TO_LEFT.set(script, true);
+for (const script of ['Arab', 'Hebr', 'Syrc', 'Thaa']) {
+	SCRIPTS.push(script);
+	RIGHT_TO_LEFT.set(script, true);
+}
 addShapers((script, tag, has) => {
 	if (script === 'Hebr') return hebrew;
 	if (script !== 'Arab' && (script !== 'Syrc' || tag === 'DFLT')) return undefined;

@@ -42,6 +42,8 @@ export function combiningClass(c: number): number {
 	// Sakot and padma go after everything else, tsa-phru before any vowel.
 	if (c === 0x1a60 || c === 0xfc6) return 254;
 	if (c === 0xf39) return 127;
+	// Some of these come apart, so they don't sort.
+	if (c >= 0x340 && c <= 0x344) return 230;
 	const mark = char(c);
 	for (let i = 0; i < CLASSES.length; i += 2) {
 		if (c === CLASSES[i + 1]) return CLASSES[i]!;

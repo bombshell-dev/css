@@ -1,5 +1,6 @@
 // Characters to glyphs, and how wide each glyph is: cmap and hmtx.
-import { u8, u16, i16, u32, offset32, ST_MISSING_TABLE, fail } from './mem.zena';
+import { u8, u16, i16, u32, getI32, offset32, ST_MISSING_TABLE, fail } from './mem.zena';
+import { advanceMoves } from './glyf.zena';
 import { varied, hasAdvances, advanceDelta } from './var.zena';
 import { needTable, hmtxTransformed, T_CMAP, T_HHEA, T_HMTX } from './woff2.zena';
 
@@ -8,11 +9,14 @@ import { needTable, hmtxTransformed, T_CMAP, T_HHEA, T_HMTX } from './woff2.zena
 // The chosen subtable: format 12 (all of Unicode) over 4 (the first 65,536).
 var cmap: i32 = 0;
 var cmapFormat: i32 = 0;
+// The subtable for characters followed by a variation selector (format 14), or 0.
+var variants: i32 = 0;
 
 export function loadCmap(): void {
   let t = needTable(T_CMAP);
   cmap = 0;
   cmapFormat = 0;
+  variants = 0;
   let n = u16(t + 2);
   var i = 0;
   while (i < n) {
@@ -26,6 +30,7 @@ export function loadCmap(): void {
         cmap = sub;
         cmapFormat = format;
       }
+      if (format == 14) variants = sub;
     }
     i = i + 1;
   }
@@ -67,6 +72,24 @@ export function glyphFor(c: i32): i32 {
   return if (g == 0) 0 else (g + delta) & 0xffff;
 }
 
+// The glyph for c with a variation selector after it, or 0 if the font has nothing to say about the two.
+export function variantFor(c: i32, selector: i32): i32 {
+  if (variants == 0) return 0;
+  for (var i = u32(variants + 6); i > 0; i -= 1) {
+    let r = variants - 1 + i * 11;
+    if ((u32(r) >> 8) != selector) continue;
+    // Ranges of characters it makes no difference to, then characters with a glyph for it.
+    let same = variants + u32(r + 3);
+    if (same != variants) for (var k = u32(same) * 4; k > 0; k -= 4) {
+      let start = u32(same + k) >> 8;
+      if (c >= start && c <= start + u8(same + k + 3)) return glyphFor(c);
+    }
+    let own = variants + u32(r + 7);
+    if (own != variants) for (var k = u32(own) * 5; k > 0; k -= 5) if ((u32(own + k - 1) >> 8) == c) return u16(own + k + 2);
+  }
+  return 0;
+}
+
 // ---- hmtx ----
 
 var hmtx: i32 = 0;
@@ -82,7 +105,7 @@ export function loadHmtx(): void {
 export function advanceOf(g: i32): i32 {
   let plain = plainAdvance(g);
   if (!varied) return plain;
-  let v = plain + (if (hasAdvances()) advanceDelta(g) else 0);
+  let v = plain + (if (advanceMoves != 0) getI32(advanceMoves + g * 4) else if (hasAdvances()) advanceDelta(g) else 0);
   return if (v < 0) 0 else v;
 }
 

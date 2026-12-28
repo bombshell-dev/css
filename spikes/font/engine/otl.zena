@@ -335,6 +335,7 @@ function multiply(n: i32, glyphs: i32): void {
   }
   let guess = if (hasProp(cur(), P_LIGATURE)) P_BASE else 0;
   let attached = ligId(cur()) != 0;
+  budget = budget - n;
   for (var i = 0; i < n; i += 1) {
     let r = emit();
     if (!attached) setLigProps(r, i & 15);
@@ -711,10 +712,13 @@ function reverseChain(i: i32, stop: i32, level: i32): void {
 var base: i32 = -1;
 var baseUntil: i32 = 0;
 
-// Marks go on the first of the pieces a glyph was split into, except where a mark comes between them.
-function acceptsMarks(i: i32): boolean {
+// Marks go on the first of the pieces a glyph was split into, except where a mark comes between them. That piece may
+// have become part of a ligature.
+function acceptsMarks(i: i32, onLigature: boolean): boolean {
   let r = rec(i);
-  if (!hasProp(r, P_MULTIPLIED) || ligComponent(r) == 0 || i == 0) return true;
+  if (!hasProp(r, P_MULTIPLIED) || ligComponent(r) == 0) return true;
+  if (onLigature) return false;
+  if (i == 0) return true;
   let p = rec(i - 1);
   return isMark(p) || !hasProp(p, P_MULTIPLIED) || ligId(r) != ligId(p) || ligComponent(r) != ligComponent(p) + 1;
 }
@@ -730,7 +734,7 @@ function applyMark(t: i32, coverage: i32, onLigature: boolean): boolean {
   while (j >= baseUntil) {
     let r = rec(j);
     if ((getI32(r + MASK) & lookupMask) != 0 && skips(r, P_MARK, keepInput) == NO
-      && (acceptsMarks(j) || covered(bases, getI32(r)) >= 0)) {
+      && (acceptsMarks(j, onLigature) || covered(bases, getI32(r)) >= 0)) {
       base = j;
       break;
     }

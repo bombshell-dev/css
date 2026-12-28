@@ -8,7 +8,7 @@
 // features after it, and if its mask isn't 0 the host does something of its own in between.
 import { u16, i16, u32, getI32, setI32, getI64, setI64, clear, reserve } from './mem.zena';
 import { table, T_GSUB, T_GPOS } from './woff2.zena';
-import { varied, coordOf } from './var.zena';
+import { coordOf } from './var.zena';
 import {
   lookupAt, propsOfLookup, openSubtable, subtableType, firstCoverage, addCoverage, ENTRY_HEAD, ENTRY_SUBTABLE,
 } from './otl.zena';
@@ -67,33 +67,31 @@ function addLookups(feature: i32, stage: i32, mask: i32, flags: i32): void {
 // Adds the lookups of one table, and returns the tag of the script they are from.
 function addTable(tag: i32, request: i32, found: i32): i32 {
   let t = table(tag);
-  if (t == 0) return 0;
-  let scripts = t + u16(t + 4);
-  let features = t + u16(t + 6);
   var r = request + 8;
   let scriptCount = getI32(request + 4);
   var script = 0;
   var chosen = 0;
-  for (var i = 0; i < scriptCount + 3 && script == 0; i += 1) {
+  for (var i = 0; t != 0 && i < scriptCount + 3 && script == 0; i += 1) {
     chosen = if (i < scriptCount) getI32(r + i * 4) else if (i == scriptCount) TAG_DFLT
       else if (i == scriptCount + 1) TAG_dflt else TAG_LATN;
-    script = find(scripts, chosen, scripts);
+    script = find(t + u16(t + 4), chosen, t + u16(t + 4));
   }
-  if (script == 0) return 0;
+  if (script == 0) chosen = 0;
   r = r + scriptCount * 4;
   let languageCount = getI32(r);
   r = r + 4;
   var language = 0;
-  for (var i = 0; i <= languageCount && language == 0; i += 1)
+  for (var i = 0; script != 0 && i <= languageCount && language == 0; i += 1)
     language = find(script + 2, if (i < languageCount) getI32(r + i * 4) else TAG_dflt, script);
-  if (language == 0 && u16(script) != 0) language = script + u16(script);
-  if (language == 0) return chosen;
+  if (script != 0 && language == 0 && u16(script) != 0) language = script + u16(script);
   r = r + languageCount * 4;
   let n = getI32(r);
   r = r + 4;
-  let used = u16(language + 4);
+  // Without any rules there is still what the host does in between.
+  let used = if (language == 0) 0 else u16(language + 4);
   // A feature the script always has on, in the stage of the listed feature with its name if there is one.
-  let required = u16(language + 2);
+  let required = if (language == 0) NONE else u16(language + 2);
+  let features = if (language == 0) 0 else t + u16(t + 6);
   var requiredTag = 0;
   if (required != NONE) {
     requiredTag = u32(features + 2 + required * 6);
@@ -133,7 +131,7 @@ function addTable(tag: i32, request: i32, found: i32): i32 {
 
 // A feature's table, which a variable font can swap for another on parts of its axes.
 function featureAt(t: i32, index: i32): i32 {
-  if (varied && u16(t + 2) >= 1 && u32(t + 10) != 0) {
+  if (u16(t + 2) >= 1 && u32(t + 10) != 0) {
     let v = t + u32(t + 10);
     let n = u32(v + 4);
     for (var i = 0; i < n; i += 1) {

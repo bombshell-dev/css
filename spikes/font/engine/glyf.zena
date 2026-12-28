@@ -5,8 +5,8 @@
 import {
   u8, u16, i16, u32, offset32, getI32, setI32, getF32, setF32, divU, clear, reserve, fail, ST_CORRUPT, ST_UNSUPPORTED,
 } from './mem.zena';
-import { varied, coordOf, axisScalar } from './var.zena';
-import { table, needTable, tableLen, T_GLYF, T_GVAR } from './woff2.zena';
+import { varied, coordOf, axisScalar, round } from './var.zena';
+import { table, needTable, tableLen, T_GLYF, T_GVAR, T_HVAR } from './woff2.zena';
 import { moveTo, lineTo, quadTo, closePath } from './raster.zena';
 
 export var glyphCount: i32 = 0;
@@ -23,6 +23,7 @@ let MORE: i32 = 0x20;
 let HAS_XY_SCALE: i32 = 0x40;
 let HAS_2X2: i32 = 0x80;
 let HAS_INSTRUCTIONS: i32 = 0x100;
+let USE_MY_METRICS: i32 = 0x200;
 let SCALED_OFFSET: i32 = 0x800;
 
 // Limits on what one glyph can ask for, far above real fonts, so a hostile one can't keep the module busy.
@@ -267,14 +268,19 @@ function pointY(i: i32): f64 {
   return (getF32(p + 4) as f64) + (getF32(p + 12) as f64);
 }
 
-function simple(g: i32, contours: i32, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, measure: boolean, depth: i32): void {
-  let entry = index + g * 16;
-  at = getI32(entry);
+function pointsIn(g: i32, contours: i32): i32 {
+  at = getI32(index + g * 16);
   var total = 0;
   for (var k = 0; k < contours; k += 1) total = total + short();
-  let far = varied && !measure;
   // More than any glyph can have.
   if (total > 0xffff) fail(ST_CORRUPT);
+  return total;
+}
+
+function simple(g: i32, contours: i32, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, measure: boolean, depth: i32): void {
+  let entry = index + g * 16;
+  let total = pointsIn(g, contours);
+  let far = varied && !measure;
   makePoints(total + PHANTOMS);
   at = getI32(entry);
   var flagAt = getI32(entry + 4);
@@ -390,6 +396,40 @@ function contour(first: i32, last: i32, a: f64, b: f64, c: f64, d: f64, e: f64, 
 }
 
 // ---- Varying ----
+
+// The part of the last varied composite whose advance is the whole's, or -1.
+var metricsPart: i32 = -1;
+
+// Where varyAdvances put how much wider each glyph is, or 0.
+export var advanceMoves: i32 = 0;
+
+// A font with no HVAR table only says how its advances vary along with the outlines. Works them all out at base, so that
+// shaping doesn't have to, and returns the address after that.
+export function varyAdvances(base: i32): i32 {
+  advanceMoves = 0;
+  if (!varied || table(T_HVAR) != 0 || table(T_GVAR) == 0) return base;
+  let end = reserve(base, glyphCount * 4);
+  startPoints(end);
+  for (var g = 0; g < glyphCount; g += 1) setI32(base + g * 4, round(advanceMove(g, 0)));
+  advanceMoves = base;
+  return end;
+}
+
+function advanceMove(g: i32, depth: i32): f64 {
+  if (g >= glyphCount || depth > MAX_DEPTH) fail(ST_CORRUPT);
+  let contours = i16(contourStream + g * 2);
+  var n = 0;
+  if (contours < 0) {
+    varyParts(g);
+    if (metricsPart >= 0) return advanceMove(metricsPart, depth + 1);
+    n = partCount;
+  } else {
+    n = pointsIn(g, contours);
+    makePoints(n + PHANTOMS);
+    varyPoints(g, n + PHANTOMS);
+  }
+  return pointX(n + 1) - pointX(n);
+}
 
 // Adds what the gvar table says to the n points of glyph g, the phantom ones included. A composite has a point for
 // each component, which is the component's offset.
@@ -585,8 +625,10 @@ function varyParts(g: i32): void {
   var n = 0;
   var p = getI32(index + g * 16 + 12);
   var flags = MORE;
+  metricsPart = -1;
   while ((flags & MORE) != 0) {
     flags = u16(p);
+    if ((flags & USE_MY_METRICS) != 0) metricsPart = u16(p + 2);
     p = p + 4 + componentSize(flags);
     n = n + 1;
     if (n > MAX_COMPONENTS) fail(ST_CORRUPT);

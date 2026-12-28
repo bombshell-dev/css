@@ -14,14 +14,14 @@ import {
   readDirectory, streamAt as streamAtVar, streamLen as streamLenVar, table, needTable, T_HEAD, T_HHEA,
   T_OS2, T_GPOS, T_GSUB,
 } from './woff2.zena';
-import { indexGlyphs, drawGlyph, startPoints, pointsEnd, minX, glyphCount } from './glyf.zena';
-import { loadCmap, loadHmtx, glyphFor, advanceOf, hasBearing, bearingOf } from './metrics.zena';
+import { indexGlyphs, drawGlyph, varyAdvances, startPoints, pointsEnd, minX, glyphCount } from './glyf.zena';
+import { loadCmap, loadHmtx, glyphFor, variantFor, advanceOf, hasBearing, bearingOf } from './metrics.zena';
 import { loadClasses, variationStore } from './otl.zena';
-import { loadAxes, applyAxes, setAxis as setAxisTo, axisField, axisCount } from './var.zena';
-import { len as lenVar, setLen } from './buffer.zena';
+import { loadAxes, applyAxes, setAxis as setAxisTo, axisField, axisCount, round } from './var.zena';
+import { len as lenVar, setLen, rec } from './buffer.zena';
 import { makePlan } from './plan.zena';
 import { start as startRun, resume as resumeRun, position as positionRun } from './shape.zena';
-import { beginBounds, beginEdges, paint, width, height, left, top } from './raster.zena';
+import { beginBounds, beginEdges, paint, width, height, left, top, x0, y0, x1, y1 } from './raster.zena';
 
 // Where the scratch area starts: everything before it is kept.
 var free: i32 = 0;
@@ -107,7 +107,7 @@ export function setAxis(i: i32, value: f64): void {
 // Moves the font to the axes as set. Plans made before are gone.
 export function vary(): i32 {
   return try {
-    free = applyAxes(kept);
+    free = varyAdvances(applyAxes(kept));
     0
   } catch (e) {
     -statusOf(e)
@@ -116,6 +116,10 @@ export function vary(): i32 {
 
 export function glyph(c: i32): i32 {
   return glyphFor(c);
+}
+
+export function variant(c: i32, selector: i32): i32 {
+  return variantFor(c, selector);
 }
 
 // The tag of the i-th script in GSUB's list and then GPOS's, or 0 after the last.
@@ -129,6 +133,25 @@ export function script(i: i32): i32 {
     k = k - u16(list);
   }
   return 0;
+}
+
+// Where a table starts, by its index in WOFF2's list of tags, or 0 if the font doesn't have it.
+export function tableAt(tag: i32): i32 {
+  return table(tag);
+}
+
+// A side of g's outline: 0 its left, 1 its width, 2 its top, 3 its bottom from there.
+export function extent(g: i32, side: i32): i32 {
+  return try {
+    // After the run, which may still be being worked on.
+    startPoints(rec(lenVar));
+    beginBounds();
+    drawGlyph(g, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, false);
+    if (x1 < x0) 0 else if (side == 0) (if (hasBearing(g)) bearingOf(g) else round(x0))
+      else round(if (side == 1) x1 - x0 else if (side == 2) y1 else y0 - y1)
+  } catch (e) {
+    0
+  };
 }
 
 export function glyphAdvance(g: i32): i32 {

@@ -1,7 +1,7 @@
 // Shaping a run: characters in, glyphs with positions out, in font units. The host has already split the text into
 // runs of one script and knows what each character is; this does what depends on the font.
-import { getI32, setI32 } from './mem.zena';
-import { table, T_GSUB, T_GPOS } from './woff2.zena';
+import { getI32, setI32, u16, divU } from './mem.zena';
+import { table, T_HEAD, T_GSUB, T_GPOS } from './woff2.zena';
 import { glyphFor, advanceOf } from './metrics.zena';
 import {
   CHAR, ADVANCE, DX, DY, ATTACHED, PROPS, P_MARK, P_SUBSTITUTED, U_IGNORABLE, len, rec, startBuffer,
@@ -52,12 +52,26 @@ function zeroMarks(shift: boolean): void {
   }
 }
 
+// The width of a space the font doesn't have, by its kind: an em over that, or one of the last four. 0 is for anything
+// that keeps the advance it has.
+function spaceOf(kind: i32, advance: i32): i32 {
+  if (kind == 0) return advance;
+  if (kind == 20 || kind == 21) {
+    // As wide as a digit or a period.
+    let like = glyphFor(if (kind == 20) 48 else 46);
+    return if (like == 0) advance else advanceOf(like);
+  }
+  if (kind == 22) return advance >> 1;
+  let em = u16(table(T_HEAD) + 18);
+  return if (kind == 23) divU(em * 4, 18) else divU(em + (kind >> 1), kind);
+}
+
 export function position(): void {
   let flags = getI32(plan + P_FLAGS);
   let left = (flags & LEFTWARD) != 0;
   for (var i = 0; i < len; i += 1) {
     let r = rec(i);
-    setI32(r + ADVANCE, advanceOf(getI32(r)));
+    setI32(r + ADVANCE, spaceOf((getI32(r + CHAR) >> 16) & 31, advanceOf(getI32(r))));
     setI32(r + DX, 0);
     setI32(r + DY, 0);
     setI32(r + ATTACHED, 0);

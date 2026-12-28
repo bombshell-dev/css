@@ -15,6 +15,7 @@ import {
 	PLAN_ZERO_EARLY,
 	RECORD,
 	RIGHT_TO_LEFT,
+	SCRIPTS,
 	type Char,
 	type FeatureGroup,
 	type Plan,
@@ -379,6 +380,7 @@ function reorderUse(run: Run, start: number, end: number): void {
 }
 
 const universal: ScriptShaper = {
+	strict: true,
 	zeroMarks: PLAN_ZERO_EARLY,
 	thorough: true,
 	features: () => [
@@ -943,6 +945,7 @@ function placeReph(
 const WHOLE = [0x931, 0x9dc, 0x9dd, 0xb94];
 
 const indic: ScriptShaper = {
+	strict: true,
 	off: 'liga',
 	zeroMarks: 0,
 	thorough: true,
@@ -988,6 +991,7 @@ const KHMER_RULES = rules(
 const KHMER_VPRE = cat('VPre');
 
 const khmer: ScriptShaper = {
+	strict: true,
 	off: 'liga',
 	zeroMarks: 0,
 	thorough: true,
@@ -1081,6 +1085,7 @@ function reorderMyanmar(run: Run, start: number, end: number): void {
 }
 
 const myanmar: ScriptShaper = {
+	strict: true,
 	zeroMarks: PLAN_ZERO_EARLY,
 	thorough: true,
 	features: () => [
@@ -1108,6 +1113,7 @@ const isAbove = (c: number) => {
 };
 
 const thai: ScriptShaper = {
+	strict: true,
 	/** Sara am is a nikhahit, which goes below any tone mark before it, and a sara aa. */
 	prepare(chars, font) {
 		const out: Char[] = [];
@@ -1229,19 +1235,24 @@ const hangul: ScriptShaper = {
 
 /** Scripts whose letters join as Arabic's do. */
 const JOINED = 'Adlm Chrs Rohg Mand Mani Mong Nkoo Ougr Phag Phlp Sogd';
-/** Scripts that take no more than Latin does. */
-const PLAIN =
-	'Thaa Latn Cyrl Grek Armn Geor Ethi Cher Cans Hani Hira Kana Bopo Yiii Ogam Runr Ital Goth Dsrt Brai Linb Ugar Shaw Osma Cprt Copt Glag Xpeo Xsux Phnx Olck Lyci Cari Lydi Vaii Avst Bamu Lisu Armi Sarb Prti Phli Orkh Samr Mero Merc Sora Lina Perm Elba Aghb Bass Hluw Hatr Hung Sgnw Osge Tang Nshu Narb Nbat Palm Mend Mroo Pauc Zzzz';
+/** Scripts for the Universal Shaping Engine. */
+const UNIVERSAL =
+	`Adlm Ahom Bali Batk Berf Bhks Brah Bugi Buhd Cakm Cham Chrs Cpmn Diak Dogr Dupl Egyp Elym Gara Gong Gonm
+Gran Gukh Hano Hmng Hmnp Java Jurc Kali Kawi Khar Khoj Kits Krai Kthi Lana Lepc Limb Mahj Maka Mand Mani
+Marc Medf Modi Mong Mtei Mult Nagm Nand Newa Nkoo Onao Ougr Pcun Phag Phlp Plrd Rjng Rohg Saur Seal Shrd
+Sidd Sidt Sind Sinh Sogd Sogo Soyo Sund Sunu Sylo Tagb Takr Tale Tavt Tayo Tfng Tglg Tibt Tirh Tnsa Todr
+Tols Toto Tutg Vith Wcho Yezi Zanb`;
 for (const script of 'Cprt Khar Phnx Nkoo Lydi Avst Armi Phli Prti Sarb Orkh Samr Mand Merc Mero Mani Mend Nbat Narb Palm Phlp Hatr Adlm Rohg Sogo Sogd Elym Chrs Yezi Ougr Gara Sidt'.split(' '))
 	RIGHT_TO_LEFT.set(script, true);
 for (const script of ['Hung', 'Ital', 'Runr', 'Tfng']) RIGHT_TO_LEFT.set(script, false);
 
+SCRIPTS.push(...'Thai Laoo Hang Khmr Mymr'.split(' '), ...Object.keys(CONFIGS), ...UNIVERSAL.split(/\s/));
 addShapers((script, tag) => {
 	if (script === 'Thai' || script === 'Laoo') return thai;
 	if (script === 'Hang') return hangul;
 	if (script === 'Khmr') return khmer;
-	if (PLAIN.includes(script) || ['Arab', 'Hebr', 'Syrc'].includes(script)) return undefined;
 	if (tag === 'DFLT' || tag === 'latn') return undefined;
 	if (script === 'Mymr') return tag === 'mymr' ? undefined : myanmar;
-	return script in CONFIGS && !tag.endsWith('3') ? indic : universal;
+	if (script in CONFIGS && !tag.endsWith('3')) return indic;
+	return script in CONFIGS || UNIVERSAL.includes(script) ? universal : undefined;
 });

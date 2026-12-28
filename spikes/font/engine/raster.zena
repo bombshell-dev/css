@@ -22,10 +22,10 @@ let TOLERANCE: f64 = 0.02;
 let MAX_STEPS: f64 = 64.0;
 
 var measuring: boolean = false;
-var x0: f64 = 0.0;
-var y0: f64 = 0.0;
-var x1: f64 = 0.0;
-var y1: f64 = 0.0;
+export var x0: f64 = 0.0;
+export var y0: f64 = 0.0;
+export var x1: f64 = 0.0;
+export var y1: f64 = 0.0;
 
 // The bitmap: its size, and where its top left pixel is from the pen's start on the baseline, y down.
 export var width: i32 = 0;

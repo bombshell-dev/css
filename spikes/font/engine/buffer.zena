@@ -1,7 +1,7 @@
 // The run being shaped: an array of records in linear memory. A substitution pass reads records at idx and writes them
 // at outLen, both in this one array with outLen never past idx, so a pass that changes nothing copies nothing. When a
 // pass has written more than it has read, the unread part moves up to make room.
-import { getI32, setI32, move, reserve, fail, ST_CORRUPT } from './mem.zena';
+import { getI32, setI32, move, reserve } from './mem.zena';
 import { v128Load, v128Store } from 'zena:simd';
 
 // A record. The first 20 bytes are what substitution works on; the rest is positions, set once it is done.
@@ -49,12 +49,10 @@ export var outLen: i32 = 0;
 // Whether a pass is writing to the out part. Otherwise lookups work in place and only idx moves.
 export var writing: boolean = false;
 var ligatureId: i32 = 0;
-var limit: i32 = 0;
 
 export function startBuffer(at: i32, n: i32): void {
   info = at;
   len = n;
-  limit = n * 64 + 4096;
   idx = 0;
   writing = false;
   ligatureId = 0;
@@ -105,8 +103,6 @@ export function endPass(): void {
 function makeRoom(n: i32): void {
   if (outLen + n <= idx) return;
   let by = n + 32;
-  // A font that keeps multiplying glyphs is an attack, not a font.
-  if (len > limit) fail(ST_CORRUPT);
   reserve(info, (len + by) * RECORD);
   move(cur() + by * RECORD, cur(), (len - idx) * RECORD);
   idx = idx + by;
