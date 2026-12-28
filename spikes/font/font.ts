@@ -1,6 +1,5 @@
 /* oxlint-disable bombshell-dev/max-params -- measure() is (text, size) with options after. */
-import { readFileSync } from 'node:fs';
-import { brotliDecompressSync } from 'node:zlib';
+import { decompress, engine } from './host.ts';
 import {
 	check,
 	EngineError,
@@ -108,7 +107,6 @@ export interface LineBitmap extends Line {
 	pixels: Uint8Array;
 }
 
-const module = new WebAssembly.Module(readFileSync(new URL('./font.wasm', import.meta.url)));
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 export class Font {
@@ -119,29 +117,29 @@ export class Font {
 	readonly #shaper: Shaper;
 
 	/** Loads a WOFF2 file, with whatever its scripts need. Rejects with a FontError when it can't be used. */
-	static async load(woff2: Uint8Array): Promise<Font> {
-		const font = new Font(woff2);
+	static async load(woff2: Uint8Array<ArrayBuffer>): Promise<Font> {
+		const x = new WebAssembly.Instance(await engine(), {}).exports as unknown as Exports;
+		const size = guard(() => {
+			const file = check(x.inbuf(woff2.length));
+			new Uint8Array(x.memory.buffer).set(woff2, file);
+			const tables = check(x.open());
+			// A size there is no room for is refused before anything is decoded.
+			check(x.inbuf(tables));
+			return tables;
+		});
+		const tables = await decompress(
+			woff2.subarray(x.streamAt(), x.streamAt() + x.streamLen()),
+			size,
+		);
+		if (tables.length !== size) throw new FontError(7);
+		const font = new Font(x, tables);
 		await guard(() => font.#shaper.prepare());
 		return font;
 	}
 
-	/** Loads a WOFF2 file right away. Text in scripts like Arabic and Devanagari only comes out right with load(). */
-	constructor(woff2: Uint8Array) {
-		const x = new WebAssembly.Instance(module, {}).exports as unknown as Exports;
+	private constructor(x: Exports, tables: Uint8Array) {
 		this.#x = x;
-		const size = guard(() => {
-			const file = check(x.inbuf(woff2.length));
-			new Uint8Array(x.memory.buffer).set(woff2, file);
-			return check(x.open());
-		});
-		const stream = woff2.subarray(x.streamAt(), x.streamAt() + x.streamLen());
-		let tables: Uint8Array;
-		try {
-			tables = brotliDecompressSync(stream, { maxOutputLength: Math.max(size, 1) });
-		} catch {
-			throw new FontError(7);
-		}
-		if (tables.length !== size) throw new FontError(7);
+		const size = tables.length;
 		guard(() => {
 			const at = check(x.inbuf(size));
 			new Uint8Array(x.memory.buffer).set(tables, at);
@@ -249,13 +247,16 @@ export class Font {
 	}
 }
 
-/** Runs the engine, turning its failures into FontErrors. A read past the end of memory, by it or by a DataView here, means the font is damaged. */
+/** What comes of a damaged font: a read past the end of memory, by the engine or a DataView, or the engine giving up. */
+const DAMAGE = [WebAssembly.RuntimeError, WebAssembly.Exception, RangeError];
+
+/** Runs the engine, turning its failures into FontErrors. */
 function guard<T>(run: () => T): T {
 	try {
 		return run();
 	} catch (e) {
 		if (e instanceof EngineError) throw new FontError(e.status);
-		if (e instanceof WebAssembly.RuntimeError || e instanceof RangeError) throw new FontError(7);
+		if (DAMAGE.some((type) => e instanceof type)) throw new FontError(7);
 		throw e;
 	}
 }
