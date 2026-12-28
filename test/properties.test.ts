@@ -319,6 +319,7 @@ const SHOWN: Case[] = [
 
 // A value for each longhand that the shorthands above don't cover, with its computed value where that differs.
 const VALUES: Record<string, string | [value: string, computed: string]> = {
+	'-webkit-text-security': 'disc',
 	'accent-color': 'red',
 	'anchor-name': '--a',
 	'anchor-scope': 'all',
@@ -357,6 +358,7 @@ const VALUES: Record<string, string | [value: string, computed: string]> = {
 	'empty-cells': 'hide',
 	filter: 'blur(2px)',
 	'fit-tolerance': '1px',
+	'field-sizing': 'content',
 	'flex-line-count': '2',
 	float: 'left',
 	height: '1px',
