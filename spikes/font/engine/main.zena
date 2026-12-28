@@ -4,7 +4,7 @@
 //   inbuf(n), write the WOFF2 file, open(n)          -> the size of its decompressed tables
 //   inbuf(size), write the decompressed stream, load(size)
 //   scratch(n), write a request, plan()              -> a plan (plan.zena), good for as long as the instance
-//   scratch(n * 36), write n records, start(plan, n) -> 0, or where the plan paused; resume() goes on
+//   scratch(n * 36), write n records, start(plan, n) -> 0, or where the plan paused; resume(n) goes on
 //   position()                                       -> the records, now glyphs, are where scratch said
 //   scratch(n * 12), write glyphs, x and y, draw(n)  -> an RGBA bitmap
 //
@@ -18,7 +18,7 @@ import { indexGlyphs, drawGlyph, startPoints, pointsEnd, minX, glyphCount } from
 import { loadCmap, loadHmtx, glyphFor, advanceOf, hasBearing, bearingOf } from './metrics.zena';
 import { loadClasses, variationStore } from './otl.zena';
 import { loadAxes, applyAxes, setAxis as setAxisTo, axisField, axisCount } from './var.zena';
-import { len as lenVar } from './buffer.zena';
+import { len as lenVar, setLen } from './buffer.zena';
 import { makePlan } from './plan.zena';
 import { start as startRun, resume as resumeRun, position as positionRun } from './shape.zena';
 import { beginBounds, beginEdges, paint, width, height, left, top } from './raster.zena';
@@ -163,8 +163,9 @@ export function start(p: i32, n: i32): i32 {
   };
 }
 
-export function resume(): i32 {
+export function resume(n: i32): i32 {
   return try {
+    setLen(n);
     resumeRun()
   } catch (e) {
     -statusOf(e)

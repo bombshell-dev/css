@@ -76,12 +76,14 @@ export function position(): void {
   for (var i = 0; i < len; i += 1) settle(if (left) len - 1 - i else i, 0);
 }
 
-// Characters that aren't for display take no room and draw as a space, unless the font has made something of them.
+// Characters that aren't for display take no room and draw as a space, unless the font has made something of them. If it
+// has no space they get glyph -1, for the host to leave out.
 function hideIgnorables(): void {
   for (var i = 0; i < len; i += 1) {
     let r = rec(i);
     if ((getI32(r + CHAR) & U_IGNORABLE) == 0 || (getI32(r + PROPS) & P_SUBSTITUTED) != 0) continue;
-    setI32(r, glyphFor(32));
+    let space = glyphFor(32);
+    setI32(r, if (space == 0) -1 else space);
     setI32(r + ADVANCE, 0);
     setI32(r + DX, 0);
   }

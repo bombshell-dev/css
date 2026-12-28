@@ -108,7 +108,14 @@ export class Font {
 	readonly #x: Exports;
 	readonly #shaper: Shaper;
 
-	/** Loads a WOFF2 file. Throws a FontError when it can't be used. */
+	/** Loads a WOFF2 file, with whatever its scripts need. Rejects with a FontError when it can't be used. */
+	static async load(woff2: Uint8Array): Promise<Font> {
+		const font = new Font(woff2);
+		await font.#shaper.prepare();
+		return font;
+	}
+
+	/** Loads a WOFF2 file right away. Text in scripts like Arabic and Devanagari only comes out right with load(). */
 	constructor(woff2: Uint8Array) {
 		const x = new WebAssembly.Instance(module, {}).exports as unknown as Exports;
 		this.#x = x;

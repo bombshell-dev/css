@@ -25,7 +25,7 @@ export interface Engine {
 	scratch(bytes: number): number;
 	plan(bytes: number): number;
 	start(plan: number, n: number): number;
-	resume(): number;
+	resume(n: number): number;
 	position(): void;
 	count(): number;
 }
@@ -72,17 +72,87 @@ export interface Char {
 	syllable: number;
 }
 
-/** What a script needs that Latin doesn't. */
+/**
+ * Features that share lookup flags, as names in the order they apply in. `|` ends a stage. `!n` ends one too, and has
+ * the shaper's pause() called with n there. A name after `~` is on only where the shaper sets its bits.
+ */
+export type FeatureGroup = readonly [flags: number, names: string];
+
+/** What a script needs that Latin doesn't. The hooks are listed in the order they are called. */
 export interface ScriptShaper {
-	/** Its features, in place of the default none, in stages separated by `|`. */
-	features: string;
-	compose?(a: number, b: number): number;
+	/** These go before the features every script gets. */
+	features?(script: string): readonly FeatureGroup[];
+	/** Features every script gets, except this one. */
+	off?: string;
+	/** A feature every script gets, but here some characters may need to be kept out of. */
+	apart?: string;
+	/** When marks lose their width: PLAN_ZERO_EARLY, PLAN_ZERO_LATE (the default) or 0 for never. */
+	zeroMarks?: number;
+	/** The script GPOS has to be for, or it isn't used. */
+	gpos?: string;
+	/**
+	 * Whether to take characters apart even when the font has them whole, and put them together again after. When false they
+	 * never go together. Left out, only what has marks after it comes apart.
+	 */
+	thorough?: boolean;
+	/** Features the caller asks for wait until all others are done. */
+	userLast?: boolean;
+	prepare?(chars: Char[], font: ScriptFont, plan: Plan): Char[];
+	decompose?(c: number): readonly [number, number] | undefined;
+	/** Puts the marks from start to end, which are in canonical order, in the script's own. */
+	sortMarks?(chars: Char[], start: number, end: number): void;
+	compose?(a: number, b: number, plan: Plan): number;
+	mask?(chars: Char[], plan: Plan): void;
+	/** Changes the n records at `at`, a word index, and returns how many there are now. */
+	pause?(id: number, at: number, n: number, font: ScriptFont, plan: Plan): number;
+	/** `props` has the CHAR word of each glyph. */
+	finish?(shaped: Shaped, props: Int32Array, font: ScriptFont): Shaped;
 }
 
-const F_SEE_JOINERS = 3;
+/** What shapers can ask of a font. */
+export interface ScriptFont {
+	words(): Int32Array;
+	/** Makes room for n records where the run is. */
+	reserve(n: number): void;
+	glyph(c: number): number;
+	advance(g: number): number;
+	/** A copy of `from` that stands for another character. */
+	char(from: Char, code: number): Char;
+	/** Adds a plan with just one feature and returns the word indices its GSUB lookups are between. */
+	lookups(plan: Plan, feature: string): readonly [start: number, end: number];
+}
+
+/** Finds the shaper for a script. The tag is what GSUB has the script under, if it does, and `has` tells its features. */
+type FindShaper = (script: string, tag: string, has: (feature: string) => boolean) => ScriptShaper | undefined;
+const finders: FindShaper[] = [];
+/** rtl.ts and complex.ts add theirs when they load. */
+export function addShapers(find: FindShaper): void {
+	finders.push(find);
+}
+/** The scripts that run right to left, or, when false, either way. */
+export const RIGHT_TO_LEFT = new Map<string, boolean>();
+/** Characters to draw as another one when the text runs right to left. rtl.ts has the rest. */
+export const MIRRORED = new Map<number, number>();
+for (const [a, b] of ['()', '<>', '[]', '{}', '«»', '‹›']) mirror(a!.charCodeAt(0), b!.charCodeAt(0));
+export function mirror(a: number, b: number): void {
+	MIRRORED.set(a, b).set(b, a);
+}
+
+/** Lookup flags, which engine/otl.zena explains. */
+export const F_SEE_ZWJ = 2;
+export const F_SEE_JOINERS = 3;
 const F_RANDOM = 4;
+export const F_IN_SYLLABLE = 8;
 const PLAN_LEFTWARD = 1;
+export const PLAN_ZERO_EARLY = 2;
 const PLAN_ZERO_LATE = 4;
+/** What the engine adds to a feature's flags in a request when GPOS has it. */
+const IN_GPOS = 0x200;
+/** Where a plan has its lookups and script tags, in words. */
+const P_GSUB = 1;
+const P_GPOS = 2;
+const P_END = 3;
+const P_SCRIPTS = 4;
 
 /** Every script gets these. Marks see joiners so that one can keep a mark off a letter. */
 const COMMON = 'abvm blwm ccmp locl rlig calt clig curs dist kern liga rclt'.split(' ');
@@ -139,12 +209,21 @@ const LANGUAGES: Readonly<Record<string, string>> = {
 	vi: 'VIT ',
 };
 
-const RTL_SCRIPTS = 'Arab Hebr Syrc Thaa Nkoo Samr Mand Adlm Rohg Mani Phnx Avst Hatr Sogd Sogo Yezi Chrs Elym Ougr';
-
-interface Plan {
+export interface Plan {
 	address: number;
+	/** What every character starts with. */
 	mask: number;
+	/** The mask bits of each feature. */
 	bits: Map<string, number>;
+	script: string;
+	language: string;
+	/** The tag it is under in GSUB. */
+	tag: string;
+	shaper: ScriptShaper | undefined;
+	/** GPOS has places for marks. */
+	marks: boolean;
+	/** Whatever the shaper keeps. */
+	state: unknown;
 }
 
 interface Known {
@@ -159,6 +238,7 @@ const KNOWN = 1 << 16;
 const LATIN = 1 << 17;
 
 const isShared = /[\p{Script=Zyyy}\p{Script=Zinh}]/u;
+const isLetter = /\p{L}/u;
 const isPictograph = /\p{ExtPict}/u;
 const isFlag = (c: number) => c >= 0x1f1e6 && c <= 0x1f1ff;
 
@@ -186,16 +266,22 @@ const SPACES: Readonly<Record<number, number>> = {
 	0x3000: 1,
 };
 
-/** The script of a character the font has no rules for, when that matters. */
-function otherScript(_s: string): string {
-	return 'Zzzz';
-}
+/** Scripts that need nothing of their own, and those whose shapers are in rtl.ts. The others are in complex.ts. */
+const PLAIN_SCRIPTS = 'Latn Cyrl Grek Armn Geor Ethi Cher Cans Hani Hira Kana Bopo Yiii';
+const RTL_SCRIPTS = 'Arab Hebr Syrc Thaa';
+/** Scripts whose text needs work even in a font with no rules for them, and a letter to tell by. */
+const PROBES: readonly [script: string, letter: number][] = [
+	['Hebr', 0x5d0],
+	['Arab', 0x627],
+	['Thai', 0xe01],
+	['Laoo', 0xe81],
+	['Mymr', 0x1000],
+	['Khmr', 0x1780],
+	['Hang', 0x1100],
+	['Hang', 0xac00],
+];
 
-function mirrored(_c: number): number {
-	return 0;
-}
-
-export class Shaper {
+export class Shaper implements ScriptFont {
 	readonly #x: Engine;
 	readonly #unitsPerEm: number;
 	/** The scripts the font has rules for, and what tells their characters. */
@@ -216,6 +302,7 @@ export class Shaper {
 			names.add(known ?? s[0]!.toUpperCase() + s.slice(1));
 			if (known === 'Hira') names.add('Kana');
 		}
+		for (const [name, letter] of PROBES) if (x.glyph(letter) !== 0) names.add(name);
 		for (const name of names) {
 			try {
 				this.#scripts.push([name, new RegExp(`\\p{Script=${name}}`, 'u')]);
@@ -223,6 +310,13 @@ export class Shaper {
 				// DFLT, or a tag that isn't a script's.
 			}
 		}
+	}
+
+	/** Loads the shapers the font's scripts need, if they aren't yet. Without them its text is shaped as if it were Latin. */
+	async prepare(): Promise<void> {
+		const others = this.#scripts.map(([name]) => name).filter((name) => !PLAIN_SCRIPTS.includes(name));
+		if (others.some((name) => !RTL_SCRIPTS.includes(name))) await import('./complex.ts');
+		else if (others.length > 0) await import('./rtl.ts');
 	}
 
 	/** Forgets the plans, which the engine drops when the font's axes move. */
@@ -238,8 +332,30 @@ export class Shaper {
 	/** What the characters of text take on their own, with nothing between them. */
 	width(text: string): number {
 		let width = 0;
-		for (const c of text) width += this.#x.glyphAdvance(this.#glyph(c.codePointAt(0)!));
+		for (const c of text) width += this.#x.glyphAdvance(this.glyph(c.codePointAt(0)!));
 		return width;
+	}
+
+	words(): Int32Array {
+		return this.#memory();
+	}
+
+	reserve(n: number): void {
+		check(this.#x.scratch(n * RECORD * 4));
+	}
+
+	glyph(c: number): number {
+		return this.#know(c).glyph;
+	}
+
+	advance(g: number): number {
+		return this.#x.glyphAdvance(g);
+	}
+
+	lookups({ script, language }: Plan, feature: string): readonly [number, number] {
+		const at = this.#request(script, language, 0, [tag(feature), 1, 0]).address >> 2;
+		const words = this.#memory();
+		return [words[at + P_GSUB]! >> 2, words[at + P_GPOS]! >> 2];
 	}
 
 	#memory(): Int32Array {
@@ -259,7 +375,7 @@ export class Shaper {
 			all |= simple[c] || this.#lookSimple(c);
 		}
 		if (all < 0) return undefined;
-		const plan = this.#plan(all & LATIN ? 'Latn' : '', false, options);
+		const plan = this.#plan(all & LATIN ? 'Latn' : '', false, false, options);
 		const at = check(this.#x.scratch(n * RECORD * 4)) >> 2;
 		const words = this.#memory();
 		for (let i = 0, r = at; i < n; i++, r += RECORD) {
@@ -271,12 +387,20 @@ export class Shaper {
 		}
 		check(this.#x.start(plan.address, n));
 		this.#x.position();
-		return this.#read([], false);
+		return this.#read(plan, false);
 	}
 
 	#lookSimple(c: number): number {
 		const { glyph, props, script } = this.#know(c);
 		return (this.#simple[c] = glyph === 0 || props & IGNORABLE ? -1 : glyph | KNOWN | (script === 'Latn' ? LATIN : 0));
+	}
+
+	#scriptOf(s: string): string {
+		const own = this.#scripts.find(([, has]) => has.test(s));
+		if (own) return own[0];
+		// Which way a script runs matters even when the font has no rules for it.
+		for (const name of RIGHT_TO_LEFT.keys()) if (new RegExp(`\\p{Script=${name}}`, 'u').test(s)) return name;
+		return 'Zzzz';
 	}
 
 	#know(c: number): Known {
@@ -286,49 +410,77 @@ export class Shaper {
 			known = {
 				glyph: this.#x.glyph(c),
 				props: properties(c),
-				script: isShared.test(s) ? '' : (this.#scripts.find(([, has]) => has.test(s))?.[0] ?? otherScript(s)),
+				script: isShared.test(s) ? '' : this.#scriptOf(s),
 			};
 			this.#known.set(c, known);
 		}
 		return known;
 	}
 
-	#glyph(c: number): number {
-		return this.#know(c).glyph;
+	/** Has the engine make a plan, and returns where it and the request for it are. */
+	#request(script: string, language: string, flags: number, features: readonly number[]): { address: number; at: number } {
+		const scripts = script ? (SCRIPT_TAGS[script] ?? script.toLowerCase()).match(/.{4}/g)! : [];
+		const spoken = LANGUAGES[language.toLowerCase().split('-')[0]!];
+		const request = [
+			flags,
+			scripts.length,
+			...scripts.map(tag),
+			...(spoken ? [1, tag(spoken)] : [0]),
+			features.length / 3,
+			...features,
+		];
+		const at = (check(this.#x.scratch(request.length * 4)) >> 2) + request.length - features.length;
+		this.#memory().set(request, at - request.length + features.length);
+		return { address: check(this.#x.plan(request.length * 4)), at };
 	}
 
-	#plan(script: string, leftward: boolean, { language = '', features }: ShapeOptions): Plan {
-		const key = `${script}${leftward}${language}${features ? JSON.stringify(features) : ''}`;
+	/** `rtl` is how the text runs and `leftward` how it is shaped, which differ when a script runs the other way. */
+	#plan(script: string, rtl: boolean, leftward: boolean, { language = '', features }: ShapeOptions): Plan {
+		const key = `${script}${rtl}${leftward}${language}${features ? JSON.stringify(features) : ''}`;
 		let plan = this.#plans.get(key);
 		if (plan) return plan;
+		let shaper: ScriptShaper | undefined;
+		let gsub = '';
+		if (finders.length > 0 && script !== '' && !PLAIN_SCRIPTS.includes(script)) {
+			const at = this.#request(script, language, 0, []).address >> 2;
+			const chosen = this.#memory()[at + P_SCRIPTS]!;
+			if (chosen !== 0) gsub = untag(chosen);
+			const has = (feature: string) => {
+				const { at } = this.#request(script, language, 0, [tag(feature), 1, 0]);
+				return this.#memory()[at + 2] !== 0;
+			};
+			for (const find of finders) shaper ??= find(script, gsub, has);
+		}
 		const bits = new Map<string, number>();
 		// Bit 0 is for what is on everywhere.
 		let mask = 1;
 		let next = 1;
 		const words: number[] = [];
 		const user = { ...features };
-		/** Adds a feature that is on, on everywhere to begin with unless `some`. */
-		const add = (name: string, flags = 0, some = false, value = 1) => {
+		/** Adds a feature that is on, on everywhere to begin with unless `some`. `apart` gives it bits of its own. */
+		const add = (name: string, flags = 0, some = false, value = 1, apart = false) => {
+			if (bits.has(name)) return;
 			if (name in user) {
 				value = user[name]!;
-				delete user[name];
-				some = false;
-				if (value === 0) return;
-			}
-			let bit = 1;
-			if (some || value > 1) {
-				const size = 32 - Math.clz32(value);
-				bit = ((1 << size) - 1) << next;
-				if (!some) mask |= value << next;
-				next += size;
+				some = apart = false;
+			} else if (name === shaper?.off) value = 0;
+			let bit = 0;
+			if (value > 0) {
+				bit = 1;
+				if (some || apart || value > 1) {
+					const size = 32 - Math.clz32(value);
+					bit = ((1 << size) - 1) << next;
+					if (!some) mask |= value << next;
+					next += size;
+				}
+				words.push(tag(name), bit, flags);
 			}
 			bits.set(name, bit);
-			words.push(tag(name), bit, flags);
 		};
 		const pause = (id = 0) => words.push(0, id, 0);
 		add('rvrn');
 		pause();
-		if (leftward) {
+		if (rtl) {
 			add('rtla');
 			add('rtlm', 0, true);
 		} else {
@@ -337,40 +489,44 @@ export class Shaper {
 		}
 		for (const f of ['frac', 'numr', 'dnom']) add(f, 0, true);
 		add('rand', F_RANDOM, false, 255);
-		for (const f of COMMON) add(f);
+		for (const [flags, names] of shaper?.features?.(script) ?? []) {
+			for (const name of names.split(/\s+/)) {
+				if (name === '|') pause();
+				else if (name[0] === '!') pause(+name[1]!);
+				else if (name[0] === '~') add(name.slice(1), flags, true);
+				else add(name, flags);
+			}
+		}
+		for (const f of COMMON) add(f, 0, false, 1, f === shaper?.apart);
 		for (const f of MARKS) add(f, F_SEE_JOINERS);
+		if (shaper?.userLast) pause();
 		for (const f of Object.keys(user)) add(f);
-		const scripts = script ? (SCRIPT_TAGS[script] ?? script.toLowerCase()).match(/.{4}/g)! : [];
-		const spoken = LANGUAGES[language.toLowerCase().split('-')[0]!];
-		const request = [
-			(leftward ? PLAN_LEFTWARD : 0) | PLAN_ZERO_LATE,
-			scripts.length,
-			...scripts.map(tag),
-			...(spoken ? [1, tag(spoken)] : [0]),
-			words.length / 3,
-			...words,
-		];
-		const at = check(this.#x.scratch(request.length * 4)) >> 2;
-		this.#memory().set(request, at);
-		plan = { address: check(this.#x.plan(request.length * 4)), mask, bits };
+		const zeroMarks = shaper?.zeroMarks ?? PLAN_ZERO_LATE;
+		const { address, at } = this.#request(script, language, (leftward ? PLAN_LEFTWARD : 0) | zeroMarks, words);
+		const memory = this.#memory();
+		const p = address >> 2;
+		if (shaper?.gpos && untag(memory[p + P_SCRIPTS + 1]!) !== shaper.gpos) memory[p + P_END] = memory[p + P_GPOS]!;
+		const marks = (memory[at + words.indexOf(tag('mark')) + 2]! & IN_GPOS) !== 0;
+		plan = { address, mask, bits, script, language, tag: gsub, shaper, marks, state: undefined };
 		this.#plans.set(key, plan);
 		return plan;
 	}
 
 	#shapeRuns(text: string, options: ShapeOptions): Shaped {
-		const leftward = options.direction === 'rtl';
 		const runs: Shaped[] = [];
+		let rtl = options.direction ? options.direction === 'rtl' : undefined;
 		let chars: Char[] = [];
 		let script = '';
 		const flush = () => {
-			if (chars.length > 0) runs.push(this.#shapeRun(chars, script, leftward, options));
+			rtl ??= RIGHT_TO_LEFT.get(script) ?? false;
+			if (chars.length > 0) runs.push(this.#shapeRun(chars, script, rtl, options));
 			chars = [];
 		};
 		for (let i = 0; i < text.length; ) {
 			const code = text.codePointAt(i)!;
 			const known = this.#know(code);
 			// Punctuation, spaces and marks go with the letters before them, or after at the start.
-			if (known.script !== '' && known.script !== script) {
+			if (known.script !== '' && known.script !== script && !(known.props & MARK && script !== '')) {
 				if (script !== '') flush();
 				script = known.script;
 			}
@@ -378,7 +534,7 @@ export class Shaper {
 			i += code > 0xffff ? 2 : 1;
 		}
 		flush();
-		if (leftward) runs.reverse();
+		if (rtl) runs.reverse();
 		if (runs.length === 1) return runs[0]!;
 		const glyphs = new Int32Array(runs.reduce((n, run) => n + run.glyphs.length, 0));
 		let advance = 0;
@@ -391,17 +547,22 @@ export class Shaper {
 		return { advance, glyphs };
 	}
 
-	#shapeRun(chars: Char[], script: string, leftward: boolean, options: ShapeOptions): Shaped {
-		const plan = this.#plan(script, leftward, options);
-		for (const c of chars) c.mask = plan.mask;
+	#shapeRun(chars: Char[], script: string, rtl: boolean, options: ShapeOptions): Shaped {
 		joinGraphemes(chars);
-		if (leftward) this.#mirror(chars, plan);
-		const run = this.#normalize(chars);
-		maskFractions(run, plan, leftward);
-		const n = run.length;
+		const leftward = (RIGHT_TO_LEFT.get(script) ?? false) && (rtl || !isNumeric(chars));
+		if (leftward !== rtl) chars = reverseGraphemes(chars);
+		const plan = this.#plan(script, rtl, leftward, options);
+		const { shaper } = plan;
+		for (const c of chars) c.mask = plan.mask;
+		if (shaper?.prepare) chars = shaper.prepare(chars, this, plan);
+		if (rtl) this.#mirror(chars, plan);
+		chars = this.#normalize(chars, plan);
+		maskFractions(chars, plan, leftward);
+		shaper?.mask?.(chars, plan);
+		let n = chars.length;
 		const at = check(this.#x.scratch(n * RECORD * 4)) >> 2;
 		const words = this.#memory();
-		run.forEach((c, i) => {
+		chars.forEach((c, i) => {
 			const r = at + i * RECORD;
 			words[r] = c.glyph;
 			words[r + F_MASK] = c.mask;
@@ -409,16 +570,20 @@ export class Shaper {
 			words[r + F_PROPS] = c.syllable << 24;
 			words[r + F_CHAR] = c.props;
 		});
-		check(this.#x.start(plan.address, n));
+		let stop = check(this.#x.start(plan.address, n));
+		while (stop !== 0) {
+			n = shaper!.pause!(stop, at, this.#x.count(), this, plan);
+			stop = check(this.#x.resume(n));
+		}
 		this.#x.position();
-		return this.#read(run, leftward);
+		return this.#read(plan, leftward);
 	}
 
 	/** Swaps brackets and the like for the ones facing the other way. */
 	#mirror(chars: Char[], plan: Plan): void {
 		for (const c of chars) {
-			const other = mirrored(c.code);
-			const glyph = other && this.#glyph(other);
+			const other = MIRRORED.get(c.code);
+			const glyph = other && this.glyph(other);
 			if (glyph) {
 				c.code = other;
 				c.glyph = glyph;
@@ -428,8 +593,11 @@ export class Shaper {
 
 	// ---- Normalization: HarfBuzz's, which prefers whatever form of a character the font has. ----
 
-	#normalize(chars: Char[]): Char[] {
-		if (chars.every((c) => c.glyph !== 0 && !(c.props & MARK))) return chars;
+	#normalize(chars: Char[], plan: Plan): Char[] {
+		const { shaper } = plan;
+		const brief = !shaper?.thorough;
+		const whole = shaper?.thorough === false;
+		if (brief && chars.every((c) => c.glyph !== 0 && !(c.props & MARK))) return chars;
 		const out: Char[] = [];
 		let marks = false;
 		for (let i = 0; i < chars.length; ) {
@@ -438,59 +606,60 @@ export class Shaper {
 			while (end < chars.length && chars[end]!.props & MARK) end++;
 			const alone = end === i + 1;
 			if (!alone) marks = true;
-			for (; i < end; i++) this.#takeApart(chars[i]!, alone, out);
+			for (; i < end; i++) this.#takeApart(chars[i]!, whole || (alone && brief), out, shaper?.decompose ?? decompose);
 		}
 		if (!marks) return out;
-		sortMarks(out);
-		return this.#putTogether(out);
+		sortMarks(out, shaper);
+		return whole ? out : this.#putTogether(out, plan);
 	}
 
-	#takeApart(c: Char, shortest: boolean, out: Char[]): void {
+	#takeApart(c: Char, shortest: boolean, out: Char[], undo: typeof decompose): void {
 		if (shortest && c.glyph !== 0) {
 			out.push(c);
 			return;
 		}
-		if (this.#split(c, c.code, shortest, out)) return;
+		if (this.#split(c, c.code, shortest, out, undo)) return;
 		if (c.glyph === 0) {
 			const space = SPACES[c.code];
-			if (space !== undefined && this.#glyph(32) !== 0) {
-				c.glyph = this.#glyph(32);
+			if (space !== undefined && this.glyph(32) !== 0) {
+				c.glyph = this.glyph(32);
 				c.props |= space << SPACE_SHIFT;
-			} else if (c.code === 0x2011) c.glyph = this.#glyph(0x2010);
+			} else if (c.code === 0x2011) c.glyph = this.glyph(0x2010);
 		}
 		out.push(c);
 	}
 
 	/** Pushes what `code` comes apart into, if the font has all of it. */
-	#split(from: Char, code: number, shortest: boolean, out: Char[]): boolean {
-		const parts = decompose(code);
+	#split(from: Char, code: number, shortest: boolean, out: Char[], undo: typeof decompose): boolean {
+		const parts = undo(code);
 		if (!parts) return false;
 		const [a, b] = parts;
-		if (b !== 0 && this.#glyph(b) === 0) return false;
-		const has = this.#glyph(a) !== 0;
-		if (!((shortest && has) || this.#split(from, a, shortest, out))) {
+		if (b !== 0 && this.glyph(b) === 0) return false;
+		const has = this.glyph(a) !== 0;
+		if ((shortest && has) || !this.#split(from, a, shortest, out, undo)) {
 			if (!has) return false;
-			out.push(this.#char(from, a));
-		} else if (shortest && has) out.push(this.#char(from, a));
-		if (b !== 0) out.push(this.#char(from, b));
+			out.push(this.char(from, a));
+		}
+		if (b !== 0) out.push(this.char(from, b));
 		return true;
 	}
 
-	#char(from: Char, code: number): Char {
+	char(from: Char, code: number): Char {
 		const { glyph, props } = this.#know(code);
 		return { ...from, code, glyph, props };
 	}
 
-	#putTogether(chars: Char[]): Char[] {
+	#putTogether(chars: Char[], plan: Plan): Char[] {
+		const { shaper } = plan;
 		const out: Char[] = [];
 		let starter = -1;
 		for (const c of chars) {
 			const last = out[out.length - 1];
 			if (c.props & MARK && starter >= 0 && (starter === out.length - 1 || classOf(last!) < classOf(c))) {
 				const from = out[starter]!;
-				const whole = compose(from.code, c.code);
-				if (whole !== 0 && this.#glyph(whole) !== 0) {
-					out[starter] = this.#char(from, whole);
+				const whole = shaper?.compose ? shaper.compose(from.code, c.code, plan) : compose(from.code, c.code);
+				if (whole !== 0 && this.glyph(whole) !== 0) {
+					out[starter] = this.char(from, whole);
 					continue;
 				}
 			}
@@ -500,25 +669,39 @@ export class Shaper {
 		return out;
 	}
 
-	#read(_run: readonly Char[], leftward: boolean): Shaped {
+	#read({ shaper }: Plan, leftward: boolean): Shaped {
 		const n = this.#x.count();
 		const words = this.#memory();
 		const at = check(this.#x.scratch(0)) >> 2;
-		const glyphs = new Int32Array(n * GLYPH);
+		let glyphs = new Int32Array(n * GLYPH);
+		const props = new Int32Array(shaper?.finish ? n : 0);
 		let advance = 0;
-		for (let i = 0, to = 0; i < n; i++, to += GLYPH) {
+		let to = 0;
+		for (let i = 0; i < n; i++) {
 			const r = at + (leftward ? n - 1 - i : i) * RECORD;
+			if (words[r]! < 0) {
+				// Something the font has no way not to show. What is next to it takes over its cluster if that is lower.
+				const cluster = words[r + F_CLUSTER]!;
+				const last = glyphs[to - GLYPH + 1]!;
+				if (to === 0 && i + 1 < n) words[r + (leftward ? -RECORD : RECORD) + F_CLUSTER] = cluster;
+				for (let k = to - GLYPH + 1; k > 0 && last > cluster && glyphs[k] === last; k -= GLYPH) glyphs[k] = cluster;
+				continue;
+			}
 			glyphs[to] = words[r]!;
 			glyphs[to + 1] = words[r + F_CLUSTER]!;
 			advance += glyphs[to + 2] = words[r + F_ADVANCE]!;
 			glyphs[to + 3] = words[r + F_ADVANCE + 1]!;
 			glyphs[to + 4] = words[r + F_ADVANCE + 2]!;
+			if (shaper?.finish) props[to / GLYPH] = words[r + F_CHAR]!;
+			to += GLYPH;
 		}
-		return { advance, glyphs };
+		if (to < glyphs.length) glyphs = glyphs.slice(0, to);
+		const shaped = { advance, glyphs };
+		return shaper?.finish ? shaper.finish(shaped, props, this) : shaped;
 	}
 }
 
-const classOf = (c: Char) => (c.props >> CLASS_SHIFT) & 0xff;
+export const classOf = (c: Char) => (c.props >> CLASS_SHIFT) & 0xff;
 
 /** Gives every character of a grapheme the first one's cluster. */
 function joinGraphemes(chars: Char[]): void {
@@ -532,8 +715,24 @@ function joinGraphemes(chars: Char[]): void {
 	}
 }
 
+/** Digits and flags run to the right even in a script that doesn't, unless there are letters too. */
+function isNumeric(chars: readonly Char[]): boolean {
+	return chars.some((c) => c.props & DIGIT || isFlag(c.code)) && !chars.some((c) => isLetter.test(String.fromCodePoint(c.code)));
+}
+
+function reverseGraphemes(chars: readonly Char[]): Char[] {
+	const out: Char[] = [];
+	for (let end = chars.length; end > 0; ) {
+		let start = end - 1;
+		while (start > 0 && chars[start]!.props & EXTENDS) start--;
+		out.push(...chars.slice(start, end));
+		end = start;
+	}
+	return out;
+}
+
 /** Puts marks in canonical order, and lets lookups pass over a joiner that didn't keep any out of it. */
-function sortMarks(chars: Char[]): void {
+function sortMarks(chars: Char[], shaper: ScriptShaper | undefined): void {
 	for (let i = 0; i < chars.length; i++) {
 		if (classOf(chars[i]!) === 0) continue;
 		let end = i + 1;
@@ -541,6 +740,7 @@ function sortMarks(chars: Char[]): void {
 		if (end - i > 1 && end - i <= 32) {
 			chars.splice(i, end - i, ...chars.slice(i, end).sort((a, b) => classOf(a) - classOf(b)));
 		}
+		if (end - i <= 32) shaper?.sortMarks?.(chars, i, end);
 		i = end;
 	}
 	for (let i = 1; i + 1 < chars.length; i++) {
