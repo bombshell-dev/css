@@ -1,8 +1,18 @@
+/* oxlint-disable bombshell-dev/max-params -- these run per syllable or per glyph, where an options object would cost. */
 /**
  * What older fonts leave to the shaper: a kern table in place of GPOS kerning, and marks that nothing says where to put.
  * Loaded when a font may need it. It works on a run whose glyphs have their places, and follows HarfBuzz.
  */
-import { F_ADVANCE, F_CHAR, F_PROPS, RECORD, setFallback, T_KERN, type Plan, type ScriptFont } from './shape.ts';
+import {
+	F_ADVANCE,
+	F_CHAR,
+	F_PROPS,
+	RECORD,
+	setFallback,
+	T_KERN,
+	type Plan,
+	type ScriptFont,
+} from './shape.ts';
 import { CLASS_SHIFT, IGNORABLE, MARK, NONSPACING } from './unicode.ts';
 
 const F_DX = F_ADVANCE + 1;
@@ -60,7 +70,7 @@ function kern(at: number, n: number, font: ScriptFont, { leftward, bits }: Plan)
 	/** From left to right. */
 	const record = (i: number) => at + (leftward ? n - 1 - i : i) * RECORD;
 	const isSkipped = (r: number) => (words[r + F_PROPS]! & IS_MARK) !== 0 || isHidden(words, r);
-	for (let i = 0; i < n; ) {
+	for (let i = 0; i < n;) {
 		const a = record(i);
 		let j = i + 1;
 		while (j < n && isSkipped(record(j))) j++;
@@ -82,7 +92,8 @@ function kern(at: number, n: number, font: ScriptFont, { leftward, bits }: Plan)
 
 const isHidden = (words: Int32Array, r: number) =>
 	(words[r + F_CHAR]! & IGNORABLE) !== 0 && (words[r + F_PROPS]! & SUBSTITUTED) === 0;
-const isPassed = (words: Int32Array, r: number) => (words[r + F_CHAR]! & MARK) !== 0 || isHidden(words, r);
+const isPassed = (words: Int32Array, r: number) =>
+	(words[r + F_CHAR]! & MARK) !== 0 || isHidden(words, r);
 
 /** Where on a letter marks go, by Unicode's numbers for it. */
 const ATTACHED_ABOVE = 214;
@@ -95,7 +106,9 @@ const DOUBLE_BELOW = 233;
 const DOUBLE_ABOVE = 234;
 /** The same for marks whose classes, as unicode.ts numbers them, only say what script they are from. */
 const PLACES = new Map([
-	...[15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 30, 33, 118, 129, 131].map((c) => [c, BELOW] as const),
+	...[15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 30, 33, 118, 129, 131].map(
+		(c) => [c, BELOW] as const,
+	),
 	...[26, 27, 28, 29, 31, 32, 34, 35, 36, 122, 132].map((c) => [c, ABOVE] as const),
 	[13, ATTACHED_ABOVE],
 	[10, ABOVE_RIGHT],
@@ -124,7 +137,12 @@ function placeMarks(at: number, n: number, font: ScriptFont, { leftward }: Plan)
 	let words = font.words();
 	/** The sides of a glyph. Finding them may move the engine's memory. */
 	const measure = (g: number): Box => {
-		const [left, width, top, height] = [0, 1, 2, 3].map((side) => font.extent(g, side)) as [number, number, number, number];
+		const [left, width, top, height] = [0, 1, 2, 3].map((side) => font.extent(g, side)) as [
+			number,
+			number,
+			number,
+			number,
+		];
 		words = font.words();
 		return { left, width, top, height };
 	};

@@ -1,6 +1,16 @@
+/* oxlint-disable bombshell-dev/max-params -- measure() is (text, size) with options after. */
 import { readFileSync } from 'node:fs';
 import { brotliDecompressSync } from 'node:zlib';
-import { check, EngineError, GLYPH, Shaper, untag, type Engine, type Shaped, type ShapeOptions } from './shape.ts';
+import {
+	check,
+	EngineError,
+	GLYPH,
+	Shaper,
+	untag,
+	type Engine,
+	type Shaped,
+	type ShapeOptions,
+} from './shape.ts';
 
 export { GLYPH } from './shape.ts';
 export type { Direction, Features, Shaped, ShapeOptions } from './shape.ts';
@@ -111,7 +121,7 @@ export class Font {
 	/** Loads a WOFF2 file, with whatever its scripts need. Rejects with a FontError when it can't be used. */
 	static async load(woff2: Uint8Array): Promise<Font> {
 		const font = new Font(woff2);
-		await font.#shaper.prepare();
+		await guard(() => font.#shaper.prepare());
 		return font;
 	}
 
@@ -164,15 +174,18 @@ export class Font {
 
 	/** Lays out one line at `size` pixels per em without drawing it. */
 	measure(text: string, size: number, options?: ShapeOptions): Line {
-		return this.#line(text, this.shape(text, options), size);
+		return guard(() => this.#line(text, this.#shaper.shape(text, options), size));
 	}
 
 	/** Lays out one line at `size` pixels per em and draws it in `color` (0xRRGGBB). */
-	draw(text: string, { size, color, ...options }: { size: number; color: number } & ShapeOptions): LineBitmap {
+	draw(
+		text: string,
+		{ size, color, ...options }: { size: number; color: number } & ShapeOptions,
+	): LineBitmap {
 		const x = this.#x;
-		const shaped = this.shape(text, options);
-		const n = shaped.glyphs.length / GLYPH;
 		return guard(() => {
+			const shaped = this.#shaper.shape(text, options);
+			const n = shaped.glyphs.length / GLYPH;
 			const at = check(x.scratch(n * 12)) >> 2;
 			const words = new Int32Array(x.memory.buffer);
 			let pen = 0;
@@ -215,7 +228,7 @@ export class Font {
 		}
 		const clusters: Cluster[] = [];
 		const stops = Array.from(graphemes.segment(text), (s) => s.index);
-		for (let i = 0; i < stops.length; ) {
+		for (let i = 0; i < stops.length;) {
 			const span = spans.get(stops[i]!) ?? { x: pen, end: pen, missing: false };
 			let end = i + 1;
 			while (end < stops.length && !spans.has(stops[end]!)) end++;
@@ -236,13 +249,13 @@ export class Font {
 	}
 }
 
-/** Runs the engine, turning its failures into FontErrors. A read past the end of memory means the font is damaged. */
+/** Runs the engine, turning its failures into FontErrors. A read past the end of memory, by it or by a DataView here, means the font is damaged. */
 function guard<T>(run: () => T): T {
 	try {
 		return run();
 	} catch (e) {
 		if (e instanceof EngineError) throw new FontError(e.status);
-		if (e instanceof WebAssembly.RuntimeError) throw new FontError(7);
+		if (e instanceof WebAssembly.RuntimeError || e instanceof RangeError) throw new FontError(7);
 		throw e;
 	}
 }

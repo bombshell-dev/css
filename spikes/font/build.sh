@@ -10,7 +10,7 @@ OUT=../../build/font
 mkdir -p "$OUT"
 "$ZENA" -O s build engine/main.zena -o "$OUT/font.zena.wasm" --target core
 "$BIN/wasm-opt" "$OUT/font.zena.wasm" $FEATURES --remove-exports "--pass-arg=remove-exports@\$string*,__zena_exception" -o "$OUT/font.exports.wasm"
-"$BIN/wasm-opt" "$OUT/font.exports.wasm" $FEATURES --low-memory-unused --closed-world --gufa-optimizing -Oz --converge -o font.wasm
+"$BIN/wasm-opt" "$OUT/font.exports.wasm" $FEATURES --low-memory-unused --closed-world --gufa-optimizing -Oz --converge --generate-global-effects -Oz --converge -o font.wasm
 if "$BIN/wasm-dis" font.wasm | grep -q '(import '; then
   echo "build: font.wasm has imports" >&2
   exit 1

@@ -135,6 +135,8 @@ export function classify(): void {
 var seen0: i64 = 0;
 var seen1: i64 = 0;
 var seen2: i64 = 0;
+// The features any glyph has turned on.
+var seenMask: i32 = 0;
 
 let ONE: i64 = 1;
 
@@ -152,7 +154,12 @@ export function noteAll(): void {
   seen0 = 0;
   seen1 = 0;
   seen2 = 0;
-  for (var i = 0; i < len; i += 1) note(getI32(rec(i)));
+  seenMask = 0;
+  for (var i = 0; i < len; i += 1) {
+    let r = rec(i);
+    note(getI32(r));
+    seenMask = seenMask | getI32(r + MASK);
+  }
 }
 
 function addRange(d: i32, first: i32, last: i32): void {
@@ -171,7 +178,8 @@ function addRange(d: i32, first: i32, last: i32): void {
 export function addCoverage(d: i32, t: i32): void {
   let ranges = u16(t) == 2;
   let n = u16(t + 2);
-  for (var i = 0; i < n; i += 1) {
+  // Once it has every bit there is nothing to add, which a damaged font could take minutes to find out.
+  for (var i = 0; i < n && (getI64(d) & getI64(d + 8) & getI64(d + 16)) != -1; i += 1) {
     if (ranges) addRange(d, u16(t + 4 + i * 6), u16(t + 6 + i * 6));
     else {
       let g = u16(t + 4 + i * 2);
@@ -812,7 +820,9 @@ var lookupList: i32 = 0;
 
 export function lookupAt(t: i32, i: i32): i32 {
   let list = t + u16(t + 8);
-  return if (i < u16(list)) list + u16(list + 2 + i * 2) else 0;
+  let lookup = list + u16(list + 2 + i * 2);
+  // Its offsets have 16 bits, so there isn't room for more subtables than this.
+  return if (i < u16(list) && u16(lookup + 4) < 0x2000) lookup else 0;
 }
 
 export function propsOfLookup(lookup: i32): i32 {
@@ -871,7 +881,6 @@ export function applySubtable(t: i32, type: i32): boolean {
 }
 
 function applyNested(i: i32): boolean {
-  budget = budget - 1;
   let lookup = lookupAt(lookupList, i);
   if (depth == MAX_DEPTH || lookup == 0) return false;
   let props = lookupProps;
@@ -879,6 +888,7 @@ function applyNested(i: i32): boolean {
   depth = depth + 1;
   var done = false;
   let n = u16(lookup + 4);
+  budget = budget - n;
   for (var s = 0; s < n && !done; s += 1) {
     let t = openSubtable(lookup, s, positioning);
     done = applySubtable(t, subtableType);
@@ -925,7 +935,7 @@ export function startLookups(t: i32, pos: boolean, left: boolean): void {
 
 // Applies a prepared lookup to the whole run.
 export function applyLookup(entry: i32, mask: i32, flags: i32): void {
-  if (!mayHave(entry + 16, seen0, seen1, seen2)) return;
+  if ((seenMask & mask) == 0 || !mayHave(entry + 16, seen0, seen1, seen2)) return;
   lookupProps = getI32(entry);
   lookupMask = mask;
   lookupFlags = flags;

@@ -1,9 +1,9 @@
+/* oxlint-disable bombshell-dev/max-params -- these run per syllable or per glyph, where an options object would cost. */
 /**
  * Arabic, Hebrew, Syriac and Thaana: the parts of shaping they need that others don't. Loaded when a font has one of them.
  */
 import {
 	addShapers,
-	F_CLUSTER,
 	F_PROPS,
 	F_SEE_ZWJ,
 	GLYPH,
@@ -19,7 +19,7 @@ import {
 	classOf,
 } from './shape.ts';
 import { JOINING, MIRRORED } from './tables.ts';
-import { CLASS_SHIFT, compose, decompose, IGNORABLE } from './unicode.ts';
+import { CLASS_SHIFT, compose, decompose, IGNORABLE, memo } from './unicode.ts';
 
 /** The numbers in a packed table: a digit from ( to [ ends one, and those from ] to ~ come before it, the lowest first. */
 function* numbers(packed: string): Generator<number> {
@@ -48,7 +48,7 @@ export function table(packed: string, none: number): (c: number) => number {
 		runs[i + 1] = at += runs[i + 1]!;
 		at++;
 	}
-	return (c) => {
+	return memo((c) => {
 		let low = 0;
 		let high = runs.length / 3;
 		while (low < high) {
@@ -57,7 +57,7 @@ export function table(packed: string, none: number): (c: number) => number {
 			else high = middle;
 		}
 		return runs[low * 3]! <= c ? runs[low * 3 + 2]! : none;
-	};
+	});
 }
 
 const pairs = [...numbers(MIRRORED)];
@@ -73,22 +73,34 @@ for (let i = 0, at = 0; i < pairs.length; i += 3) {
  * Gives the characters from start to end, and any that share a cluster with the first or last, the lowest cluster. `rest` is
  * what follows chars, if they aren't all yet: it is searched from `at` on.
  */
-export function mergeChars(chars: readonly Char[], start: number, end: number, rest?: readonly Char[], at = 0): void {
+export function mergeChars(
+	chars: readonly Char[],
+	start: number,
+	end: number,
+	rest?: readonly Char[],
+	at = 0,
+): void {
 	if (end - start < 2) return;
 	const cluster = Math.min(...chars.slice(start, end).map((c) => c.cluster));
 	const last = chars[end - 1]!.cluster;
 	if (last === cluster) rest = undefined;
 	else while (chars[end]?.cluster === last) end++;
-	if (chars[start]!.cluster !== cluster) while (chars[start - 1]?.cluster === chars[start]!.cluster) start--;
+	if (chars[start]!.cluster !== cluster)
+		while (chars[start - 1]?.cluster === chars[start]!.cluster) start--;
 	for (let i = start; i < end; i++) chars[i]!.cluster = cluster;
-	if (rest && end === chars.length) for (; rest[at]?.cluster === last; at++) rest[at]!.cluster = cluster;
+	if (rest && end === chars.length)
+		for (; rest[at]?.cluster === last; at++) rest[at]!.cluster = cluster;
 }
 
 // ---- Joining ----
 
-const joining = table(JOINING, -1);
+const listed = table(JOINING, -1);
 const isTransparent = /[\p{Mn}\p{Me}\p{Cf}]/u;
 const TRANSPARENT = 6;
+const joining = memo((c) => {
+	const how = listed(c);
+	return how < 0 ? (isTransparent.test(String.fromCodePoint(c)) ? TRANSPARENT : 0) : how;
+});
 
 export const FORMS = ['isol', 'fina', 'fin2', 'fin3', 'medi', 'med2', 'init'];
 const ISOL = 1;
@@ -120,8 +132,7 @@ export function join(chars: readonly Char[], { bits, script }: Plan): void {
 	let state = 0;
 	let last = -1;
 	chars.forEach(({ code }, i) => {
-		let how = joining(code);
-		if (how < 0) how = isTransparent.test(String.fromCodePoint(code)) ? TRANSPARENT : 0;
+		const how = joining(code);
 		if (how === TRANSPARENT) return;
 		const [before, form, next] = STATES[state]!;
 		if (before !== 0 && how > 1 && last >= 0) forms[last] = before;
@@ -131,7 +142,8 @@ export function join(chars: readonly Char[], { bits, script }: Plan): void {
 	});
 	chars.forEach((c, i) => {
 		// Mongolian's variation selectors go along with the letter.
-		if (script === 'Mong' && i > 0 && ((c.code >= 0x180b && c.code <= 0x180d) || c.code === 0x180f)) forms[i] = forms[i - 1]!;
+		if (script === 'Mong' && i > 0 && ((c.code >= 0x180b && c.code <= 0x180d) || c.code === 0x180f))
+			forms[i] = forms[i - 1]!;
 		if (forms[i] !== 0) c.mask |= bits.get(FORMS[forms[i]! - 1]!) ?? 0;
 	});
 }
@@ -174,13 +186,13 @@ const P_MULTIPLIED = 0x40;
 const MOST_TILES = 256;
 
 /** Repeats the tiles of stretching marks until they cover the word after them. */
-function stretch({ glyphs }: Shaped, props: Int32Array, font: ScriptFont): Shaped {
+function stretch({ glyphs }: Shaped, props: readonly number[], font: ScriptFont): Shaped {
 	const tile = (i: number) => props[i]! & (FIXED | REPEATING);
 	const out: number[][] = [];
-	for (let i = props.length; i > 0; ) {
+	for (let i = props.length; i > 0;) {
 		if (!tile(i - 1)) {
 			i--;
-			out.push([...glyphs.subarray(i * GLYPH, (i + 1) * GLYPH)]);
+			out.push(glyphs.slice(i * GLYPH, (i + 1) * GLYPH));
 			continue;
 		}
 		const end = i;
@@ -196,7 +208,8 @@ function stretch({ glyphs }: Shaped, props: Int32Array, font: ScriptFont): Shape
 			} else fixed += width;
 		}
 		let left = -fixed;
-		for (let k = i - 1; k >= 0 && !tile(k) && props[k]! & (WORD | IGNORABLE); k--) left += glyphs[k * GLYPH + 2]!;
+		for (let k = i - 1; k >= 0 && !tile(k) && props[k]! & (WORD | IGNORABLE); k--)
+			left += glyphs[k * GLYPH + 2]!;
 		let copies = left > repeating && repeating > 0 ? Math.trunc(left / repeating) - 1 : 0;
 		// One more, with all of them overlapping a little, is better than a gap.
 		let overlap = 0;
@@ -208,17 +221,20 @@ function stretch({ glyphs }: Shaped, props: Int32Array, font: ScriptFont): Shape
 				left = 0;
 			}
 		}
-		copies = Math.min(copies, count > 0 ? Math.max(0, Math.trunc((MOST_TILES - (end - i)) / count)) : 0);
+		copies = Math.min(
+			copies,
+			count > 0 ? Math.max(0, Math.trunc((MOST_TILES - (end - i)) / count)) : 0,
+		);
 		let x = Math.trunc(left / 2);
 		for (let k = end - 1; k >= i; k--) {
-			const [glyph = 0, cluster = 0, , , y = 0] = glyphs.subarray(k * GLYPH, (k + 1) * GLYPH);
+			const [glyph = 0, cluster = 0, , , y = 0] = glyphs.slice(k * GLYPH, (k + 1) * GLYPH);
 			for (let n = props[k]! & REPEATING ? copies : 0, first = true; n >= 0; n--, first = false) {
 				x -= font.advance(glyph) - (first ? 0 : overlap);
 				out.push([glyph, cluster, 0, x, y]);
 			}
 		}
 	}
-	const all = Int32Array.from(out.reverse().flat());
+	const all = out.reverse().flat();
 	let advance = 0;
 	for (let i = 0; i < all.length; i += GLYPH) advance += all[i + 2]!;
 	return { advance, glyphs: all };
@@ -227,7 +243,10 @@ function stretch({ glyphs }: Shaped, props: Int32Array, font: ScriptFont): Shape
 const arabic: ScriptShaper = {
 	features: (script) => [
 		// A ZWJ keeps letters from joining into a ligature here as a ZWNJ does.
-		[F_SEE_ZWJ, `ccmp locl | ~${FORMS.join(' | ~')} | rlig ${script === 'Arab' ? '| ' : ''}calt | liga clig mset`],
+		[
+			F_SEE_ZWJ,
+			`ccmp locl | ~${FORMS.join(' | ~')} | rlig ${script === 'Arab' ? '| ' : ''}calt | liga clig mset`,
+		],
 	],
 	sortMarks: sortArabicMarks,
 	mask: join,
@@ -251,7 +270,8 @@ const stretching: ScriptShaper = {
 		}
 		return n;
 	},
-	finish: (shaped, props, font) => (props.some((p) => p & (FIXED | REPEATING)) ? stretch(shaped, props, font) : shaped),
+	finish: (shaped, props, font) =>
+		props.some((p) => p & (FIXED | REPEATING)) ? stretch(shaped, props, font) : shaped,
 };
 
 // ---- Hebrew ----

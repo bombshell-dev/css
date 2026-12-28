@@ -1,3 +1,4 @@
+/* oxlint-disable bombshell-dev/max-params -- these run per syllable or per glyph, where an options object would cost. */
 /**
  * Shaping, the part that depends on the text rather than the font: splitting it into runs of one script, choosing which
  * characters stand for it in this font, and asking engine/ to do the rest. It follows HarfBuzz step by step, because
@@ -61,7 +62,7 @@ export interface Shaped {
 	/** In font units, as everything here is. */
 	advance: number;
 	/** From left to right, GLYPH numbers each. */
-	glyphs: Int32Array;
+	glyphs: number[];
 }
 
 /** A character on its way to becoming a glyph. */
@@ -111,7 +112,7 @@ export interface ScriptShaper {
 	/** Changes the n records at `at`, a word index, and returns how many there are now. */
 	pause?(id: number, at: number, n: number, font: ScriptFont, plan: Plan): number;
 	/** `props` has the CHAR word of each glyph. */
-	finish?(shaped: Shaped, props: Int32Array, font: ScriptFont): Shaped;
+	finish?(shaped: Shaped, props: readonly number[], font: ScriptFont): Shaped;
 }
 
 /** What shapers can ask of a font. */
@@ -133,7 +134,11 @@ export interface ScriptFont {
 }
 
 /** Finds the shaper for a script. The tag is what GSUB has the script under, if it does, and `has` tells its features. */
-type FindShaper = (script: string, tag: string, has: (feature: string) => boolean) => ScriptShaper | undefined;
+type FindShaper = (
+	script: string,
+	tag: string,
+	has: (feature: string) => boolean,
+) => ScriptShaper | undefined;
 const finders: FindShaper[] = [];
 /** rtl.ts and complex.ts add theirs when they load. */
 export function addShapers(find: FindShaper): void {
@@ -151,7 +156,8 @@ export const SCRIPTS: string[] = [];
 export const RIGHT_TO_LEFT = new Map<string, boolean>();
 /** Characters to draw as another one when the text runs right to left. rtl.ts has the rest. */
 export const MIRRORED = new Map<number, number>();
-for (const [a, b] of ['()', '<>', '[]', '{}', '«»', '‹›']) mirror(a!.charCodeAt(0), b!.charCodeAt(0));
+for (const [a, b] of ['()', '<>', '[]', '{}', '«»', '‹›'])
+	mirror(a!.charCodeAt(0), b!.charCodeAt(0));
 export function mirror(a: number, b: number): void {
 	MIRRORED.set(a, b).set(b, a);
 }
@@ -181,8 +187,9 @@ const COMMON = 'abvm blwm ccmp locl rlig calt clig curs dist kern liga rclt'.spl
 const MARKS = ['mark', 'mkmk'];
 
 const tag = (s: string) =>
-	((s.charCodeAt(0) << 24) | (s.charCodeAt(1) << 16) | (s.charCodeAt(2) << 8) | s.charCodeAt(3)) | 0;
-export const untag = (t: number) => String.fromCharCode(t >>> 24, (t >> 16) & 255, (t >> 8) & 255, t & 255);
+	(s.charCodeAt(0) << 24) | (s.charCodeAt(1) << 16) | (s.charCodeAt(2) << 8) | s.charCodeAt(3) | 0;
+export const untag = (t: number) =>
+	String.fromCharCode(t >>> 24, (t >> 16) & 255, (t >> 8) & 255, t & 255);
 
 /** Script tags that aren't the script's own name in lowercase, the newer first. */
 const SCRIPT_TAGS: Readonly<Record<string, string>> = {
@@ -242,6 +249,7 @@ export interface Plan {
 	/** The tag it is under in GSUB. */
 	tag: string;
 	shaper: ScriptShaper | undefined;
+	rtl: boolean;
 	leftward: boolean;
 	/** GPOS has places for marks. */
 	marks: boolean;
@@ -273,7 +281,7 @@ function isIn(script: string): RegExp {
 			test = new RegExp(`\\p{Script=${script}}`, 'u');
 		} catch {
 			// The tag isn't a script's, or it is newer than this JavaScript engine.
-			test = /[]/;
+			test = /(?!)/;
 		}
 		scriptTests.set(script, test);
 	}
@@ -284,7 +292,9 @@ const isShared = /[\p{Script=Zyyy}\p{Script=Zinh}]/u;
 const isLetter = /\p{L}/u;
 const isPictograph = /\p{ExtPict}/u;
 const isSelector = (c: number) =>
-	(c >= 0xfe00 && c <= 0xfe0f) || (c >= 0xe0100 && c <= 0xe01ef) || (c >= 0x180b && c <= 0x180f && c !== 0x180e);
+	(c >= 0xfe00 && c <= 0xfe0f) ||
+	(c >= 0xe0100 && c <= 0xe01ef) ||
+	(c >= 0x180b && c <= 0x180f && c !== 0x180e);
 const isFlag = (c: number) => c >= 0x1f1e6 && c <= 0x1f1ff;
 
 /** Spaces a font without them gets: an em over this, one of the last three, or 0 for its own. engine/shape.zena has them. */
@@ -316,7 +326,8 @@ const RTL_SCRIPTS = 'Arab Hebr Syrc Thaa';
 /** A letter of each script whose text needs work even in a font with no rules for it: Hebrew's and Arabic's, then others. */
 const RTL_PROBES = [0x5d0, 0x627];
 const PROBES = [
-	0x905, 0x985, 0xa05, 0xa85, 0xb05, 0xb85, 0xc05, 0xc85, 0xd05, 0xd85, 0xe01, 0xe81, 0xf40, 0x1000, 0x1100, 0x1780, 0xac00,
+	0x905, 0x985, 0xa05, 0xa85, 0xb05, 0xb85, 0xc05, 0xc85, 0xd05, 0xd85, 0xe01, 0xe81, 0xf40, 0x1000,
+	0x1100, 0x1780, 0xac00,
 ];
 
 export class Shaper implements ScriptFont {
@@ -328,6 +339,8 @@ export class Shaper implements ScriptFont {
 	/** For characters below SIMPLE: 0 when not looked up, -1 for the general path, else its glyph and flags. */
 	readonly #simple = new Int32Array(SIMPLE);
 	readonly #plans = new Map<string, Plan>();
+	/** The last plan used that had no features of the caller's. */
+	#last: Plan | undefined;
 	#words = new Int32Array();
 
 	constructor(x: Engine, unitsPerEm: number) {
@@ -342,23 +355,29 @@ export class Shaper implements ScriptFont {
 	}
 
 	/** Loads the shapers the font's scripts need, if they aren't yet. Without them its text is shaped as if it were Latin. */
-	async prepare(): Promise<void> {
+	prepare(): Promise<void> {
 		const has = (c: number) => this.glyph(c) !== 0;
+		const modules: Promise<unknown>[] = [];
 		const others = [...this.#scripts].filter((name) => !PLAIN_SCRIPTS.includes(name));
-		if (others.some((name) => !RTL_SCRIPTS.includes(name)) || PROBES.some(has)) await import('./complex.ts');
-		else if (others.length > 0 || RTL_PROBES.some(has)) await import('./rtl.ts');
-		if (this.table(T_KERN) !== 0 || this.table(T_GPOS) === 0) await import('./fallback.ts');
-		this.#known.clear();
+		if (others.some((name) => !RTL_SCRIPTS.includes(name)) || PROBES.some(has))
+			modules.push(import('./complex.ts'));
+		else if (others.length > 0 || RTL_PROBES.some(has)) modules.push(import('./rtl.ts'));
+		if (this.table(T_KERN) !== 0 || this.table(T_GPOS) === 0) modules.push(import('./fallback.ts'));
+		return Promise.all(modules).then(() => this.#known.clear());
 	}
 
 	/** Forgets the plans, which the engine drops when the font's axes move. */
 	reset(): void {
 		this.#plans.clear();
+		this.#last = undefined;
 	}
 
 	/** Shapes one line of text. */
 	shape(text: string, options: ShapeOptions = {}): Shaped {
-		return (options.direction !== 'rtl' && this.#shapeSimple(text, options)) || this.#shapeRuns(text, options);
+		return (
+			(options.direction !== 'rtl' && this.#shapeSimple(text, options)) ||
+			this.#shapeRuns(text, options)
+		);
 	}
 
 	/** What the characters of text take on their own, with nothing between them. */
@@ -419,7 +438,7 @@ export class Shaper implements ScriptFont {
 		const at = check(this.#x.scratch(n * RECORD * 4)) >> 2;
 		const words = this.#memory();
 		for (let i = 0, r = at; i < n; i++, r += RECORD) {
-			words[r] = (simple[text.charCodeAt(i)]! & 0xffff);
+			words[r] = simple[text.charCodeAt(i)]! & 0xffff;
 			words[r + F_MASK] = plan.mask;
 			words[r + F_CLUSTER] = i;
 			words[r + F_PROPS] = 0;
@@ -431,11 +450,13 @@ export class Shaper implements ScriptFont {
 
 	#lookSimple(c: number): number {
 		const { glyph, props, script } = this.#know(c);
-		return (this.#simple[c] = glyph === 0 || props & IGNORABLE ? -1 : glyph | KNOWN | (script === 'Latn' ? LATIN : 0));
+		return (this.#simple[c] =
+			glyph === 0 || props & IGNORABLE ? -1 : glyph | KNOWN | (script === 'Latn' ? LATIN : 0));
 	}
 
 	#scriptOf(s: string): string {
-		for (const names of [this.#scripts, SCRIPTS]) for (const name of names) if (isIn(name).test(s)) return name;
+		for (const names of [this.#scripts, SCRIPTS])
+			for (const name of names) if (isIn(name).test(s)) return name;
 		return 'Zzzz';
 	}
 
@@ -454,7 +475,12 @@ export class Shaper implements ScriptFont {
 	}
 
 	/** Has the engine make a plan, and returns where it and the request for it are. */
-	#request(script: string, language: string, flags: number, features: readonly number[]): { address: number; at: number } {
+	#request(
+		script: string,
+		language: string,
+		flags: number,
+		features: readonly number[],
+	): { address: number; at: number } {
 		const scripts = script ? (SCRIPT_TAGS[script] ?? script.toLowerCase()).match(/.{4}/g)! : [];
 		const spoken = LANGUAGES[language.toLowerCase().split('-')[0]!];
 		const request = [
@@ -471,10 +497,27 @@ export class Shaper implements ScriptFont {
 	}
 
 	/** `rtl` is how the text runs and `leftward` how it is shaped, which differ when a script runs the other way. */
-	#plan(script: string, rtl: boolean, leftward: boolean, { language = '', features }: ShapeOptions): Plan {
+	#plan(
+		script: string,
+		rtl: boolean,
+		leftward: boolean,
+		{ language = '', features }: ShapeOptions,
+	): Plan {
+		const last = this.#last;
+		if (
+			last?.script === script &&
+			last.rtl === rtl &&
+			last.leftward === leftward &&
+			last.language === language &&
+			!features
+		)
+			return last;
 		const key = `${script}${rtl}${leftward}${language}${features ? JSON.stringify(features) : ''}`;
 		let plan = this.#plans.get(key);
-		if (plan) return plan;
+		if (plan) {
+			if (!features) this.#last = plan;
+			return plan;
+		}
 		let shaper: ScriptShaper | undefined;
 		let gsub = '';
 		if (finders.length > 0 && script !== '' && !PLAIN_SCRIPTS.includes(script)) {
@@ -538,7 +581,12 @@ export class Shaper implements ScriptFont {
 		if (shaper?.userLast) pause();
 		for (const f of Object.keys(user)) add(f);
 		const zeroMarks = shaper?.zeroMarks ?? PLAN_ZERO_LATE;
-		const { address, at } = this.#request(script, language, (leftward ? PLAN_LEFTWARD : 0) | zeroMarks, words);
+		const { address, at } = this.#request(
+			script,
+			language,
+			(leftward ? PLAN_LEFTWARD : 0) | zeroMarks,
+			words,
+		);
 		const memory = this.#memory();
 		const p = address >> 2;
 		let gpos = this.table(T_GPOS) !== 0;
@@ -546,12 +594,26 @@ export class Shaper implements ScriptFont {
 			memory[p + P_END] = memory[p + P_GPOS]!;
 			gpos = false;
 		}
-		const inGpos = (feature: string) => (memory[at + words.indexOf(tag(feature)) + 2]! & IN_GPOS) !== 0;
+		const inGpos = (feature: string) =>
+			(memory[at + words.indexOf(tag(feature)) + 2]! & IN_GPOS) !== 0;
 		const marks = inGpos('mark');
 		const strict = shaper?.strict ?? false;
-		const kern = !strict && bits.get('kern') !== 0 && !(gpos && inGpos('kern')) && this.table(T_KERN) !== 0;
+		const kern =
+			!strict && bits.get('kern') !== 0 && !(gpos && inGpos('kern')) && this.table(T_KERN) !== 0;
 		plan = {
-			address, mask, bits, script, language, tag: gsub, shaper, leftward, marks, kern, placeMarks: !strict && !gpos, state: undefined,
+			address,
+			mask,
+			bits,
+			script,
+			language,
+			tag: gsub,
+			shaper,
+			rtl,
+			leftward,
+			marks,
+			kern,
+			placeMarks: !strict && !gpos,
+			state: undefined,
 		};
 		this.#plans.set(key, plan);
 		return plan;
@@ -567,28 +629,33 @@ export class Shaper implements ScriptFont {
 			if (chars.length > 0) runs.push(this.#shapeRun(chars, script, rtl, options));
 			chars = [];
 		};
-		for (let i = 0; i < text.length; ) {
+		for (let i = 0; i < text.length;) {
 			const code = text.codePointAt(i)!;
 			const known = this.#know(code);
 			// Punctuation, spaces and marks go with the letters before them, or after at the start.
-			if (known.script !== '' && known.script !== script && !(known.props & MARK && script !== '')) {
+			if (
+				known.script !== '' &&
+				known.script !== script &&
+				!(known.props & MARK && script !== '')
+			) {
 				if (script !== '') flush();
 				script = known.script;
 			}
-			chars.push({ code, glyph: known.glyph, cluster: i, mask: 0, props: known.props, syllable: 0 });
+			chars.push({
+				code,
+				glyph: known.glyph,
+				cluster: i,
+				mask: 0,
+				props: known.props,
+				syllable: 0,
+			});
 			i += code > 0xffff ? 2 : 1;
 		}
 		flush();
 		if (rtl) runs.reverse();
 		if (runs.length === 1) return runs[0]!;
-		const glyphs = new Int32Array(runs.reduce((n, run) => n + run.glyphs.length, 0));
-		let advance = 0;
-		let at = 0;
-		for (const run of runs) {
-			glyphs.set(run.glyphs, at);
-			at += run.glyphs.length;
-			advance += run.advance;
-		}
+		const glyphs = runs.flatMap((run) => run.glyphs);
+		const advance = runs.reduce((sum, run) => sum + run.advance, 0);
 		return { advance, glyphs };
 	}
 
@@ -650,7 +717,7 @@ export class Shaper implements ScriptFont {
 		if (brief && chars.every((c) => c.glyph !== 0 && !(c.props & MARK))) return chars;
 		const out: Char[] = [];
 		let marks = false;
-		for (let i = 0; i < chars.length; ) {
+		for (let i = 0; i < chars.length;) {
 			// A character with marks after it comes apart as far as the font allows, others only if they have to.
 			let end = i + 1;
 			while (end < chars.length && chars[end]!.props & MARK) end++;
@@ -662,7 +729,8 @@ export class Shaper implements ScriptFont {
 					i = end;
 				}
 			}
-			for (; i < end; i++) this.#takeApart(chars[i]!, whole || (alone && brief), out, shaper?.decompose ?? decompose);
+			for (; i < end; i++)
+				this.#takeApart(chars[i]!, whole || (alone && brief), out, shaper?.decompose ?? decompose);
 		}
 		if (!marks) return out;
 		sortMarks(out, shaper);
@@ -673,7 +741,10 @@ export class Shaper implements ScriptFont {
 	#select(chars: readonly Char[], out: Char[]): void {
 		let last: Char | undefined;
 		for (const c of chars) {
-			const glyph = last && isSelector(c.code) && !isSelector(last.code) ? this.#x.variant(last.code, c.code) : 0;
+			const glyph =
+				last && isSelector(c.code) && !isSelector(last.code)
+					? this.#x.variant(last.code, c.code)
+					: 0;
 			if (glyph !== 0) last!.glyph = glyph;
 			else out.push(c);
 			last = c;
@@ -697,7 +768,13 @@ export class Shaper implements ScriptFont {
 	}
 
 	/** Pushes what `code` comes apart into, if the font has all of it. */
-	#split(from: Char, code: number, shortest: boolean, out: Char[], undo: typeof decompose): boolean {
+	#split(
+		from: Char,
+		code: number,
+		shortest: boolean,
+		out: Char[],
+		undo: typeof decompose,
+	): boolean {
 		const parts = undo(code);
 		if (!parts) return false;
 		const [a, b] = parts;
@@ -713,7 +790,7 @@ export class Shaper implements ScriptFont {
 
 	char(from: Char, code: number): Char {
 		const { glyph, props } = this.#know(code);
-		return { ...from, code, glyph, props };
+		return { code, glyph, cluster: from.cluster, mask: from.mask, props, syllable: from.syllable };
 	}
 
 	#putTogether(chars: Char[], plan: Plan): Char[] {
@@ -722,9 +799,15 @@ export class Shaper implements ScriptFont {
 		let starter = -1;
 		for (const c of chars) {
 			const last = out[out.length - 1];
-			if (c.props & MARK && starter >= 0 && (starter === out.length - 1 || classOf(last!) < classOf(c))) {
+			if (
+				c.props & MARK &&
+				starter >= 0 &&
+				(starter === out.length - 1 || classOf(last!) < classOf(c))
+			) {
 				const from = out[starter]!;
-				const whole = shaper?.compose ? shaper.compose(from.code, c.code, plan) : compose(from.code, c.code);
+				const whole = shaper?.compose
+					? shaper.compose(from.code, c.code, plan)
+					: compose(from.code, c.code);
 				if (whole !== 0 && this.glyph(whole) !== 0) {
 					out[starter] = this.char(from, whole);
 					continue;
@@ -740,35 +823,38 @@ export class Shaper implements ScriptFont {
 		const n = this.#x.count();
 		const words = this.#memory();
 		const at = check(this.#x.scratch(0)) >> 2;
-		let glyphs = new Int32Array(n * GLYPH);
-		const props = new Int32Array(shaper?.finish ? n : 0);
+		const glyphs: number[] = [];
+		const props: number[] | undefined = shaper?.finish && [];
 		let advance = 0;
-		let to = 0;
 		for (let i = 0; i < n; i++) {
 			const r = at + (leftward ? n - 1 - i : i) * RECORD;
 			if (words[r]! < 0) {
 				// Something the font has no way not to show. What is next to it takes over its cluster if that is lower.
 				const cluster = words[r + F_CLUSTER]!;
-				const last = glyphs[to - GLYPH + 1]!;
-				if (to === 0) {
+				let k = glyphs.length - GLYPH + 1;
+				if (k < 0) {
 					const step = leftward ? -RECORD : RECORD;
-					const next = words[r + step + F_CLUSTER]!;
-					for (let k = i + 1, q = r + step; k < n && words[q + F_CLUSTER] === next; k++, q += step) words[q + F_CLUSTER] = cluster;
+					const next = words[r + step + F_CLUSTER];
+					for (let m = i + 1, q = r + step; m < n && words[q + F_CLUSTER] === next; m++, q += step)
+						words[q + F_CLUSTER] = cluster;
 				}
-				for (let k = to - GLYPH + 1; k > 0 && last > cluster && glyphs[k] === last; k -= GLYPH) glyphs[k] = cluster;
+				for (const last = glyphs[k]!; k > 0 && last > cluster && glyphs[k] === last; k -= GLYPH)
+					glyphs[k] = cluster;
 				continue;
 			}
-			glyphs[to] = words[r]!;
-			glyphs[to + 1] = words[r + F_CLUSTER]!;
-			advance += glyphs[to + 2] = words[r + F_ADVANCE]!;
-			glyphs[to + 3] = words[r + F_ADVANCE + 1]!;
-			glyphs[to + 4] = words[r + F_ADVANCE + 2]!;
-			if (shaper?.finish) props[to / GLYPH] = words[r + F_CHAR]!;
-			to += GLYPH;
+			const width = words[r + F_ADVANCE]!;
+			advance += width;
+			glyphs.push(
+				words[r]!,
+				words[r + F_CLUSTER]!,
+				width,
+				words[r + F_ADVANCE + 1]!,
+				words[r + F_ADVANCE + 2]!,
+			);
+			props?.push(words[r + F_CHAR]!);
 		}
-		if (to < glyphs.length) glyphs = glyphs.slice(0, to);
 		const shaped = { advance, glyphs };
-		return shaper?.finish ? shaper.finish(shaped, props, this) : shaped;
+		return props ? shaper!.finish!(shaped, props, this) : shaped;
 	}
 }
 
@@ -788,12 +874,15 @@ function joinGraphemes(chars: Char[]): void {
 
 /** Digits and flags run to the right even in a script that doesn't, unless there are letters too. */
 function isNumeric(chars: readonly Char[]): boolean {
-	return chars.some((c) => c.props & DIGIT || isFlag(c.code)) && !chars.some((c) => isLetter.test(String.fromCodePoint(c.code)));
+	return (
+		chars.some((c) => c.props & DIGIT || isFlag(c.code)) &&
+		!chars.some((c) => isLetter.test(String.fromCodePoint(c.code)))
+	);
 }
 
 function reverseGraphemes(chars: readonly Char[]): Char[] {
 	const out: Char[] = [];
-	for (let end = chars.length; end > 0; ) {
+	for (let end = chars.length; end > 0;) {
 		let start = end - 1;
 		while (start > 0 && chars[start]!.props & EXTENDS) start--;
 		out.push(...chars.slice(start, end));

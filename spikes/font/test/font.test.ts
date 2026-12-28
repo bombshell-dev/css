@@ -26,6 +26,33 @@ for (const [name, lines] of Object.entries(expected)) {
 	});
 }
 
+/**
+ * Every glyph HarfBuzz 15.0.0 makes of a text with its default features, plus the ones given: its id, cluster, advance and
+ * offsets.
+ */
+const shaped: {
+	font: string;
+	text: string;
+	features?: Record<string, number>;
+	axes?: Record<string, number>;
+	glyphs: string;
+}[] = JSON.parse(readFileSync(new URL('./shaped.json', import.meta.url), 'utf8'));
+
+for (const { font: name, text, features, axes = {}, glyphs } of shaped) {
+	const how = Object.entries({ ...axes, ...features }).map(([k, v]) => ` ${k}=${v}`);
+	test(`${name} shapes ${text}${how.join('')} as HarfBuzz does`, async () => {
+		const font = await Font.load(read(name));
+		font.vary(axes);
+		const numbers = glyphs.split(/[ |]/).map(Number);
+		const ours = font.shape(text, features && { features });
+		assert.deepEqual(ours.glyphs, numbers);
+		assert.equal(
+			ours.advance,
+			numbers.filter((_, i) => i % 5 === 2).reduce((a, b) => a + b),
+		);
+	});
+}
+
 test('a ligature is split between its letters', () => {
 	const font = new Font(playfair);
 	const { advance, clusters } = font.measure('ffi', 1000);
@@ -114,8 +141,17 @@ function directory(font: Buffer): { glyf: number; stream: number } {
 	return { glyf, stream: at };
 }
 
-for (const [name, whole] of Object.entries({ inter, playfair })) {
-	test(`damaged ${name} tables fail cleanly`, () => {
+const samples: Record<string, string> = {
+	'inter-latin-700-normal': 'AVATAR “Qué” -> fjord, 1/2 & 100%',
+	'playfair-display-latin-700-italic': 'AVATAR “Qué” fjord, waffle, Ångström & 100%',
+	'source-sans-3-latin-wght-normal': 'AVATAR “Qué” fjord, waffle, Ångström & 100%',
+	'cairo-arabic-400-normal': 'مُحَمَّدٌ ١٢٣ (نص) لا',
+	'noto-sans-devanagari-devanagari-400-normal': 'क्षत्रिय कार्य र्कि र्क्त्रि ि',
+	old: 'AVATA q\u0323\u0301 0\ufe00',
+};
+for (const [name, text] of Object.entries(samples)) {
+	test(`damaged ${name} tables fail cleanly`, async () => {
+		const whole = read(name);
 		const { stream } = directory(whole);
 		const tables = brotliDecompressSync(whole.subarray(stream, stream + whole.readUInt32BE(20)));
 		// A fixed linear congruential generator, so a failure repeats.
@@ -133,8 +169,9 @@ for (const [name, whole] of Object.entries({ inter, playfair })) {
 			const file = Buffer.concat([whole.subarray(0, stream), body]);
 			file.writeUInt32BE(body.length, 20);
 			try {
-				const font = new Font(file);
-				font.draw('AVATAR “Qué” fjord, waffle, Ångström & 100%', { size: 40, color: 0 });
+				const font = await Font.load(file);
+				if (font.axes.length > 0) font.vary({ wght: 650 });
+				font.draw(text, { size: 40, color: 0 });
 			} catch (e) {
 				// A trap would be a WebAssembly.RuntimeError.
 				assert.ok(e instanceof FontError, `round ${i}: ${e}`);

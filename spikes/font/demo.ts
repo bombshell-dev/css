@@ -33,7 +33,7 @@ const tail = tty.text;
 
 const INK = 0xf5f5f5;
 const HIGHLIGHT = 0x3b5bdb;
-const font = new Font(readFileSync(file));
+const font = await Font.load(readFileSync(file));
 
 const { columns = 80, rows = 24 } = process.stdout;
 const terminfo = await detectTerminal({ env: process.env });

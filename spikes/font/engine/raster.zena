@@ -63,8 +63,8 @@ export function beginEdges(base: i32): i32 {
   top = toInt(floor(y0));
   let w = ceil(x1) - floor(x0);
   let h = ceil(y1) - floor(y0);
-  // 64 million cells: 256 MB here, and far past what a terminal takes.
-  if ((w + 2.0) * h > 67108864.0) fail(ST_MEMORY);
+  // 16 million cells: 64 MB here, and the area of a 4096 pixel square.
+  if ((w + 2.0) * h > 16777216.0) fail(ST_MEMORY);
   width = toInt(w);
   height = toInt(h);
   stride = (width + 2) * 4;

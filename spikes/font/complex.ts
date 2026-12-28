@@ -1,3 +1,4 @@
+/* oxlint-disable bombshell-dev/max-params -- these run per syllable or per glyph, where an options object would cost. */
 /**
  * Scripts written in syllables: the Indic ones, Khmer, Myanmar, those the Universal Shaping Engine (USE) covers, and also
  * Hangul, Thai and Lao. Loaded when a font has one of them. It follows HarfBuzz, whose sources explain why each rule is so.
@@ -23,7 +24,7 @@ import {
 	type ScriptShaper,
 } from './shape.ts';
 import { INDIC_CATEGORIES, INDIC_NAMES, USE_CATEGORIES, USE_NAMES } from './syllable-tables.ts';
-import { CLASS_SHIFT, compose, decompose, MARK } from './unicode.ts';
+import { CLASS_SHIFT, compose, decompose, MARK, memo } from './unicode.ts';
 
 const CIRCLE = 0x25cc;
 
@@ -107,12 +108,14 @@ class Run {
 
 	/** Puts the records from start to end in order of their places. Returns where each one was, counting from start. */
 	sort(start: number, end: number): number[] {
-		const order = Array.from({ length: end - start }, (_, i) => i);
-		order.sort((a, b) => this.place(start + a) - this.place(start + b));
-		const from = this.at + start * RECORD;
-		const old = this.words.slice(from, this.at + end * RECORD);
-		order.forEach((was, i) => this.words.set(old.subarray(was * RECORD, (was + 1) * RECORD), from + i * RECORD));
-		return order;
+		const from: number[] = [];
+		for (let i = start; i < end; i++) {
+			let to = i;
+			while (to > start && this.place(to - 1) > this.place(i)) to--;
+			from.splice(to - start, 0, i - start);
+			if (to < i) this.move(i, to);
+		}
+		return from;
 	}
 
 	/** Gives the records from start to end, and any that share a cluster with the first or last, the lowest cluster. */
@@ -121,8 +124,10 @@ class Run {
 		const cluster = (i: number) => this.get(i, F_CLUSTER);
 		let lowest = cluster(start);
 		for (let i = start + 1; i < end; i++) lowest = Math.min(lowest, cluster(i));
-		if (cluster(end - 1) !== lowest) while (end < this.n && cluster(end) === cluster(end - 1)) end++;
-		if (cluster(start) !== lowest) while (start > 0 && cluster(start - 1) === cluster(start)) start--;
+		if (cluster(end - 1) !== lowest)
+			while (end < this.n && cluster(end) === cluster(end - 1)) end++;
+		if (cluster(start) !== lowest)
+			while (start > 0 && cluster(start - 1) === cluster(start)) start--;
 		for (let i = start; i < end; i++) this.set(i, F_CLUSTER, lowest);
 	}
 
@@ -174,10 +179,16 @@ type Rule = readonly [type: number, pattern: RegExp];
 const letter = (category: number) => String.fromCharCode(0x100 + category);
 
 /** Makes rules from regular expressions over the names of categories. */
-function rules(names: readonly string[], ...sources: readonly (readonly [type: number, source: string])[]): Rule[] {
+function rules(
+	names: readonly string[],
+	...sources: readonly (readonly [type: number, source: string])[]
+): Rule[] {
 	return sources.map(([type, source]) => [
 		type,
-		new RegExp(source.replace(/\w+/g, (name) => letter(names.indexOf(name))).replace(/\s/g, ''), 'y'),
+		new RegExp(
+			source.replace(/\w+/g, (name) => letter(names.indexOf(name))).replace(/\s/g, ''),
+			'y',
+		),
 	]);
 }
 
@@ -188,7 +199,7 @@ function split(
 	other: number,
 	visit: (start: number, end: number, type: number) => void,
 ): void {
-	for (let start = 0; start < text.length; ) {
+	for (let start = 0; start < text.length;) {
 		let end = start;
 		let type = other;
 		for (const [t, pattern] of grammar) {
@@ -205,23 +216,33 @@ function split(
 }
 
 /** Numbers the syllables so that neighbors differ. */
-function* serials(): Generator<number, never> {
-	for (;;) for (let i = 1; i < 16; i++) yield i << 4;
+function serials(): () => number {
+	let serial = 0;
+	return () => (serial = (serial % 15) + 1) << 4;
 }
 
-function markSyllables(chars: readonly Char[], categories: readonly number[], grammar: readonly Rule[], other: number): void {
+function markSyllables(
+	chars: readonly Char[],
+	categories: readonly number[],
+	grammar: readonly Rule[],
+	other: number,
+): void {
 	const serial = serials();
 	split(categories.map(letter).join(''), grammar, other, (start, end, type) => {
-		const syllable = serial.next().value | type;
+		const syllable = serial() | type;
 		for (let i = start; i < end; i++) chars[i]!.syllable = syllable;
 	});
 }
 
-const continuesWord = /[\p{Cf}\p{Cn}\p{Co}\p{Cs}\p{L}\p{M}]/u;
+const isWord = /[\p{Cf}\p{Cn}\p{Co}\p{Cs}\p{L}\p{M}]/u;
+const wordBit = memo((c) => (isWord.test(String.fromCodePoint(c)) ? WORD : 0));
 
 function setCategory(c: Char, category: number, place = 0): void {
-	const word = continuesWord.test(String.fromCodePoint(c.code)) ? WORD : 0;
-	c.props = (c.props & ~(0xff << CLASS_SHIFT)) | (category << CLASS_SHIFT) | (place << PLACE_SHIFT) | word;
+	c.props =
+		(c.props & ~(0xff << CLASS_SHIFT)) |
+		(category << CLASS_SHIFT) |
+		(place << PLACE_SHIFT) |
+		wordBit(c.code);
 }
 
 // ---- What syllabic scripts share ----
@@ -260,7 +281,7 @@ function constrain(chars: Char[], font: ScriptFont): Char[] {
 	return out;
 }
 
-const isMark = (c: number) => /\p{M}/u.test(String.fromCodePoint(c));
+const isMark = memo((c) => /\p{M}/u.test(String.fromCodePoint(c)));
 /** Vowel signs that come in parts stay in parts. */
 const composeLetters = (a: number, b: number) => (isMark(a) ? 0 : compose(a, b));
 
@@ -269,11 +290,21 @@ const composeLetters = (a: number, b: number) => (isMark(a) ? 0 : compose(a, b))
 const USE = USE_NAMES.split(' ');
 const useCategory = table(USE_CATEGORIES, 0);
 const use = (name: string) => USE.indexOf(name);
-const [B, H, IS, HVM, R, VPRE, VMPRE, CGJ, USE_ZWNJ] = ['B', 'H', 'IS', 'HVM', 'R', 'VPre', 'VMPre', 'CGJ', 'ZWNJ'].map(use) as [
-	number, number, number, number, number, number, number, number, number,
-];
+const [B, H, IS, HVM, R, VPRE, VMPRE, CGJ, USE_ZWNJ] = [
+	'B',
+	'H',
+	'IS',
+	'HVM',
+	'R',
+	'VPre',
+	'VMPre',
+	'CGJ',
+	'ZWNJ',
+].map(use) as [number, number, number, number, number, number, number, number, number];
 const AFTER_BASE = new Set(
-	'FAbv FBlw FPst FMAbv FMBlw FMPst MAbv MBlw MPst MPre VAbv VBlw VPst VPre VMAbv VMBlw VMPst VMPre'.split(' ').map(use),
+	'FAbv FBlw FPst FMAbv FMBlw FMPst MAbv MBlw MPst MPre VAbv VBlw VPst VPre VMAbv VMBlw VMPst VMPre'
+		.split(' ')
+		.map(use),
 );
 
 const MODIFIED = '(?: CMAbv* CMBlw* (?: (?: [H HVM IS Sk] B | SUB) CMAbv* CMBlw* )* )';
@@ -302,7 +333,9 @@ const USE_RULES = rules(
 			[STANDARD, USE_START + TAIL],
 			[3, `N ${NUMBER_TAIL} HN`],
 			[4, `N ${NUMBER_TAIL}`],
-			...[TAIL, `${MIDDLE} Sk`, SYMBOL_TAIL, VIRAMA_TAIL].map((tail) => [SYMBOL, `[O GB SB] ${tail}`] as const),
+			...[TAIL, `${MIDDLE} Sk`, SYMBOL_TAIL, VIRAMA_TAIL].map(
+				(tail) => [SYMBOL, `[O GB SB] ${tail}`] as const,
+			),
 			[HIEROGLYPH, `SB* ${PART} (?: J SB* (?: ${PART} )? )*`],
 			[OTHER, 'FMPst'],
 			...[TAIL, `${MIDDLE} Sk`, SYMBOL_TAIL, VIRAMA_TAIL, `${NUMBER_TAIL} HN`, '(?: HN N )+'].map(
@@ -329,7 +362,9 @@ function maskUse(chars: Char[], plan: Plan): void {
 		seen.push(i);
 	});
 	const rphf = bits.get('rphf') ?? 0;
-	const forms = ['isol', 'init', 'medi', 'fina'].map((form) => bits.get(form) ?? 0).map((bit) => (bit === 1 ? 0 : bit));
+	const forms = ['isol', 'init', 'medi', 'fina']
+		.map((form) => bits.get(form) ?? 0)
+		.map((bit) => (bit === 1 ? 0 : bit));
 	const [isol = 0, init = 0, medi = 0, fina = 0] = forms;
 	const anyForm = isol | init | medi | fina;
 	const setForm = (start: number, end: number, form: number) => {
@@ -342,9 +377,10 @@ function maskUse(chars: Char[], plan: Plan): void {
 	split(seen.map((i) => letter(categories[i]!)).join(''), USE_RULES, OTHER, (from, to, type) => {
 		const start = seen[from]!;
 		const end = seen[to] ?? chars.length;
-		const syllable = serial.next().value | type;
+		const syllable = serial() | type;
 		for (let i = start; i < end; i++) chars[i]!.syllable = syllable;
-		for (let i = start; i < Math.min(end, start + (categories[start] === R ? 1 : 3)); i++) chars[i]!.mask |= rphf;
+		for (let i = start; i < Math.min(end, start + (categories[start] === R ? 1 : 3)); i++)
+			chars[i]!.mask |= rphf;
 		if (joins || !anyForm) return;
 		if (type === HIEROGLYPH || type === OTHER) joined = undefined;
 		else {
@@ -372,7 +408,11 @@ function reorderUse(run: Run, start: number, end: number): void {
 		const category = run.category(i);
 		const lig = run.get(i, F_PROPS) >> 16;
 		if (isHalant(i)) to = i + 1;
-		else if ((category === VPRE || category === VMPRE) && (lig & 0x10 || (lig & 15) === 0) && to < i) {
+		else if (
+			(category === VPRE || category === VMPRE) &&
+			(lig & 0x10 || (lig & 15) === 0) &&
+			to < i
+		) {
 			run.merge(to, i + 1);
 			run.move(i, to);
 		}
@@ -398,7 +438,8 @@ const universal: ScriptShaper = {
 		if (id === 4) {
 			run.addCircles(BROKEN, B, 0, R);
 			run.syllables((start, end, type) => {
-				if ([VIRAMA_TERMINATED, SAKOT_TERMINATED, STANDARD, SYMBOL, BROKEN].includes(type)) reorderUse(run, start, end);
+				if ([VIRAMA_TERMINATED, SAKOT_TERMINATED, STANDARD, SYMBOL, BROKEN].includes(type))
+					reorderUse(run, start, end);
 			});
 			return run.n;
 		}
@@ -413,7 +454,8 @@ const universal: ScriptShaper = {
 				}
 			});
 		}
-		if (id !== 3) for (let i = 0; i < n; i++) run.set(i, F_PROPS, run.get(i, F_PROPS) & ~SUBSTITUTED);
+		if (id !== 3)
+			for (let i = 0; i < n; i++) run.set(i, F_PROPS, run.get(i, F_PROPS) & ~SUBSTITUTED);
 		return n;
 	},
 };
@@ -441,14 +483,32 @@ const AFTER_POST = 12;
 const MODIFIER = 13;
 const LAST = 14;
 
-const [C, V, N, HALANT, ZWNJ, ZWJ, M, SM, A, GB, DC, RS, MPST, REPHA, RA, CM, CS] = (
-	'C V N H ZWNJ ZWJ M SM A GB DC RS MPst Repha Ra CM CS'.split(' ').map(cat) as number[]
-) as [
-	number, number, number, number, number, number, number, number, number, number, number, number, number, number, number,
-	number, number,
-];
+const [C, V, N, HALANT, ZWNJ, ZWJ, M, SM, A, GB, DC, RS, MPST, REPHA, RA, CM, CS] =
+	'C V N H ZWNJ ZWJ M SM A GB DC RS MPst Repha Ra CM CS'.split(' ').map(cat) as number[] as [
+		number,
+		number,
+		number,
+		number,
+		number,
+		number,
+		number,
+		number,
+		number,
+		number,
+		number,
+		number,
+		number,
+		number,
+		number,
+		number,
+		number,
+	];
 const CONSONANTS = [C, CS, RA, CM, V, GB, DC];
 const JOINERS = [ZWNJ, ZWJ];
+const FOLLOWERS = [ZWJ, ZWNJ, N, RS, CM, HALANT];
+const VOWELS = [M, MPST];
+const VIRAMAS = [HALANT];
+const TO_VOWEL = [M, MPST, HALANT];
 
 const indicCategories = INDIC.map(cat);
 /** Each entry's place: the one it comes with, or its category's. */
@@ -509,10 +569,17 @@ interface IndicState {
 	lookups: Record<'rphf' | 'pref' | 'blwf' | 'pstf' | 'vatu', readonly [number, number]>;
 	/** Where consonants go after a virama, by glyph. */
 	places: Map<number, number>;
+	/** The mask bits of the features that go by the place in a syllable. */
+	on: Record<'rphf' | 'half' | 'pref' | 'blwf' | 'abvf' | 'pstf' | 'init', number>;
 }
 
 /** Whether lookups would change these glyphs, all of them together. */
-function wouldApply(font: ScriptFont, [start, end]: readonly [number, number], glyphs: readonly number[], noContext: boolean): boolean {
+function wouldApply(
+	font: ScriptFont,
+	[start, end]: readonly [number, number],
+	glyphs: readonly number[],
+	noContext: boolean,
+): boolean {
 	const words = font.words();
 	const bytes = new DataView(words.buffer);
 	const u16 = (at: number) => bytes.getUint16(at);
@@ -533,7 +600,8 @@ function wouldApply(font: ScriptFont, [start, end]: readonly [number, number], g
 			const i = g - u16(t + 2);
 			return i >= 0 && i < u16(t + 4) ? u16(t + 6 + i * 2) : 0;
 		}
-		for (let i = 0, r = t + 4; i < u16(t + 2); i++, r += 6) if (g >= u16(r) && g <= u16(r + 2)) return u16(r + 4);
+		for (let i = 0, r = t + 4; i < u16(t + 2); i++, r += 6)
+			if (g >= u16(r) && g <= u16(r + 2)) return u16(r + 4);
 		return 0;
 	};
 	/** Whether the glyphs after the first have these values. */
@@ -553,7 +621,11 @@ function wouldApply(font: ScriptFont, [start, end]: readonly [number, number], g
 			if (format === 3) {
 				const r = input(t + 2);
 				const values = type === 5 ? r + 4 : r + 2;
-				return r !== 0 && coverage(t + u16(values), first) >= 0 && rest(values + 2, u16(r), (at, g) => coverage(t + at, g) >= 0);
+				return (
+					r !== 0 &&
+					coverage(t + u16(values), first) >= 0 &&
+					rest(values + 2, u16(r), (at, g) => coverage(t + at, g) >= 0)
+				);
 			}
 			// Chaining formats have a class table for each part, the input's second.
 			const classes = format === 2 ? t + u16(t + (type === 5 ? 4 : 6)) : 0;
@@ -564,7 +636,11 @@ function wouldApply(font: ScriptFont, [start, end]: readonly [number, number], g
 			for (let i = 0; i < u16(set); i++) {
 				const r = input(set + u16(set + 2 + i * 2));
 				const values = type === 5 ? r + 4 : r + 2;
-				if (r !== 0 && rest(values, u16(r), (v, g) => v === (format === 1 ? g : classOf(classes, g)))) return true;
+				if (
+					r !== 0 &&
+					rest(values, u16(r), (v, g) => v === (format === 1 ? g : classOf(classes, g)))
+				)
+					return true;
 			}
 			return false;
 		}
@@ -592,8 +668,16 @@ function prepareIndic(chars: Char[], font: ScriptFont, plan: Plan): Char[] {
 	plan.state ??= {
 		virama: font.glyph(CONFIGS[plan.script]![0]),
 		old: !plan.tag.endsWith('2'),
-		lookups: Object.fromEntries(['rphf', 'pref', 'blwf', 'pstf', 'vatu'].map((f) => [f, font.lookups(plan, f)])),
+		lookups: Object.fromEntries(
+			['rphf', 'pref', 'blwf', 'pstf', 'vatu'].map((f) => [f, font.lookups(plan, f)]),
+		),
 		places: new Map(),
+		on: Object.fromEntries(
+			['rphf', 'half', 'pref', 'blwf', 'abvf', 'pstf', 'init'].map((f) => [
+				f,
+				plan.bits.get(f) ?? 0,
+			]),
+		),
 	};
 	return constrain(chars, font);
 }
@@ -604,11 +688,18 @@ function maskBy(grammar: readonly Rule[], other: number) {
 		const entries = chars.map((c) => indicEntry(c.code));
 		const categories = entries.map((entry) => (entry < 0 ? 0 : indicCategories[entry]!));
 		markSyllables(chars, categories, grammar, other);
-		chars.forEach((c, i) => setCategory(c, categories[i]!, entries[i]! < 0 ? LAST : indicPlaces[entries[i]!]!));
+		chars.forEach((c, i) =>
+			setCategory(c, categories[i]!, entries[i]! < 0 ? LAST : indicPlaces[entries[i]!]!),
+		);
 	};
 }
 
-function placeConsonants(run: Run, font: ScriptFont, { virama, old, lookups, places }: IndicState, script: string): void {
+function placeConsonants(
+	run: Run,
+	font: ScriptFont,
+	{ virama, old, lookups, places }: IndicState,
+	script: string,
+): void {
 	if (virama === 0) return;
 	const noContext = !old && script !== 'Mlym';
 	for (let i = 0; i < run.n; i++) {
@@ -618,7 +709,8 @@ function placeConsonants(run: Run, font: ScriptFont, { virama, old, lookups, pla
 		if (place === undefined) {
 			// The order of the two depends on the version of the rules, but fonts mix them up.
 			const forms = (feature: keyof IndicState['lookups']) =>
-				wouldApply(font, lookups[feature], [virama, g], noContext) || wouldApply(font, lookups[feature], [g, virama], noContext);
+				wouldApply(font, lookups[feature], [virama, g], noContext) ||
+				wouldApply(font, lookups[feature], [g, virama], noContext);
 			place = forms('blwf') || forms('vatu') ? BELOW : forms('pstf') || forms('pref') ? POST : BASE;
 			places.set(g, place);
 		}
@@ -628,15 +720,21 @@ function placeConsonants(run: Run, font: ScriptFont, { virama, old, lookups, pla
 
 /** The first pass over a syllable: finds its base, and puts everything in order around it. */
 function reorderIndic(run: Run, start: number, end: number, font: ScriptFont, plan: Plan): void {
-	const { bits, script } = plan;
-	const { old, lookups } = plan.state as IndicState;
+	const { script } = plan;
+	const { old, lookups, on } = plan.state as IndicState;
 	const [, , how, afterOnly] = CONFIGS[script]!;
 	const noContext = !old && script !== 'Mlym';
-	const bit = (feature: string) => bits.get(feature) ?? 0;
-	const is = (i: number, ...categories: number[]) => categories.includes(run.category(i)) && !run.has(i, LIGATED);
-	const isConsonant = (i: number) => is(i, ...CONSONANTS);
+	const is = (i: number, categories: readonly number[]) =>
+		categories.includes(run.category(i)) && !run.has(i, LIGATED);
+	const isConsonant = (i: number) => is(i, CONSONANTS);
 
-	if (script === 'Knda' && start + 3 <= end && is(start, RA) && is(start + 1, HALANT) && is(start + 2, ZWJ)) {
+	if (
+		script === 'Knda' &&
+		start + 3 <= end &&
+		is(start, [RA]) &&
+		is(start + 1, [HALANT]) &&
+		is(start + 2, [ZWJ])
+	) {
 		run.merge(start + 1, start + 3);
 		run.move(start + 1, start + 2);
 	}
@@ -646,9 +744,10 @@ function reorderIndic(run: Run, start: number, end: number, font: ScriptFont, pl
 	let hasReph = false;
 	let limit = start;
 	if (
-		bit('rphf') !== 0 &&
+		on.rphf !== 0 &&
 		start + 3 <= end &&
-		((how === IMPLICIT && !is(start + 2, ...JOINERS)) || (how === EXPLICIT && run.category(start + 2) === ZWJ))
+		((how === IMPLICIT && !is(start + 2, JOINERS)) ||
+			(how === EXPLICIT && run.category(start + 2) === ZWJ))
 	) {
 		const glyphs = [run.get(start), run.get(start + 1), run.get(start + 2)];
 		if (
@@ -663,7 +762,7 @@ function reorderIndic(run: Run, start: number, end: number, font: ScriptFont, pl
 		hasReph = true;
 	}
 	if (hasReph) {
-		while (limit < end && is(limit, ...JOINERS)) limit++;
+		while (limit < end && is(limit, JOINERS)) limit++;
 		base = start;
 	}
 	let seenBelow = false;
@@ -698,7 +797,7 @@ function reorderIndic(run: Run, start: number, end: number, font: ScriptFont, pl
 	let last = 0;
 	for (let i = start; i < end; i++) {
 		const category = run.category(i);
-		if ([ZWJ, ZWNJ, N, RS, CM, HALANT].includes(category)) {
+		if (FOLLOWERS.includes(category)) {
 			run.setPlace(i, last);
 			if (category === HALANT && last === BEFORE_VOWEL) {
 				// Except a halant after a vowel written before.
@@ -709,7 +808,8 @@ function reorderIndic(run: Run, start: number, end: number, font: ScriptFont, pl
 				}
 			}
 		} else if (run.place(i) !== MODIFIER) {
-			if (category === MPST && i > start && run.category(i - 1) === SM) run.setPlace(i - 1, run.place(i));
+			if (category === MPST && i > start && run.category(i - 1) === SM)
+				run.setPlace(i - 1, run.place(i));
 			last = run.place(i);
 		}
 	}
@@ -717,15 +817,16 @@ function reorderIndic(run: Run, start: number, end: number, font: ScriptFont, pl
 	let owner = base;
 	for (let i = base + 1; i < end; i++) {
 		if (isConsonant(i)) {
-			for (let j = owner + 1; j < i; j++) if (run.place(j) < MODIFIER) run.setPlace(j, run.place(i));
+			for (let j = owner + 1; j < i; j++)
+				if (run.place(j) < MODIFIER) run.setPlace(j, run.place(i));
 			owner = i;
-		} else if ([M, MPST].includes(run.category(i))) owner = i;
+		} else if (VOWELS.includes(run.category(i))) owner = i;
 	}
 
 	const from = run.sort(start, end);
 	base = start;
 	while (base < end && run.place(base) !== BASE) base++;
-	flipVowels(run, start, base, [M, MPST], from, start);
+	flipVowels(run, start, base, VOWELS, from, start);
 
 	// What moved across others after the base shares a cluster with them.
 	if (old || end - start > 127) run.merge(base, end);
@@ -746,37 +847,44 @@ function reorderIndic(run: Run, start: number, end: number, font: ScriptFont, pl
 		}
 	}
 
-	for (let i = start; i < end && run.place(i) === REPH; i++) run.mask(i, bit('rphf'));
-	const before = bit('half') | (!old && !afterOnly ? bit('blwf') : 0);
+	for (let i = start; i < end && run.place(i) === REPH; i++) run.mask(i, on.rphf);
+	const before = on.half | (!old && !afterOnly ? on.blwf : 0);
 	for (let i = start; i < base; i++) run.mask(i, before);
-	for (let i = base + 1; i < end; i++) run.mask(i, bit('blwf') | bit('abvf') | bit('pstf'));
+	for (let i = base + 1; i < end; i++) run.mask(i, on.blwf | on.abvf | on.pstf);
 	if (old && script === 'Deva') {
 		for (let i = start; i + 1 < base; i++) {
 			if (run.category(i) !== RA || run.category(i + 1) !== HALANT) continue;
 			if (i + 2 !== base && run.category(i + 2) === ZWJ) continue;
-			run.mask(i, bit('blwf'));
-			run.mask(i + 1, bit('blwf'));
+			run.mask(i, on.blwf);
+			run.mask(i + 1, on.blwf);
 		}
 	}
-	if (bit('pref') !== 0 && base + 2 < end) {
+	if (on.pref !== 0 && base + 2 < end) {
 		for (let i = base + 1; i + 1 < end; i++) {
 			if (!wouldApply(font, lookups.pref, [run.get(i), run.get(i + 1)], noContext)) continue;
-			run.mask(i, bit('pref'));
-			run.mask(i + 1, bit('pref'));
+			run.mask(i, on.pref);
+			run.mask(i + 1, on.pref);
 			break;
 		}
 	}
 	// A non-joiner keeps the consonant before it whole.
 	for (let i = start + 1; i < end; i++) {
-		if (!is(i, ZWNJ)) continue;
+		if (!is(i, [ZWNJ])) continue;
 		let j = i;
-		do run.set(--j, F_MASK, run.get(j, F_MASK) & ~bit('half'));
+		do run.set(--j, F_MASK, run.get(j, F_MASK) & ~on.half);
 		while (j > start && !isConsonant(j));
 	}
 }
 
 /** Vowels written before the base go in the opposite order, each with its marks still after it. */
-function flipVowels(run: Run, start: number, end: number, vowels: readonly number[], from?: number[], offset = 0): void {
+function flipVowels(
+	run: Run,
+	start: number,
+	end: number,
+	vowels: readonly number[],
+	from?: number[],
+	offset = 0,
+): void {
 	const at: number[] = [];
 	for (let i = start; i < end; i++) if (run.place(i) === BEFORE_VOWEL) at.push(i);
 	const first = at[0]!;
@@ -796,12 +904,13 @@ function flipVowels(run: Run, start: number, end: number, vowels: readonly numbe
 
 /** The second pass, once the basic forms are made: moves vowels, rephs and such closer to the base. */
 function finishIndic(run: Run, start: number, end: number, plan: Plan): void {
-	const { bits, script } = plan;
-	const { virama } = plan.state as IndicState;
-	const is = (i: number, ...categories: number[]) => categories.includes(run.category(i)) && !run.has(i, LIGATED);
-	const isHalant = (i: number) => is(i, HALANT);
-	const isJoiner = (i: number) => is(i, ...JOINERS);
-	const pref = bits.get('pref') ?? 0;
+	const { script } = plan;
+	const { virama, on } = plan.state as IndicState;
+	const is = (i: number, categories: readonly number[]) =>
+		categories.includes(run.category(i)) && !run.has(i, LIGATED);
+	const isHalant = (i: number) => is(i, VIRAMAS);
+	const isJoiner = (i: number) => is(i, JOINERS);
+	const { pref } = on;
 	const hasHalves = script !== 'Mlym' && script !== 'Taml';
 
 	if (virama !== 0) {
@@ -837,7 +946,7 @@ function finishIndic(run: Run, start: number, end: number, plan: Plan): void {
 					if (i === end || !isHalant(i)) break;
 					i++;
 					while (i < end && isJoiner(i)) i++;
-					if (i < end && is(i, ...CONSONANTS) && run.place(i) === BELOW) {
+					if (i < end && is(i, CONSONANTS) && run.place(i) === BELOW) {
 						base = i;
 						run.setPlace(base, BASE);
 					}
@@ -846,15 +955,15 @@ function finishIndic(run: Run, start: number, end: number, plan: Plan): void {
 			if (start < base && run.place(base) > BASE) base--;
 		}
 	}
-	if (base === end && start < base && is(base - 1, ZWJ)) base--;
-	if (base < end) while (start < base && is(base, N, HALANT)) base--;
+	if (base === end && start < base && is(base - 1, [ZWJ])) base--;
+	if (base < end) while (start < base && is(base, [N, HALANT])) base--;
 
 	// Vowels written before go after the last halant that shows.
 	if (start + 1 < end && start < base) {
 		let to = base === end ? base - 2 : base - 1;
 		if (hasHalves) {
 			for (;;) {
-				while (to > start && !is(to, M, MPST, HALANT)) to--;
+				while (to > start && !is(to, TO_VOWEL)) to--;
 				if (!isHalant(to) || run.place(to) === BEFORE_VOWEL) to = start;
 				else if (to + 1 < end && run.category(to + 1) === ZWJ && to > start) {
 					to--;
@@ -881,7 +990,11 @@ function finishIndic(run: Run, start: number, end: number, plan: Plan): void {
 	}
 
 	// A reph goes to the script's place for it, if it formed. An encoded one goes if it didn't become something else.
-	if (start + 1 < end && run.place(start) === REPH && (run.category(start) === REPHA) !== run.isLigature(start)) {
+	if (
+		start + 1 < end &&
+		run.place(start) === REPH &&
+		(run.category(start) === REPHA) !== run.isLigature(start)
+	) {
 		const to = placeReph(run, start, end, base, CONFIGS[script]![1], isHalant, isJoiner);
 		run.merge(start, to + 1);
 		run.move(start, to);
@@ -893,7 +1006,7 @@ function finishIndic(run: Run, start: number, end: number, plan: Plan): void {
 			if ((run.get(i, F_MASK) & pref) === 0) continue;
 			if (run.isLigature(i)) {
 				let to = base;
-				if (hasHalves) while (to > start && !is(to - 1, M, MPST, HALANT)) to--;
+				if (hasHalves) while (to > start && !is(to - 1, TO_VOWEL)) to--;
 				if (to > start && isHalant(to - 1) && to < end && isJoiner(to)) to++;
 				run.merge(to, i + 1);
 				run.move(i, to);
@@ -903,8 +1016,11 @@ function finishIndic(run: Run, start: number, end: number, plan: Plan): void {
 		}
 	}
 
-	if (run.place(start) === BEFORE_VOWEL && (start === 0 || (run.get(start - 1, F_CHAR) & WORD) === 0)) {
-		run.mask(start, bits.get('init') ?? 0);
+	if (
+		run.place(start) === BEFORE_VOWEL &&
+		(start === 0 || (run.get(start - 1, F_CHAR) & WORD) === 0)
+	) {
+		run.mask(start, on.init);
 	}
 }
 
@@ -936,7 +1052,7 @@ function placeReph(
 	if (isHalant(to)) {
 		// Before a halant that follows a vowel, so that it can still meet the vowel.
 		const until = to;
-		for (let i = base + 1; i < until && i < to; i++) if ([M, MPST].includes(run.category(i))) to--;
+		for (let i = base + 1; i < until && i < to; i++) if (VOWELS.includes(run.category(i))) to--;
 	}
 	return to;
 }
@@ -1001,7 +1117,8 @@ const khmer: ScriptShaper = {
 		[F_SEE_JOINERS, 'pres abvs blws psts'],
 	],
 	/** Vowels in two parts, the first written before. Unicode doesn't take them apart. */
-	decompose: (c) => ([0x17be, 0x17bf, 0x17c0, 0x17c4, 0x17c5].includes(c) ? [0x17c1, c] : decompose(c)),
+	decompose: (c) =>
+		[0x17be, 0x17bf, 0x17c0, 0x17c4, 0x17c5].includes(c) ? [0x17c1, c] : decompose(c),
 	compose: composeLetters,
 	mask: maskBy(KHMER_RULES, 2),
 	pause(_id, at, n, font, { bits }) {
@@ -1052,7 +1169,10 @@ const [AS, MR, VBLW, VS] = ['As', 'MR', 'VBlw', 'VS'].map(cat) as [number, numbe
 
 function reorderMyanmar(run: Run, start: number, end: number): void {
 	const kinzi =
-		start + 3 <= end && run.category(start) === RA && run.category(start + 1) === AS && run.category(start + 2) === HALANT;
+		start + 3 <= end &&
+		run.category(start) === RA &&
+		run.category(start + 1) === AS &&
+		run.category(start + 2) === HALANT;
 	let base = kinzi ? start + 3 : start;
 	const isConsonant = (i: number) => CONSONANTS.includes(run.category(i)) && !run.has(i, LIGATED);
 	while (base < end && !isConsonant(base)) base++;
@@ -1157,7 +1277,7 @@ const hangul: ScriptShaper = {
 		const has = (c: number) => font.glyph(c) !== 0;
 		/** Where the last syllable starts in out, or -1 if something came after it. */
 		let last = -1;
-		for (let i = 0; i < chars.length; ) {
+		for (let i = 0; i < chars.length;) {
 			const c = chars[i]!;
 			const code = c.code;
 			const next = chars[i + 1]?.code ?? 0;
@@ -1181,8 +1301,14 @@ const hangul: ScriptShaper = {
 			if (isL(code) && isV(next)) {
 				const t = isT(chars[i + 2]?.code ?? 0) ? chars[i + 2]!.code : 0;
 				parts = chars.slice(i, i + (t ? 3 : 2));
-				const whole = S_BASE + ((code - L_BASE) * V_COUNT + next - V_BASE) * T_COUNT + (t ? t - T_BASE : 0);
-				if (code <= 0x1112 && between(next, V_BASE, 0x1175) && (t === 0 || between(t, 0x11a8, 0x11c2)) && has(whole)) {
+				const whole =
+					S_BASE + ((code - L_BASE) * V_COUNT + next - V_BASE) * T_COUNT + (t ? t - T_BASE : 0);
+				if (
+					code <= 0x1112 &&
+					between(next, V_BASE, 0x1175) &&
+					(t === 0 || between(t, 0x11a8, 0x11c2)) &&
+					has(whole)
+				) {
 					mergeChars(parts, 0, parts.length);
 					out.push(font.char(parts[0]!, whole));
 					i += parts.length;
@@ -1201,7 +1327,11 @@ const hangul: ScriptShaper = {
 				i++;
 				if (!has(code) || open) {
 					const v = Math.trunc((code - S_BASE) / T_COUNT);
-					const codes = [L_BASE + Math.trunc(v / V_COUNT), V_BASE + (v % V_COUNT), ...(t ? [T_BASE + t] : [])];
+					const codes = [
+						L_BASE + Math.trunc(v / V_COUNT),
+						V_BASE + (v % V_COUNT),
+						...(t ? [T_BASE + t] : []),
+					];
 					if (codes.every(has)) {
 						parts = codes.map((p) => font.char(c, p));
 						if (open && has(code)) parts.push(chars[i++]!);
@@ -1227,7 +1357,8 @@ const hangul: ScriptShaper = {
 	mask(chars, { bits }) {
 		// Fonts have used calt for what the jamo features do.
 		const calt = bits.get('calt') ?? 0;
-		if (calt > 1) for (const c of chars) if (isL(c.code) || isV(c.code) || isT(c.code)) c.mask &= ~calt;
+		if (calt > 1)
+			for (const c of chars) if (isL(c.code) || isV(c.code) || isT(c.code)) c.mask &= ~calt;
 	},
 };
 
@@ -1236,17 +1367,22 @@ const hangul: ScriptShaper = {
 /** Scripts whose letters join as Arabic's do. */
 const JOINED = 'Adlm Chrs Rohg Mand Mani Mong Nkoo Ougr Phag Phlp Sogd';
 /** Scripts for the Universal Shaping Engine. */
-const UNIVERSAL =
-	`Adlm Ahom Bali Batk Berf Bhks Brah Bugi Buhd Cakm Cham Chrs Cpmn Diak Dogr Dupl Egyp Elym Gara Gong Gonm
+const UNIVERSAL = `Adlm Ahom Bali Batk Berf Bhks Brah Bugi Buhd Cakm Cham Chrs Cpmn Diak Dogr Dupl Egyp Elym Gara Gong Gonm
 Gran Gukh Hano Hmng Hmnp Java Jurc Kali Kawi Khar Khoj Kits Krai Kthi Lana Lepc Limb Mahj Maka Mand Mani
 Marc Medf Modi Mong Mtei Mult Nagm Nand Newa Nkoo Onao Ougr Pcun Phag Phlp Plrd Rjng Rohg Saur Seal Shrd
 Sidd Sidt Sind Sinh Sogd Sogo Soyo Sund Sunu Sylo Tagb Takr Tale Tavt Tayo Tfng Tglg Tibt Tirh Tnsa Todr
 Tols Toto Tutg Vith Wcho Yezi Zanb`;
-for (const script of 'Cprt Khar Phnx Nkoo Lydi Avst Armi Phli Prti Sarb Orkh Samr Mand Merc Mero Mani Mend Nbat Narb Palm Phlp Hatr Adlm Rohg Sogo Sogd Elym Chrs Yezi Ougr Gara Sidt'.split(' '))
+for (const script of 'Cprt Khar Phnx Nkoo Lydi Avst Armi Phli Prti Sarb Orkh Samr Mand Merc Mero Mani Mend Nbat Narb Palm Phlp Hatr Adlm Rohg Sogo Sogd Elym Chrs Yezi Ougr Gara Sidt'.split(
+	' ',
+))
 	RIGHT_TO_LEFT.set(script, true);
 for (const script of ['Hung', 'Ital', 'Runr', 'Tfng']) RIGHT_TO_LEFT.set(script, false);
 
-SCRIPTS.push(...'Thai Laoo Hang Khmr Mymr'.split(' '), ...Object.keys(CONFIGS), ...UNIVERSAL.split(/\s/));
+SCRIPTS.push(
+	...'Thai Laoo Hang Khmr Mymr'.split(' '),
+	...Object.keys(CONFIGS),
+	...UNIVERSAL.split(/\s/),
+);
 addShapers((script, tag) => {
 	if (script === 'Thai' || script === 'Laoo') return thai;
 	if (script === 'Hang') return hangul;
