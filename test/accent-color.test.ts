@@ -93,7 +93,7 @@ describe('AccentColor', () => {
 		expect(get('b', 'color')).toBe('-ansi-cyan');
 	});
 
-	it("is the host's color inside accent-color itself", () => {
+	it("is the parent's accent-color inside accent-color itself, or the host's color with none", () => {
 		const { frame, get } = setup(
 			`.a { accent-color: AccentColor; color: AccentColor }
 			.b { accent-color: color-mix(in srgb, AccentColor, black); color: AccentColor }
@@ -104,7 +104,23 @@ describe('AccentColor', () => {
 		expect(get('a', 'color')).toBe('rgb(255, 0, 0)');
 		expect(get('b', 'accent-color')).toBe('color(srgb 0.5 0 0)');
 		expect(get('b', 'color')).toBe('color(srgb 0.5 0 0)');
-		expect(get('c', 'background-color')).toBe('color(srgb 0.75 0 0)');
+		expect(get('c', 'background-color')).toBe('color(srgb 0.5 0 0)');
+	});
+
+	it("restyles an accent-color that uses the parent's", () => {
+		const { nodes, frame, get, set } = setup(
+			`.a { accent-color: rgb(1 2 3) }
+			.a.x { accent-color: rgb(4 5 6) }
+			.b { accent-color: AccentColor }
+			.c { accent-color: rgb(from AccentColor b g r); color: AccentColor }`,
+		);
+		frame();
+		expect(get('b', 'accent-color')).toBe('rgb(1, 2, 3)');
+		expect(get('c', 'color')).toBe('color(srgb 0.011765 0.007843 0.003922)');
+		set('a', 'a x');
+		expect(frame()).toContain(nodes.c);
+		expect(get('b', 'accent-color')).toBe('rgb(4, 5, 6)');
+		expect(get('c', 'color')).toBe('color(srgb 0.023529 0.019608 0.015686)');
 	});
 
 	it('leaves a color that waits for the host as it is', () => {

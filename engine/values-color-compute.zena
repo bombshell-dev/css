@@ -226,8 +226,8 @@ export let ACCENT: i32 = 17;
 export let ACCENT_TEXT: i32 = 18;
 
 // The computed accent-color of the element being computed, a color record in R_VAL that AccentColor stands for (CSS
-// Color 4 §6.2), or -1 for `auto`, which leaves AccentColor and AccentColorText to the host. It is -1 while the
-// value itself is computed or resolved, where AccentColor is the host's.
+// Color 4 §6.2), or -1 for `auto`, which leaves AccentColor and AccentColorText to the host. While accent-color
+// itself is computed it is the parent's, and while this record is resolved it is -1.
 export var accent: i32 = -1;
 
 export function setAccent(off: i32): void {

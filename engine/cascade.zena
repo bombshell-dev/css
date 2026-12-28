@@ -537,16 +537,17 @@ function valueRec(p: i32, v: i32): i32 {
   return computedValue(p, v);
 }
 
-// Decides accent-color before the other longhands, which AccentColor in them stands for. The host turns off its
-// inheritance (cascadeResolve) in forced colors, where AccentColor is the system's.
+// Decides accent-color before the other longhands, which AccentColor in them stands for. In accent-color itself it is
+// the parent's. The host turns off its inheritance (cascadeResolve) in forced colors, where AccentColor is the system's.
 function accentPass(): void {
-  setAccent(-1);
+  accentFrom(curParentRec);
   let s = stateOf(PID_ACCENT_COLOR);
   if (s == S_VALUE) {
     ownAccent = computedValue(PID_ACCENT_COLOR, dVal[PID_ACCENT_COLOR]);
+    setAccent(-1);
     if (!isKeyword(ownAccent, KW_AUTO) && resolve[PID_ACCENT_COLOR] != 0) setAccent(ownAccent);
-  } else if (s != S_INITIAL) {
-    accentFrom(curParentRec);
+  } else if (s == S_INITIAL) {
+    setAccent(-1);
   }
 }
 
