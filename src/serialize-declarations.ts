@@ -47,6 +47,8 @@ function writable(v: CssValue): CssValue {
 			return { ...v, args: v.args.map(writable) };
 		case 'light-dark':
 			return { ...v, light: writable(v.light), dark: writable(v.dark) };
+		case 'color-function':
+			return v.origin ? { ...v, origin: writable(v.origin) } : v;
 		case 'color-mix':
 			return { ...v, items: v.items.map((i) => ({ ...i, color: writable(i.color) })) };
 		default:

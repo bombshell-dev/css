@@ -52,12 +52,13 @@ export type CssValue =
 	/** A math function's tree (`calc`, `min`, `max`, `clamp`, `round`, `mod`, `rem`, `abs`, `sign`, `pow`, `sqrt`, `hypot`, `log`, `exp`). A `null` argument is `none`. */
 	| { type: 'math'; op: string; args: (CssValue | null)[]; rounding?: string }
 	/**
-	 * A color function kept with its channels because one or more channels hold math functions. A `null` channel or
-	 * alpha is omitted.
+	 * A color function kept with its channels: a relative color, whose `origin` is the color after `from`, or one whose
+	 * channels hold math functions. A `null` channel or alpha is omitted. A channel keyword, such as `r`, is a keyword.
 	 */
 	| {
 			type: 'color-function';
 			space: ColorSpace;
+			origin?: CssValue;
 			channels: [CssValue | null, CssValue | null, CssValue | null];
 			alpha: CssValue | null;
 	  }
@@ -214,9 +215,11 @@ export function decodeValue(from: ValueSource, offset: number): CssValue {
 			case 14: {
 				const space = SPACES[sub];
 				if (space === undefined) throw new RecordError(kind, o);
+				const origin = kid(o, 0);
 				return {
 					type: 'color-function',
 					space,
+					...(origin && { origin }),
 					channels: [kid(o, 1), kid(o, 2), kid(o, 3)],
 					alpha: kid(o, 4),
 				};
@@ -305,9 +308,10 @@ const FUNCTIONS: Record<string, string> = {
 };
 
 function colorFunction(v: Extract<CssValue, { type: 'color-function' }>): string {
+	const from = v.origin ? `from ${serializeValue(v.origin)} ` : '';
 	const alpha = v.alpha ? ` / ${serializeValue(v.alpha)}` : '';
 	const chans = v.channels.map((c) => (c ? serializeValue(c) : 'none')).join(' ');
-	return `${FUNCTIONS[v.space] ?? v.space}(${chans}${alpha})`;
+	return `${FUNCTIONS[v.space] ?? v.space}(${from}${chans}${alpha})`;
 }
 
 type MathValue = Extract<CssValue, { type: 'math' }>;

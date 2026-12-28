@@ -56,6 +56,55 @@ describe('color syntax', () => {
 	});
 });
 
+describe('relative colors', () => {
+	const background = (value: string) =>
+		computes(`background-color: lime; background-color: ${value}`)('background-color');
+
+	it.each([
+		['rgb(from rebeccapurple r g b)', 'color(srgb 0.4 0.2 0.6)'],
+		['rgb(from red g r b / 50%)', 'color(srgb 0 1 0 / 0.5)'],
+		['rgb(from rgb(0 0 255 / 40%) r g b)', 'color(srgb 0 0 1 / 0.4)'],
+		['rgb(from rgb(0 0 255 / 40%) r g b / calc(alpha / 2))', 'color(srgb 0 0 1 / 0.2)'],
+		// Channels go past the sRGB range.
+		['rgb(from red 510 -51 0)', 'color(srgb 2 -0.2 0)'],
+		['hsl(from rebeccapurple calc(h + 180) s l)', 'color(srgb 0.4 0.6 0.2)'],
+		['hwb(from red h w b)', 'color(srgb 1 0 0)'],
+		['lab(from lab(50 -30 40) calc(l - 20) a b)', 'lab(30 -30 40)'],
+		['lch(from lch(50 20 40) l c calc(h * 2))', 'lch(50 20 80)'],
+		['oklab(from oklab(0.5 0.1 0.2) l b a)', 'oklab(0.5 0.2 0.1)'],
+		['oklch(from oklch(0.5 0.1 90) l c none)', 'oklch(0.5 0.1 none)'],
+		// The origin is any color, itself relative or a mix.
+		['rgb(from rgb(from red g r b) b r g)', 'color(srgb 0 0 1)'],
+		['rgb(from color-mix(in srgb, red, blue) r g b)', 'color(srgb 0.5 0 0.5)'],
+		['color-mix(in srgb, rgb(from red r g b), blue)', 'color(srgb 0.5 0 0.5)'],
+	])('computes %s to %s', (value, want) => {
+		expectClose(background(value), { want });
+	});
+
+	it('keeps one made from currentcolor for the host to resolve', () => {
+		for (const [value, want] of [
+			['rgb(from currentColor r g b / 50%)', 'rgb(from currentcolor r g b / 50%)'],
+			['hsl(from canvastext calc(h + 1) s l)', 'hsl(from canvastext calc(1 + h) s l)'],
+		])
+			expect(background(value!)).toBe(want);
+	});
+
+	it.each([
+		'rgb(from red r, g, b)',
+		'rgb(from red h g b)',
+		'rgb(from red r g)',
+		'rgb(from red r g b b)',
+		'rgb(from r g b)',
+		'rgb(from red / 50%)',
+		'rgb(from 1px r g b)',
+		'rgb(red r g b)',
+		'rgb(r g b)',
+		'rgb(from red calc(r * 1px) g b)',
+	])('rejects %s', (value) => {
+		expect(background(value)).toBe('lime');
+	});
+});
+
 describe('color-mix()', () => {
 	it.each([
 		['in srgb, red, blue', 'color(srgb 0.5 0 0.5)'],
