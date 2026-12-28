@@ -27,7 +27,7 @@ import {
 import { toCanon, foldScalar } from './values-math-simplify.zena';
 import { RK_FIXED } from './values-math.zena';
 import { censor } from './cascade-compute-calc.zena';
-import { R_VAL, ENV, ENV_SCHEME } from './layout.zena';
+import { R_VAL, ENV, ENV_SCHEME, ENV_FORCED_COLORS } from './layout.zena';
 import { fsqrt as sqrt } from './cascade-compute-math.zena';
 import {
   Col, col, copyCol, convert, convertCarry, getC, setC, isPolar, hueIndex, normHue, CS_SRGB, CS_HSL, CS_HWB, CS_LAB,
@@ -96,6 +96,9 @@ let XTERM: FixedArray<i32> = [
 // palette whatever scheme an element uses.
 export let SYSTEM_COUNT: i32 = 19;
 let SLOTS: i32 = 35;
+// The slots of accentcolor and accentcolortext.
+export let ACCENT: i32 = 17;
+export let ACCENT_TEXT: i32 = 18;
 var sysSet: FixedArray<i32> = new FixedArray<i32>(SLOTS, -1);
 // Whether a set system color changed since systemColorsDirty last said so, and whether a computed value read a
 // system color since then.
@@ -139,9 +142,15 @@ export let BARE_COLOR: i32 = -2;
 export function bareSystem(slot: i32): i32 {
   sysRead = true;
   let v = sysSet[slot];
-  if (v == -1) return BARE_KEEP;
+  if (v == -1) return if (slot == ACCENT_TEXT && textFromAccent()) BARE_COLOR else BARE_KEEP;
   if (v >= 0 || sysSet[SYSTEM_COUNT + ((-2 - v) & 15)] >= 0) return BARE_COLOR;
   return -2 - v;
+}
+
+// Whether AccentColorText contrasts with the host's AccentColor: the host set only that one. Forced colors are the
+// host's as they are.
+function textFromAccent(): boolean {
+  return sysSet[ACCENT_TEXT] == -1 && sysSet[ACCENT] != -1 && getI32(ENV + ENV_FORCED_COLORS) == 0;
 }
 
 // Whether a set system color changed that a computed value read, or may have through currentcolor (current):
@@ -220,10 +229,6 @@ export function setCurrent(frame: i32, off: i32): void {
 export function clearCurrent(): void {
   hasCurrent = false;
 }
-
-// The slots of accentcolor and accentcolortext.
-export let ACCENT: i32 = 17;
-export let ACCENT_TEXT: i32 = 18;
 
 // The computed accent-color of the element being computed, a color record in R_VAL that AccentColor stands for (CSS
 // Color 4 §6.2), or -1 for `auto`, which leaves AccentColor and AccentColorText to the host. While accent-color
@@ -458,11 +463,21 @@ function keywordCol(off: i32): Col {
     accent = -1;
     let c = resolve(a);
     accent = a;
-    if (s == ACCENT || failed) return c;
-    // White or black, whichever contrasts more with it (WCAG 2.1): they tie at a luminance of 0.179.
-    return srgbBytes(if (convert(c, CS_XYZ_D65).c1 > 0.179) 0 else 0xffffff);
+    return if (s == ACCENT || failed) c else textOn(c);
   }
   if (absoluteOnly) sysRead = true;
+  if (s == ACCENT_TEXT && textFromAccent()) return textOn(hostColor(ACCENT));
+  return hostColor(s);
+}
+
+// White or black, whichever contrasts more with c (WCAG 2.1): they tie at a luminance of 0.179.
+function textOn(c: Col): Col {
+  return srgbBytes(if (convert(c, CS_XYZ_D65).c1 > 0.179) 0 else 0xffffff);
+}
+
+// The color of slot: what the host set it to, or a default. At computed-value time only the palette has one.
+function hostColor(slot: i32): Col {
+  var s = slot;
   if (sysSet[s] < -1) s = SYSTEM_COUNT + ((-2 - sysSet[s]) & 15);
   if (sysSet[s] >= 0) return srgbBytes(sysSet[s]);
   if (s >= SYSTEM_COUNT) return srgbBytes(XTERM[s - SYSTEM_COUNT]);

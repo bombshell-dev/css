@@ -113,7 +113,8 @@ export interface Environment {
 	 * System colors the host knows, as 0xRRGGBB: a terminal's Canvas and CanvasText from its OSC 11 and OSC 10
 	 * replies, and its palette (`-ansi-*`) from OSC 4's. One can also name a palette color, as `accentcolor:
 	 * '-ansi-cyan'`. A set color holds in both color schemes, and styles that use it compute to it. Each one
-	 * left out keeps its keyword. `accentcolor` and `accentcolortext` apply where `accent-color` is `auto`. Defaults to none.
+	 * left out keeps its keyword. `accentcolor` and `accentcolortext` apply where `accent-color` is `auto`;
+	 * `accentcolortext` contrasts with a set `accentcolor` when it is left out itself. Defaults to none.
 	 */
 	readonly systemColors: SystemColors;
 }

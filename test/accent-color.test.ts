@@ -239,6 +239,50 @@ describe('AccentColorText', () => {
 		frame();
 		expect(get('a', 'color')).toBe('rgb(16, 32, 48)');
 	});
+
+	it("contrasts with the host's accentcolor when the host sets only that", () => {
+		const { doc, nodes, frame, get } = setup(
+			`.a { color: AccentColorText; background-color: color-mix(in srgb, AccentColorText, red) }
+			.b { accent-color: yellow }
+			.c { accent-color: auto; color: AccentColorText }`,
+			{ systemColors: { accentcolor: 0x000080 } },
+		);
+		const host = (systemColors: Environment['systemColors']) => {
+			doc.setEnvironment({ systemColors });
+			expect(frame()).toContain(nodes.a);
+			return get('a', 'color');
+		};
+		frame();
+		expect(get('a', 'color')).toBe('rgb(255, 255, 255)');
+		expect(get('a', 'background-color')).toBe('color(srgb 1 0.5 0.5)');
+		expect(get('c', 'color')).toBe('rgb(255, 255, 255)');
+		expect(host({ accentcolor: 0xffff00 })).toBe('rgb(0, 0, 0)');
+		expect(host({ accentcolor: 0xffff00, accentcolortext: 0x102030 })).toBe('rgb(16, 32, 48)');
+		expect(host({})).toBe('accentcolortext');
+	});
+
+	it('contrasts with the palette color accentcolor names', () => {
+		const { doc, nodes, frame, get } = setup('.a { color: AccentColorText }', {
+			systemColors: { accentcolor: '-ansi-cyan' },
+		});
+		frame();
+		expect(get('a', 'color')).toBe('rgb(0, 0, 0)');
+		doc.setEnvironment({ systemColors: { accentcolor: '-ansi-cyan', '-ansi-cyan': 0x003040 } });
+		expect(frame()).toContain(nodes.a);
+		expect(get('a', 'color')).toBe('rgb(255, 255, 255)');
+	});
+
+	it("doesn't follow the host's accentcolor while colors are forced", () => {
+		const { doc, nodes, frame, get } = setup('.a { color: AccentColorText }', {
+			systemColors: { accentcolor: 0xffff00 },
+			forcedColors: 'active',
+		});
+		frame();
+		expect(get('a', 'color')).toBe('accentcolortext');
+		doc.setEnvironment({ forcedColors: 'none' });
+		expect(frame()).toContain(nodes.a);
+		expect(get('a', 'color')).toBe('rgb(0, 0, 0)');
+	});
 });
 
 describe('records', () => {
