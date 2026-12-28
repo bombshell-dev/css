@@ -57,7 +57,7 @@ import {
   propCount, propInherited, compileValue, P_CUSTOM, W_INITIAL, W_INHERIT, W_UNSET, W_REVERT,
   W_REVERT_LAYER, W_REVERT_RULE,
 } from './values.zena';
-import { V_WIDE, V_UNPARSED, V_KEYWORD, valKind, valSub, valWord, valMark, valReset } from './values-core.zena';
+import { V_WIDE, V_UNPARSED, V_KEYWORD, valKind, valSub, valWord, valMark, valReset, valCopy } from './values-core.zena';
 import {
   NK_ELEMENT, NK_FREE, D_STYLE, D_CHILD, D_BUILD, CHG_TREE, CHG_TEXT, CHG_OVERFLOW, CHG_CUSTOM_STATE, CHG_FORM, CHG_VALUE, stateChangesOf, changedStateCount, changedStateEl, changedStateBitsOf, nodeCount,
   kindOf, parentOf, firstChild, nextSibling, dirtyOf, markDirty, clearDirty, changesOf, changedAttrCount,
@@ -112,11 +112,11 @@ import {
   directionOf, orientationOf, P_WRITING_MODE, P_DIRECTION_WM, P_TEXT_ORIENTATION,
 } from './cascade-logical.zena';
 import {
-  PID_ANIMATION_NAME, PID_COLOR_SCHEME, PID_CONTENT, PID_TEXT_ALIGN_ALL, PID_TRANSITION_DELAY, PID_TRANSITION_DURATION,
+  PID_ACCENT_COLOR, PID_ANIMATION_NAME, PID_COLOR_SCHEME, PID_CONTENT, PID_TEXT_ALIGN_ALL, PID_TRANSITION_DELAY, PID_TRANSITION_DURATION,
 } from './values-data.zena';
-import { KW_CURRENTCOLOR } from './keywords.zena';
+import { KW_AUTO, KW_CURRENTCOLOR } from './keywords.zena';
 import {
-  systemColorsDirty, setCurrent, clearCurrent, currentRead, setCurrentRead, setScheme, schemeDirty,
+  systemColorsDirty, setAccent, setCurrent, clearCurrent, currentRead, setCurrentRead, setScheme, schemeDirty,
 } from './values-color-compute.zena';
 
 // Node table flags (layout.zena's CN_*): the element reads a non-inherited property from its parent; it read an
@@ -417,6 +417,9 @@ var wmFirst: boolean = false;
 // The color scheme light-dark() reads, from color-scheme: 0 the environment's, 1 light, 2 dark.
 var curScheme: i32 = 0;
 
+// accent-color's computed value when the element's declarations decide it.
+var ownAccent: i32 = -1;
+
 // Whether some element's values read the viewport (viewport or container query units), so a resize restyles.
 var vpUsed: boolean = false;
 // Whether some element read an ancestor beyond its parent (F_READS_ANC), so a change reaches below the children.
@@ -530,7 +533,31 @@ function valueRec(p: i32, v: i32): i32 {
   if (p == P_FONT_SIZE) return mkNum(U_PX, 0, mFs);
   if (p == P_LINE_HEIGHT) return lineHeightRecord(mLhK, mLhV);
   if (p == P_FONT_WEIGHT) return mkNum(U_NONE, 0, mFw);
+  if (p == PID_ACCENT_COLOR) return ownAccent;
   return computedValue(p, v);
+}
+
+// Decides accent-color before the other longhands, which AccentColor in them stands for. The host turns off its
+// inheritance (cascadeResolve) in forced colors, where AccentColor is the system's.
+function accentPass(): void {
+  setAccent(-1);
+  let s = stateOf(PID_ACCENT_COLOR);
+  if (s == S_VALUE) {
+    ownAccent = computedValue(PID_ACCENT_COLOR, dVal[PID_ACCENT_COLOR]);
+    if (!isKeyword(ownAccent, KW_AUTO) && resolve[PID_ACCENT_COLOR] != 0) setAccent(ownAccent);
+  } else if (s != S_INITIAL) {
+    accentFrom(curParentRec);
+  }
+}
+
+// Makes record rec's accent-color the one AccentColor stands for.
+function accentFrom(rec: i32): void {
+  setAccent(-1);
+  if (rec < 0 || resolve[PID_ACCENT_COLOR] == 0) return;
+  let off = recValue(rec, PID_ACCENT_COLOR);
+  if (off < 0) return;
+  let v = valCopy(R_CREC, recBody(rec), off, R_VAL, 0);
+  if (!isKeyword(v, KW_AUTO)) setAccent(v);
 }
 
 // Whether the style of a width pair hides the border: its decided value, the parent's when it inherits, or the
@@ -614,7 +641,7 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean):
   let vmark = valMark();
   let cmark = cdCount();
   if (css) cssAnimationsUpdate(el, base);
-  passMetrics();
+  passMetrics(base);
   var after = base;
   let n1 = animSample(el, pseudoTarget, base, base, false);
   if (n1 > 0) {
@@ -625,6 +652,7 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean):
     if (animVarsStale()) {
       // var() in a keyframe reads custom properties as animated, which that pass computed.
       let vars = after;
+      accentFrom(vars);
       candAFirst = cdCount();
       candACount = animSample(el, pseudoTarget, base, vars, false);
       after = computePass(el, parent);
@@ -632,7 +660,7 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean):
     }
   }
   if (trans) transitionsUpdate(el, recOf(el), after);
-  passMetrics();
+  passMetrics(after);
   let first = cdCount();
   let n2 = animSample(el, pseudoTarget, after, after, true);
   var fin = after;
@@ -652,9 +680,10 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean):
   return fin;
 }
 
-// Gives the sampler the font metrics keyframe values compute against: the parent's and the element's, as the last
-// pass left them.
-function passMetrics(): void {
+// Gives the sampler what keyframe values compute against: the parent's font metrics and the element's, as the last
+// pass left them, and the accent color of the element's style rec.
+function passMetrics(rec: i32): void {
+  accentFrom(rec);
   var pfs = 16.0;
   var plk = 0;
   var plv = 0.0;
@@ -755,6 +784,7 @@ function computePass(el: i32, parent: i32): i32 {
   metrics(parent);
   buildBegin(count);
   setCurrentRead(false);
+  accentPass();
   var k = 0;
   while (k < nDecided) {
     let p = decided[k];
@@ -773,6 +803,7 @@ function computePass(el: i32, parent: i32): i32 {
   let id = intern(buildWrite());
   if (currentRead) curFlags = curFlags | F_CURRENT;
   if ((curFlags & (F_CURRENT | F_READS_COLOR)) != 0) colorUsed = true;
+  setAccent(-1);
   valReset(vmark);
   cdTruncate(cmark);
   if (read || containerUsed) {
@@ -978,8 +1009,8 @@ function substituted(v: i32, src: i32, p: i32, e: i32): i32 {
   return piece;
 }
 
-function isCurrentColor(v: i32): boolean {
-  return valKind(v) == V_KEYWORD && valWord(v, 1) == KW_CURRENTCOLOR;
+function isKeyword(v: i32, w: i32): boolean {
+  return valKind(v) == V_KEYWORD && valWord(v, 1) == w;
 }
 
 // The record of the nearest element from n (or its pseudo-element n) up that sets color, or -1.
@@ -1029,7 +1060,7 @@ function colorValue(v: i32): i32 {
 function finish(p: i32, state: i32, v: i32): void {
   var s = state;
   if (s == S_VALUE) {
-    if (p == P_COLOR && isCurrentColor(computedValue(p, v))) {
+    if (p == P_COLOR && isKeyword(computedValue(p, v), KW_CURRENTCOLOR)) {
       s = S_INHERIT;
     } else if (p == pAlignAll && isMatchParent(v)) {
       matchParent(p);
@@ -1102,7 +1133,8 @@ function inherit(p: i32): void {
       return;
     }
   }
-  if (inherited) put(p, R_VAL, 0, computedInitial(p));
+  // accent-color is always resolved, so it stays out of records until an element sets it.
+  if (inherited && p != PID_ACCENT_COLOR) put(p, R_VAL, 0, computedInitial(p));
 }
 
 // The longhand whose declaration decided p: a flow-relative longhand inherits from its namesake on the parent (CSS
@@ -1586,7 +1618,7 @@ function onBase(el: i32, a: i32, p: i32, name: i32): i32 {
   let vmark = valMark();
   let cmark = cdCount();
   let base = computePass(el, styleParent(el));
-  passMetrics();
+  passMetrics(base);
   var r = -1;
   if (a >= 0) {
     r = animCommitSample(el, base, recOf(el), a);

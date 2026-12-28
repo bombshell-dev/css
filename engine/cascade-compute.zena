@@ -44,7 +44,7 @@ import {
 import { setFontContext, setPercent, canon, mkNum, readViewport, clearViewportUse } from './values-math-simplify.zena';
 import { computeMath } from './cascade-compute-calc.zena';
 import {
-  computeColor, outCol, usedScheme, bareSystem, BARE_KEEP, BARE_COLOR, SYSTEM_COUNT,
+  ACCENT, ACCENT_TEXT, accent, setAccent, computeColor, outCol, usedScheme, bareSystem, BARE_KEEP, BARE_COLOR, SYSTEM_COUNT,
 } from './values-color-compute.zena';
 import { putColor, putSystem } from './values-color.zena';
 import { ffloor, isNaN } from './cascade-compute-math.zena';
@@ -337,7 +337,15 @@ function walk(p: i32, off: i32): i32 {
   if (k == V_KEYWORD) {
     let slot = valFlags(off) - 1;
     if (slot < 0) return off;
-    let b = bareSystem(slot);
+    let a = accent;
+    if (slot == ACCENT && a >= 0) {
+      // Computed again, so that a currentcolor in it counts as this element's.
+      setAccent(-1);
+      let r = walk(p, a);
+      setAccent(a);
+      return r;
+    }
+    let b = if (slot == ACCENT_TEXT && a >= 0) BARE_COLOR else bareSystem(slot);
     if (b == BARE_KEEP) return off;
     if (b != BARE_COLOR) return putSystem(SYSTEM_COUNT + (b & 15), b >> 4);
   }
@@ -371,7 +379,7 @@ function walkKids(p: i32, off: i32): i32 {
   while (i < n) {
     let c = valWord(off, 2 + i);
     var r = c;
-    if (c >= 0 && (list || isColorFunction(c))) r = walk(p, c);
+    if (c >= 0 && (list || isColorPart(c))) r = walk(p, c);
     items[i] = r;
     if (r != c) changed = true;
     i = i + 1;
@@ -389,9 +397,10 @@ function walkKids(p: i32, off: i32): i32 {
   return d;
 }
 
-function isColorFunction(off: i32): boolean {
+// Whether off is a color function or, not being a channel keyword, a color keyword.
+function isColorPart(off: i32): boolean {
   let k = valKind(off);
-  return k == V_MIX || k == V_CFN || k == V_LIGHT_DARK;
+  return (k == V_KEYWORD && valSub(off) == 0) || k == V_MIX || k == V_CFN || k == V_LIGHT_DARK;
 }
 
 // The color scheme that color-scheme's specified value v asks for: 1 light, 2 dark, 0 the environment's, for both or

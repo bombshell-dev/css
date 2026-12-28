@@ -105,14 +105,15 @@ export interface Environment {
 	/**
 	 * The inherited properties whose inheritance the engine resolves: their values are copied into each element's
 	 * record from its parent, and a parent's change restyles its children. Every other inherited property is left out
-	 * of records for the renderer to inherit, as `@bomb.sh/tty` does for `color`. Defaults to none.
+	 * of records for the renderer to inherit, as `@bomb.sh/tty` does for `color`. `accent-color` is always resolved,
+	 * for `AccentColor`, except in forced colors. Defaults to none.
 	 */
 	readonly inherited: readonly string[];
 	/**
 	 * System colors the host knows, as 0xRRGGBB: a terminal's Canvas and CanvasText from its OSC 11 and OSC 10
 	 * replies, and its palette (`-ansi-*`) from OSC 4's. One can also name a palette color, as `accentcolor:
 	 * '-ansi-cyan'`. A set color holds in both color schemes, and styles that use it compute to it. Each one
-	 * left out keeps its keyword. Defaults to none.
+	 * left out keeps its keyword. `accentcolor` and `accentcolortext` apply where `accent-color` is `auto`. Defaults to none.
 	 */
 	readonly systemColors: SystemColors;
 }
@@ -197,6 +198,7 @@ export class StyleDocument {
 	readonly #props: Properties;
 	#env: Environment = DEFAULT_ENVIRONMENT;
 	#time = Number.NaN;
+	#resolved: ReadonlySet<number> = new Set();
 
 	constructor(options: StyleDocumentOptions = {}) {
 		const x = instantiate();
@@ -297,7 +299,7 @@ export class StyleDocument {
 		const given = Object.entries(changes).filter(([, v]) => v !== undefined);
 		const env: Environment = { ...this.#env, ...Object.fromEntries(given) };
 		if (changes.systemColors) this.#setSystemColors(changes.systemColors);
-		if (changes.inherited) this.#resolve(changes.inherited);
+		this.#resolve(env);
 		const v = new DataView(this.#x.memory.buffer, this.#x.env(), 36);
 		v.setFloat64(0, env.width, true);
 		v.setFloat64(8, env.height, true);
@@ -357,19 +359,21 @@ export class StyleDocument {
 		this.#check(x.containerSize(element), { what: `report the size of node ${element}` });
 	}
 
-	#resolve(names: readonly string[]): void {
+	#resolve({ inherited, forcedColors }: Environment): void {
 		const want = new Set<number>();
-		for (const name of names) {
+		for (const name of inherited) {
 			const p = this.#props.id(name);
 			if (p === undefined) throw new PropertyError(name, 'is not a property the engine knows');
 			if (!this.#props.inherited[p]) throw new PropertyError(name, 'is not an inherited property');
 			want.add(p);
 		}
-		for (const name of this.#env.inherited) {
-			const p = this.#props.id(name)!;
-			if (!want.has(p)) this.#x.resolveInherited(p, 0);
-		}
+		// AccentColor reads it, unless colors are forced (CSS Color 4 §6.2).
+		const accent = this.#props.id('accent-color')!;
+		if (forcedColors === 'active') want.delete(accent);
+		else want.add(accent);
+		for (const p of this.#resolved) if (!want.has(p)) this.#x.resolveInherited(p, 0);
 		for (const p of want) this.#x.resolveInherited(p, 1);
+		this.#resolved = want;
 	}
 
 	/**

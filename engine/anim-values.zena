@@ -19,7 +19,7 @@ import { propInherited } from './values.zena';
 import { parentOf, kindOf, hostOf, shadowRootOf, NK_ELEMENT } from './source.zena';
 import { assignedSlot } from './match-dom.zena';
 import {
-  V_NUM, V_KEYWORD, V_STRING, V_URL, V_COLOR, V_LIST, V_FUNC, V_MATH, V_MIX, V_LIGHT_DARK, V_CFN, V_CONTRAST,
+  V_NUM, V_KEYWORD, V_STRING, V_URL, V_COLOR, V_LIST, V_FUNC, V_MATH, V_MIX, V_LIGHT_DARK, V_CFN,
   V_UNPARSED, V_LAYERS, valCopy, valSame,
   U_NONE, U_PERCENT, T_PCT, T_PERCENT, valNew, valAddr, header, valKind, valSub, valFlags, valWord, valF64, unitType,
 } from './values-core.zena';
@@ -259,7 +259,7 @@ export function combineCalc(op: i32, a: i32, b: i32, t: f64): i32 {
 // (currentcolor and system colors, which resolve against the context engine/cascade-anim.zena sets).
 export function isColor(off: i32): boolean {
   let k = valKind(off);
-  if (k == V_COLOR || k == V_CFN || k == V_MIX || k == V_LIGHT_DARK || k == V_CONTRAST) return true;
+  if (k == V_COLOR || k == V_CFN || k == V_MIX || k == V_LIGHT_DARK) return true;
   if (k != V_KEYWORD) return false;
   return resolveColor(R_VAL, 0, off);
 }

@@ -41,14 +41,14 @@ import {
 } from './values-core.zena';
 import {
   M_CALC, M_SUM, M_NEGATE, M_PRODUCT, M_INVERT, M_MIN, M_MAX, M_CLAMP, M_ROUND, M_MOD, M_REM, M_ABS, M_SIGN, M_SIN,
-  M_COS, M_TAN, M_ASIN, M_ACOS, M_ATAN, M_ATAN2, M_POW, M_SQRT, M_HYPOT, M_LOG, M_EXP, M_PROGRESS, M_CALC_MIX,
-  M_RANDOM, M_SIBLING_INDEX, M_SIBLING_COUNT, M_CALC_SIZE, M_SIZE, M_RANDOM_KEY, MF_NO_CLAMP, B_LENGTH, TY_FAIL, TY_NONE, tyBase,
+  M_COS, M_TAN, M_ASIN, M_ACOS, M_ATAN, M_ATAN2, M_POW, M_SQRT, M_HYPOT, M_LOG, M_EXP,
+  M_CALC_SIZE, M_RANDOM_KEY, TY_FAIL, TY_NONE, tyBase,
   tyPercent, tyAdd, tyMul, tyInvert, tyIsNumber, tyNumberOf, tyAngleOf, tyCode,
 } from './values-math-ops.zena';
 import { simplifySpecified } from './values-math-simplify.zena';
 import {
   KW_ALPHA, KW_ANY, KW_AUTO, KW_CALC_MIX, KW_CALC_SIZE, KW_CONTAIN, KW_CONTENT, KW_ELEMENT_SCOPED, KW_FIT_CONTENT,
-  KW_FIXED, KW_MAX_CONTENT, KW_MIN_CONTENT, KW_NONE, KW_NO_CLAMP, KW_PROGRESS, KW_PROPERTY_INDEX_SCOPED,
+  KW_FIXED, KW_MAX_CONTENT, KW_MIN_CONTENT, KW_NONE, KW_PROGRESS, KW_PROPERTY_INDEX_SCOPED,
   KW_PROPERTY_SCOPED, KW_RANDOM, KW_RANDOM_ITEM, KW_SIBLING_COUNT, KW_SIBLING_INDEX, KW_SIZE, KW_STRETCH,
 } from './keywords.zena';
 
@@ -64,8 +64,6 @@ var ty: i32 = TY_NONE;
 // The base type percentages resolve against where the function is used (B_LENGTH for <length-percentage>), -1 when
 // they are allowed but resolve against nothing (or a number), -2 when they aren't allowed.
 var basis: i32 = -1;
-// Whether the parse is inside progress()'s arguments.
-var ratio: boolean = false;
 // Whether calc-size()'s `size` keyword is a value here.
 var sizeOk: boolean = false;
 // Whether the function is used where an <integer> is expected.
@@ -162,11 +160,6 @@ export function mathOp(i: i32): i32 {
   let f = wordIndex(FNS, tokValAddr(i), tokValLen(i));
   if (f == 0) return M_CALC;
   if (f > 0) return f + 4;
-  if (false) return M_PROGRESS;
-  if (false) return M_CALC_MIX;
-  if (false) return M_RANDOM;
-  if (false) return M_SIBLING_INDEX;
-  if (false) return M_SIBLING_COUNT;
   return -1;
 }
 
@@ -187,7 +180,6 @@ export function parseMath(i: i32, end: i32, pct: i32): i32 {
   let save = saveState();
   basis = basisOfT(pct);
   sizeOk = false;
-  ratio = false;
   var r = fn(i, end);
   if (r >= 0) r = finish(r, ty);
   restoreState(save);
@@ -245,8 +237,7 @@ function finish(r: i32, t: i32): i32 {
   if (valKind(s) == V_MATH) {
     let op = valSub(s);
     let operator = op == M_SUM || op == M_NEGATE || op == M_PRODUCT || op == M_INVERT;
-    let leafFn = op == M_SIBLING_INDEX || op == M_SIBLING_COUNT;
-    if (!operator && (leafFn || !intCtx)) return s;
+    if (!operator && !intCtx) return s;
   }
   return one(M_CALC, s, code);
 }
@@ -303,14 +294,6 @@ function fn(i: i32, end: i32): i32 {
     if (s < 0 || pos != lim) return -1;
     return s;
   }
-  if (op == M_SIBLING_INDEX || op == M_SIBLING_COUNT) {
-    ws();
-    if (pos != lim) return -1;
-    ty = TY_NONE;
-    return putMath(op, stackTop(), T_NUMBER);
-  }
-  if (op == M_CALC_MIX) return calcMix();
-  if (op == M_RANDOM) return random(i);
   var flags = 0;
   if (op == M_ROUND) {
     ws();
@@ -323,20 +306,11 @@ function fn(i: i32, end: i32): i32 {
       }
     }
   }
-  if (op == M_PROGRESS) {
-    ws();
-    if (pos < lim && tokKind(pos) == K_IDENT && tokIs(pos, KW_NO_CLAMP)) {
-      flags = MF_NO_CLAMP;
-      pos = pos + 1;
-    }
-  }
   let from = stackTop();
   var t = TY_FAIL;
   var count = 0;
   var numbers = true;
   var typed = false;
-  let outerRatio = ratio;
-  if (op == M_PROGRESS) ratio = true;
   while (true) {
     ws();
     var arg = -1;
@@ -360,9 +334,8 @@ function fn(i: i32, end: i32): i32 {
     if (tokKind(pos) != K_COMMA) return -1;
     pos = pos + 1;
   }
-  ratio = outerRatio;
   // Arity.
-  if (op == M_CLAMP || op == M_PROGRESS) {
+  if (op == M_CLAMP) {
     if (count != 3) return -1;
   } else if (op == M_MIN || op == M_MAX || op == M_HYPOT) {
     // Any count.
@@ -381,14 +354,8 @@ function fn(i: i32, end: i32): i32 {
   if (numeric && !numbers) return -1;
   if (t < 0) return -1;
   if (op == M_ROUND && count == 1 && !tyIsNumber(t)) return -1;
-  // progress()'s arguments must be one of CSS's types, not a product such as <length>².
-  if (op == M_PROGRESS && tyCode(t) == T_OTHER) return -1;
   var result = t;
-  if (op == M_PROGRESS && tyCode(t) == T_PERCENT) {
-    // Percentages alone are a ratio: nothing resolves against the number progress() returns. Mixed with a length they
-    // would resolve against it, which keeps the hint and so the type that only a length-percentage context accepts.
-    result = TY_NONE;
-  } else if (op == M_SIGN || op == M_PROGRESS || numeric) {
+  if (op == M_SIGN || numeric) {
     result = tyNumberOf(t);
   } else if (op == M_SIN || op == M_COS || op == M_TAN) {
     let c = tyCode(t) & 7;
@@ -398,11 +365,6 @@ function fn(i: i32, end: i32): i32 {
   if (op == M_ASIN || op == M_ACOS || op == M_ATAN || op == M_ATAN2) result = tyAngleOf(t);
   ty = result;
   return putMath(op, from, tyCode(result) | (flags << 8));
-}
-
-// calc-mix( [ <calc-sum> <percentage [0,100]>? ]# ) (CSS Values 5 §6.3), after its name.
-function calcMix(): i32 {
-  return -1;
 }
 
 // A mix item's <percentage [0,100]>: a percentage token in range, or a math function resolving to a percentage.
@@ -433,11 +395,6 @@ function weight(): i32 {
   ty = saveTy;
   if (r < 0 || tyCode(t) != T_PERCENT) return -1;
   return one(M_CALC, r, T_PERCENT);
-}
-
-// random( <random-key>? , <calc-sum>, <calc-sum>, <calc-sum>? ) (CSS Values 5 §9.1), after its name at token at.
-function random(at: i32): i32 {
-  return -1;
 }
 
 // Whether ident token i is a value in a calculation (a constant, a channel keyword, `size`) rather than a random key.
@@ -581,7 +538,7 @@ function value(): i32 {
   if (k == K_NUMBER || k == K_PERCENTAGE || k == K_DIMENSION) {
     if (k == K_PERCENTAGE) {
       // progress() takes its arguments as ratios, so percentages are fine in them wherever it is used.
-      if (basis == -2 && !ratio) return -1;
+      if (basis == -2) return -1;
       if (basis < 0) {
         ty = tyPercent(-1);
       } else {
@@ -603,11 +560,6 @@ function value(): i32 {
       pos = pos + 1;
       ty = TY_NONE;
       return putChannel(i, ch);
-    }
-    if (sizeOk && tokIs(i, KW_SIZE)) {
-      pos = pos + 1;
-      ty = tyBase(B_LENGTH);
-      return putMath(M_SIZE, stackTop(), 1);
     }
     let c = wordIndex(CONSTS, tokValAddr(i), tokValLen(i));
     if (c < 0) return -1;

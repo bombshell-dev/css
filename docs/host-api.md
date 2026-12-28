@@ -93,6 +93,8 @@ An environment change costs nothing until the next `update()`, which restyles on
 
 **`currentcolor`** inside `color-mix()` or a relative color resolves when a style is read, against the element's own or inherited `color`, also with `inherit: false`. `update()` reports the elements that use it when that color changes. The function stays unresolved while the color is one the engine doesn't know, such as an unset `canvastext`. On its own, `currentcolor` stays a keyword for the renderer.
 
+**`AccentColor`** is the element's own or inherited `accent-color`, on its own or inside a color function, a gradient or a shadow. `AccentColorText` is black or white, whichever contrasts more with it. `update()` restyles the elements below a changed `accent-color`. With `accent-color: auto`, the initial value, both are the host's `systemColors`, and so is an `AccentColor` in `accent-color` itself. With `forcedColors: 'active'` they are always the host's. The engine resolves `accent-color` into records except in forced colors, whether or not `inherited` names it.
+
 **`systemColors`** sets the system colors the host knows, by lowercase name, as `0xRRGGBB` numbers. `SYSTEM_COLORS` lists the 35 supported names: the 19 standard ones, then the terminal palette's `-ansi-black` to `-ansi-bright-white`. A terminal host can set `canvas` and `canvastext` from its OSC 11 and OSC 10 replies, and the palette from OSC 4's. Any of the 19 can also name a palette color:
 
 ```ts
