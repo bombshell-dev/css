@@ -1,5 +1,17 @@
 # @bomb.sh/css
 
+## 0.4.0
+
+### Minor Changes
+
+- 1f4dce0: Adds `attr()`: `attr(name)` gives an attribute's value as a string, and `attr(name unit, fallback)` as a number with a unit, such as `width: attr(size ch, 20ch)`
+- ff4ec9d: Adds the `field-sizing` and `-webkit-text-security` properties, for sizing form controls to their content and masking passwords
+- 4346420: Resolves `currentcolor` inside `color-mix()` and relative colors when a style is read, by `computedStyle()` and `packedStyle()`. `update()` now reports the elements that use it this way when the color they inherit changes
+- 3a14b34: Computes `light-dark()` to one of its two colors instead of leaving it for the host to resolve. An element's `color-scheme` picks the color, and `environment.colorScheme` does when that is `normal` or allows both schemes
+- 26c04db: Sets the terminal palette through `systemColors`, and computes system colors to the colors the host set. `systemColors` takes the 16 `-ansi-*` names, and another system color can name one of them (`accentcolor: '-ansi-cyan'`). A bare `AccentColor`, `CanvasText` or `-ansi-cyan` computes to its set color instead of its keyword, and `color-mix()` takes `-ansi-*` colors, with xterm's defaults for the ones that aren't set.
+- 9b58990: Adds styles for the `::before`, `::after`, `::placeholder`, `::checkmark`, `::picker-icon` and `::-webkit-resizer` pseudo-elements. `computedStyle(element, { pseudo: '::before' })` returns one's style, including its `content`, and `update()` reports an element when one of its pseudo-elements changes
+- 9bd1638: Adds relative colors, such as `rgb(from var(--accent) r g b / 50%)`, for `rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()` and `oklch()`. One made from a system color the host hasn't set computes to a `color-function` value with an `origin`
+
 ## 0.3.0
 
 ### Minor Changes
