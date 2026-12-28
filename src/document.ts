@@ -12,6 +12,17 @@ import {
 } from './errors.ts';
 import { StoreError, Tree } from './tree-source.ts';
 
+/** The pseudo-elements the engine computes styles for, in the order of engine/cascade-order.zena's PSEUDOS. */
+const PSEUDO_ELEMENTS = [
+	'::before',
+	'::after',
+	'::placeholder',
+	'::checkmark',
+	'::picker-icon',
+	'::-webkit-resizer',
+] as const;
+export type PseudoElement = (typeof PSEUDO_ELEMENTS)[number];
+
 /** A style sheet's cascade origin. */
 export type Origin = 'user-agent' | 'user' | 'author';
 
@@ -126,6 +137,11 @@ export interface ComputedStyleOptions {
 	 * itself. Custom properties always resolve.
 	 */
 	inherit?: boolean;
+}
+
+export interface PseudoStyleOptions extends ComputedStyleOptions {
+	/** Reads the style of this pseudo-element of the element instead of the element's own. */
+	pseudo: PseudoElement;
 }
 
 export interface StyleSheetOptions {
@@ -400,17 +416,31 @@ export class StyleDocument {
 
 	/**
 	 * An element's computed style, brought up to date first for it and its ancestors only, as a synchronous
-	 * `getComputedStyle`.
+	 * `getComputedStyle`. With `pseudo`, the style of that pseudo-element, or `undefined` when no rule matches it; for
+	 * `::before` and `::after`, when none that sets `content` does.
 	 */
-	computedStyle(element: number, { inherit = true }: ComputedStyleOptions = {}): ComputedStyle {
+	computedStyle(element: number, options: PseudoStyleOptions): ComputedStyle | undefined;
+	computedStyle(element: number, options?: ComputedStyleOptions): ComputedStyle;
+	computedStyle(
+		element: number,
+		{ inherit = true, pseudo }: Partial<PseudoStyleOptions> = {},
+	): ComputedStyle | undefined {
 		const x = this.#x;
 		this.#record(element);
 		const chain: RecordBody[] = [];
-		for (let n = element; n >= 0 && (inherit || chain.length === 0); n = x.nodeParent(n)) {
-			const rec = x.recordOf(n);
-			if (rec < 0) continue;
+		const add = (rec: number) => {
+			if (rec < 0) return;
 			const bytes = new Uint8Array(x.memory.buffer, x.recordAddr(rec), x.recordSize(rec)).slice();
 			chain.push(new RecordBody(bytes, this.#props));
+		};
+		if (pseudo !== undefined) {
+			const k = PSEUDO_ELEMENTS.indexOf(pseudo);
+			// engine/cascade.zena's pseudoId.
+			if (k >= 0) add(x.recordOf(~(element * 8 + k)));
+			if (chain.length === 0) return undefined;
+		}
+		for (let n = element; n >= 0 && (inherit || chain.length === 0); n = x.nodeParent(n)) {
+			add(x.recordOf(n));
 		}
 		return new ComputedStyle(chain, { props: this.#props, inherit });
 	}

@@ -829,6 +829,11 @@ export function isReadWrite(el: i32): boolean {
   return isHtml(el) && editable(el);
 }
 
+// Whether el is a form control, or an option of one, that can have a part such as ::placeholder or ::checkmark.
+export function hasParts(el: i32): boolean {
+  return isInput(el) || isA(el, HA_TEXTAREA) || isA(el, HA_SELECT) || isA(el, HA_OPTION);
+}
+
 // Whether the placeholder attribute applies to el.
 function placeholderApplies(el: i32): boolean {
   if (isA(el, HA_TEXTAREA)) return true;

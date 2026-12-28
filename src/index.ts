@@ -9,6 +9,8 @@ export {
 	type SystemColors,
 	type Origin,
 	type ComputedStyleOptions,
+	type PseudoElement,
+	type PseudoStyleOptions,
 	type StyleDocumentOptions,
 	type StyleSheet,
 	type StyleSheetOptions,
