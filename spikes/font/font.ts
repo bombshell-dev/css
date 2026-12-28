@@ -61,7 +61,10 @@ export interface FontMetrics {
 export interface Cluster {
 	/** Where the grapheme cluster starts in the text, as a UTF-16 index. */
 	index: number;
-	/** The pen's position before it, in pixels from the start of the line. */
+	/**
+	 * The pen's position before it, in pixels from the start of the line. Inside a ligature it is an estimate: the
+	 * ligature's width split in proportion to what its letters take on their own.
+	 */
 	x: number;
 	/** The font has no glyph for part of it, so it draws as the font's missing-glyph box. */
 	missing: boolean;
@@ -147,15 +150,15 @@ export class Font {
 		}
 		const count = codes.length;
 		const at = check(x.textbuf(count));
-		const run = new Int32Array(x.memory.buffer, at, count * 3);
-		codes.forEach((c, i) => (run[i * 3] = c));
+		const run = new Int32Array(x.memory.buffer, at, count * 4);
+		codes.forEach((c, i) => (run[i * 4] = c));
 		check(x.shape(count));
 		const scale = size / this.metrics.unitsPerEm;
 		const clusters = starts.map(({ index, first }, i) => {
 			let missing = false;
 			const end = starts[i + 1]?.first ?? count;
-			for (let k = first; k < end; k++) if (run[k * 3] === 0) missing = true;
-			return { index, x: run[first * 3 + 1]! * scale, missing };
+			for (let k = first; k < end; k++) if (run[k * 4] === 0) missing = true;
+			return { index, x: run[first * 4 + 1]! * scale, missing };
 		});
 		return { line: { advance: x.advance() * scale, clusters }, count };
 	}

@@ -1,8 +1,8 @@
-// Text to positioned glyphs: cmap, hmtx and GPOS pair kerning, all in font units, so positions are exact integers and
-// don't depend on the size drawn. One code point is one glyph. There is no GSUB, so no ligatures or contextual forms.
+// Text to positioned glyphs: cmap, hmtx, GSUB's standard ligatures and GPOS pair kerning, all in font units, so
+// positions are integers and don't depend on the size drawn. No other GSUB feature runs, so no contextual forms.
 import { u8, u16, i16, u32, offset32, getI32, setI32, ST_MISSING_TABLE, fail } from './mem.zena';
 import {
-  table, needTable, tableLen, hmtxTransformed, T_CMAP, T_HHEA, T_HMTX, T_GPOS,
+  table, needTable, tableLen, hmtxTransformed, T_CMAP, T_HHEA, T_HMTX, T_GPOS, T_GSUB,
 } from './woff2.zena';
 
 // ---- cmap ----
@@ -104,66 +104,82 @@ export function bearingOf(g: i32): i32 {
   return i16(rest + (g - fullMetrics) * 2);
 }
 
-// ---- GPOS ----
+// ---- Runs of text ----
 
-// The lookups the Latin script's kern feature (or the default script's) runs, by their index in the font's list.
-var lookupList: i32 = 0;
-let MAX_KERN: i32 = 32;
-let kernLookups: FixedArray<i32> = new FixedArray<i32>(MAX_KERN, 0);
-var kernCount: i32 = 0;
+// An entry is 16 bytes and stands for one code point: its glyph, two numbers that end up as positions, and the
+// advance its own glyph has.
+export let ENTRY: i32 = 16;
+
+// ---- Layout tables ----
+
+// A layout table's lookups that one feature turns on, for the Latin script or else the default one. They run in the
+// order of the font's list, each once, whatever order features name them in.
+let MAX_LOOKUPS: i32 = 32;
+let ligatures: FixedArray<i32> = new FixedArray<i32>(MAX_LOOKUPS, 0);
+var ligatureCount: i32 = 0;
+let kerning: FixedArray<i32> = new FixedArray<i32>(MAX_LOOKUPS, 0);
+var kerningCount: i32 = 0;
 
 let TAG_LATN: i32 = 0x6c61746e;
 let TAG_DFLT: i32 = 0x44464c54;
 let TAG_KERN: i32 = 0x6b65726e;
+let TAG_LIGA: i32 = 0x6c696761;
 
-function loadKerning(): void {
-  kernCount = 0;
-  let gpos = table(T_GPOS);
-  if (gpos == 0 || tableLen(T_GPOS) == 0) return;
-  let scripts = gpos + u16(gpos + 4);
-  let features = gpos + u16(gpos + 6);
-  lookupList = gpos + u16(gpos + 8);
+// Puts the addresses of the lookups for the feature named by tag in found, and returns how many there are. GSUB and
+// GPOS share this structure.
+function findLookups(layout: i32, tag: i32, found: FixedArray<i32>): i32 {
+  let t = table(layout);
+  if (t == 0 || tableLen(layout) == 0) return 0;
+  let scripts = t + u16(t + 4);
+  let features = t + u16(t + 6);
+  let list = t + u16(t + 8);
   var script = 0;
   let n = u16(scripts);
   var i = 0;
   while (i < n) {
     let r = scripts + 2 + i * 6;
-    let tag = u32(r);
-    if (tag == TAG_LATN || (tag == TAG_DFLT && script == 0)) script = scripts + u16(r + 4);
+    let name = u32(r);
+    if (name == TAG_LATN || (name == TAG_DFLT && script == 0)) script = scripts + u16(r + 4);
     i = i + 1;
   }
-  if (script == 0 || u16(script) == 0) return;
+  if (script == 0 || u16(script) == 0) return 0;
   let lang = script + u16(script);
-  let count = u16(lang + 4);
+  let used = u16(lang + 4);
+  var count = 0;
   i = 0;
-  while (i < count) {
+  while (i < used) {
     let r = features + 2 + u16(lang + 6 + i * 2) * 6;
-    if (u32(r) == TAG_KERN) {
+    if (u32(r) == tag) {
       let feature = features + u16(r + 4);
       let m = u16(feature + 2);
       var k = 0;
       while (k < m) {
-        addLookup(u16(feature + 4 + k * 2));
+        count = insert(found, count, u16(feature + 4 + k * 2));
         k = k + 1;
       }
     }
     i = i + 1;
   }
+  i = 0;
+  while (i < count) {
+    found[i] = list + u16(list + 2 + found[i] * 2);
+    i = i + 1;
+  }
+  return count;
 }
 
-// Lookups run in the order of the font's list, each once, whatever order features name them in.
-function addLookup(l: i32): void {
+// Adds v to the first count of list, which are sorted, unless it is there already. Returns the new count.
+function insert(list: FixedArray<i32>, count: i32, v: i32): i32 {
   var i = 0;
-  while (i < kernCount && kernLookups[i] < l) i = i + 1;
-  if (i < kernCount && kernLookups[i] == l) return;
-  if (kernCount == MAX_KERN) return;
-  var k = kernCount;
+  while (i < count && list[i] < v) i = i + 1;
+  if ((i < count && list[i] == v) || count == MAX_LOOKUPS) return count;
+  var k = count;
   while (k > i) {
-    kernLookups[k] = kernLookups[k - 1];
+    list[k] = list[k - 1];
     k = k - 1;
   }
-  kernLookups[i] = l;
-  kernCount = kernCount + 1;
+  list[i] = v;
+  return count + 1;
 }
 
 // g's index in a coverage table, or -1.
@@ -205,6 +221,77 @@ function classOf(t: i32, g: i32): i32 {
   }
   return 0;
 }
+
+// ---- Ligatures ----
+
+// The type of a lookup's subtable s. Its address is at subtable: an extension subtable (type 7 in GSUB, 9 in GPOS)
+// only points at the real one, with a wider offset.
+var subtable: i32 = 0;
+
+function openSubtable(lookup: i32, s: i32, extension: i32): i32 {
+  let type = u16(lookup);
+  subtable = lookup + u16(lookup + 6 + s * 2);
+  if (type != extension) return type;
+  let kind = u16(subtable + 2);
+  subtable = subtable + offset32(subtable + 4);
+  return kind;
+}
+
+// What the entry of a code point that a ligature took in holds as its glyph. The ligature is in the first one's entry.
+let ABSORBED: i32 = -1;
+
+// The first entry from p on that has a glyph, or end.
+function nextGlyph(p: i32, end: i32): i32 {
+  var e = p;
+  while (e < end && getI32(e) == ABSORBED) e = e + ENTRY;
+  return e;
+}
+
+// Joins the glyphs at a with the first ligature in the subtable at t that matches them. Fonts put longer ones first.
+// Letters with a mark between them don't join, because there is no mark positioning to place it on the ligature.
+function join(t: i32, a: i32, end: i32): boolean {
+  let first = covered(t + u16(t + 2), getI32(a));
+  if (first < 0) return false;
+  let set = t + u16(t + 6 + first * 2);
+  let n = u16(set);
+  var i = 0;
+  while (i < n) {
+    let ligature = set + u16(set + 2 + i * 2);
+    let parts = u16(ligature + 2);
+    var e = nextGlyph(a + ENTRY, end);
+    var k = 1;
+    while (k < parts && e < end && getI32(e) == u16(ligature + 2 + k * 2)) {
+      e = nextGlyph(e + ENTRY, end);
+      k = k + 1;
+    }
+    if (k >= parts) {
+      setI32(a, u16(ligature));
+      var p = a + ENTRY;
+      while (p < e) {
+        setI32(p, ABSORBED);
+        p = p + ENTRY;
+      }
+      return true;
+    }
+    i = i + 1;
+  }
+  return false;
+}
+
+function applyLigatures(lookup: i32, run: i32, end: i32): void {
+  let n = u16(lookup + 4);
+  var a = run;
+  while (a < end) {
+    var s = 0;
+    while (s < n) {
+      if (openSubtable(lookup, s, 7) == 4 && join(subtable, a, end)) break;
+      s = s + 1;
+    }
+    a = nextGlyph(a + ENTRY, end);
+  }
+}
+
+// ---- Kerning ----
 
 // The size of a value record: two bytes for each bit of its format.
 function valueSize(format: i32): i32 {
@@ -261,65 +348,98 @@ function pair(t: i32, a: i32, b: i32): boolean {
   return true;
 }
 
-function applyLookup(l: i32, run: i32, count: i32): void {
-  let t = lookupList + u16(lookupList + 2 + l * 2);
-  let type = u16(t);
-  if (type != 2 && type != 9) return;
-  let n = u16(t + 4);
-  var i = 0;
-  while (i + 1 < count) {
-    let a = run + i * 12;
+function applyKerning(lookup: i32, run: i32, end: i32): void {
+  let n = u16(lookup + 4);
+  var a = run;
+  var b = nextGlyph(a + ENTRY, end);
+  while (b < end) {
     skipSecond = false;
     var s = 0;
     while (s < n) {
-      var sub = t + u16(t + 6 + s * 2);
-      var kind = type;
-      if (type == 9) {
-        kind = u16(sub + 2);
-        sub = sub + offset32(sub + 4);
-      }
       // The first subtable that has the pair wins, even when its value is 0.
-      if (kind == 2 && pair(sub, a, a + 12)) break;
+      if (openSubtable(lookup, s, 9) == 2 && pair(subtable, a, b)) break;
       s = s + 1;
     }
-    i = i + (if (skipSecond) 2 else 1);
+    a = if (skipSecond) nextGlyph(b + ENTRY, end) else b;
+    b = nextGlyph(a + ENTRY, end);
   }
 }
 
-// ---- Runs ----
+// ---- Shaping ----
 
 export function loadText(): void {
   loadCmap();
   loadHmtx();
-  loadKerning();
+  ligatureCount = findLookups(T_GSUB, TAG_LIGA, ligatures);
+  kerningCount = findLookups(T_GPOS, TAG_KERN, kerning);
 }
 
-// Shapes count entries at run, 12 bytes each. An entry goes in as a code point and comes out as its glyph id, the
-// pen's x before it, and the x it draws at. Returns the run's advance.
+// Shapes the count entries at run. An entry goes in as a code point and comes out as its glyph id, the pen's x before
+// it, and the x it draws at. A code point that joined a ligature has a negative glyph, which draws nothing. Returns
+// the run's advance.
 export function shapeRun(run: i32, count: i32): i32 {
-  var i = 0;
-  while (i < count) {
-    let e = run + i * 12;
+  let end = run + count * ENTRY;
+  var e = run;
+  while (e < end) {
     let g = glyphFor(getI32(e));
     setI32(e, g);
-    setI32(e + 4, advanceOf(g));
-    setI32(e + 8, 0);
-    i = i + 1;
+    setI32(e + 12, advanceOf(g));
+    e = e + ENTRY;
   }
   var k = 0;
-  while (k < kernCount) {
-    applyLookup(kernLookups[k], run, count);
+  while (k < ligatureCount) {
+    applyLigatures(ligatures[k], run, end);
+    k = k + 1;
+  }
+  e = run;
+  while (e < end) {
+    let g = getI32(e);
+    setI32(e + 4, if (g == ABSORBED) 0 else advanceOf(g));
+    setI32(e + 8, 0);
+    e = e + ENTRY;
+  }
+  k = 0;
+  while (k < kerningCount) {
+    applyKerning(kerning[k], run, end);
     k = k + 1;
   }
   var x = 0;
-  i = 0;
-  while (i < count) {
-    let e = run + i * 12;
+  e = run;
+  while (e < end) {
     let advance = getI32(e + 4);
-    setI32(e + 4, x);
+    let after = nextGlyph(e + ENTRY, end);
     setI32(e + 8, x + getI32(e + 8));
+    place(e, after, x, advance);
     x = x + advance;
-    i = i + 1;
+    e = after;
   }
   return x;
+}
+
+// Sets the pen's x for each code point a glyph stands for. A ligature's advance is split in proportion to what its
+// letters take on their own, so a caret in "fi" falls between the f and the i and not in the middle.
+function place(from: i32, to: i32, x: i32, advance: i32): void {
+  var whole = 0;
+  var p = from;
+  while (p < to) {
+    whole = whole + getI32(p + 12);
+    p = p + ENTRY;
+  }
+  var before = 0;
+  p = from;
+  while (p < to) {
+    setI32(p + 4, x + (if (before == 0) 0 else round((advance as f64) * (before as f64) / (whole as f64))));
+    before = before + getI32(p + 12);
+    p = p + ENTRY;
+  }
+}
+
+@intrinsic('f64.nearest')
+declare function nearest(x: f64): f64;
+
+@intrinsic('i32.trunc_sat_f64_s')
+declare function toInt(x: f64): i32;
+
+function round(x: f64): i32 {
+  return toInt(nearest(x));
 }

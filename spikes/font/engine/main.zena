@@ -13,7 +13,7 @@ import {
   T_OS2,
 } from './woff2.zena';
 import { indexGlyphs, drawGlyph, minX, glyphCount } from './glyf.zena';
-import { loadText, shapeRun, hasBearing, bearingOf } from './text.zena';
+import { loadText, shapeRun, ENTRY, hasBearing, bearingOf } from './text.zena';
 import { beginBounds, beginEdges, paint, width, height, left, top } from './raster.zena';
 
 var run: i32 = 0;
@@ -82,7 +82,7 @@ function readMetric(i: i32): i32 {
 
 export function textbuf(n: i32): i32 {
   return try {
-    reserve(run, n * 12);
+    reserve(run, n * ENTRY);
     run
   } catch (e) {
     -statusOf(e)
@@ -110,7 +110,7 @@ export function advance(): i32 {
 export function draw(n: i32, size: f64, rgb: i32): i32 {
   return try {
     let scale = size / (unitsPerEm as f64);
-    let after = reserve(run, n * 12);
+    let after = reserve(run, n * ENTRY);
     beginBounds();
     drawRun(n, scale);
     bitmap = beginEdges(after);
@@ -126,8 +126,10 @@ export function draw(n: i32, size: f64, rgb: i32): i32 {
 function drawRun(n: i32, scale: f64): void {
   var i = 0;
   while (i < n) {
-    let e = run + i * 12;
+    let e = run + i * ENTRY;
     let g = getI32(e);
+    i = i + 1;
+    if (g < 0) continue;
     var x = getI32(e + 8) as f64;
     // An outline is placed so its leftmost point is at the left side bearing, which almost always means not moving it.
     if (hasBearing(g)) {
@@ -135,7 +137,6 @@ function drawRun(n: i32, scale: f64): void {
       if (minX < 100000000.0) x = x + (bearingOf(g) as f64) - minX;
     }
     drawGlyph(g, scale, 0.0, 0.0, -scale, x * scale, 0.0, false);
-    i = i + 1;
   }
 }
 

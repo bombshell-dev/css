@@ -6,24 +6,34 @@ import { Font, FontError, type FontErrorCode } from '../font.ts';
 
 const read = (name: string) => readFileSync(new URL(`./fonts/${name}.woff2`, import.meta.url));
 const inter = read('inter-latin-700-normal');
+const playfair = read('playfair-display-latin-700-italic');
 
 /**
- * Positions from HarfBuzz 15.0.0 in font units, with every feature off but kern: this module has no ligatures or
- * contextual forms.
+ * Positions from HarfBuzz 15.0.0 in font units, with liga and kern on and every other feature off. x is null for a
+ * letter inside a ligature, which HarfBuzz gives no position.
  */
-const expected: Record<string, { text: string; advance: number; x: number[] }[]> = JSON.parse(
-	readFileSync(new URL('./harfbuzz.json', import.meta.url), 'utf8'),
-);
+const expected: Record<string, { text: string; advance: number; x: (number | null)[] }[]> =
+	JSON.parse(readFileSync(new URL('./harfbuzz.json', import.meta.url), 'utf8'));
 
 for (const [name, lines] of Object.entries(expected)) {
-	test(`${name} is kerned as HarfBuzz kerns it`, () => {
+	test(`${name} is positioned as HarfBuzz positions it`, () => {
 		const font = new Font(read(name));
 		for (const { text, advance, x } of lines) {
 			const line = font.measure(text, font.metrics.unitsPerEm);
-			assert.deepEqual([line.advance, ...line.clusters.map((c) => c.x)], [advance, ...x], text);
+			const positions = line.clusters.map((c, i) => (x[i] === null ? null : c.x));
+			assert.deepEqual([line.advance, ...positions], [advance, ...x], text);
 		}
 	});
 }
+
+test('a ligature is split between its letters', () => {
+	const font = new Font(playfair);
+	const { advance, clusters } = font.measure('ffi', 1000);
+	const [first, second, third] = clusters.map((c) => c.x) as [number, number, number];
+	assert.equal(first, 0);
+	assert.ok(Math.abs(third - 2 * second) <= 1, 'both f take the same width');
+	assert.ok(advance - third < second, 'the i takes less');
+});
 
 test('positions scale with size', () => {
 	const font = new Font(inter);
@@ -82,19 +92,19 @@ test('fonts it cannot read are refused by name', () => {
 	refuses(patched(4, ascii('OTTO')), 'CFF');
 	refuses(new Uint8Array(0), 'CORRUPT');
 	refuses(inter.subarray(0, inter.length / 2), 'CORRUPT');
-	const { glyf } = directory();
+	const { glyf } = directory(inter);
 	refuses(patched(glyf, [10 | (3 << 6)]), 'PLAIN_GLYF');
 });
 
-/** Where the glyf entry and the Brotli stream are in Inter's file. */
-function directory(): { glyf: number; stream: number } {
+/** Where the glyf entry and the Brotli stream are in a file. */
+function directory(font: Buffer): { glyf: number; stream: number } {
 	let at = 48;
 	let glyf = 0;
 	const base128 = () => {
-		while (inter[at++]! & 128);
+		while (font[at++]! & 128);
 	};
-	for (let i = inter.readUInt16BE(12); i > 0; i--) {
-		const flags = inter[at]!;
+	for (let i = font.readUInt16BE(12); i > 0; i--) {
+		const flags = font[at]!;
 		const tag = flags & 63;
 		if (tag === 10) glyf = at;
 		at += tag === 63 ? 5 : 1;
@@ -104,31 +114,33 @@ function directory(): { glyf: number; stream: number } {
 	return { glyf, stream: at };
 }
 
-test('damaged tables fail cleanly', () => {
-	const { stream } = directory();
-	const tables = brotliDecompressSync(inter.subarray(stream, stream + inter.readUInt32BE(20)));
-	// A fixed linear congruential generator, so a failure repeats.
-	let seed = Number(process.env['SEED'] ?? 1);
-	const random = (n: number) => {
-		seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
-		return Math.floor((seed / 2 ** 32) * n);
-	};
-	let refused = 0;
-	const rounds = Number(process.env['ROUNDS'] ?? 300);
-	for (let i = 0; i < rounds; i++) {
-		const damaged = new Uint8Array(tables);
-		for (let k = random(20); k >= 0; k--) damaged[random(damaged.length)] = random(256);
-		const body = brotliCompressSync(damaged, { params: { [constants.BROTLI_PARAM_QUALITY]: 0 } });
-		const file = Buffer.concat([inter.subarray(0, stream), body]);
-		file.writeUInt32BE(body.length, 20);
-		try {
-			const font = new Font(file);
-			font.draw('AVATAR “Qué” fjord, Ångström & 100%', { size: 40, color: 0 });
-		} catch (e) {
-			// A trap would be a WebAssembly.RuntimeError.
-			assert.ok(e instanceof FontError, `round ${i}: ${e}`);
-			refused++;
+for (const [name, whole] of Object.entries({ inter, playfair })) {
+	test(`damaged ${name} tables fail cleanly`, () => {
+		const { stream } = directory(whole);
+		const tables = brotliDecompressSync(whole.subarray(stream, stream + whole.readUInt32BE(20)));
+		// A fixed linear congruential generator, so a failure repeats.
+		let seed = Number(process.env['SEED'] ?? 1);
+		const random = (n: number) => {
+			seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+			return Math.floor((seed / 2 ** 32) * n);
+		};
+		let refused = 0;
+		const rounds = Number(process.env['ROUNDS'] ?? 300);
+		for (let i = 0; i < rounds; i++) {
+			const damaged = new Uint8Array(tables);
+			for (let k = random(20); k >= 0; k--) damaged[random(damaged.length)] = random(256);
+			const body = brotliCompressSync(damaged, { params: { [constants.BROTLI_PARAM_QUALITY]: 0 } });
+			const file = Buffer.concat([whole.subarray(0, stream), body]);
+			file.writeUInt32BE(body.length, 20);
+			try {
+				const font = new Font(file);
+				font.draw('AVATAR “Qué” fjord, waffle, Ångström & 100%', { size: 40, color: 0 });
+			} catch (e) {
+				// A trap would be a WebAssembly.RuntimeError.
+				assert.ok(e instanceof FontError, `round ${i}: ${e}`);
+				refused++;
+			}
 		}
-	}
-	assert.ok(refused > 0 && refused < rounds);
-});
+		assert.ok(refused > 0 && refused < rounds);
+	});
+}
