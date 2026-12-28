@@ -39,8 +39,8 @@ import {
 } from './values-core.zena';
 import {
   M_CALC, M_SUM, M_NEGATE, M_PRODUCT, M_INVERT, M_MIN, M_MAX, M_CLAMP, M_ROUND, M_MOD, M_REM, M_ABS, M_SIGN, M_SIN,
-  M_COS, M_TAN, M_ASIN, M_ACOS, M_ATAN, M_ATAN2, M_POW, M_SQRT, M_HYPOT, M_LOG, M_EXP, M_PROGRESS, M_CALC_MIX,
-  M_RANDOM, M_SIBLING_INDEX, M_SIBLING_COUNT, M_CALC_SIZE, M_SIZE, M_RANDOM_KEY, MF_NO_CLAMP,
+  M_COS, M_TAN, M_ASIN, M_ACOS, M_ATAN, M_ATAN2, M_POW, M_SQRT, M_HYPOT, M_LOG, M_EXP,
+  M_RANDOM_KEY, MF_NO_CLAMP,
 } from './values-math-ops.zena';
 import {
   fsqrt, ffloor, fceil, ftrunc, fabs, fcopysign, fsin, fcos, ftan, fasin, facos, fatan, fatan2, fexp, flog, fpow,
@@ -517,9 +517,6 @@ export function simplify(off: i32): i32 {
   let flags = valFlags(off);
   let n = valWord(off, 1);
   if (op == M_CALC) return simplify(valWord(off, 2));
-  if (op == M_CALC_MIX) return calcMix(off, flags);
-  if (op == M_SIBLING_INDEX || op == M_SIBLING_COUNT) return sibling(op, off);
-  if (op == M_SIZE || op == M_RANDOM_KEY) return off;
   let from = nk;
   var i = 0;
   while (i < n) {
@@ -535,9 +532,6 @@ export function simplify(off: i32): i32 {
   if (op == M_PRODUCT) return product(from, flags);
   if (op == M_MIN || op == M_MAX) return minMax(op, from, flags);
   if (op == M_CLAMP) return clamp(from, flags);
-  if (op == M_PROGRESS) return progress(from, flags);
-  if (op == M_RANDOM) return random(from, flags);
-  if (op == M_CALC_SIZE) return mathOf(op, flags, from);
   return fn(op, from, flags);
 }
 
@@ -1102,17 +1096,6 @@ function fn(op: i32, from: i32, flags: i32): i32 {
 
 // ---- CSS Values 5 ----
 
-// sibling-index() and sibling-count(): the element's position, once it is known.
-function sibling(op: i32, off: i32): i32 {
-  return -1;
-}
-
-// progress(value, start, end) (§5): folded when the three share a unit. Percentages fold too, as a ratio of
-// percentages of one basis doesn't depend on it.
-function progress(from: i32, flags: i32): i32 {
-  return -1;
-}
-
 // progress()'s result for value x from start a to end b, in one unit.
 export function progressValue(x: f64, a: f64, b: f64, clamped: boolean): f64 {
   if (isNaN(x) || isNaN(a) || isNaN(b)) return NAN;
@@ -1147,13 +1130,6 @@ function findUnit(off: i32): boolean {
     i = i + 1;
   }
   return false;
-}
-
-// calc-mix() (§6.3): the weighted average once every weight is known (normalized as §6.1 says, zero weights
-// dropped); otherwise its values and weights simplified. A weight written as a math function stays one, and resolves
-// (clamped to [0%, 100%]) only at computed-value time.
-function calcMix(off: i32, flags: i32): i32 {
-  return -1;
 }
 
 // calc-mix()'s weights normalized in place (CSS Values 5 §6.1), each a percentage or -1 when omitted: the omitted
@@ -1297,8 +1273,4 @@ function fixedKey(r: f64): i32 {
   setI32(a + 16, -1);
   setI32(a + 20, v);
   return off;
-}
-
-function random(from: i32, flags: i32): i32 {
-  return -1;
 }

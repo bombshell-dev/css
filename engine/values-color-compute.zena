@@ -3,9 +3,9 @@
 // offsets are relative to (R_VAL and 0 for compiled values, R_CREC and a record's body for computed style records),
 // so this reads compiled values and the cascade's records alike and writes nothing.
 //
-// What a color depends on beyond its record is set first: the color currentcolor stands for, the element's used
-// color scheme (for light-dark() and the system colors) and its font sizes (for `em` and `rem` in math functions).
-// A color that still can't be resolved (currentcolor with no color set, a unit with no context) fails.
+// What a color depends on beyond its record is set first: the colors currentcolor and AccentColor stand for, and the
+// element's used color scheme (for light-dark()). A color that still can't be resolved (currentcolor with no color
+// set, a relative unit) fails.
 //
 // computeColor resolves at computed-value time instead, with no element context: only a color whose every input is
 // absolute (CSS Color 5 §2), light-dark() of such colors, a system color the host set, a palette color or, after
@@ -18,16 +18,13 @@ import { getU8, getI32, getF64 } from './mem.zena';
 import { regBase } from './region.zena';
 import { atomAddr, atomLen } from './atoms.zena';
 import {
-  V_NUM, V_KEYWORD, V_COLOR, V_MATH, V_MIX, V_LIGHT_DARK, V_CFN, V_CONTRAST, NUMF_CONST, U_NONE, U_PERCENT,
+  V_NUM, V_KEYWORD, V_COLOR, V_MATH, V_MIX, V_LIGHT_DARK, V_CFN, NUMF_CONST, U_NONE, U_PERCENT,
   T_NUMBER, T_LENGTH, T_ANGLE, T_PERCENT, unitType, lower,
 } from './values-core.zena';
 import {
-  M_CALC, M_SUM, M_NEGATE, M_PRODUCT, M_INVERT, M_MIN, M_MAX, M_CLAMP, M_ROUND, M_HYPOT, M_EXP, M_PROGRESS,
-  M_CALC_MIX, M_RANDOM, M_CALC_SIZE, M_SIZE, MF_NO_CLAMP,
+  M_CALC, M_SUM, M_NEGATE, M_PRODUCT, M_INVERT, M_MIN, M_MAX, M_CLAMP, M_ROUND, M_HYPOT, M_EXP,
 } from './values-math-ops.zena';
-import {
-  simplify, toCanon, foldScalar, progressValue, mixWeights, randomValue,
-} from './values-math-simplify.zena';
+import { toCanon, foldScalar } from './values-math-simplify.zena';
 import { RK_FIXED } from './values-math.zena';
 import { censor } from './cascade-compute-calc.zena';
 import { R_VAL, ENV, ENV_SCHEME } from './layout.zena';
@@ -80,15 +77,11 @@ let ANSI: String =
 // The system color each deprecated one computes to (CSS Color 4 Appendix A), from index 19.
 let DEPRECATED: FixedArray<i32> = [7, 0, 0, 0, 5, 5, 1, 7, 0, 16, 0, 1, 0, 1, 0, 7, 5, 7, 7, 7, 0, 7, 1];
 
-// The system colors' sRGB values, 0xRRGGBB, for the light and dark schemes. They are the UA's choice; these follow
-// common browser defaults.
+// The system colors' sRGB values, 0xRRGGBB, until the host sets them. They are the UA's choice; these follow common
+// browser defaults.
 let SYS_LIGHT: FixedArray<i32> = [
   0xffffff, 0x000000, 0x0000ee, 0x551a8b, 0xff0000, 0xefefef, 0x000000, 0x767676, 0xffffff, 0x000000, 0x3390ff,
   0xffffff, 0x3390ff, 0xffffff, 0xffff00, 0x000000, 0x6d6d6d, 0x0075ff, 0xffffff,
-];
-let SYS_DARK: FixedArray<i32> = [
-  0x121212, 0xffffff, 0x9e9eff, 0xd0adf0, 0xff9e9e, 0x6b6b6b, 0xffffff, 0x6b6b6b, 0x3b3b3b, 0xffffff, 0x1f5fbf,
-  0xffffff, 0x1f5fbf, 0xffffff, 0xffff00, 0x000000, 0x8e8e8e, 0x3b82f6, 0xffffff,
 ];
 
 // The palette's values until the host sets them: xterm's defaults, the same in both schemes. Only math reads them (a
@@ -163,8 +156,7 @@ export function systemColorsDirty(current: boolean): boolean {
 // ---- Reading records ----
 
 // The frame's address, which the record offsets are relative to, and whether it is R_VAL's base. Nothing that runs
-// while a record is read moves the frame: only values-math-simplify.zena's simplify writes, to R_VAL, and only for a
-// frame in R_VAL, which a push to R_VAL leaves in place.
+// while a record is read writes, so the frame stays in place.
 var rAddr: i32 = 0;
 var rVal: boolean = false;
 
@@ -209,9 +201,6 @@ export var outCol: Col = new Col();
 
 var hasCurrent: boolean = false;
 var current: Col = new Col();
-var scheme: i32 = 0;
-var emPx: f64 = 0.0 / 0.0;
-var remPx: f64 = 0.0 / 0.0;
 
 // Whether computeColor met a currentcolor since the caller last cleared this.
 export var currentRead: boolean = false;
@@ -232,11 +221,17 @@ export function clearCurrent(): void {
   hasCurrent = false;
 }
 
-// The used color scheme (0 light, 1 dark) and font sizes in px (NaN when unknown).
-export function setContext(s: i32, em: f64, rem: f64): void {
-  scheme = s;
-  emPx = em;
-  remPx = rem;
+// The slots of accentcolor and accentcolortext.
+export let ACCENT: i32 = 17;
+export let ACCENT_TEXT: i32 = 18;
+
+// The computed accent-color of the element being computed, a color record in R_VAL that AccentColor stands for (CSS
+// Color 4 §6.2), or -1 for `auto`, which leaves AccentColor and AccentColorText to the host. While accent-color
+// itself is computed it is the parent's, and while this record is resolved it is -1.
+export var accent: i32 = -1;
+
+export function setAccent(off: i32): void {
+  accent = off;
 }
 
 // Whether a computed value read the environment's color scheme since schemeDirty last said it changed, and the one it
@@ -297,15 +292,12 @@ export function evalRecord(reg: i32, base: i32, off: i32): f64 {
 // While evalLength runs: percentages resolve against pctBasis px (NaN: unknown) instead of being their number.
 var lengths: boolean = false;
 var pctBasis: f64 = 0.0;
-// calc-size()'s size while its calculation is evaluated, NaN outside one.
-var sizeVal: f64 = 0.0 / 0.0;
 
 // The used value in px of the computed <length-percentage> record off in the frame at address frame (a record body,
 // R_VAL's base, or a copy of either): percentages of basis px, math functions evaluated, and the result censored as
 // a top-level calculation (NaN is 0, an infinity f32's largest value). NaN when it can't be resolved: a percentage
 // with a NaN basis, a keyword such as auto, a unit computed values leave as written (an unknown one, or a viewport
-// unit before the viewport is known), sibling-index() or an element-scoped random() not folded yet, calc-size() of
-// an intrinsic size, or a record that isn't a length or percentage.
+// unit before the viewport is known), or a record that isn't a length or percentage.
 export function evalLength(frame: i32, off: i32, basis: f64): f64 {
   let sa = rAddr;
   let sv = rVal;
@@ -322,17 +314,11 @@ export function evalLength(frame: i32, off: i32, basis: f64): f64 {
   }
   var v = 0.0 / 0.0;
   if (ok) {
-    let se = emPx;
-    let sr = remPx;
-    emPx = 0.0 / 0.0;
-    remPx = 0.0 / 0.0;
     lengths = true;
     pctBasis = basis;
     bad = false;
     v = ev(off);
     lengths = false;
-    emPx = se;
-    remPx = sr;
     if (bad) {
       v = 0.0 / 0.0;
     } else {
@@ -353,25 +339,8 @@ function kid(off: i32, i: i32): i32 {
   return rw(off, 2 + i);
 }
 
-// Whether resolveColor is running (the element's context is set), not the parser.
-var computing: boolean = false;
 // Whether computeColor is running: only absolute colors and set system colors resolve.
 var absoluteOnly: boolean = false;
-
-// progress(), calc-mix(), random(), sibling-index() and sibling-count() (CSS Values 5): values-math-simplify.zena
-// folds them against the element's context, at computed-value time and for a record in R_VAL only.
-function valuesFive(off: i32): f64 {
-  if (!computing || !rVal) {
-    bad = true;
-    return 0.0;
-  }
-  let s = simplify(off);
-  if (kindOf(s) != V_NUM) {
-    bad = true;
-    return 0.0;
-  }
-  return ev(s);
-}
 
 function ev(off: i32): f64 {
   let k = kindOf(off);
@@ -383,10 +352,7 @@ function ev(off: i32): f64 {
       return v * pctBasis / 100.0;
     }
     if ((flagsOf(off) & NUMF_CONST) != 0 || u == U_NONE || u == U_PERCENT) return v;
-    // Angles in degrees; lengths in px, the absolute ones (values-core.zena's U_PX to U_PC) and em and rem against
-    // the context's font sizes.
-    if (u == 9 && emPx == emPx) return v * emPx;
-    if (u == 10 && remPx == remPx) return v * remPx;
+    // Angles in degrees; the absolute lengths (values-core.zena's U_PX to U_PC) in px.
     if (u <= 8 || unitType(u) == T_ANGLE) return toCanon(u, v);
     bad = true;
     return 0.0;
@@ -406,15 +372,6 @@ function ev(off: i32): f64 {
   }
   let op = subOf(off);
   let n = rw(off, 1);
-  if (op >= M_PROGRESS && op < M_CALC_SIZE) {
-    if (lengths) return fiveLength(op, off, n);
-    return valuesFive(off);
-  }
-  if (op == M_CALC_SIZE) return calcSize(off);
-  if (op == M_SIZE) {
-    if (sizeVal != sizeVal) bad = true;
-    return sizeVal;
-  }
   if (op == M_CALC) return ev(kid(off, 0));
   if (op == M_NEGATE) return -ev(kid(off, 0));
   if (op == M_INVERT) return 1.0 / ev(kid(off, 0));
@@ -474,25 +431,6 @@ function ev(off: i32): f64 {
   return foldScalar(op, (flagsOf(off) >> 8) & 3, n, a, b, typeAt(kid(off, 0)) == T_ANGLE);
 }
 
-// The CSS Values 5 functions computed values keep because they hold a percentage: progress(), calc-mix() and a
-// random() whose key computed to `fixed` (values-math-simplify.zena folds each one the same way). sibling-index(),
-// sibling-count() and an element-scoped random() fold at computed-value time when they can at all.
-function fiveLength(op: i32, off: i32, n: i32): f64 {
-  return 0.0;
-}
-
-// calc-mix() of n (value, weight) pairs: the values mixed by their normalized weights, a weight a percentage of the
-// mix (never of the length's basis).
-function calcMix(off: i32, n: i32): f64 {
-  return 0.0;
-}
-
-// calc-size() (CSS Box Sizing 4 §7.1): its calculation with size standing for the basis's value. An intrinsic
-// keyword basis needs the box's content and can't be evaluated; `any` leaves no size to stand for.
-function calcSize(off: i32): f64 {
-  return 0.0;
-}
-
 // ---- Resolving ----
 
 var failed: boolean = false;
@@ -515,12 +453,20 @@ function keywordCol(off: i32): Col {
   }
   var s = flagsOf(off) - 1;
   if (s < 0) return failCol();
+  if (rVal && accent >= 0 && (s == ACCENT || s == ACCENT_TEXT)) {
+    let a = accent;
+    accent = -1;
+    let c = resolve(a);
+    accent = a;
+    if (s == ACCENT || failed) return c;
+    // White or black, whichever contrasts more with it (WCAG 2.1): they tie at a luminance of 0.179.
+    return srgbBytes(if (convert(c, CS_XYZ_D65).c1 > 0.179) 0 else 0xffffff);
+  }
   if (absoluteOnly) sysRead = true;
   if (sysSet[s] < -1) s = SYSTEM_COUNT + ((-2 - sysSet[s]) & 15);
   if (sysSet[s] >= 0) return srgbBytes(sysSet[s]);
   if (s >= SYSTEM_COUNT) return srgbBytes(XTERM[s - SYSTEM_COUNT]);
   if (absoluteOnly) return failCol();
-  if (scheme == 1) return srgbBytes(SYS_DARK[s]);
   return srgbBytes(SYS_LIGHT[s]);
 }
 
@@ -535,21 +481,11 @@ function resolve(off: i32): Col {
     return col(subOf(off), rf(off, 8), rf(off, 16), rf(off, 24), rf(off, 32), none);
   }
   if (k == V_KEYWORD) return keywordCol(off);
-  if (absoluteOnly && k == V_CONTRAST) return failCol();
   if (k == V_LIGHT_DARK) {
-    var s = scheme & 1;
-    if (absoluteOnly) s = usedScheme();
-    return resolve(kid(off, s));
+    return resolve(kid(off, usedScheme()));
   }
-  if (k == V_CONTRAST) return contrast(resolve(kid(off, 0)));
   if (k == V_MIX) return mix(off);
   if (k == V_CFN) return cfn(off);
-  return failCol();
-}
-
-// contrast-color(): white or black, whichever contrasts more with c as a background (WCAG 2.1's ratio on c's
-// luminance, white on a tie).
-function contrast(c: Col): Col {
   return failCol();
 }
 
@@ -865,16 +801,13 @@ export function resolveColor(reg: i32, base: i32, off: i32): boolean {
 function resolveAt(frame: i32, val: boolean, off: i32): boolean {
   let sa = rAddr;
   let sv = rVal;
-  let sc = computing;
   rAddr = frame;
   rVal = val;
-  computing = true;
   failed = false;
   bound = false;
   var c = resolve(off);
   rAddr = sa;
   rVal = sv;
-  computing = sc;
   if (failed) return false;
   if ((c.space == CS_HSL || c.space == CS_HWB) && (c.none & 15) == 0) {
     let legacy = c.none & LEGACY;
@@ -906,20 +839,4 @@ function absolute(frame: i32, val: boolean, off: i32): boolean {
   let ok = resolveAt(frame, val, off);
   absoluteOnly = false;
   return ok;
-}
-
-// Part i of the result: 0 to 2 the components, 3 alpha, 4 the space, 5 the missing components' bits (LEGACY for a
-// legacy sRGB color).
-export function outPart(i: i32): f64 {
-  if (i == 0) return outCol.c0;
-  if (i == 1) return outCol.c1;
-  if (i == 2) return outCol.c2;
-  if (i == 3) return outCol.alpha;
-  if (i == 4) return outCol.space as f64;
-  return outCol.none as f64;
-}
-
-// Converts a color into the result, missing components carried forward.
-export function convertOut(space: i32, c0: f64, c1: f64, c2: f64, alpha: f64, none: i32, dst: i32): void {
-  outCol = convertCarry(col(space, c0, c1, c2, alpha, none), dst);
 }
