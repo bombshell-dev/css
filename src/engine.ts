@@ -49,6 +49,8 @@ export interface Exports extends StoreExports {
 	recordAddr(rec: number): number;
 	recordSize(rec: number): number;
 	usedLength(frame: number, off: number, prop: number): number;
+	currentRecord(node: number, inherited: number): number;
+	resolveCurrent(frame: number, off: number, current: number, currentOff: number): number;
 	propertyCount(): number;
 	propertyName(prop: number): number;
 	propertyInherited(prop: number): number;
@@ -56,7 +58,7 @@ export interface Exports extends StoreExports {
 	values(): number;
 	atomAddr(atom: number): number;
 	atomLen(atom: number): number;
-	pack(rec: number): number;
+	pack(node: number): number;
 	packed(): number;
 }
 

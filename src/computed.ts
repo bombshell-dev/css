@@ -115,10 +115,12 @@ export class RecordBody implements ValueSource {
 		return (this.#word(1) + 31) >> 5;
 	}
 
-	/** Longhand p's value, or undefined when the record leaves it out. */
-	value(p: number): CssValue | undefined {
-		const off = this.offset(p);
-		return off === undefined ? undefined : decodeValue(this, off);
+	/** Writes the body at address `at` of buffer. */
+	copyTo(buffer: ArrayBuffer, at: number): void {
+		const { byteOffset, byteLength } = this.view;
+		new Uint8Array(buffer, at, byteLength).set(
+			new Uint8Array(this.view.buffer, byteOffset, byteLength),
+		);
 	}
 
 	/** The offset in the body of longhand p's value, or undefined when the record leaves it out. */
@@ -166,15 +168,23 @@ export class ComputedStyle {
 	readonly #chain: readonly RecordBody[];
 	readonly #props: Properties;
 	readonly #inherit: boolean;
+	// The record that holds the color `currentcolor` stands for, `initial` when no element sets one, or undefined when
+	// nothing here reads it.
+	readonly #current: RecordBody | 'initial' | undefined;
 
 	/** @internal Made by `StyleDocument.computedStyle`. */
 	constructor(
 		chain: readonly RecordBody[],
-		{ props, inherit }: { props: Properties; inherit: boolean },
+		{
+			props,
+			inherit,
+			current,
+		}: { props: Properties; inherit: boolean; current?: RecordBody | 'initial' | undefined },
 	) {
 		this.#chain = chain;
 		this.#props = props;
 		this.#inherit = inherit;
+		this.#current = current;
 	}
 
 	/**
@@ -188,11 +198,43 @@ export class ComputedStyle {
 		const initial = this.#props.initial(p);
 		if (initial === null) return undefined;
 		for (const body of this.#chain) {
-			const v = body.value(p);
-			if (v !== undefined) return v;
+			const off = body.offset(p);
+			if (off !== undefined) return this.#decode(body, { off, property });
 			if (!this.#props.inherited[p]) break;
 		}
 		return this.#inherit || !this.#props.inherited[p] ? initial : undefined;
+	}
+
+	/** The value at an offset in body, its color functions of `currentcolor` resolved. */
+	#decode(body: RecordBody, { off, property }: { off: number; property: string }): CssValue {
+		const current = this.#current;
+		// In `color` itself, `currentcolor` is the parent's color, which the engine resolved if it could.
+		if (current === undefined || property.toLowerCase() === 'color') return decodeValue(body, off);
+		const atom = (id: number) => this.#props.atom(id);
+		const resolve = (o: number) => {
+			const x = this.#props.exports;
+			const color = this.#props.id('color')!;
+			const curOff =
+				current === 'initial' ? this.#props.initialOffset(color) : current.offset(color)!;
+			const size = body.view.byteLength;
+			// Bodies are 8-byte aligned, and so are their sizes.
+			const cap = size + (current === 'initial' ? 0 : current.view.byteLength);
+			const at = x.inbuf(cap);
+			if (at === 0) throw new InputSizeError(cap);
+			body.copyTo(x.memory.buffer, at);
+			// `values()` is read after inbuf, which can move the regions.
+			let cur = x.values();
+			if (current !== 'initial') {
+				cur = at + size;
+				current.copyTo(x.memory.buffer, cur);
+			}
+			const r = x.resolveCurrent(at, o, cur, curOff);
+			if (r < -1) throw new ResourceError(`resolve ${property}`);
+			if (r < 0) return undefined;
+			const view = new DataView(x.memory.buffer, x.values());
+			return decodeValue({ view, atom }, r);
+		};
+		return decodeValue({ view: body.view, atom, resolve }, off);
 	}
 
 	/** A property's value as CSS text, as CSSOM's `getPropertyValue`: `''` when `get` has none. */
@@ -231,9 +273,7 @@ export class ComputedStyle {
 		let frame: number;
 		if (body !== undefined) {
 			frame = at + 8;
-			new Uint8Array(x.memory.buffer, frame, size).set(
-				new Uint8Array(body.view.buffer, body.view.byteOffset, size),
-			);
+			body.copyTo(x.memory.buffer, frame);
 		} else {
 			// Taken after inbuf, which can move the regions.
 			frame = x.values();

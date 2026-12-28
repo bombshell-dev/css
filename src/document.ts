@@ -427,22 +427,32 @@ export class StyleDocument {
 	): ComputedStyle | undefined {
 		const x = this.#x;
 		this.#record(element);
+		const body = (rec: number) => {
+			const bytes = new Uint8Array(x.memory.buffer, x.recordAddr(rec), x.recordSize(rec)).slice();
+			return new RecordBody(bytes, this.#props);
+		};
 		const chain: RecordBody[] = [];
+		// The node or pseudo-element the style is of.
+		let id = element;
 		const add = (rec: number) => {
 			if (rec < 0) return;
-			const bytes = new Uint8Array(x.memory.buffer, x.recordAddr(rec), x.recordSize(rec)).slice();
-			chain.push(new RecordBody(bytes, this.#props));
+			chain.push(body(rec));
 		};
 		if (pseudo !== undefined) {
 			const k = PSEUDO_ELEMENTS.indexOf(pseudo);
 			// engine/cascade.zena's pseudoId.
-			if (k >= 0) add(x.recordOf(~(element * 8 + k)));
+			id = ~(element * 8 + k);
+			if (k >= 0) add(x.recordOf(id));
 			if (chain.length === 0) return undefined;
 		}
 		for (let n = element; n >= 0 && (inherit || chain.length === 0); n = x.nodeParent(n)) {
 			add(x.recordOf(n));
 		}
-		return new ComputedStyle(chain, { props: this.#props, inherit });
+		const rec = x.currentRecord(id, inherit ? 1 : 0);
+		let current: RecordBody | 'initial' | undefined;
+		if (rec >= 0) current = body(rec);
+		else if (rec === -1) current = 'initial';
+		return new ComputedStyle(chain, { props: this.#props, inherit, current });
 	}
 
 	/**
@@ -451,7 +461,8 @@ export class StyleDocument {
 	 */
 	packedStyle(element: number): Uint8Array {
 		const x = this.#x;
-		const n = this.#check(x.pack(this.#record(element)), { what: 'pack a style' });
+		this.#record(element);
+		const n = this.#check(x.pack(element), { what: 'pack a style' });
 		return new Uint8Array(x.memory.buffer, x.packed(), n).slice();
 	}
 

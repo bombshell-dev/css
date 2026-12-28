@@ -36,15 +36,18 @@
 // - cursor: `cursor` when present and one of tty's pointer shapes (the CSS cursor keywords tty supports).
 // Corner radius, clip, floating and transition have no CSS mapping in ui or tty's specs, so packRecord never writes
 // them. Absolute colors in any space convert to sRGB; color-mix() and relative colors are absolute colors in a record
-// once every input is (cascade-compute.zena). Colors still unresolved (a function with currentcolor, light-dark(),
-// contrast-color() or a system color the host didn't set in it, and unset system colors other than canvas,
-// canvastext and `-ansi-*`) leave a color or bg group out, and a border side falls back to currentcolor.
+// once every input is (cascade-compute.zena), and those with currentcolor resolve here against the element's color.
+// Colors still unresolved (a function with light-dark(), contrast-color() or a system color the host didn't set in it,
+// and unset system colors other than canvas, canvastext and `-ansi-*`) leave a color or bg group out, and a border side falls
+// back to currentcolor.
 import { getU8, getI32, setI32, getF64 } from './mem.zena';
 import { regBase, regLen, regClear, regPush } from './region.zena';
 import { R_CREC, R_CPACK } from './layout.zena';
 import { atomAddr, atomLen } from './atoms.zena';
 import { V_NUM, V_KEYWORD, V_COLOR, U_NONE, U_PX } from './values-core.zena';
-import { CS_SRGB, col, convert } from './values-color-space.zena';
+import { CS_SRGB, Col, col, convert } from './values-color-space.zena';
+import { usedColor, clearCurrent, outCol } from './values-color-compute.zena';
+import { readsCurrent, currentFrom } from './cascade.zena';
 import { recBody, recValue } from './cascade-record.zena';
 import { expandInit } from './cascade-expand.zena';
 import {
@@ -331,9 +334,7 @@ function colorWord(v: i32): i32 {
     let a = vaddr(v);
     colorSym = false;
     // Colors in other spaces (hsl(), lab(), color(display-p3 …)) are converted to sRGB.
-    let c = convert(col((getI32(a) >> 8) & 0xff, getF64(a + 8), getF64(a + 16), getF64(a + 24), getF64(a + 32), 0),
-      CS_SRGB);
-    return (channel(c.alpha) << 24) | (channel(c.c0) << 16) | (channel(c.c1) << 8) | channel(c.c2);
+    return rgbWord(col((getI32(a) >> 8) & 0xff, getF64(a + 8), getF64(a + 16), getF64(a + 24), getF64(a + 32), 0));
   }
   if (kw(v, KW_CURRENTCOLOR)) return SYMBOLIC | CURRENT;
   if (kw(v, KW_CANVAS)) return SYMBOLIC | BG_DEFAULT;
@@ -342,9 +343,17 @@ function colorWord(v: i32): i32 {
     // A palette color's flags: its slot, 19 + n, + 1 (values-color.zena's putSystem).
     let n = (getI32(vaddr(v)) >>> 16) - 20;
     if (n >= 0) return SYMBOLIC | PALETTE | n;
+  } else if (usedColor(vaddr(0), v)) {
+    colorSym = false;
+    return rgbWord(outCol);
   }
   colorOk = false;
   return 0;
+}
+
+function rgbWord(from: Col): i32 {
+  let c = convert(from, CS_SRGB);
+  return (channel(c.alpha) << 24) | (channel(c.c0) << 16) | (channel(c.c1) << 8) | channel(c.c2);
 }
 
 // The attribute word a border side or text bg carries: alpha dropped from sRGB, so bit 31 marks a symbolic one.
@@ -379,10 +388,11 @@ function cursorIndex(v: i32): i32 {
   return -1;
 }
 
-// Packs record r's groups into R_CPACK and returns the byte length.
-export function packRecord(r: i32): i32 {
+// Packs the groups of element node's record r into R_CPACK and returns the byte length.
+export function packRecord(node: i32, r: i32): i32 {
   idsInit();
   rec = r;
+  if (readsCurrent(node)) currentFrom(node);
   packBegin();
   let color = recValue(r, ids[I_COLOR]);
   if (color >= 0) {
@@ -433,5 +443,6 @@ export function packRecord(r: i32): i32 {
   }
   let cursor = cursorIndex(recValue(r, ids[I_CURSOR]));
   if (cursor >= 0) packSetCursor(cursor);
+  clearCurrent();
   return packGroups();
 }
