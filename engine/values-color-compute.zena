@@ -5,12 +5,12 @@
 //
 // What a color depends on beyond its record is set first: the color currentcolor stands for, the element's used
 // color scheme (for light-dark() and the system colors) and its font sizes (for `em` and `rem` in math functions).
-// A color that still can't be resolved (currentcolor with no color set, tty's `-ansi-*` palette keywords, a unit
-// with no context) fails.
+// A color that still can't be resolved (currentcolor with no color set, a unit with no context) fails.
 //
 // computeColor resolves at computed-value time instead, with no element context: only a color whose every input is
-// absolute (CSS Color 5 §2), light-dark() of absolute colors or a system color the host set resolves, and anything else
-// (currentcolor, contrast-color(), a system color the host didn't set) fails, so the record keeps its function.
+// absolute (CSS Color 5 §2), light-dark() of such colors, a system color the host set or a palette color resolves, and
+// anything else (currentcolor, contrast-color(), a system color the host didn't set) fails, so the record keeps its
+// function.
 //
 // The math function evaluator here also serves the parser (values-color.zena), for channels known at parse time, and
 // layout hosts (evalLength), for the used value of a computed <length-percentage>.
@@ -63,12 +63,19 @@ export function strIndex(list: String, p: i32, n: i32): i32 {
   return -1;
 }
 
+// The system colors (CSS Color 4 §6.2), then the deprecated ones (Appendix A).
 let SYSTEM: String =
   'canvas canvastext linktext visitedtext activetext buttonface buttontext buttonborder field fieldtext ' +
   'highlight highlighttext selecteditem selecteditemtext mark marktext graytext accentcolor accentcolortext ' +
   'activeborder activecaption appworkspace background buttonhighlight buttonshadow captiontext inactiveborder ' +
   'inactivecaption inactivecaptiontext infobackground infotext menu menutext scrollbar threeddarkshadow ' +
   'threedface threedhighlight threedlightshadow threedshadow window windowframe windowtext ';
+
+// tty's terminal palette, an extension: system colors as far as the host and the cascade are concerned.
+let ANSI: String =
+  '-ansi-black -ansi-red -ansi-green -ansi-yellow -ansi-blue -ansi-magenta -ansi-cyan -ansi-white ' +
+  '-ansi-bright-black -ansi-bright-red -ansi-bright-green -ansi-bright-yellow -ansi-bright-blue ' +
+  '-ansi-bright-magenta -ansi-bright-cyan -ansi-bright-white ';
 
 // The system color each deprecated one computes to (CSS Color 4 Appendix A), from index 19.
 let DEPRECATED: FixedArray<i32> = [7, 0, 0, 0, 5, 5, 1, 7, 0, 16, 0, 1, 0, 1, 0, 7, 5, 7, 7, 7, 0, 7, 1];
@@ -84,26 +91,64 @@ let SYS_DARK: FixedArray<i32> = [
   0xffffff, 0x1f5fbf, 0xffffff, 0xffff00, 0x000000, 0x8e8e8e, 0x3b82f6, 0xffffff,
 ];
 
-// System colors the host set (setSystemColor), 0xRRGGBB by SYSTEM index, -1 when not set. A set one is that color
-// in both color schemes: a terminal has one foreground and background whatever scheme an element uses.
-let SYSTEM_COUNT: i32 = 19;
-var sysSet: FixedArray<i32> = new FixedArray<i32>(SYSTEM_COUNT, -1);
+// The palette's values until the host sets them: xterm's defaults, the same in both schemes. Only math reads them (a
+// mix or a transition); a bare unset `-ansi-*` stays a keyword, which the terminal draws in its own color.
+let XTERM: FixedArray<i32> = [
+  0x000000, 0xcd0000, 0x00cd00, 0xcdcd00, 0x0000ee, 0xcd00cd, 0x00cdcd, 0xe5e5e5, 0x7f7f7f, 0xff0000, 0x00ff00,
+  0xffff00, 0x5c5cff, 0xff00ff, 0x00ffff, 0xffffff,
+];
+
+// What the host set each slot to (setSystemColor): 0xRRGGBB, -1 when not set, or a palette color by name, -2 - (its
+// atom << 4 | its index). A set color holds in both color schemes: a terminal has one foreground, background and
+// palette whatever scheme an element uses.
+export let SYSTEM_COUNT: i32 = 19;
+let SLOTS: i32 = 35;
+var sysSet: FixedArray<i32> = new FixedArray<i32>(SLOTS, -1);
 // Whether a set system color changed since systemColorsDirty last said so, and whether a computed value read a
 // system color since then.
 var sysChanged: boolean = false;
 var sysRead: boolean = false;
 
-// Sets system color i (0 canvas, 1 canvastext, ... in SYSTEM's order) to rgb, 0xRRGGBB; rgb < 0 clears it. False
-// for an index past the 19 system colors.
-export function setSystemColor(i: i32, rgb: i32): boolean {
-  if (i < 0 || i >= SYSTEM_COUNT) return false;
+// The slot of the system color the n bytes at p name, -1 for none: 0 canvas, 1 canvastext, ... 18 accentcolortext in
+// SYSTEM's order (a deprecated one has its replacement's), then 19 to 34 the palette.
+export function systemSlot(p: i32, n: i32): i32 {
+  let s = strIndex(SYSTEM, p, n);
+  if (s >= SYSTEM_COUNT) return DEPRECATED[s - SYSTEM_COUNT];
+  if (s >= 0) return s;
+  let a = strIndex(ANSI, p, n);
+  if (a >= 0) return SYSTEM_COUNT + a;
+  return -1;
+}
+
+// Sets slot i to rgb, 0xRRGGBB, or to palette color atom a when a >= 0; rgb < 0 with no atom clears it. False for a
+// slot that doesn't exist or an atom that isn't a palette color.
+export function setSystemColor(i: i32, rgb: i32, a: i32): boolean {
+  if (i < 0 || i >= SLOTS) return false;
   var v = rgb & 0xffffff;
   if (rgb < 0) v = -1;
+  if (a >= 0) {
+    let n = strIndex(ANSI, atomAddr(a), atomLen(a));
+    if (n < 0) return false;
+    v = -2 - ((a << 4) | n);
+  }
   if (sysSet[i] != v) {
     sysSet[i] = v;
     sysChanged = true;
   }
   return true;
+}
+
+// What a system color keyword on its own computes to: BARE_COLOR for the color the host set, BARE_KEEP for itself,
+// or the atom << 4 | index of the palette color the host set it to while that one isn't set.
+export let BARE_KEEP: i32 = -1;
+export let BARE_COLOR: i32 = -2;
+
+export function bareSystem(slot: i32): i32 {
+  sysRead = true;
+  let v = sysSet[slot];
+  if (v == -1) return BARE_KEEP;
+  if (v >= 0 || sysSet[SYSTEM_COUNT + ((-2 - v) & 15)] >= 0) return BARE_COLOR;
+  return -2 - v;
 }
 
 // Whether a set system color changed that a computed value read: everything restyles then. Clears both.
@@ -453,12 +498,12 @@ function keywordCol(off: i32): Col {
     if (!hasCurrent || absoluteOnly) return failCol();
     return copyCol(current);
   }
-  let a = rw(off, 1);
-  var s = strIndex(SYSTEM, atomAddr(a), atomLen(a));
+  var s = flagsOf(off) - 1;
   if (s < 0) return failCol();
-  if (s >= SYSTEM_COUNT) s = DEPRECATED[s - SYSTEM_COUNT];
   if (absoluteOnly) sysRead = true;
+  if (sysSet[s] < -1) s = SYSTEM_COUNT + ((-2 - sysSet[s]) & 15);
   if (sysSet[s] >= 0) return srgbBytes(sysSet[s]);
+  if (s >= SYSTEM_COUNT) return srgbBytes(XTERM[s - SYSTEM_COUNT]);
   if (absoluteOnly) return failCol();
   if (scheme == 1) return srgbBytes(SYS_DARK[s]);
   return srgbBytes(SYS_LIGHT[s]);

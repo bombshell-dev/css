@@ -10,7 +10,7 @@ import { envDefaults } from './conditions.zena';
 import { setI32, getF64, setF64 } from './mem.zena';
 import { loadChartable } from './chartable.zena';
 import { loadValueTables } from './values-data.zena';
-import { atomAddr as atomAddrImpl, atomLen as atomLenImpl, loadKeywords } from './atoms.zena';
+import { atomAddr as atomAddrImpl, atomLen as atomLenImpl, atomLower, loadKeywords } from './atoms.zena';
 import { compileSelectorList } from './selectors.zena';
 import {
   storeReset as storeResetImpl, setQuirks, setXml, xmlMode, createElement, setElementNs, createText, createComment, createPI,
@@ -537,11 +537,14 @@ export function resolveInherited(prop: i32, on: i32): i32 {
   return 0;
 }
 
-// Sets system color i (0 canvas, 1 canvastext, then values-color-compute.zena's SYSTEM order up to 18
-// accentcolortext) to rgb, 0xRRGGBB, in both color schemes; rgb < 0 clears it. The next update restyles everything
-// when a computed value read a system color. -ST_INPUT for an index past 18.
-export function setSystemColor(i: i32, rgb: i32): i32 {
-  return if (setSysColor(i, rgb)) 0 else -ST_INPUT;
+// Sets system color i (0 canvas, 1 canvastext, then values-color-compute.zena's systemSlot order: up to 18
+// accentcolortext, then the 16 `-ansi-*` palette colors) to v, 0xRRGGBB, in both color schemes. v < 0 sets it to the
+// palette color the input's first -1 - v bytes name, so -1 clears it. The next update restyles everything when a
+// computed value read a system color. -ST_INPUT for an index past 34 or a name that isn't a palette color.
+export function setSystemColor(i: i32, v: i32): i32 {
+  var a = -1;
+  if (v < -1) a = atomLower(IN_BASE, -1 - v);
+  return if (setSysColor(i, v, a)) 0 else -ST_INPUT;
 }
 
 // ---- Query containers (engine/cascade-container.zena) ----

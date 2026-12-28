@@ -82,6 +82,12 @@ export class Properties {
 	forgetOffsets(): void {
 		this.#initialOffsets.clear();
 	}
+
+	/** Drops the initial values: `color`'s is `canvastext`, which computes to the color the host set. */
+	forgetInitial(): void {
+		this.#initial.clear();
+		this.#initialOffsets.clear();
+	}
 }
 
 /** One record body, copied out of the engine. */

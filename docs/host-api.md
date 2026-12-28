@@ -85,13 +85,23 @@ Queries read the store immediately with no `update()` first. A query never retur
 | `inherited` | `[]` | inherited properties resolved into records (below) |
 | `systemColors` | `{}` | host system colors (below) |
 
-An environment change costs nothing until the next `update()`, which restyles only if a media query's result flipped, or if `colorScheme` changed and a `light-dark()` read it. `doc.viewportDependent` reports whether any live sheet reads the viewport, as of the last update, so a host can skip scheduling a frame on resize.
+An environment change costs nothing until the next `update()`, which restyles only if a media query's result flipped, or if a system color that a style reads or the `colorScheme` that a `light-dark()` read changed. `doc.viewportDependent` reports whether any live sheet reads the viewport, as of the last update, so a host can skip scheduling a frame on resize.
 
 **`inherited`** names the inherited properties whose inheritance the engine resolves into records. For those properties, each record holds the inherited value and a parent's change restyles its children. Every other inherited property is omitted from records so the renderer can inherit it directly (for example, `@bomb.sh/tty` inherits `color` itself). Passing a name that is not an inherited property throws `PropertyError`.
 
 **`light-dark()`** computes to its first color in the light scheme and its second in the dark one. `color-scheme: light` or `dark` on the element or an ancestor picks the scheme. `light dark` and `normal`, the initial value, take `colorScheme`: browsers read `normal` as light, but a terminal's own colors already follow its scheme.
 
-**`systemColors`** sets the system colors the host knows as `0xRRGGBB` numbers by lowercase name (`SYSTEM_COLORS` lists the 19 supported names). A terminal host can set `canvas` and `canvastext` from its OSC 11 and OSC 10 replies so `color-mix(in srgb, canvastext 20%, transparent)` resolves to a concrete color and transitions from `CanvasText` start from the terminal's foreground. A set color applies in both color schemes; an unset one uses the engine's light or dark default. Passing `systemColors` replaces the entire map, so `{}` clears all overrides. A bare `canvas` or `canvastext` still packs as `@bomb.sh/tty`'s symbolic default color. An unknown name or out-of-range value throws `SystemColorError`.
+**`systemColors`** sets the system colors the host knows, by lowercase name, as `0xRRGGBB` numbers. `SYSTEM_COLORS` lists the 35 supported names: the 19 standard ones, then the terminal palette's `-ansi-black` to `-ansi-bright-white`. A terminal host can set `canvas` and `canvastext` from its OSC 11 and OSC 10 replies, and the palette from OSC 4's. Any of the 19 can also name a palette color:
+
+```ts
+doc.setEnvironment({ systemColors: { accentcolor: '-ansi-cyan', '-ansi-cyan': 0x12b5cb } });
+```
+
+A style that uses a set color computes to it, on its own or inside `color-mix()`, a gradient or a shadow, and restyles on the next `update()` after the color changes. That includes `canvas` and `canvastext`: a background of a set `canvas` paints that color, so leave the background out, or `transparent`, to let the terminal's own show through. A set color applies in both color schemes.
+
+An unset color on its own stays a keyword. `canvas` and `canvastext` pack as `@bomb.sh/tty`'s symbolic default colors and an `-ansi-*` keyword as its symbolic palette color, so the terminal draws them in its own colors, and so does a system color that names an unset palette color. In a `color-mix()`, an unset palette color takes xterm's default value, and any other unset system color leaves the function unresolved. Transitions use the engine's light default, or xterm's for the palette.
+
+Passing `systemColors` replaces the entire map, so `{}` clears all overrides. A name or value the engine can't take throws `SystemColorError`.
 
 ### Query containers
 
@@ -186,5 +196,5 @@ Each failure mode throws its own error class so callers can distinguish them wit
 | `SelectorError` | A selector failed to parse (`selector` holds its text). |
 | `StyleSheetError` | A removed or foreign `StyleSheet` handle was passed. |
 | `PropertyError` | An unknown or non-inherited property name was passed in `environment.inherited` (`property` holds its name). |
-| `SystemColorError` | An invalid name or out-of-range RGB value was passed in `environment.systemColors` (`color` holds its name). |
+| `SystemColorError` | An invalid name or value was passed in `environment.systemColors` (`color` holds its name). |
 | `RecordError` | The decoder encountered an unknown internal value record kind. |

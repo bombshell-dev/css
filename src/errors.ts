@@ -53,7 +53,7 @@ export class PropertyError extends Error {
 	}
 }
 
-/** A system color a host can't set (`Environment.systemColors`): a name that isn't one, or a value that isn't 0xRRGGBB. */
+/** A system color a host can't set (`Environment.systemColors`): a name that isn't one, or a value it can't take. */
 export class SystemColorError extends Error {
 	/** The system color's name, as given. */
 	readonly color: string;
