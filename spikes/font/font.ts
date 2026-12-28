@@ -1,17 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { brotliDecompressSync } from 'node:zlib';
+import { check, EngineError, GLYPH, Shaper, type Engine, type Shaped, type ShapeOptions } from './shape.ts';
 
-interface Exports {
-	readonly memory: WebAssembly.Memory;
+export { GLYPH } from './shape.ts';
+export type { Direction, Features, Shaped, ShapeOptions } from './shape.ts';
+
+interface Exports extends Engine {
 	inbuf(n: number): number;
-	open(n: number): number;
+	open(): number;
 	streamAt(): number;
 	streamLen(): number;
 	load(n: number): number;
 	metric(i: number): number;
-	textbuf(n: number): number;
-	shape(n: number): number;
-	advance(): number;
 	draw(n: number, size: number, rgb: number): number;
 	bitmapWidth(): number;
 	bitmapHeight(): number;
@@ -92,14 +92,17 @@ const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 export class Font {
 	readonly metrics: FontMetrics;
 	readonly #x: Exports;
+	readonly #shaper: Shaper;
 
 	/** Loads a WOFF2 file. Throws a FontError when it can't be used. */
 	constructor(woff2: Uint8Array) {
 		const x = new WebAssembly.Instance(module, {}).exports as unknown as Exports;
 		this.#x = x;
-		const file = check(x.inbuf(woff2.length));
-		new Uint8Array(x.memory.buffer).set(woff2, file);
-		const size = check(x.open(woff2.length));
+		const size = guard(() => {
+			const file = check(x.inbuf(woff2.length));
+			new Uint8Array(x.memory.buffer).set(woff2, file);
+			return check(x.open());
+		});
 		const stream = woff2.subarray(x.streamAt(), x.streamAt() + x.streamLen());
 		let tables: Uint8Array;
 		try {
@@ -108,63 +111,104 @@ export class Font {
 			throw new FontError(7);
 		}
 		if (tables.length !== size) throw new FontError(7);
-		const at = check(x.inbuf(size));
-		new Uint8Array(x.memory.buffer).set(tables, at);
-		check(x.load(size));
+		guard(() => {
+			const at = check(x.inbuf(size));
+			new Uint8Array(x.memory.buffer).set(tables, at);
+			check(x.load(size));
+		});
 		const [unitsPerEm, ascent, descent, lineGap, capHeight, xHeight, glyphs] = [
 			0, 1, 2, 3, 4, 5, 6,
 		].map((i) => x.metric(i)) as [number, number, number, number, number, number, number];
+		this.#shaper = new Shaper(x, unitsPerEm);
 		this.metrics = { unitsPerEm, ascent, descent, lineGap, capHeight, xHeight, glyphs };
 	}
 
+	/** Shapes one line of text: which glyphs it takes and where they go, in font units. */
+	shape(text: string, options?: ShapeOptions): Shaped {
+		return guard(() => this.#shaper.shape(text, options));
+	}
+
 	/** Lays out one line at `size` pixels per em without drawing it. */
-	measure(text: string, size: number): Line {
-		return this.#shape(text, size).line;
+	measure(text: string, size: number, options?: ShapeOptions): Line {
+		return this.#line(text, this.shape(text, options), size);
 	}
 
 	/** Lays out one line at `size` pixels per em and draws it in `color` (0xRRGGBB). */
-	draw(text: string, { size, color }: { size: number; color: number }): LineBitmap {
+	draw(text: string, { size, color, ...options }: { size: number; color: number } & ShapeOptions): LineBitmap {
 		const x = this.#x;
-		const { line, count } = this.#shape(text, size);
-		const at = check(x.draw(count, size, color));
-		const width = x.bitmapWidth();
-		const height = x.bitmapHeight();
-		return {
-			...line,
-			width,
-			height,
-			left: x.bitmapLeft(),
-			top: x.bitmapTop(),
-			pixels: new Uint8Array(x.memory.buffer, at, width * height * 4).slice(),
-		};
+		const shaped = this.shape(text, options);
+		const n = shaped.glyphs.length / GLYPH;
+		return guard(() => {
+			const at = check(x.scratch(n * 12)) >> 2;
+			const words = new Int32Array(x.memory.buffer);
+			let pen = 0;
+			for (let i = 0; i < n; i++) {
+				const g = i * GLYPH;
+				words[at + i * 3] = shaped.glyphs[g]!;
+				words[at + i * 3 + 1] = pen + shaped.glyphs[g + 3]!;
+				words[at + i * 3 + 2] = shaped.glyphs[g + 4]!;
+				pen += shaped.glyphs[g + 2]!;
+			}
+			const pixels = check(x.draw(n, size, color));
+			const width = x.bitmapWidth();
+			const height = x.bitmapHeight();
+			return {
+				...this.#line(text, shaped, size),
+				width,
+				height,
+				left: x.bitmapLeft(),
+				top: x.bitmapTop(),
+				pixels: new Uint8Array(x.memory.buffer, pixels, width * height * 4).slice(),
+			};
+		});
 	}
 
-	#shape(text: string, size: number): { line: Line; count: number } {
-		const x = this.#x;
-		// Composed per cluster: there is no mark positioning, so "e" + U+0301 has to become the font's own "é".
-		const codes: number[] = [];
-		const starts: { index: number; first: number }[] = [];
-		for (const { segment, index } of graphemes.segment(text)) {
-			starts.push({ index, first: codes.length });
-			for (const c of segment.normalize('NFC')) codes.push(c.codePointAt(0)!);
-		}
-		const count = codes.length;
-		const at = check(x.textbuf(count));
-		const run = new Int32Array(x.memory.buffer, at, count * 4);
-		codes.forEach((c, i) => (run[i * 4] = c));
-		check(x.shape(count));
+	#line(text: string, { advance, glyphs }: Shaped, size: number): Line {
 		const scale = size / this.metrics.unitsPerEm;
-		const clusters = starts.map(({ index, first }, i) => {
-			let missing = false;
-			const end = starts[i + 1]?.first ?? count;
-			for (let k = first; k < end; k++) if (run[k * 4] === 0) missing = true;
-			return { index, x: run[first * 4 + 1]! * scale, missing };
-		});
-		return { line: { advance: x.advance() * scale, clusters }, count };
+		/** Where each cluster's glyphs start and end, by the text index it is for. */
+		const spans = new Map<number, { x: number; end: number; missing: boolean }>();
+		let pen = 0;
+		for (let i = 0; i < glyphs.length; i += GLYPH) {
+			const index = glyphs[i + 1]!;
+			const missing = glyphs[i] === 0;
+			const span = spans.get(index);
+			const start = pen;
+			pen += glyphs[i + 2]!;
+			if (span) {
+				span.end = pen;
+				span.missing ||= missing;
+			} else spans.set(index, { x: start, end: pen, missing });
+		}
+		const clusters: Cluster[] = [];
+		const stops = Array.from(graphemes.segment(text), (s) => s.index);
+		for (let i = 0; i < stops.length; ) {
+			const span = spans.get(stops[i]!) ?? { x: pen, end: pen, missing: false };
+			let end = i + 1;
+			while (end < stops.length && !spans.has(stops[end]!)) end++;
+			const sizes = stops.slice(i, end).map((from, k) => {
+				const to = stops[i + k + 1] ?? text.length;
+				return this.#shaper.width(text.slice(from, to));
+			});
+			const whole = sizes.reduce((a, b) => a + b, 0);
+			let before = 0;
+			for (let k = i; k < end; k++) {
+				const x = span.x + (whole === 0 ? 0 : Math.round(((span.end - span.x) * before) / whole));
+				clusters.push({ index: stops[k]!, x: x * scale, missing: span.missing });
+				before += sizes[k - i]!;
+			}
+			i = end;
+		}
+		return { advance: advance * scale, clusters };
 	}
 }
 
-function check(result: number): number {
-	if (result < 0) throw new FontError(-result);
-	return result;
+/** Runs the engine, turning its failures into FontErrors. A read past the end of memory means the font is damaged. */
+function guard<T>(run: () => T): T {
+	try {
+		return run();
+	} catch (e) {
+		if (e instanceof EngineError) throw new FontError(e.status);
+		if (e instanceof WebAssembly.RuntimeError) throw new FontError(7);
+		throw e;
+	}
 }

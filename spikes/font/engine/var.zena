@@ -1,0 +1,47 @@
+// Variable fonts: where the font is on its axes, and the corrections its tables make there.
+import { u16, i16, u32 } from './mem.zena';
+
+let MAX_AXES: i32 = 64;
+let coords: FixedArray<f64> = new FixedArray<f64>(MAX_AXES, 0.0);
+// Whether any axis is away from its default, where the font's plain numbers are right as they are.
+export var varied: boolean = false;
+
+// How much of a region's correction applies: start, peak and end are F2Dot14s on each axis.
+function scalar(region: i32, axes: i32): f64 {
+  var s = 1.0;
+  for (var a = 0; a < axes; a += 1) {
+    let r = region + a * 6;
+    let start = i16(r) as f64;
+    let peak = i16(r + 2) as f64;
+    let end = i16(r + 4) as f64;
+    if (peak == 0.0 || start > peak || peak > end || (start < 0.0 && end > 0.0)) continue;
+    let v = (if (a < MAX_AXES) coords[a] else 0.0) * 16384.0;
+    if (v == peak) continue;
+    if (v <= start || v >= end) return 0.0;
+    s = s * (if (v < peak) (v - start) / (peak - start) else (end - v) / (end - peak));
+  }
+  return s;
+}
+
+// The correction at a place in an item variation store.
+export function delta(store: i32, outer: i32, inner: i32): f64 {
+  if (!varied || store == 0 || outer >= u16(store + 6)) return 0.0;
+  let regions = store + u32(store + 2);
+  let axes = u16(regions);
+  let data = store + u32(store + 8 + outer * 4);
+  if (inner >= u16(data)) return 0.0;
+  let words = u16(data + 2);
+  let long = (words & 0x8000) != 0;
+  let wide = words & 0x7fff;
+  let n = u16(data + 4);
+  let big = if (long) 4 else 2;
+  var p = data + 6 + n * 2 + inner * (wide * big + (n - wide) * (big >> 1));
+  var sum = 0.0;
+  for (var i = 0; i < n; i += 1) {
+    let size = if (i < wide) big else big >> 1;
+    let v = if (size == 4) u32(p) else if (size == 2) i16(p) else i16(p) >> 8;
+    p = p + size;
+    if (v != 0) sum = sum + scalar(regions + 4 + u16(data + 6 + i * 2) * axes * 6, axes) * (v as f64);
+  }
+  return sum;
+}

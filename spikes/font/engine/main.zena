@@ -1,22 +1,29 @@
 // The font module's ABI, which font.ts drives. An instance holds one font. Calls that can fail return a negative
-// status (mem.zena's ST_*).
+// status (mem.zena's ST_*); a read past the end of memory traps, which means the font is damaged.
 //
 //   inbuf(n), write the WOFF2 file, open(n)          -> the size of its decompressed tables
 //   inbuf(size), write the decompressed stream, load(size)
-//   textbuf(n), write n code points, shape(n)        -> glyphs and positions in font units
-//   draw(n, size, rgb)                               -> an RGBA bitmap of the shaped run
+//   scratch(n), write a request, plan()              -> a plan (plan.zena), good for as long as the instance
+//   scratch(n * 36), write n records, start(plan, n) -> 0, or where the plan paused; resume() goes on
+//   position()                                       -> the records, now glyphs, are where scratch said
+//   scratch(n * 12), write glyphs, x and y, draw(n)  -> an RGBA bitmap
 //
-// Memory: the file or its tables at IN_BASE, then the glyph index, then the run, then the bitmap being drawn.
-import { IN_BASE, reserve, setReadEnd, statusOf, i16, u16, getI32, fail, ST_CORRUPT } from './mem.zena';
+// Memory: the file or its tables at IN_BASE, then the glyph index and classes, then plans, then the scratch area.
+import { IN_BASE, reserve, statusOf, i16, u16, u32, getI32, fail, ST_CORRUPT } from './mem.zena';
 import {
   readDirectory, streamAt as streamAtVar, streamLen as streamLenVar, table, needTable, T_HEAD, T_HHEA,
-  T_OS2,
+  T_OS2, T_GPOS, T_GSUB,
 } from './woff2.zena';
 import { indexGlyphs, drawGlyph, minX, glyphCount } from './glyf.zena';
-import { loadText, shapeRun, ENTRY, hasBearing, bearingOf } from './text.zena';
+import { loadCmap, loadHmtx, glyphFor, advanceOf, hasBearing, bearingOf } from './metrics.zena';
+import { loadClasses } from './otl.zena';
+import { len as lenVar } from './buffer.zena';
+import { makePlan } from './plan.zena';
+import { start as startRun, resume as resumeRun, position as positionRun } from './shape.zena';
 import { beginBounds, beginEdges, paint, width, height, left, top } from './raster.zena';
 
-var run: i32 = 0;
+// Where the scratch area starts: everything before it is kept.
+var free: i32 = 0;
 var bitmap: i32 = 0;
 var unitsPerEm: i32 = 0;
 
@@ -29,9 +36,8 @@ export function inbuf(n: i32): i32 {
   };
 }
 
-export function open(n: i32): i32 {
+export function open(): i32 {
   return try {
-    setReadEnd(IN_BASE + n);
     readDirectory()
   } catch (e) {
     -statusOf(e)
@@ -49,11 +55,12 @@ export function streamLen(): i32 {
 
 export function load(n: i32): i32 {
   return try {
-    setReadEnd(IN_BASE + n);
     unitsPerEm = u16(needTable(T_HEAD) + 18);
     if (unitsPerEm == 0) fail(ST_CORRUPT);
-    loadText();
-    run = indexGlyphs(reserve(IN_BASE, n));
+    loadCmap();
+    loadHmtx();
+    let glyphs = indexGlyphs(reserve(IN_BASE, n));
+    free = loadClasses(glyphs, glyphCount);
     0
   } catch (e) {
     -statusOf(e)
@@ -80,37 +87,79 @@ function readMetric(i: i32): i32 {
   return i16(needTable(T_HHEA) + 2 + i * 2);
 }
 
-export function textbuf(n: i32): i32 {
+export function glyph(c: i32): i32 {
+  return glyphFor(c);
+}
+
+// The tag of the i-th script in GSUB's list and then GPOS's, or 0 after the last.
+export function script(i: i32): i32 {
+  var k = i;
+  for (var t = T_GSUB; t >= T_GPOS; t -= 1) {
+    let layout = table(t);
+    if (layout == 0) continue;
+    let list = layout + u16(layout + 4);
+    if (k < u16(list)) return u32(list + 2 + k * 6);
+    k = k - u16(list);
+  }
+  return 0;
+}
+
+export function glyphAdvance(g: i32): i32 {
+  return advanceOf(g);
+}
+
+// Makes room for n bytes and returns their address. What was there before stays.
+export function scratch(n: i32): i32 {
   return try {
-    reserve(run, n * ENTRY);
-    run
+    reserve(free, n);
+    free
   } catch (e) {
     -statusOf(e)
   };
 }
 
-// The run's advance is at advance(), because kerning could in theory make it negative.
-var runAdvance: i32 = 0;
-
-export function shape(n: i32): i32 {
+export function plan(n: i32): i32 {
   return try {
-    runAdvance = shapeRun(run, n);
-    0
+    let p = reserve(free, n);
+    free = makePlan(free, p);
+    p
   } catch (e) {
     -statusOf(e)
   };
 }
 
-export function advance(): i32 {
-  return runAdvance;
+export function start(p: i32, n: i32): i32 {
+  return try {
+    startRun(p, free, n)
+  } catch (e) {
+    -statusOf(e)
+  };
 }
 
-// Draws the n shaped glyphs at size pixels per em, the pen starting at x = 0 on a baseline at y = 0. Returns the
+export function resume(): i32 {
+  return try {
+    resumeRun()
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+export function position(): void {
+  positionRun();
+}
+
+// How many records the run has now.
+export function count(): i32 {
+  return lenVar;
+}
+
+// Draws the n glyphs in the scratch area at size pixels per em, from a baseline at y = 0. Each is three words: its id,
+// and its x and y in font units. Returns the
 // bitmap's address: bitmapWidth × bitmapHeight RGBA pixels whose top left is at (bitmapLeft, bitmapTop).
 export function draw(n: i32, size: f64, rgb: i32): i32 {
   return try {
     let scale = size / (unitsPerEm as f64);
-    let after = reserve(run, n * ENTRY);
+    let after = reserve(free, n * 12);
     beginBounds();
     drawRun(n, scale);
     bitmap = beginEdges(after);
@@ -126,17 +175,16 @@ export function draw(n: i32, size: f64, rgb: i32): i32 {
 function drawRun(n: i32, scale: f64): void {
   var i = 0;
   while (i < n) {
-    let e = run + i * ENTRY;
+    let e = free + i * 12;
     let g = getI32(e);
     i = i + 1;
-    if (g < 0) continue;
-    var x = getI32(e + 8) as f64;
+    var x = getI32(e + 4) as f64;
     // An outline is placed so its leftmost point is at the left side bearing, which almost always means not moving it.
     if (hasBearing(g)) {
       drawGlyph(g, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, true);
       if (minX < 100000000.0) x = x + (bearingOf(g) as f64) - minX;
     }
-    drawGlyph(g, scale, 0.0, 0.0, -scale, x * scale, 0.0, false);
+    drawGlyph(g, scale, 0.0, 0.0, -scale, x * scale, -(getI32(e + 8) as f64) * scale, false);
   }
 }
 

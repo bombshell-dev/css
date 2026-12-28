@@ -20,8 +20,11 @@ export declare function getF32(ptr: i32): f32;
 @intrinsic('f32.store')
 export declare function setF32(ptr: i32, value: f32): void;
 
+@intrinsic('i64.load')
+export declare function getI64(ptr: i32): i64;
+
 @intrinsic('i64.store')
-declare function setI64(ptr: i32, value: i64): void;
+export declare function setI64(ptr: i32, value: i64): void;
 
 @intrinsic('i32.div_u')
 export declare function divU(a: i32, b: i32): i32;
@@ -34,6 +37,12 @@ export function clear(from: i32, end: i32): void {
     setI64(p + 8, 0);
     p = p + 16;
   }
+}
+
+// Copies n bytes, a multiple of 4, between areas that may overlap.
+export function move(to: i32, from: i32, n: i32): void {
+  if (to <= from) for (var i = 0; i < n; i += 4) setI32(to + i, getI32(from + i));
+  else for (var i = n - 4; i >= 0; i -= 4) setI32(to + i, getI32(from + i));
 }
 
 // Everything lives above 1 KiB, which is what lets wasm-opt run with --low-memory-unused.
@@ -78,25 +87,14 @@ export function reserve(base: i32, len: i32): i32 {
   return end;
 }
 
-// The bytes fonts are read from. A font is untrusted, so a read outside them fails instead of returning whatever the
-// module keeps there.
-var readEnd: i32 = 0;
-
-export function setReadEnd(end: i32): void {
-  readEnd = end;
-}
-
-function check(p: i32, n: i32): void {
-  if (p < IN_BASE || p > readEnd - n) fail(ST_CORRUPT);
-}
-
+// Big-endian reads from the font. They check nothing: an address past the end of memory traps, which font.ts reports as
+// a damaged font, and one that lands elsewhere in memory reads bytes that only ever belong to this font or its text.
+// Nothing is written to an address a font chooses.
 export function u8(p: i32): i32 {
-  check(p, 1);
   return getU8(p);
 }
 
 export function u16(p: i32): i32 {
-  check(p, 2);
   return (getU8(p) << 8) | getU8(p + 1);
 }
 

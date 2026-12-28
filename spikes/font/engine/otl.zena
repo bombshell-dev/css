@@ -1,0 +1,957 @@
+// OpenType Layout: runs GSUB and GPOS lookups over the run in buffer.zena. All the lookup types are here, matched the
+// way HarfBuzz matches them, since that is what fonts are made and tested against.
+import { u8, u16, i16, u32, getI32, setI32, getI64, setI64, reserve, fail, ST_CORRUPT } from './mem.zena';
+import { table, T_GDEF } from './woff2.zena';
+import {
+  RECORD, GLYPH, MASK, PROPS, CHAR, ADVANCE, DX, DY, ATTACHED, P_BASE, P_LIGATURE, P_MARK, P_SUBSTITUTED, P_LIGATED,
+  P_MULTIPLIED, IS_LIGATURE, U_MARK, U_NONSPACING, U_IGNORABLE, U_ZWJ, U_ZWNJ, U_HIDDEN, len, idx, outLen, writing,
+  setIdx, rec, cur, before, beginPass, endPass, next, emit, moveTo, mergeClusters, drop, skip, setLigProps,
+  newLigatureId, ligId, ligComponent, ligCount, hasProp, hasChar,
+} from './buffer.zena';
+import { delta } from './var.zena';
+
+@intrinsic('i32.popcnt')
+declare function popcnt(x: i32): i32;
+
+@intrinsic('i32.ctz')
+declare function ctz(x: i32): i32;
+
+@intrinsic('f64.floor')
+declare function floor(x: f64): f64;
+
+@intrinsic('i32.trunc_sat_f64_s')
+declare function toInt(x: f64): i32;
+
+// ---- Glyph sets and classes ----
+
+// g's index in a coverage table, or -1.
+export function covered(t: i32, g: i32): i32 {
+  let ranges = u16(t) == 2;
+  var lo = 0;
+  var hi = u16(t + 2);
+  while (lo < hi) {
+    let mid = (lo + hi) >> 1;
+    if (ranges) {
+      let r = t + 4 + mid * 6;
+      if (g < u16(r)) hi = mid;
+      else if (g > u16(r + 2)) lo = mid + 1;
+      else return u16(r + 4) + g - u16(r);
+    } else {
+      let v = u16(t + 4 + mid * 2);
+      if (g < v) hi = mid;
+      else if (g > v) lo = mid + 1;
+      else return mid;
+    }
+  }
+  return -1;
+}
+
+function classOf(t: i32, g: i32): i32 {
+  if (u16(t) == 1) {
+    let i = g - u16(t + 2);
+    return if (i >= 0 && i < u16(t + 4)) u16(t + 6 + i * 2) else 0;
+  }
+  var lo = 0;
+  var hi = u16(t + 2);
+  while (lo < hi) {
+    let mid = (lo + hi) >> 1;
+    let r = t + 4 + mid * 6;
+    if (g < u16(r)) hi = mid;
+    else if (g > u16(r + 2)) lo = mid + 1;
+    else return u16(r + 4);
+  }
+  return 0;
+}
+
+// ---- GDEF ----
+
+// 2 bytes per glyph, the low half of PROPS: its class and mark attachment class. Little-endian, as wasm loads.
+var classes: i32 = 0;
+var classCount: i32 = 0;
+// Without glyph classes in the font, what the characters are stands in for them.
+export var hasClasses: boolean = false;
+var markSets: i32 = 0;
+export var variationStore: i32 = 0;
+
+function propsOf(g: i32): i32 {
+  return if (g < classCount) getI32(classes + g * 2) & 0xffff else 0;
+}
+
+// Ors shifted class values into the class table.
+function addClasses(t: i32, attachment: boolean): void {
+  let first = u16(t) == 1;
+  let n = u16(t + (if (first) 4 else 2));
+  for (var i = 0; i < n; i += 1) {
+    let r = t + 4 + i * 6;
+    var g = if (first) u16(t + 2) + i else u16(r);
+    let last = if (first) g else u16(r + 2);
+    let c = u16(if (first) t + 6 + i * 2 else r + 4);
+    let v = if (attachment) (c & 0xff) << 8 else if (c >= 1 && c <= 3) 1 << c else 0;
+    while (g <= last && g < classCount) {
+      let p = classes + g * 2;
+      setI32(p, getI32(p) | v);
+      g = g + 1;
+    }
+  }
+}
+
+// Reads GDEF into areas at base and returns the address after them.
+export function loadClasses(base: i32, glyphs: i32): i32 {
+  // A spare entry, because the table is read 4 bytes at a time.
+  let end = reserve(base, glyphs * 2 + 4);
+  classes = base;
+  classCount = glyphs;
+  hasClasses = false;
+  markSets = 0;
+  variationStore = 0;
+  let t = table(T_GDEF);
+  if (t == 0) return end;
+  let minor = u16(t + 2);
+  if (u16(t + 4) != 0) {
+    hasClasses = true;
+    addClasses(t + u16(t + 4), false);
+  }
+  if (u16(t + 10) != 0) addClasses(t + u16(t + 10), true);
+  if (minor >= 2 && u16(t + 12) != 0) markSets = t + u16(t + 12);
+  if (minor >= 3 && u32(t + 14) != 0) variationStore = t + u32(t + 14);
+  return end;
+}
+
+function inMarkSet(set: i32, g: i32): boolean {
+  return markSets != 0 && set < u16(markSets + 2) && covered(markSets + u32(markSets + 4 + set * 4), g) >= 0;
+}
+
+// The state of the generator that `rand` picks alternates with, the same for every run so results don't change.
+var random: i32 = 1;
+
+// Sets every record's class for the glyph it has now.
+export function classify(): void {
+  random = 1;
+  for (var i = 0; i < len; i += 1) {
+    let r = rec(i);
+    setI32(r + PROPS, (getI32(r + PROPS) & 0xff000000) | if (hasClasses) propsOf(getI32(r))
+      else if ((getI32(r + CHAR) & (U_NONSPACING | U_IGNORABLE)) == U_NONSPACING) P_MARK else P_BASE);
+  }
+}
+
+// ---- Digests ----
+
+// A digest is three 64-bit Bloom filters over different bits of the glyph id, 24 bytes. A glyph outside one is not in
+// the set; one inside it may be. Most lookups are ruled out for a whole run with this.
+var seen0: i64 = 0;
+var seen1: i64 = 0;
+var seen2: i64 = 0;
+
+let ONE: i64 = 1;
+
+function bit(g: i32): i64 {
+  return ONE << (g as i64);
+}
+
+function note(g: i32): void {
+  seen0 = seen0 | bit(g);
+  seen1 = seen1 | bit(g >> 4);
+  seen2 = seen2 | bit(g >> 6);
+}
+
+export function noteAll(): void {
+  seen0 = 0;
+  seen1 = 0;
+  seen2 = 0;
+  for (var i = 0; i < len; i += 1) note(getI32(rec(i)));
+}
+
+function addRange(d: i32, first: i32, last: i32): void {
+  if (last < first) return;
+  for (var k = 0; k < 3; k += 1) {
+    let shift = if (k == 0) 0 else 2 + 2 * k;
+    let a = first >> shift;
+    var n = (last >> shift) - a;
+    if (n > 63) n = 63;
+    var m = getI64(d + k * 8);
+    for (var i = a; i <= a + n; i += 1) m = m | bit(i);
+    setI64(d + k * 8, m);
+  }
+}
+
+export function addCoverage(d: i32, t: i32): void {
+  let ranges = u16(t) == 2;
+  let n = u16(t + 2);
+  for (var i = 0; i < n; i += 1) {
+    if (ranges) addRange(d, u16(t + 4 + i * 6), u16(t + 6 + i * 6));
+    else {
+      let g = u16(t + 4 + i * 2);
+      addRange(d, g, g);
+    }
+  }
+}
+
+// ---- Matching ----
+
+export var positioning: boolean = false;
+// Whether advances grow to the left, so the pen reaches a record before the ones earlier in the text.
+export var leftward: boolean = false;
+var lookupProps: i32 = 0;
+var lookupMask: i32 = 0;
+var lookupFlags: i32 = 0;
+// The ignorable characters that matching the input, or context, may not pass over.
+var keepInput: i32 = 0;
+var keepContext: i32 = 0;
+// How many more lookups may apply. Nested ones multiply, so a small hostile font could ask for years of work.
+var budget: i32 = 0;
+
+// Lookup flags the plan sets: a script that has its own rules for joiners wants to see them.
+export let L_SEE_ZWNJ: i32 = 1;
+export let L_SEE_ZWJ: i32 = 2;
+export let L_RANDOM: i32 = 4;
+export let L_IN_SYLLABLE: i32 = 8;
+
+let NO: i32 = 0;
+let YES: i32 = 1;
+let MAYBE: i32 = 2;
+
+// Whether the lookup being applied passes over the record at r. MAYBE is for ignorable characters, which it passes
+// over unless they are what it is looking for.
+function skips(r: i32, flags: i32, keep: i32): i32 {
+  let p = getI32(r + PROPS);
+  if ((p & flags & 0xe) != 0) return YES;
+  if ((flags & 0xff10) != 0 && (p & P_MARK) != 0) {
+    if ((flags & 0x10) != 0) {
+      if (!inMarkSet((flags >> 16) & 0xffff, getI32(r))) return YES;
+    } else if (((p ^ flags) & 0xff00) != 0) return YES;
+  }
+  let c = getI32(r + CHAR);
+  return if ((c & U_IGNORABLE) != 0 && (p & P_SUBSTITUTED) == 0 && (c & keep) == 0) MAYBE else NO;
+}
+
+// What a pattern is made of. ANY matches whatever isn't passed over.
+let ANY: i32 = 0;
+let BY_GLYPH: i32 = 1;
+let BY_CLASS: i32 = 2;
+let BY_COVERAGE: i32 = 3;
+
+// The next record from i on, going by step and before stop, if it has the pattern's value, or -1 if it doesn't.
+function seek(from: i32, step: i32, stop: i32, kind: i32, base: i32, value: i32, flags: i32, keep: i32, mask: i32): i32 {
+  let syllable = if ((lookupFlags & L_IN_SYLLABLE) != 0) u8(cur() + PROPS + 3) else 0;
+  var i = from;
+  while (i != stop) {
+    let r = rec(i);
+    let s = skips(r, flags, keep);
+    if (s != YES) {
+      if ((getI32(r + MASK) & mask) != 0 && (syllable == 0 || syllable == u8(r + PROPS + 3))) {
+        let g = getI32(r);
+        if (if (kind == BY_GLYPH) g == value
+          else if (kind == BY_CLASS) classOf(base, g) == value
+          else if (kind == BY_COVERAGE) covered(base + value, g) >= 0
+          else s == NO) return i;
+      }
+      if (s == NO) return -1;
+    }
+    i = i + step;
+  }
+  return -1;
+}
+
+function seekAny(step: i32): i32 {
+  return seek(if (step > 0) idx + 1 else before() - 1, step, if (step > 0) len else -1, ANY, 0, 0, lookupProps,
+    keepInput, lookupMask);
+}
+
+function matchContext(from: i32, step: i32, stop: i32, n: i32, values: i32, kind: i32, base: i32): boolean {
+  var i = from;
+  for (var k = 0; k < n; k += 1) {
+    i = seek(i, step, stop, kind, base, u16(values + k * 2), lookupProps, keepContext, -1);
+    if (i < 0) return false;
+    i = i + step;
+  }
+  return true;
+}
+
+// Where the glyphs of the input matched, one row for each level of nested lookups.
+let MAX_INPUT: i32 = 64;
+let MAX_DEPTH: i32 = 16;
+let matches: FixedArray<i32> = new FixedArray<i32>(1088, 0);
+var depth: i32 = 0;
+
+// How many characters a matched input stands for, counting those of ligatures in it.
+var components: i32 = 0;
+
+// Matches n glyphs starting with the current one, whose value isn't checked. Returns the index after the last, or 0.
+function matchInput(n: i32, values: i32, kind: i32, base: i32): i32 {
+  if (n > MAX_INPUT || n == 0) return 0;
+  let row = depth * MAX_INPUT;
+  let first = cur();
+  matches[row] = idx;
+  components = ligCount(first);
+  var i = idx;
+  let id = ligId(first);
+  let part = ligComponent(first);
+  var baseSkipped = false;
+  for (var k = 1; k < n; k += 1) {
+    i = seek(i + 1, 1, len, kind, base, u16(values + (k - 1) * 2), lookupProps, keepInput, lookupMask);
+    if (i < 0) return 0;
+    matches[row + k] = i;
+    let r = rec(i);
+    // Marks on different parts of a ligature don't go together, unless the lookup doesn't see the ligature.
+    if (id != 0 && part != 0) {
+      if ((ligId(r) != id || ligComponent(r) != part) && !baseSkipped) {
+        var j = before() - 1;
+        while (j >= 0 && ligId(rec(j)) == id && ligComponent(rec(j)) != 0) j = j - 1;
+        if (j < 0 || ligId(rec(j)) != id || skips(rec(j), lookupProps, keepInput) != YES) return 0;
+        baseSkipped = true;
+      }
+    } else if (ligId(r) != 0 && ligComponent(r) != 0 && ligId(r) != id) return 0;
+    components = components + partsOf(r);
+  }
+  return i + 1;
+}
+
+// The pieces a glyph was split into count once.
+function partsOf(r: i32): i32 {
+  return if (hasProp(r, P_MULTIPLIED) && ligComponent(r) != 0) 0 else ligCount(r);
+}
+
+// ---- Substitution ----
+
+// Gives the record at r a glyph that a substitution chose. guess is its class when the font has no GDEF.
+function become(r: i32, g: i32, guess: i32, set: i32): void {
+  setI32(r, g);
+  note(g);
+  var p = getI32(r + PROPS) | P_SUBSTITUTED | set;
+  if (set == P_LIGATED) p = p & 0xffffffbf;
+  if (hasClasses) p = (p & 0xffff0070) | propsOf(g);
+  else if (guess != 0) p = (p & 0xffff0070) | guess;
+  setI32(r + PROPS, p);
+}
+
+function replace(g: i32): void {
+  become(cur(), g, 0, 0);
+  next();
+}
+
+// Splits the current glyph into n, or deletes it when n is 0.
+function multiply(n: i32, glyphs: i32): void {
+  if (n == 0) {
+    drop();
+    return;
+  }
+  if (n == 1) {
+    replace(u16(glyphs));
+    return;
+  }
+  let guess = if (hasProp(cur(), P_LIGATURE)) P_BASE else 0;
+  let attached = ligId(cur()) != 0;
+  for (var i = 0; i < n; i += 1) {
+    let r = emit();
+    if (!attached) setLigProps(r, i & 15);
+    become(r, u16(glyphs + i * 2), guess, P_MULTIPLIED);
+  }
+  skip();
+}
+
+function applySingleSubstitution(t: i32, coverage: i32, g: i32): boolean {
+  if (u16(t) != 1 && coverage >= u16(t + 4)) return false;
+  replace(if (u16(t) == 1) (g + u16(t + 4)) & 0xffff else u16(t + 6 + coverage * 2));
+  return true;
+}
+
+function applyMultiple(t: i32, coverage: i32): boolean {
+  if (coverage >= u16(t + 4)) return false;
+  let s = t + u16(t + 6 + coverage * 2);
+  multiply(u16(s), s + 2);
+  return true;
+}
+
+function isMark(r: i32): boolean {
+  return hasProp(r, P_MARK);
+}
+
+// The place in a new ligature of a mark that was on part `at` of the last component taken in.
+function newPart(at: i32, soFar: i32, last: i32): i32 {
+  return soFar - last + (if (at < last) at else last);
+}
+
+// Joins the n matched glyphs, the last at end - 1, into g. Marks between them stay, and remember which part of the
+// ligature they go on.
+function ligate(n: i32, end: i32, g: i32): void {
+  let row = depth * MAX_INPUT;
+  mergeClusters(idx, end);
+  let first = cur();
+  var marks = true;
+  for (var i = 1; i < n; i += 1) if (!isMark(rec(matches[row + i]))) marks = false;
+  // Marks joined to a base make a base, and marks joined together a mark.
+  let isLigature = !(marks && hasProp(first, P_BASE | P_MARK));
+  let onlyMarks = marks && isMark(first);
+  let id = if (isLigature) newLigatureId() else 0;
+  var lastId = ligId(first);
+  var last = ligCount(first);
+  var soFar = last;
+  if (isLigature) {
+    setLigProps(first, (id << 5) | IS_LIGATURE | (components & 15));
+    setI32(first + CHAR, getI32(first + CHAR) & 0xfffffffd);
+  }
+  become(first, g, if (isLigature) P_LIGATURE else 0, P_LIGATED);
+  next();
+  for (var i = 1; i < n; i += 1) {
+    while (idx < matches[row + i]) {
+      if (isLigature) {
+        let part = ligComponent(cur());
+        setLigProps(cur(), (id << 5) | (newPart(if (part == 0) last else part, soFar, last) & 15));
+      }
+      next();
+    }
+    lastId = ligId(cur());
+    last = partsOf(cur());
+    soFar = soFar + last;
+    skip();
+  }
+  if (!onlyMarks && lastId != 0) {
+    var i = idx;
+    while (i < len && ligId(rec(i)) == lastId && ligComponent(rec(i)) != 0) {
+      setLigProps(rec(i), (id << 5) | (newPart(ligComponent(rec(i)), soFar, last) & 15));
+      i = i + 1;
+    }
+  }
+}
+
+function applyLigatureSet(set: i32): boolean {
+  let n = u16(set);
+  for (var i = 0; i < n; i += 1) {
+    let t = set + u16(set + 2 + i * 2);
+    let parts = u16(t + 2);
+    if (parts == 1) {
+      replace(u16(t));
+      return true;
+    }
+    let end = matchInput(parts, t + 4, BY_GLYPH, 0);
+    if (end != 0) {
+      ligate(parts, end, u16(t));
+      return true;
+    }
+  }
+  return false;
+}
+
+function alternate(set: i32): boolean {
+  let n = u16(set);
+  let shift = ctz(lookupMask);
+  var which = (getI32(cur() + MASK) & lookupMask) >> shift;
+  if (which == 255 && (lookupFlags & L_RANDOM) != 0) {
+    random = (((random as i64) * 48271) % 2147483647) as i32;
+    which = if (n == 0) 0 else random % n + 1;
+  }
+  if (which == 0 || which > n) return false;
+  replace(u16(set + which * 2));
+  return true;
+}
+
+// ---- Contextual lookups ----
+
+// Applies the lookups that a matched context names, each to one of its n glyphs, then moves past the match.
+function applyRecords(count: i32, records: i32, recordCount: i32, matchEnd: i32): void {
+  let row = depth * MAX_INPUT;
+  var n = count;
+  // From here on, positions count from the start of the written part.
+  let shift = before() - idx;
+  var end = matchEnd + shift;
+  for (var i = 0; i < n; i += 1) matches[row + i] = matches[row + i] + shift;
+  for (var k = 0; k < recordCount; k += 1) {
+    let at = u16(records + k * 4);
+    if (at >= n) continue;
+    let total = before() + len - idx;
+    let p = matches[row + at];
+    if (p >= total) continue;
+    moveTo(p);
+    if (budget <= 0) break;
+    if (!applyNested(u16(records + k * 4 + 2))) continue;
+    var grew = before() + len - idx - total;
+    if (grew == 0) continue;
+    // Added glyphs are taken to follow the one the lookup was applied to, and removed ones to have followed it.
+    end = end + grew;
+    if (end < p) {
+      grew = grew + p - end;
+      end = p;
+    }
+    var after = at + 1;
+    if (grew > 0) {
+      if (grew + n > MAX_INPUT) break;
+    } else {
+      if (grew < after - n) grew = after - n;
+      after = after - grew;
+    }
+    if (grew > 0) for (var j = n - 1; j >= after; j -= 1) matches[row + j + grew] = matches[row + j];
+    else for (var j = after; j < n; j += 1) matches[row + j + grew] = matches[row + j];
+    after = after + grew;
+    n = n + grew;
+    for (var j = at + 1; j < after; j += 1) matches[row + j] = matches[row + j - 1] + 1;
+    for (var j = after; j < n; j += 1) matches[row + j] = matches[row + j] + grew;
+  }
+  moveTo(end);
+}
+
+// Applies one rule of a contextual lookup: `chained` ones have context before and after, and the bases are what their
+// values are looked up in.
+function applyRule(rule: i32, chained: boolean, kind: i32, back: i32, input: i32, ahead: i32): boolean {
+  var p = rule;
+  var backs = 0;
+  if (chained) {
+    backs = u16(p);
+    p = p + 2 + backs * 2;
+  }
+  let n = u16(p);
+  var records = 0;
+  if (!chained) {
+    p = p + 2;
+    records = u16(p);
+  }
+  p = p + 2;
+  // A coverage per glyph includes the first, which the caller has checked.
+  if (kind == BY_COVERAGE) p = p + 2;
+  let end = matchInput(n, p, kind, input);
+  if (end == 0) return false;
+  p = p + (n - 1) * 2;
+  if (chained) {
+    let aheads = u16(p);
+    if (!matchContext(end, 1, len, aheads, p + 2, kind, ahead)) return false;
+    if (!matchContext(before() - 1, -1, -1, backs, rule + 2, kind, back)) return false;
+    p = p + 2 + aheads * 2;
+    records = u16(p);
+    p = p + 2;
+  }
+  applyRecords(n, p, records, end);
+  return true;
+}
+
+function applyContext(t: i32, chained: boolean, coverage: i32): boolean {
+  let format = u16(t);
+  if (format == 3) return applyRule(t + 2, chained, BY_COVERAGE, t, t, t);
+  var kind = BY_GLYPH;
+  var back = 0;
+  var input = 0;
+  var ahead = 0;
+  var row = coverage;
+  var sets = t + 4;
+  if (format == 2) {
+    kind = BY_CLASS;
+    if (chained) {
+      back = t + u16(t + 4);
+      input = t + u16(t + 6);
+      ahead = t + u16(t + 8);
+      sets = t + 10;
+    } else {
+      input = t + u16(t + 4);
+      sets = t + 6;
+    }
+    row = classOf(input, getI32(cur()));
+  }
+  if (row >= u16(sets)) return false;
+  let offset = u16(sets + 2 + row * 2);
+  if (offset == 0) return false;
+  let set = t + offset;
+  let n = u16(set);
+  for (var i = 0; i < n; i += 1)
+    if (applyRule(set + u16(set + 2 + i * 2), chained, kind, back, input, ahead)) return true;
+  return false;
+}
+
+// Replaces the current glyph in place. The only type that runs from the end of the run to its start.
+function applyReverse(t: i32, coverage: i32): boolean {
+  let backs = u16(t + 4);
+  let a = t + 6 + backs * 2;
+  let aheads = u16(a);
+  let s = a + 2 + aheads * 2;
+  if (depth != 0 || coverage >= u16(s)) return false;
+  if (!matchContext(idx - 1, -1, -1, backs, t + 6, BY_COVERAGE, t)) return false;
+  if (!matchContext(idx + 1, 1, len, aheads, a + 2, BY_COVERAGE, t)) return false;
+  become(cur(), u16(s + 2 + coverage * 2), 0, 0);
+  return true;
+}
+
+// ---- Positioning ----
+
+function add(p: i32, v: i32): void {
+  setI32(p, getI32(p) + v);
+}
+
+function round(x: f64): i32 {
+  return toInt(floor(x + 0.5));
+}
+
+// The correction a variable font makes to a value, by an offset from base to where it is stored.
+function deviceDelta(base: i32, offsetAt: i32): f64 {
+  let offset = u16(offsetAt);
+  if (offset == 0 || u16(base + offset + 4) != 0x8000) return 0.0;
+  return delta(variationStore, u16(base + offset), u16(base + offset + 2));
+}
+
+// Adds a value record to the record at r. Vertical advances don't matter to a line.
+function applyValue(base: i32, at: i32, format: i32, r: i32): void {
+  var p = at;
+  for (var b = 0; b < 8; b += 1) {
+    if (((format >> b) & 1) == 0) continue;
+    let field = b & 3;
+    if (field != 3) {
+      add(r + (if (field == 0) DX else if (field == 1) DY else ADVANCE),
+        if (b < 4) i16(p) else round(deviceDelta(base, p)));
+    }
+    p = p + 2;
+  }
+}
+
+function applySingle(t: i32, coverage: i32): boolean {
+  let format = u16(t + 4);
+  if (u16(t) == 1) applyValue(t, t + 6, format, cur());
+  else {
+    if (coverage >= u16(t + 6)) return false;
+    applyValue(t, t + 8 + coverage * popcnt(format) * 2, format, cur());
+  }
+  skip();
+  return true;
+}
+
+function applyPair(t: i32, coverage: i32): boolean {
+  let second = seekAny(1);
+  if (second < 0) return false;
+  let f1 = u16(t + 4);
+  let f2 = u16(t + 6);
+  let s1 = popcnt(f1) * 2;
+  let size = s1 + popcnt(f2) * 2;
+  let g = getI32(rec(second));
+  var value = 0;
+  var base = t;
+  if (u16(t) == 1) {
+    if (coverage >= u16(t + 8)) return false;
+    base = t + u16(t + 10 + coverage * 2);
+    var lo = 0;
+    var hi = u16(base);
+    while (lo < hi && value == 0) {
+      let mid = (lo + hi) >> 1;
+      let r = base + 2 + mid * (size + 2);
+      let v = u16(r);
+      if (g < v) hi = mid;
+      else if (g > v) lo = mid + 1;
+      else value = r + 2;
+    }
+    if (value == 0) return false;
+  } else {
+    let c1 = classOf(t + u16(t + 8), getI32(cur()));
+    let c2 = classOf(t + u16(t + 10), g);
+    if (c1 >= u16(t + 12) || c2 >= u16(t + 14)) return false;
+    value = t + 16 + (c1 * u16(t + 14) + c2) * size;
+  }
+  applyValue(base, value, f1, cur());
+  applyValue(base, value + s1, f2, rec(second));
+  // A pair that also moves its second glyph uses it up.
+  setIdx(if (f2 != 0) second + 1 else second);
+  return true;
+}
+
+export let ATTACH_MARK: i32 = 1;
+export let ATTACH_CURSIVE: i32 = 2;
+export var hasAttachments: boolean = false;
+
+export function startAttachments(): void {
+  hasAttachments = false;
+}
+
+function attach(i: i32, to: i32, type: i32): void {
+  setI32(rec(i) + ATTACHED, ((to - i) << 2) | type);
+  hasAttachments = true;
+}
+
+function anchor(p: i32, axis: i32): f64 {
+  let v = i16(p + 2 + axis) as f64;
+  return if (u16(p) == 3) v + deviceDelta(p, p + 6 + axis) else v;
+}
+
+// Joins the end of one glyph to the start of the next, as Nastaliq's letters are.
+function applyCursive(t: i32, coverage: i32): boolean {
+  let entryAt = u16(t + 6 + coverage * 4);
+  if (entryAt == 0) return false;
+  let i = seekAny(-1);
+  if (i < 0) return false;
+  let c = covered(t + u16(t + 2), getI32(rec(i)));
+  if (c < 0) return false;
+  let exitAt = u16(t + 8 + c * 4);
+  if (exitAt == 0) return false;
+  let entry = t + entryAt;
+  let exit = t + exitAt;
+  let a = rec(i);
+  let b = cur();
+  let exitX = round(anchor(exit, 0));
+  let entryX = round(anchor(entry, 0));
+  // The pen is at the entry of whichever glyph is drawn second.
+  let one = if (leftward) b else a;
+  let two = if (leftward) a else b;
+  setI32(one + ADVANCE, (if (leftward) entryX else exitX) + getI32(one + DX));
+  let d = (if (leftward) exitX else entryX) + getI32(two + DX);
+  add(two + ADVANCE, -d);
+  add(two + DX, -d);
+  let rightToLeft = (lookupProps & 1) != 0;
+  let child = if (rightToLeft) i else idx;
+  let parent = if (rightToLeft) idx else i;
+  let y = round(anchor(entry, 2) - anchor(exit, 2));
+  reverseChain(child, parent, 0);
+  attach(child, parent, ATTACH_CURSIVE);
+  setI32(rec(child) + DY, if (rightToLeft) y else -y);
+  let back = rec(parent) + ATTACHED;
+  if (getI32(back) >> 2 == child - parent) {
+    setI32(back, 0);
+    setI32(rec(parent) + DY, 0);
+  }
+  skip();
+  return true;
+}
+
+// Turns the links from i around, so that what it was attached to is attached to it.
+function reverseChain(i: i32, stop: i32, level: i32): void {
+  let r = rec(i);
+  let link = getI32(r + ATTACHED);
+  if ((link & 3) != ATTACH_CURSIVE || level > 64) return;
+  setI32(r + ATTACHED, 0);
+  let j = i + (link >> 2);
+  if (j == stop) return;
+  reverseChain(j, stop, level + 1);
+  setI32(rec(j) + DY, -getI32(r + DY));
+  attach(j, i, ATTACH_CURSIVE);
+}
+
+// The glyph that marks at the current place go on, which is remembered because a run of marks would look for it from
+// each one.
+var base: i32 = -1;
+var baseUntil: i32 = 0;
+
+// Marks go on the first of the pieces a glyph was split into, except where a mark comes between them.
+function acceptsMarks(i: i32): boolean {
+  let r = rec(i);
+  if (!hasProp(r, P_MULTIPLIED) || ligComponent(r) == 0 || i == 0) return true;
+  let p = rec(i - 1);
+  return isMark(p) || !hasProp(p, P_MULTIPLIED) || ligId(r) != ligId(p) || ligComponent(r) != ligComponent(p) + 1;
+}
+
+// Puts the current mark on a base (type 4) or a ligature (5).
+function applyMark(t: i32, coverage: i32, onLigature: boolean): boolean {
+  let bases = t + u16(t + 4);
+  if (baseUntil > idx) {
+    baseUntil = 0;
+    base = -1;
+  }
+  var j = idx - 1;
+  while (j >= baseUntil) {
+    let r = rec(j);
+    if ((getI32(r + MASK) & lookupMask) != 0 && skips(r, P_MARK, keepInput) == NO
+      && (acceptsMarks(j) || covered(bases, getI32(r)) >= 0)) {
+      base = j;
+      break;
+    }
+    j = j - 1;
+  }
+  baseUntil = idx;
+  if (base < 0) return false;
+  let r = rec(base);
+  let i = covered(bases, getI32(r));
+  if (i < 0) return false;
+  var anchors = t + u16(t + 10);
+  var row = i;
+  if (onLigature) {
+    anchors = anchors + u16(anchors + 2 + i * 2);
+    let parts = u16(anchors);
+    if (parts == 0) return false;
+    row = parts;
+    if (ligId(r) != 0 && ligId(r) == ligId(cur()) && ligComponent(cur()) != 0 && ligComponent(cur()) < parts)
+      row = ligComponent(cur());
+    row = row - 1;
+  }
+  return place(t, coverage, anchors, row, base);
+}
+
+function applyMarkToMark(t: i32, coverage: i32): boolean {
+  let j = seek(idx - 1, -1, -1, ANY, 0, 0, lookupProps & 0xfffffff1, keepInput, lookupMask);
+  if (j < 0 || !isMark(rec(j))) return false;
+  let r = rec(j);
+  let a = ligId(cur());
+  let b = ligId(r);
+  let pa = ligComponent(cur());
+  let pb = ligComponent(r);
+  if (if (a == b) a != 0 && pa != pb else !((a > 0 && pa == 0) || (b > 0 && pb == 0))) return false;
+  let i = covered(t + u16(t + 4), getI32(r));
+  if (i < 0) return false;
+  return place(t, coverage, t + u16(t + 10), i, j);
+}
+
+// Attaches the current mark to the glyph at `to` where their anchors meet, if it has one for the mark's class.
+function place(t: i32, coverage: i32, anchors: i32, row: i32, to: i32): boolean {
+  let marks = t + u16(t + 8);
+  let kind = u16(marks + 2 + coverage * 4);
+  let columns = u16(t + 6);
+  if (kind >= columns || row >= u16(anchors)) return false;
+  let offset = u16(anchors + 2 + (row * columns + kind) * 2);
+  if (offset == 0) return false;
+  let there = anchors + offset;
+  let mark = marks + u16(marks + 4 + coverage * 4);
+  let r = cur();
+  // What it goes on may itself hang off a chain of joined letters.
+  var y = 0;
+  var k = to;
+  var n = len;
+  while (n > 0) {
+    y = y + getI32(rec(k) + DY);
+    let link = getI32(rec(k) + ATTACHED);
+    if ((link & 3) != ATTACH_CURSIVE) break;
+    k = k + (link >> 2);
+    n = n - 1;
+  }
+  attach(idx, to, ATTACH_MARK);
+  setI32(r + DX, round(anchor(there, 0) - anchor(mark, 0)));
+  setI32(r + DY, round(anchor(there, 2) - anchor(mark, 2)) + y);
+  skip();
+  return true;
+}
+
+// ---- Lookups ----
+
+// Lookup types, GPOS's counted from 11.
+let POS: i32 = 10;
+
+// The table whose lookups are being applied.
+var lookupList: i32 = 0;
+
+export function lookupAt(t: i32, i: i32): i32 {
+  let list = t + u16(t + 8);
+  return if (i < u16(list)) list + u16(list + 2 + i * 2) else 0;
+}
+
+export function propsOfLookup(lookup: i32): i32 {
+  let flags = u16(lookup + 2);
+  // The set matters only with its flag on, and comes after the subtables.
+  return if ((flags & 0x10) != 0) flags | (u16(lookup + 6 + u16(lookup + 4) * 2) << 16) else flags;
+}
+
+// The type of the subtable openSubtable opened, and its address. An extension subtable only points at the real one,
+// with a wider offset.
+export var subtableType: i32 = 0;
+
+export function openSubtable(lookup: i32, i: i32, pos: boolean): i32 {
+  var kind = u16(lookup);
+  var t = lookup + u16(lookup + 6 + i * 2);
+  if (kind == (if (pos) 9 else 7)) {
+    kind = u16(t + 2);
+    t = t + u32(t + 4);
+  }
+  subtableType = if (pos) kind + POS else kind;
+  return t;
+}
+
+// The coverage of the glyphs a subtable can apply to.
+export function firstCoverage(t: i32, type: i32): i32 {
+  var at = t + 2;
+  if (u16(t) == 3) {
+    if (type == 5 || type == POS + 7) at = t + 6;
+    if (type == 6 || type == POS + 8) at = t + 6 + u16(t + 2) * 2;
+  }
+  return t + u16(at);
+}
+
+export function applySubtable(t: i32, type: i32): boolean {
+  let g = getI32(cur());
+  let c = covered(firstCoverage(t, type), g);
+  if (c < 0) return false;
+  return match (type) {
+    case 1: applySingleSubstitution(t, c, g)
+    case 2: applyMultiple(t, c)
+    case 3: c < u16(t + 4) && alternate(t + u16(t + 6 + c * 2))
+    case 4: c < u16(t + 4) && applyLigatureSet(t + u16(t + 6 + c * 2))
+    case 5: applyContext(t, false, c)
+    case 6: applyContext(t, true, c)
+    case 8: applyReverse(t, c)
+    case 11: applySingle(t, c)
+    case 12: applyPair(t, c)
+    case 13: applyCursive(t, c)
+    case 14: applyMark(t, c, false)
+    case 15: applyMark(t, c, true)
+    case 16: applyMarkToMark(t, c)
+    case 17: applyContext(t, false, c)
+    case 18: applyContext(t, true, c)
+    case _: false
+  };
+}
+
+function applyNested(i: i32): boolean {
+  budget = budget - 1;
+  let lookup = lookupAt(lookupList, i);
+  if (depth == MAX_DEPTH || lookup == 0) return false;
+  let props = lookupProps;
+  lookupProps = propsOfLookup(lookup);
+  depth = depth + 1;
+  var done = false;
+  let n = u16(lookup + 4);
+  for (var s = 0; s < n && !done; s += 1) {
+    let t = openSubtable(lookup, s, positioning);
+    done = applySubtable(t, subtableType);
+  }
+  depth = depth - 1;
+  lookupProps = props;
+  return done;
+}
+
+// ---- The plan's lookups ----
+
+// A lookup the plan prepared: its props, how many subtables it has, its type, and the digest of the glyphs it can
+// start at; then for each subtable its address, type and digest.
+export let ENTRY_HEAD: i32 = 40;
+export let ENTRY_SUBTABLE: i32 = 32;
+
+function mayHave(d: i32, b0: i64, b1: i64, b2: i64): boolean {
+  return (getI64(d) & b0) != 0 && (getI64(d + 8) & b1) != 0 && (getI64(d + 16) & b2) != 0;
+}
+
+function applyHere(entry: i32): boolean {
+  let r = cur();
+  let g = getI32(r);
+  let b0 = bit(g);
+  let b1 = bit(g >> 4);
+  let b2 = bit(g >> 6);
+  if (!mayHave(entry + 16, b0, b1, b2)) return false;
+  if ((getI32(r + MASK) & lookupMask) == 0 || skips(r, lookupProps, 0) == YES) return false;
+  let n = getI32(entry + 4);
+  for (var s = 0; s < n; s += 1) {
+    let p = entry + ENTRY_HEAD + s * ENTRY_SUBTABLE;
+    if (mayHave(p + 8, b0, b1, b2) && applySubtable(getI32(p), getI32(p + 4))) return true;
+  }
+  return false;
+}
+
+export function startLookups(t: i32, pos: boolean, left: boolean): void {
+  lookupList = t;
+  positioning = pos;
+  leftward = left;
+  budget = len * 1024 + 16384;
+  depth = 0;
+}
+
+// Applies a prepared lookup to the whole run.
+export function applyLookup(entry: i32, mask: i32, flags: i32): void {
+  if (!mayHave(entry + 16, seen0, seen1, seen2)) return;
+  lookupProps = getI32(entry);
+  lookupMask = mask;
+  lookupFlags = flags;
+  keepContext = if (positioning) 0 else U_HIDDEN | (if ((flags & L_SEE_ZWNJ) != 0) U_ZWNJ else 0);
+  keepInput = if (positioning) 0 else U_HIDDEN | U_ZWNJ;
+  if ((flags & L_SEE_ZWJ) != 0) keepInput = keepInput | U_ZWJ;
+  base = -1;
+  baseUntil = 0;
+  if (getI32(entry + 8) == 8) {
+    for (var i = len - 1; i >= 0; i -= 1) {
+      setIdx(i);
+      applyHere(entry);
+    }
+    return;
+  }
+  if (positioning) setIdx(0);
+  else beginPass();
+  while (idx < len && budget > 0) {
+    if (applyHere(entry)) budget = budget - 1;
+    else next();
+  }
+  if (!positioning) endPass();
+}

@@ -1,0 +1,107 @@
+// Shaping a run: characters in, glyphs with positions out, in font units. The host has already split the text into
+// runs of one script and knows what each character is; this does what depends on the font.
+import { getI32, setI32 } from './mem.zena';
+import { table, T_GSUB, T_GPOS } from './woff2.zena';
+import { glyphFor, advanceOf } from './metrics.zena';
+import {
+  CHAR, ADVANCE, DX, DY, ATTACHED, PROPS, P_MARK, P_SUBSTITUTED, U_IGNORABLE, len, rec, startBuffer,
+} from './buffer.zena';
+import {
+  classify, noteAll, startLookups, applyLookup, leftward, hasAttachments, startAttachments, ATTACH_MARK,
+} from './otl.zena';
+import { P_FLAGS, P_GSUB, P_GPOS, P_END, P_LOOKUP } from './plan.zena';
+
+// Flags of a plan.
+let LEFTWARD: i32 = 1;
+// When marks lose their width: before GPOS, after it, or never.
+let ZERO_EARLY: i32 = 2;
+let ZERO_LATE: i32 = 4;
+
+var plan: i32 = 0;
+var at: i32 = 0;
+
+// Starts on the n records at run and substitutes glyphs up to the plan's first
+// pause. Returns what the plan wants done there, or 0 when there was none.
+export function start(p: i32, run: i32, n: i32): i32 {
+  startBuffer(run, n);
+  plan = p;
+  at = getI32(p + P_GSUB);
+  classify();
+  return resume();
+}
+
+export function resume(): i32 {
+  noteAll();
+  startLookups(table(T_GSUB), false, false);
+  let end = getI32(plan + P_GPOS);
+  while (at < end) {
+    let entry = getI32(at);
+    at = at + P_LOOKUP;
+    if (entry < 0) return getI32(at - 8);
+    applyLookup(entry, getI32(at - 8), getI32(at - 4));
+  }
+  return 0;
+}
+
+function zeroMarks(shift: boolean): void {
+  for (var i = 0; i < len; i += 1) {
+    let r = rec(i);
+    if ((getI32(r + PROPS) & P_MARK) == 0) continue;
+    if (shift) setI32(r + DX, getI32(r + DX) - getI32(r + ADVANCE));
+    setI32(r + ADVANCE, 0);
+  }
+}
+
+export function position(): void {
+  let flags = getI32(plan + P_FLAGS);
+  let left = (flags & LEFTWARD) != 0;
+  for (var i = 0; i < len; i += 1) {
+    let r = rec(i);
+    setI32(r + ADVANCE, advanceOf(getI32(r)));
+    setI32(r + DX, 0);
+    setI32(r + DY, 0);
+    setI32(r + ATTACHED, 0);
+  }
+  // With no GPOS to place them, marks hang back over what they follow.
+  let shift = table(T_GPOS) == 0 && !left;
+  if ((flags & ZERO_EARLY) != 0) zeroMarks(shift);
+  startAttachments();
+  noteAll();
+  startLookups(table(T_GPOS), true, left);
+  let end = getI32(plan + P_END);
+  for (var p = getI32(plan + P_GPOS); p < end; p += P_LOOKUP) applyLookup(getI32(p), getI32(p + 4), getI32(p + 8));
+  if ((flags & ZERO_LATE) != 0) zeroMarks(shift);
+  hideIgnorables();
+  if (!hasAttachments) return;
+  for (var i = 0; i < len; i += 1) settle(if (left) len - 1 - i else i, 0);
+}
+
+// Characters that aren't for display take no room and draw as a space, unless the font has made something of them.
+function hideIgnorables(): void {
+  for (var i = 0; i < len; i += 1) {
+    let r = rec(i);
+    if ((getI32(r + CHAR) & U_IGNORABLE) == 0 || (getI32(r + PROPS) & P_SUBSTITUTED) != 0) continue;
+    setI32(r, glyphFor(32));
+    setI32(r + ADVANCE, 0);
+    setI32(r + DX, 0);
+  }
+}
+
+// Turns an attachment, which is an offset from another glyph, into one from the glyph's own place on the line.
+function settle(i: i32, level: i32): void {
+  let r = rec(i);
+  let link = getI32(r + ATTACHED);
+  setI32(r + ATTACHED, 0);
+  let j = i + (link >> 2);
+  if (link == 0 || j < 0 || j >= len || level > 64) return;
+  settle(j, level + 1);
+  let to = rec(j);
+  if ((link & ATTACH_MARK) == 0) {
+    setI32(r + DY, getI32(r + DY) + getI32(to + DY));
+    return;
+  }
+  var x = getI32(r + DX) + getI32(to + DX);
+  if (leftward) for (var k = j + 1; k <= i; k += 1) x = x + getI32(rec(k) + ADVANCE);
+  else for (var k = j; k < i; k += 1) x = x - getI32(rec(k) + ADVANCE);
+  setI32(r + DX, x);
+}

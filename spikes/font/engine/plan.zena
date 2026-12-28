@@ -1,0 +1,175 @@
+// A plan: which lookups a run goes through, in order, worked out once for each combination of script, language and
+// features. The host asks for one with an array of words:
+//
+//   flags, script count, scripts, language count, languages, feature count, features
+//
+// Scripts and languages are tags, the preferred first. A feature is three words: its tag, the mask bits that turn it
+// on, and L_* flags. A feature with tag 0 ends a stage: the lookups of features before it all run before those of the
+// features after it, and if its mask isn't 0 the host does something of its own in between.
+import { u16, u32, getI32, setI32, getI64, setI64, clear, reserve } from './mem.zena';
+import { table, T_GSUB, T_GPOS } from './woff2.zena';
+import {
+  lookupAt, propsOfLookup, openSubtable, subtableType, firstCoverage, addCoverage, ENTRY_HEAD, ENTRY_SUBTABLE,
+} from './otl.zena';
+
+// 32 bytes: the flags, then where GSUB's lookups start, where they end and GPOS's start, and where those end; then the
+// tag of the script used from GSUB and from GPOS. A lookup is 12 bytes: its prepared entry, mask and L_* flags. While
+// the plan is being made the entry is the lookup's index.
+export let P_FLAGS: i32 = 0;
+export let P_GSUB: i32 = 4;
+export let P_GPOS: i32 = 8;
+export let P_END: i32 = 12;
+let P_SCRIPTS: i32 = 16;
+export let P_LOOKUP: i32 = 12;
+
+let TAG_DFLT: i32 = 0x44464c54;
+let TAG_dflt: i32 = 0x64666c74;
+let TAG_LATN: i32 = 0x6c61746e;
+let NONE: i32 = 0xffff;
+
+// Set in a feature's flags when a table has it.
+let IN_GSUB: i32 = 0x100;
+
+// The table a tag has in a list of tag and offset records, or 0.
+function find(list: i32, tag: i32, from: i32): i32 {
+  let n = u16(list);
+  for (var i = 0; i < n; i += 1) {
+    let r = list + 2 + i * 6;
+    if (u32(r) == tag) return from + u16(r + 4);
+  }
+  return 0;
+}
+
+var end: i32 = 0;
+
+// Adds a feature's lookups to the stage that starts at stage, in order of index, merging those already there.
+function addLookups(feature: i32, stage: i32, mask: i32, flags: i32): void {
+  let n = u16(feature + 2);
+  for (var i = 0; i < n; i += 1) {
+    let index = u16(feature + 4 + i * 2);
+    var p = end;
+    while (p > stage && getI32(p - P_LOOKUP) > index) p = p - P_LOOKUP;
+    if (p > stage && getI32(p - P_LOOKUP) == index) {
+      setI32(p - 8, getI32(p - 8) | mask);
+      setI32(p - 4, getI32(p - 4) | flags);
+      continue;
+    }
+    reserve(end, P_LOOKUP);
+    for (var q = end - 4; q >= p; q -= 4) setI32(q + P_LOOKUP, getI32(q));
+    setI32(p, index);
+    setI32(p + 4, mask);
+    setI32(p + 8, flags);
+    end = end + P_LOOKUP;
+  }
+}
+
+// Adds the lookups of one table, and returns the tag of the script they are from.
+function addTable(tag: i32, request: i32, found: i32): i32 {
+  let t = table(tag);
+  if (t == 0) return 0;
+  let scripts = t + u16(t + 4);
+  let features = t + u16(t + 6);
+  var r = request + 8;
+  let scriptCount = getI32(request + 4);
+  var script = 0;
+  var chosen = 0;
+  for (var i = 0; i < scriptCount + 3 && script == 0; i += 1) {
+    chosen = if (i < scriptCount) getI32(r + i * 4) else if (i == scriptCount) TAG_DFLT
+      else if (i == scriptCount + 1) TAG_dflt else TAG_LATN;
+    script = find(scripts, chosen, scripts);
+  }
+  if (script == 0) return 0;
+  r = r + scriptCount * 4;
+  let languageCount = getI32(r);
+  r = r + 4;
+  var language = 0;
+  for (var i = 0; i <= languageCount && language == 0; i += 1)
+    language = find(script + 2, if (i < languageCount) getI32(r + i * 4) else TAG_dflt, script);
+  if (language == 0 && u16(script) != 0) language = script + u16(script);
+  if (language == 0) return chosen;
+  r = r + languageCount * 4;
+  let n = getI32(r);
+  r = r + 4;
+  let used = u16(language + 4);
+  // A feature the script always has on, in the stage of the listed feature with its name if there is one.
+  let required = u16(language + 2);
+  var requiredTag = 0;
+  if (required != NONE) {
+    requiredTag = u32(features + 2 + required * 6);
+    var listed = false;
+    for (var i = 0; i < n; i += 1) if (getI32(r + i * 12) == requiredTag) listed = true;
+    if (!listed) requiredTag = 0;
+  }
+  var stage = end;
+  if (required != NONE && requiredTag == 0) addLookups(featureAt(t, required), stage, 1, 0);
+  for (var i = 0; i < n; i += 1) {
+    let f = r + i * 12;
+    let name = getI32(f);
+    let mask = getI32(f + 4);
+    if (name == 0) {
+      if (tag == T_GPOS) continue;
+      if (mask != 0) {
+        reserve(end, P_LOOKUP);
+        setI32(end, -1);
+        setI32(end + 4, mask);
+        end = end + P_LOOKUP;
+      }
+      stage = end;
+      continue;
+    }
+    if (name == requiredTag) addLookups(featureAt(t, required), stage, 1, 0);
+    for (var k = 0; k < used; k += 1) {
+      let index = u16(language + 6 + k * 2);
+      if (u32(features + 2 + index * 6) == name) {
+        addLookups(featureAt(t, index), stage, mask, getI32(f + 8) & 0xff);
+        setI32(f + 8, getI32(f + 8) | found);
+        break;
+      }
+    }
+  }
+  return chosen;
+}
+
+function featureAt(t: i32, index: i32): i32 {
+  let features = t + u16(t + 6);
+  return features + u16(features + 6 + index * 6);
+}
+
+// Prepares a lookup at `end`, as otl.zena's applyLookup takes it.
+function prepare(lookup: i32, pos: boolean): i32 {
+  let entry = end;
+  let n = if (lookup == 0) 0 else u16(lookup + 4);
+  end = reserve(entry, ENTRY_HEAD + n * ENTRY_SUBTABLE);
+  clear(entry, end);
+  if (n == 0) return entry;
+  setI32(entry, propsOfLookup(lookup));
+  setI32(entry + 4, n);
+  for (var i = 0; i < n; i += 1) {
+    let p = entry + ENTRY_HEAD + i * ENTRY_SUBTABLE;
+    let t = openSubtable(lookup, i, pos);
+    setI32(p, t);
+    setI32(p + 4, subtableType);
+    setI32(entry + 8, subtableType);
+    addCoverage(p + 8, firstCoverage(t, subtableType));
+    for (var k = 16; k < 40; k += 8) setI64(entry + k, getI64(entry + k) | getI64(p + k - 8));
+  }
+  return entry;
+}
+
+// Makes the plan the request at `request` asks for, at base. Returns the address after it.
+export function makePlan(request: i32, base: i32): i32 {
+  end = reserve(base, 32);
+  setI32(base, getI32(request));
+  setI32(base + P_GSUB, end);
+  setI32(base + P_SCRIPTS, addTable(T_GSUB, request, IN_GSUB));
+  let gpos = end;
+  setI32(base + P_GPOS, gpos);
+  setI32(base + P_SCRIPTS + 4, addTable(T_GPOS, request, IN_GSUB * 2));
+  let last = end;
+  setI32(base + P_END, last);
+  end = reserve(end, 0);
+  for (var p = getI32(base + P_GSUB); p < last; p += P_LOOKUP) {
+    if (getI32(p) >= 0) setI32(p, prepare(lookupAt(table(if (p < gpos) T_GSUB else T_GPOS), getI32(p)), p >= gpos));
+  }
+  return end;
+}

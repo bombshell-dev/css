@@ -1,0 +1,233 @@
+// The run being shaped: an array of records in linear memory. A substitution pass reads records at idx and writes them
+// at outLen, both in this one array with outLen never past idx, so a pass that changes nothing copies nothing. When a
+// pass has written more than it has read, the unread part moves up to make room.
+import { getI32, setI32, move, reserve, fail, ST_CORRUPT } from './mem.zena';
+import { v128Load, v128Store } from 'zena:simd';
+
+// A record. The first 20 bytes are what substitution works on; the rest is positions, set once it is done.
+export let RECORD: i32 = 36;
+// A code point, then the glyph it maps to.
+export let GLYPH: i32 = 0;
+// Which features apply to it, as bits the plan hands out.
+export let MASK: i32 = 4;
+// The index in the text of the cluster it belongs to.
+export let CLUSTER: i32 = 8;
+// Bits 0-15 what lookups match on: P_* and, in the second byte, the mark attachment class. Bits 16-23 its place in a
+// ligature: an id in the top 3 bits, IS_LIGATURE, and a count (for the ligature) or a component (for a mark on it).
+// Bits 24-31 its syllable.
+export let PROPS: i32 = 12;
+// What the character it came from is: U_*, then the combining class, and two bytes the script's shaper uses.
+export let CHAR: i32 = 16;
+export let ADVANCE: i32 = 20;
+export let DX: i32 = 24;
+export let DY: i32 = 28;
+// What GPOS attached it to: the distance to that record << 2 | ATTACH_*.
+export let ATTACHED: i32 = 32;
+
+// The bits of a glyph's class are the ones a lookup's flags skip it by.
+export let P_BASE: i32 = 2;
+export let P_LIGATURE: i32 = 4;
+export let P_MARK: i32 = 8;
+export let P_SUBSTITUTED: i32 = 0x10;
+export let P_LIGATED: i32 = 0x20;
+export let P_MULTIPLIED: i32 = 0x40;
+export let IS_LIGATURE: i32 = 0x10;
+
+export let U_MARK: i32 = 1;
+// General category Mn.
+export let U_NONSPACING: i32 = 2;
+export let U_IGNORABLE: i32 = 4;
+export let U_ZWJ: i32 = 8;
+export let U_ZWNJ: i32 = 16;
+// Ignorable, but lookups still see it: variation selectors and the grapheme joiner.
+export let U_HIDDEN: i32 = 32;
+
+export var info: i32 = 0;
+export var len: i32 = 0;
+export var idx: i32 = 0;
+export var outLen: i32 = 0;
+// Whether a pass is writing to the out part. Otherwise lookups work in place and only idx moves.
+export var writing: boolean = false;
+var ligatureId: i32 = 0;
+var limit: i32 = 0;
+
+export function startBuffer(at: i32, n: i32): void {
+  info = at;
+  len = n;
+  limit = n * 64 + 4096;
+  idx = 0;
+  writing = false;
+  ligatureId = 0;
+}
+
+export function setIdx(i: i32): void {
+  idx = i;
+}
+
+export function setLen(n: i32): void {
+  len = n;
+}
+
+export function rec(i: i32): i32 {
+  return info + i * RECORD;
+}
+
+export function cur(): i32 {
+  return info + idx * RECORD;
+}
+
+// How many records are before the current one, for matching context.
+export function before(): i32 {
+  return if (writing) outLen else idx;
+}
+
+export function copyRecord(to: i32, from: i32): void {
+  let last = getI32(from + 16);
+  v128Store(to, v128Load(from));
+  setI32(to + 16, last);
+}
+
+export function beginPass(): void {
+  idx = 0;
+  outLen = 0;
+  writing = true;
+}
+
+// Moves what a pass didn't read down to what it wrote.
+export function endPass(): void {
+  let rest = len - idx;
+  if (outLen != idx) move(rec(outLen), cur(), rest * RECORD);
+  len = outLen + rest;
+  writing = false;
+}
+
+// Makes sure n records can be written before the unread part.
+function makeRoom(n: i32): void {
+  if (outLen + n <= idx) return;
+  let by = n + 32;
+  // A font that keeps multiplying glyphs is an attack, not a font.
+  if (len > limit) fail(ST_CORRUPT);
+  reserve(info, (len + by) * RECORD);
+  move(cur() + by * RECORD, cur(), (len - idx) * RECORD);
+  idx = idx + by;
+  len = len + by;
+}
+
+export function next(): void {
+  if (writing) {
+    if (outLen != idx) copyRecord(rec(outLen), cur());
+    outLen = outLen + 1;
+  }
+  idx = idx + 1;
+}
+
+// Writes a copy of the current record and returns its address. The current one stays unread.
+export function emit(): i32 {
+  makeRoom(1);
+  let to = rec(outLen);
+  copyRecord(to, cur());
+  outLen = outLen + 1;
+  return to;
+}
+
+// Moves the boundary between written and unread so that i records are before it.
+export function moveTo(i: i32): void {
+  if (!writing) {
+    idx = i;
+    return;
+  }
+  while (outLen < i && idx < len) next();
+  while (outLen > i) {
+    // outLen never passes idx, so there is always a free record before idx.
+    outLen = outLen - 1;
+    idx = idx - 1;
+    if (outLen != idx) copyRecord(cur(), rec(outLen));
+  }
+}
+
+// ---- Clusters ----
+
+function cluster(i: i32): i32 {
+  return getI32(rec(i) + CLUSTER);
+}
+
+function setClusters(from: i32, to: i32, value: i32): void {
+  for (var i = from; i < to; i += 1) setI32(rec(i) + CLUSTER, value);
+}
+
+function lowest(from: i32, to: i32): i32 {
+  var c = cluster(from);
+  for (var i = from + 1; i < to; i += 1) if (cluster(i) < c) c = cluster(i);
+  return c;
+}
+
+// Gives the unread records from start to end, and any that shared a cluster with them, their lowest cluster.
+export function mergeClusters(from: i32, to: i32): void {
+  if (to - from < 2) return;
+  var start = from;
+  var end = to;
+  let c = lowest(start, end);
+  if (c != cluster(end - 1)) while (end < len && cluster(end - 1) == cluster(end)) end = end + 1;
+  if (c != cluster(start)) while (idx < start && cluster(start - 1) == cluster(start)) start = start - 1;
+  if (writing && idx == start && cluster(start) != c) {
+    let old = cluster(start);
+    for (var i = outLen - 1; i >= 0 && cluster(i) == old; i -= 1) setI32(rec(i) + CLUSTER, c);
+  }
+  setClusters(start, end, c);
+}
+
+// Drops the current record. If its cluster would go with it, a neighbor takes it over.
+export function drop(): void {
+  let c = cluster(idx);
+  if (!(idx + 1 < len && c == cluster(idx + 1)) && !(outLen > 0 && c == cluster(outLen - 1))) {
+    if (outLen > 0) {
+      let old = cluster(outLen - 1);
+      if (c < old) for (var i = outLen - 1; i >= 0 && cluster(i) == old; i -= 1) setI32(rec(i) + CLUSTER, c);
+    } else if (idx + 1 < len) {
+      mergeClusters(idx, idx + 2);
+    }
+  }
+  idx = idx + 1;
+}
+
+export function skip(): void {
+  idx = idx + 1;
+}
+
+// ---- Ligature places ----
+
+export function ligProps(r: i32): i32 {
+  return (getI32(r + PROPS) >> 16) & 0xff;
+}
+
+export function setLigProps(r: i32, v: i32): void {
+  setI32(r + PROPS, (getI32(r + PROPS) & 0xff00ffff) | (v << 16));
+}
+
+export function newLigatureId(): i32 {
+  ligatureId = ligatureId + 1;
+  if ((ligatureId & 7) == 0) ligatureId = 1;
+  return ligatureId & 7;
+}
+
+export function ligId(r: i32): i32 {
+  return ligProps(r) >> 5;
+}
+
+// The component a mark sits on, 0 for a ligature itself.
+export function ligComponent(r: i32): i32 {
+  let p = ligProps(r);
+  return if ((p & IS_LIGATURE) != 0) 0 else p & 15;
+}
+
+export function ligCount(r: i32): i32 {
+  return if ((getI32(r + PROPS) & P_LIGATURE) != 0 && (ligProps(r) & IS_LIGATURE) != 0) ligProps(r) & 15 else 1;
+}
+
+export function hasProp(r: i32, bits: i32): boolean {
+  return (getI32(r + PROPS) & bits) != 0;
+}
+
+export function hasChar(r: i32, bits: i32): boolean {
+  return (getI32(r + CHAR) & bits) != 0;
+}

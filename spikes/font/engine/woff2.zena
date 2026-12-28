@@ -13,6 +13,7 @@ export let T_HHEA: i32 = 2;
 export let T_HMTX: i32 = 3;
 export let T_OS2: i32 = 6;
 export let T_GLYF: i32 = 10;
+export let T_GDEF: i32 = 26;
 export let T_GPOS: i32 = 27;
 export let T_GSUB: i32 = 28;
 let T_CFF: i32 = 13;
@@ -86,7 +87,7 @@ export function readDirectory(): i32 {
       len = base128();
       if (tag == T_HMTX) hmtxTransformed = true;
     }
-    if (tag != T_CUSTOM) {
+    if (tag != T_CUSTOM && len > 0) {
       offsets[tag] = total;
       lengths[tag] = len;
     }
