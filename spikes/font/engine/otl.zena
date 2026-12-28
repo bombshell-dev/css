@@ -8,19 +8,13 @@ import {
   setIdx, rec, cur, before, beginPass, endPass, next, emit, moveTo, mergeClusters, drop, skip, setLigProps,
   newLigatureId, ligId, ligComponent, ligCount, hasProp, hasChar,
 } from './buffer.zena';
-import { delta } from './var.zena';
+import { delta, round, S_GDEF } from './var.zena';
 
 @intrinsic('i32.popcnt')
 declare function popcnt(x: i32): i32;
 
 @intrinsic('i32.ctz')
 declare function ctz(x: i32): i32;
-
-@intrinsic('f64.floor')
-declare function floor(x: f64): f64;
-
-@intrinsic('i32.trunc_sat_f64_s')
-declare function toInt(x: f64): i32;
 
 // ---- Glyph sets and classes ----
 
@@ -573,15 +567,11 @@ function add(p: i32, v: i32): void {
   setI32(p, getI32(p) + v);
 }
 
-function round(x: f64): i32 {
-  return toInt(floor(x + 0.5));
-}
-
 // The correction a variable font makes to a value, by an offset from base to where it is stored.
 function deviceDelta(base: i32, offsetAt: i32): f64 {
   let offset = u16(offsetAt);
   if (offset == 0 || u16(base + offset + 4) != 0x8000) return 0.0;
-  return delta(variationStore, u16(base + offset), u16(base + offset + 2));
+  return delta(S_GDEF, u16(base + offset), u16(base + offset + 2));
 }
 
 // Adds a value record to the record at r. Vertical advances don't matter to a line.

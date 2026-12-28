@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { brotliDecompressSync } from 'node:zlib';
-import { check, EngineError, GLYPH, Shaper, type Engine, type Shaped, type ShapeOptions } from './shape.ts';
+import { check, EngineError, GLYPH, Shaper, untag, type Engine, type Shaped, type ShapeOptions } from './shape.ts';
 
 export { GLYPH } from './shape.ts';
 export type { Direction, Features, Shaped, ShapeOptions } from './shape.ts';
@@ -12,6 +12,10 @@ interface Exports extends Engine {
 	streamLen(): number;
 	load(n: number): number;
 	metric(i: number): number;
+	axes(): number;
+	axis(i: number, field: number): number;
+	setAxis(i: number, value: number): void;
+	vary(): number;
 	draw(n: number, size: number, rgb: number): number;
 	bitmapWidth(): number;
 	bitmapHeight(): number;
@@ -58,6 +62,14 @@ export interface FontMetrics {
 	glyphs: number;
 }
 
+/** Something a variable font can change, like its weight. */
+export interface Axis {
+	tag: string;
+	min: number;
+	default: number;
+	max: number;
+}
+
 export interface Cluster {
 	/** Where the grapheme cluster starts in the text, as a UTF-16 index. */
 	index: number;
@@ -91,6 +103,8 @@ const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 export class Font {
 	readonly metrics: FontMetrics;
+	/** Empty when the font isn't variable. */
+	readonly axes: readonly Axis[];
 	readonly #x: Exports;
 	readonly #shaper: Shaper;
 
@@ -119,8 +133,21 @@ export class Font {
 		const [unitsPerEm, ascent, descent, lineGap, capHeight, xHeight, glyphs] = [
 			0, 1, 2, 3, 4, 5, 6,
 		].map((i) => x.metric(i)) as [number, number, number, number, number, number, number];
+		this.axes = Array.from({ length: x.axes() }, (_, i) => ({
+			tag: untag(x.axis(i, 0)),
+			min: x.axis(i, 1),
+			default: x.axis(i, 2),
+			max: x.axis(i, 3),
+		}));
 		this.#shaper = new Shaper(x, unitsPerEm);
 		this.metrics = { unitsPerEm, ascent, descent, lineGap, capHeight, xHeight, glyphs };
+	}
+
+	/** Moves a variable font along its axes, by tag: `{ wght: 700 }`. The ones left out go to their defaults. */
+	vary(settings: Readonly<Record<string, number>>): void {
+		this.axes.forEach((axis, i) => this.#x.setAxis(i, settings[axis.tag] ?? axis.default));
+		guard(() => check(this.#x.vary()));
+		this.#shaper.reset();
 	}
 
 	/** Shapes one line of text: which glyphs it takes and where they go, in font units. */

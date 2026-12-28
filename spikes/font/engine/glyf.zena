@@ -2,8 +2,11 @@
 // keeps per glyph into seven streams, and has no index: a glyph's place in a stream is the sum of everything before
 // it. indexGlyphs walks the streams once and records where each glyph starts, so an outline is decoded only when it
 // is drawn. The walk reads flags and counts but no coordinates.
-import { u8, u16, i16, offset32, getI32, setI32, divU, reserve, fail, ST_CORRUPT, ST_UNSUPPORTED } from './mem.zena';
-import { needTable, tableLen, T_GLYF } from './woff2.zena';
+import {
+  u8, u16, i16, u32, offset32, getI32, setI32, getF32, setF32, divU, clear, reserve, fail, ST_CORRUPT, ST_UNSUPPORTED,
+} from './mem.zena';
+import { varied, coordOf, axisScalar } from './var.zena';
+import { table, needTable, tableLen, T_GLYF, T_GVAR } from './woff2.zena';
 import { moveTo, lineTo, quadTo, closePath } from './raster.zena';
 
 export var glyphCount: i32 = 0;
@@ -125,9 +128,37 @@ function next(p: i32, sizeAt: i32, limit: i32): i32 {
   return p + size;
 }
 
+// ---- Points ----
+
+// A glyph's points are decoded here before they are drawn, 32 bytes each: x and y; how far varying has moved them;
+// how far the correction being read moves them; then P_* flags. All but the last are f32.
+var points: i32 = 0;
+let POINT: i32 = 32;
+let P_ON: i32 = 1;
+let P_LAST: i32 = 2;
+let P_MOVED: i32 = 4;
+
+// The first address after any glyph's points so far, which the rasterizer's edges start from.
+export var pointsEnd: i32 = 0;
+
+export function startPoints(at: i32): void {
+  points = at;
+  pointsEnd = at;
+}
+
+// After a glyph's own points come four for its sides, which say how varying moves its origin and advance.
+let PHANTOMS: i32 = 4;
+
+// How many parts the composite glyph just varied has.
+var partCount: i32 = 0;
+
 function f2dot14(p: i32): f64 {
   return (i16(p) as f64) / 16384.0;
 }
+
+// What takes the origin of the glyph being drawn back to where it was before varying moved it.
+var shiftX: f64 = 0.0;
+var shiftY: f64 = 0.0;
 
 // The leftmost point drawGlyph has seen, in the coordinates it draws in.
 export var minX: f64 = 0.0;
@@ -135,6 +166,8 @@ export var minX: f64 = 0.0;
 // Sends glyph g to the rasterizer through the matrix [a c e; b d f], or only measures minX.
 export function drawGlyph(g: i32, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, measure: boolean): void {
   components = 0;
+  shiftX = 0.0;
+  shiftY = 0.0;
   minX = 1000000000.0;
   draw(g, a, b, c, d, e, f, measure, 0);
 }
@@ -142,12 +175,21 @@ export function drawGlyph(g: i32, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64
 function draw(g: i32, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, measure: boolean, depth: i32): void {
   if (g >= glyphCount || depth > MAX_DEPTH) fail(ST_CORRUPT);
   let contours = i16(contourStream + g * 2);
-  if (contours > 0) simple(g, contours, a, b, c, d, e, f, measure);
+  if (contours > 0) simple(g, contours, a, b, c, d, e, f, measure, depth);
   else if (contours < 0) composite(g, a, b, c, d, e, f, measure, depth);
 }
 
 function composite(g: i32, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, measure: boolean, depth: i32): void {
   var p = getI32(index + g * 16 + 12);
+  // Varying moves each part, which has to be known before the parts' own points take the space.
+  let far = varied && !measure;
+  let moves = points;
+  if (far) {
+    varyParts(g);
+    if (depth == 0) moveOrigin(pointX(partCount), a, b);
+    points = points + (partCount + PHANTOMS) * POINT;
+  }
+  var part = 0;
   var flags = MORE;
   while ((flags & MORE) != 0) {
     components = components + 1;
@@ -191,9 +233,15 @@ function composite(g: i32, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, measu
       dx = dx * sqrt(ma * ma + mb * mb);
       dy = dy * sqrt(mc * mc + md * md);
     }
+    if (far) {
+      dx = dx + (getF32(moves + part * POINT + 8) as f64);
+      dy = dy + (getF32(moves + part * POINT + 12) as f64);
+      part = part + 1;
+    }
     draw(child, a * ma + c * mb, b * ma + d * mb, a * mc + c * md, b * mc + d * md,
       a * dx + c * dy + e, b * dx + d * dy + f, measure, depth + 1);
   }
+  points = moves;
 }
 
 @intrinsic('f64.sqrt')
@@ -203,28 +251,39 @@ function signed(flag: i32, v: i32): i32 {
   return if ((flag & 1) != 0) v else -v;
 }
 
-function simple(g: i32, contours: i32, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, measure: boolean): void {
+function makePoints(n: i32): void {
+  let end = reserve(points, n * POINT);
+  clear(points, end);
+  if (end > pointsEnd) pointsEnd = end;
+}
+
+function pointX(i: i32): f64 {
+  let p = points + i * POINT;
+  return (getF32(p) as f64) + (getF32(p + 8) as f64);
+}
+
+function pointY(i: i32): f64 {
+  let p = points + i * POINT;
+  return (getF32(p + 4) as f64) + (getF32(p + 12) as f64);
+}
+
+function simple(g: i32, contours: i32, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, measure: boolean, depth: i32): void {
   let entry = index + g * 16;
+  at = getI32(entry);
+  var total = 0;
+  for (var k = 0; k < contours; k += 1) total = total + short();
+  let far = varied && !measure;
+  // More than any glyph can have.
+  if (total > 0xffff) fail(ST_CORRUPT);
+  makePoints(total + PHANTOMS);
   at = getI32(entry);
   var flagAt = getI32(entry + 4);
   var p = getI32(entry + 8);
   var x = 0;
   var y = 0;
-  var k = 0;
-  while (k < contours) {
-    var n = short();
-    // A contour can start on a control point. `start` is then the last point when that one is on the curve, or
-    // midway between the two, but the last point isn't known yet: hold the first control point back until the end.
-    var started = false;
-    var startX = 0.0;
-    var startY = 0.0;
-    var heldFirst = false;
-    var firstX = 0.0;
-    var firstY = 0.0;
-    var pending = false;
-    var ctrlX = 0.0;
-    var ctrlY = 0.0;
-    while (n > 0) {
+  var i = 0;
+  for (var k = 0; k < contours; k += 1) {
+    for (var n = short(); n > 0; n -= 1) {
       let flag = u8(flagAt);
       flagAt = flagAt + 1;
       let t = flag & 0x7f;
@@ -251,55 +310,288 @@ function simple(g: i32, contours: i32, a: f64, b: f64, c: f64, d: f64, e: f64, f
         y = y + signed(t >> 1, u16(p + 2));
       }
       p = p + tripletSize(flag);
-      let fx = x as f64;
-      let fy = y as f64;
-      let px = a * fx + c * fy + e;
-      let py = b * fx + d * fy + f;
-      if (px < minX) minX = px;
-      if (!measure) {
-        let on = flag < 128;
-        if (!started) {
-          if (on) {
-            started = true;
-            startX = px;
-            startY = py;
-            moveTo(px, py);
-          } else if (!heldFirst) {
-            heldFirst = true;
-            firstX = px;
-            firstY = py;
-          } else {
-            started = true;
-            startX = (firstX + px) / 2.0;
-            startY = (firstY + py) / 2.0;
-            moveTo(startX, startY);
-            pending = true;
-            ctrlX = px;
-            ctrlY = py;
-          }
-        } else if (on) {
-          if (pending) quadTo(ctrlX, ctrlY, px, py);
-          else lineTo(px, py);
-          pending = false;
-        } else {
-          if (pending) quadTo(ctrlX, ctrlY, (ctrlX + px) / 2.0, (ctrlY + py) / 2.0);
-          pending = true;
-          ctrlX = px;
-          ctrlY = py;
-        }
-      }
-      n = n - 1;
+      let q = points + i * POINT;
+      setF32(q, x as f32);
+      setF32(q + 4, y as f32);
+      setI32(q + 24, (if (flag < 128) P_ON else 0) | (if (n == 1) P_LAST else 0));
+      i = i + 1;
     }
-    if (started) {
-      // Close through the held control point, if the contour began with one.
-      if (heldFirst) {
-        if (pending) quadTo(ctrlX, ctrlY, (ctrlX + firstX) / 2.0, (ctrlY + firstY) / 2.0);
-        quadTo(firstX, firstY, startX, startY);
-      } else if (pending) {
-        quadTo(ctrlX, ctrlY, startX, startY);
-      }
-      closePath();
-    }
-    k = k + 1;
   }
+  if (far) {
+    varyPoints(g, total + PHANTOMS);
+    if (depth == 0) moveOrigin(pointX(total), a, b);
+  }
+  if (measure) {
+    for (var k = 0; k < total; k += 1) {
+      let px = a * pointX(k) + c * pointY(k) + e;
+      if (px < minX) minX = px;
+    }
+    return;
+  }
+  var first = 0;
+  while (first < total) {
+    var last = first;
+    while ((getI32(points + last * POINT + 24) & P_LAST) == 0) last = last + 1;
+    contour(first, last, a, b, c, d, e + shiftX, f + shiftY);
+    first = last + 1;
+  }
+}
+
+function isOn(i: i32): boolean {
+  return (getI32(points + i * POINT + 24) & P_ON) != 0;
+}
+
+function contour(first: i32, last: i32, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64): void {
+  // Two control points in a row have a point on the curve midway between them, and a contour can start on one.
+  var i = first;
+  while (i < last && !isOn(i)) i = i + 1;
+  let n = last - first + 1;
+  var sx = pointX(i);
+  var sy = pointY(i);
+  if (!isOn(i)) {
+    // No point is on the curve: start between the last two.
+    sx = (sx + pointX(if (i == first) last else i - 1)) / 2.0;
+    sy = (sy + pointY(if (i == first) last else i - 1)) / 2.0;
+    i = i - 1;
+  }
+  moveTo(a * sx + c * sy + e, b * sx + d * sy + f);
+  var pending = false;
+  var ctrlX = 0.0;
+  var ctrlY = 0.0;
+  for (var k = 1; k <= n; k += 1) {
+    var j = i + k;
+    if (j > last) j = j - n;
+    var x = pointX(j);
+    var y = pointY(j);
+    // The last step closes the contour, to where it started.
+    let on = isOn(j);
+    if (!on && !pending) {
+      ctrlX = x;
+      ctrlY = y;
+      pending = true;
+      continue;
+    }
+    let nextX = x;
+    let nextY = y;
+    if (!on) {
+      x = (ctrlX + x) / 2.0;
+      y = (ctrlY + y) / 2.0;
+    }
+    let tx = a * x + c * y + e;
+    let ty = b * x + d * y + f;
+    if (pending) quadTo(a * ctrlX + c * ctrlY + e, b * ctrlX + d * ctrlY + f, tx, ty);
+    else lineTo(tx, ty);
+    pending = !on;
+    ctrlX = nextX;
+    ctrlY = nextY;
+  }
+  if (pending) quadTo(a * ctrlX + c * ctrlY + e, b * ctrlX + d * ctrlY + f, a * sx + c * sy + e, b * sx + d * sy + f);
+  closePath();
+}
+
+// ---- Varying ----
+
+// Adds what the gvar table says to the n points of glyph g, the phantom ones included. A composite has a point for
+// each component, which is the component's offset.
+function varyPoints(g: i32, n: i32): void {
+  let t = table(T_GVAR);
+  if (t == 0 || g >= u16(t + 12)) return;
+  let axes = u16(t + 4);
+  let offsets = t + 20;
+  let wide = (u16(t + 14) & 1) != 0;
+  let from = if (wide) u32(offsets + g * 4) else u16(offsets + g * 2) * 2;
+  let to = if (wide) u32(offsets + g * 4 + 4) else u16(offsets + g * 2 + 2) * 2;
+  if (to <= from) return;
+  let data = t + u32(t + 16) + from;
+  let count = u16(data);
+  var body = data + u16(data + 2);
+  var shared = 0;
+  if ((count & 0x8000) != 0) {
+    shared = body;
+    body = skipPoints(body);
+  }
+  var head = data + 4;
+  for (var i = count & 0xfff; i > 0; i -= 1) {
+    let size = u16(head);
+    let flags = u16(head + 2);
+    head = head + 4;
+    var peaks = t + u32(t + 8) + (flags & 0xfff) * axes * 2;
+    if ((flags & 0x8000) != 0) {
+      peaks = head;
+      head = head + axes * 2;
+    }
+    let between = (flags & 0x4000) != 0;
+    var s = 1.0;
+    for (var k = 0; k < axes; k += 1) {
+      let peak = i16(peaks + k * 2);
+      let start = if (between) i16(head + k * 2) else if (peak < 0) peak else 0;
+      let end = if (between) i16(head + (axes + k) * 2) else if (peak > 0) peak else 0;
+      s = s * axisScalar(coordOf(k), start, peak, end);
+    }
+    if (between) head = head + axes * 4;
+    if (s != 0.0) {
+      let own = (flags & 0x2000) != 0;
+      let which = if (own) body else shared;
+      let deltas = if (own) skipPoints(body) else body;
+      readDeltas(readDeltas(deltas, which, n, 16, s), which, n, 20, s);
+      settle(n, which != 0 && u8(which) != 0);
+    }
+    body = body + size;
+  }
+}
+
+// How many point numbers the packed list at p has, 0 for every point, with `at` left after the count.
+function pointCount(p: i32): i32 {
+  let b = u8(p);
+  at = p + 1;
+  if (b < 128) return b;
+  at = p + 2;
+  return ((b & 127) << 8) | u8(p + 1);
+}
+
+function skipPoints(p: i32): i32 {
+  var n = pointCount(p);
+  var q = at;
+  while (n > 0) {
+    let b = u8(q);
+    let run = (b & 127) + 1;
+    q = q + 1 + (if (b >= 128) run * 2 else run);
+    n = n - run;
+  }
+  return q;
+}
+
+// Reads packed deltas into a field of the points they are for, times s, and returns the address after them.
+function readDeltas(deltas: i32, which: i32, n: i32, field: i32, s: f64): i32 {
+  var count = if (which == 0) 0 else pointCount(which);
+  var q = at;
+  let all = count == 0;
+  if (all) count = n;
+  var p = deltas;
+  var run = 0;
+  var control = 0;
+  var pointRun = 0;
+  var pointWide = false;
+  var i = -1;
+  if (!all) i = 0;
+  for (var k = 0; k < count; k += 1) {
+    if (all) i = k;
+    else {
+      if (pointRun == 0) {
+        let b = u8(q);
+        q = q + 1;
+        pointWide = b >= 128;
+        pointRun = (b & 127) + 1;
+      }
+      i = i + (if (pointWide) u16(q) else u8(q));
+      q = q + (if (pointWide) 2 else 1);
+      pointRun = pointRun - 1;
+    }
+    if (run == 0) {
+      control = u8(p);
+      p = p + 1;
+      run = (control & 63) + 1;
+    }
+    run = run - 1;
+    var v = 0;
+    if ((control & 0x40) != 0) {
+      v = i16(p);
+      p = p + 2;
+    } else if ((control & 0x80) == 0) {
+      v = (u8(p) << 24) >> 24;
+      p = p + 1;
+    }
+    if (i < n) {
+      let r = points + i * POINT;
+      setF32(r + field, ((v as f64) * s) as f32);
+      setI32(r + 24, getI32(r + 24) | P_MOVED);
+    }
+  }
+  return p;
+}
+
+// Adds the correction just read. With only some points in it, the others in a contour go along with their neighbors.
+function settle(n: i32, some: boolean): void {
+  if (some) {
+    var first = 0;
+    for (var i = 0; i < n - PHANTOMS; i += 1) {
+      if ((getI32(points + i * POINT + 24) & P_LAST) == 0) continue;
+      infer(first, i);
+      first = i + 1;
+    }
+  }
+  for (var i = 0; i < n; i += 1) {
+    let r = points + i * POINT;
+    for (var f = 0; f < 8; f += 4) {
+      setF32(r + 8 + f, getF32(r + 8 + f) + getF32(r + 16 + f));
+      setF32(r + 16 + f, 0.0 as f32);
+    }
+    setI32(r + 24, getI32(r + 24) & 3);
+  }
+}
+
+function moved(i: i32): boolean {
+  return (getI32(points + i * POINT + 24) & P_MOVED) != 0;
+}
+
+function infer(first: i32, last: i32): void {
+  var a = first;
+  while (a <= last && !moved(a)) a = a + 1;
+  if (a > last) return;
+  let start = a;
+  while (true) {
+    var b = a;
+    var gap = -1;
+    // The next moved point, around the end if need be.
+    while (gap < 0 || !moved(b)) {
+      b = if (b == last) first else b + 1;
+      gap = gap + 1;
+    }
+    var i = a;
+    while (gap > 0) {
+      i = if (i == last) first else i + 1;
+      inferOne(i, a, b, 0);
+      inferOne(i, a, b, 4);
+      gap = gap - 1;
+    }
+    a = b;
+    if (a == start) return;
+  }
+}
+
+function inferOne(i: i32, a: i32, b: i32, field: i32): void {
+  let r = points + i * POINT + field;
+  let p = points + a * POINT + field;
+  let q = points + b * POINT + field;
+  let v = getF32(r);
+  let swap = getF32(p) > getF32(q);
+  let lo = if (swap) q else p;
+  let hi = if (swap) p else q;
+  let from = getF32(lo);
+  let to = getF32(hi);
+  let d1 = getF32(lo + 16);
+  let d2 = getF32(hi + 16);
+  setF32(r + 16, if (from == to) (if (d1 == d2) d1 else 0.0 as f32) else if (v <= from) d1 else if (v >= to) d2
+    else d1 + (d2 - d1) * (v - from) / (to - from));
+}
+
+function moveOrigin(by: f64, a: f64, b: f64): void {
+  shiftX = -a * by;
+  shiftY = -b * by;
+}
+
+// Varies the parts of a composite and leaves them in the points: how much each one's offset moves.
+function varyParts(g: i32): void {
+  var n = 0;
+  var p = getI32(index + g * 16 + 12);
+  var flags = MORE;
+  while ((flags & MORE) != 0) {
+    flags = u16(p);
+    p = p + 4 + componentSize(flags);
+    n = n + 1;
+    if (n > MAX_COMPONENTS) fail(ST_CORRUPT);
+  }
+  makePoints(n + PHANTOMS);
+  varyPoints(g, n + PHANTOMS);
+  partCount = n;
 }

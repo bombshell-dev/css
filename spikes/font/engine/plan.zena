@@ -6,8 +6,9 @@
 // Scripts and languages are tags, the preferred first. A feature is three words: its tag, the mask bits that turn it
 // on, and L_* flags. A feature with tag 0 ends a stage: the lookups of features before it all run before those of the
 // features after it, and if its mask isn't 0 the host does something of its own in between.
-import { u16, u32, getI32, setI32, getI64, setI64, clear, reserve } from './mem.zena';
+import { u16, i16, u32, getI32, setI32, getI64, setI64, clear, reserve } from './mem.zena';
 import { table, T_GSUB, T_GPOS } from './woff2.zena';
+import { varied, coordOf } from './var.zena';
 import {
   lookupAt, propsOfLookup, openSubtable, subtableType, firstCoverage, addCoverage, ENTRY_HEAD, ENTRY_SUBTABLE,
 } from './otl.zena';
@@ -130,9 +131,35 @@ function addTable(tag: i32, request: i32, found: i32): i32 {
   return chosen;
 }
 
+// A feature's table, which a variable font can swap for another on parts of its axes.
 function featureAt(t: i32, index: i32): i32 {
+  if (varied && u16(t + 2) >= 1 && u32(t + 10) != 0) {
+    let v = t + u32(t + 10);
+    let n = u32(v + 4);
+    for (var i = 0; i < n; i += 1) {
+      let r = v + 8 + i * 8;
+      if (u32(r) != 0 && !matchesAxes(v + u32(r))) continue;
+      let swaps = v + u32(r + 4);
+      let m = u16(swaps + 4);
+      for (var k = 0; k < m; k += 1) {
+        let s = swaps + 6 + k * 6;
+        if (u16(s) == index) return swaps + u32(s + 2);
+      }
+      break;
+    }
+  }
   let features = t + u16(t + 6);
   return features + u16(features + 6 + index * 6);
+}
+
+function matchesAxes(set: i32): boolean {
+  let n = u16(set);
+  for (var i = 0; i < n; i += 1) {
+    let c = set + u32(set + 2 + i * 4);
+    let v = coordOf(u16(c + 2));
+    if (u16(c) != 1 || v < i16(c + 4) || v > i16(c + 6)) return false;
+  }
+  return true;
 }
 
 // Prepares a lookup at `end`, as otl.zena's applyLookup takes it.

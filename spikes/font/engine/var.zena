@@ -1,47 +1,164 @@
 // Variable fonts: where the font is on its axes, and the corrections its tables make there.
-import { u16, i16, u32 } from './mem.zena';
+import { u8, u16, i16, u32, getF32, setF32, reserve } from './mem.zena';
+import { table, T_FVAR, T_AVAR, T_HVAR } from './woff2.zena';
 
+@intrinsic('f64.floor')
+declare function floor(x: f64): f64;
+
+@intrinsic('i32.trunc_sat_f64_s')
+declare function toInt(x: f64): i32;
+
+// Halves go up, as HarfBuzz has them.
+export function round(x: f64): i32 {
+  return toInt(floor(x + 0.5));
+}
+
+// Positions on the axes in 1/16384ths: 0 is the default, and the ends are 16384 away.
 let MAX_AXES: i32 = 64;
-let coords: FixedArray<f64> = new FixedArray<f64>(MAX_AXES, 0.0);
+let coords: FixedArray<i32> = new FixedArray<i32>(MAX_AXES, 0);
+export var axisCount: i32 = 0;
+var axes: i32 = 0;
+var axisSize: i32 = 0;
 // Whether any axis is away from its default, where the font's plain numbers are right as they are.
 export var varied: boolean = false;
 
-// How much of a region's correction applies: start, peak and end are F2Dot14s on each axis.
-function scalar(region: i32, axes: i32): f64 {
-  var s = 1.0;
-  for (var a = 0; a < axes; a += 1) {
-    let r = region + a * 6;
-    let start = i16(r) as f64;
-    let peak = i16(r + 2) as f64;
-    let end = i16(r + 4) as f64;
-    if (peak == 0.0 || start > peak || peak > end || (start < 0.0 && end > 0.0)) continue;
-    let v = (if (a < MAX_AXES) coords[a] else 0.0) * 16384.0;
-    if (v == peak) continue;
-    if (v <= start || v >= end) return 0.0;
-    s = s * (if (v < peak) (v - start) / (peak - start) else (end - v) / (end - peak));
+// The two item variation stores, and the f32 for each of their regions saying how much of it applies.
+export let S_GDEF: i32 = 0;
+export let S_HVAR: i32 = 1;
+let stores: FixedArray<i32> = new FixedArray<i32>(2, 0);
+let scalars: FixedArray<i32> = new FixedArray<i32>(2, 0);
+
+export function loadAxes(gdefStore: i32): void {
+  let t = table(T_FVAR);
+  axisCount = 0;
+  if (t != 0) {
+    axes = t + u16(t + 4);
+    axisCount = u16(t + 8);
+    axisSize = u16(t + 10);
+    if (axisCount > MAX_AXES) axisCount = MAX_AXES;
   }
-  return s;
+  let h = table(T_HVAR);
+  stores[S_GDEF] = gdefStore;
+  stores[S_HVAR] = if (h == 0) 0 else h + u32(h + 4);
 }
 
-// The correction at a place in an item variation store.
-export function delta(store: i32, outer: i32, inner: i32): f64 {
+function fixed(p: i32): f64 {
+  return (u32(p) as f64) / 65536.0;
+}
+
+// The i-th axis: 0 its tag, 1 the least value it goes to, 2 the default, 3 the greatest.
+export function axisField(i: i32, field: i32): f64 {
+  let p = axes + i * axisSize + field * 4;
+  return if (field == 0) u32(p) as f64 else fixed(p);
+}
+
+export function coordOf(i: i32): i32 {
+  return if (i < axisCount) coords[i] else 0;
+}
+
+export function setAxis(i: i32, value: f64): void {
+  let least = axisField(i, 1);
+  let normal = axisField(i, 2);
+  let most = axisField(i, 3);
+  let v = if (value < least) least else if (value > most) most else value;
+  let from = if (v == normal) 0.0 else (v - normal) / (if (v < normal) normal - least else most - normal);
+  // In 65536ths until it is through avar.
+  coords[i] = round((round(bend(i, (round(from * 65536.0) as f64) / 65536.0) * 65536.0) as f64) / 4.0);
+}
+
+// The avar table bends each axis: pairs of where a point is and where it goes, straight in between.
+function bend(axis: i32, v: f64): f64 {
+  var p = table(T_AVAR);
+  if (p == 0 || axis >= u16(p + 6)) return v;
+  p = p + 8;
+  for (var i = 0; i < axis; i += 1) p = p + 2 + u16(p) * 4;
+  let n = u16(p);
+  if (n == 0) return v;
+  var i = 0;
+  while (i < n && (i16(p + 2 + i * 4) as f64) < v * 16384.0) i = i + 1;
+  let b = p + 2 + (if (i == n) i - 1 else i) * 4;
+  let b0 = (i16(b) as f64) / 16384.0;
+  let b1 = (i16(b + 2) as f64) / 16384.0;
+  if (i == 0 || i == n || b0 == v) return v - b0 + b1;
+  let a0 = (i16(b - 4) as f64) / 16384.0;
+  let a1 = (i16(b - 2) as f64) / 16384.0;
+  return a1 + (b1 - a1) * (v - a0) / (b0 - a0);
+}
+
+// How much of a correction applies at v, when it fades in from start to peak and out to end.
+export function axisScalar(v: i32, start: i32, peak: i32, end: i32): f64 {
+  if (peak == 0 || v == peak || start > peak || peak > end || (start < 0 && end > 0)) return 1.0;
+  if (v <= start || v >= end) return 0.0;
+  return if (v < peak) ((v - start) as f64) / ((peak - start) as f64) else ((end - v) as f64) / ((end - peak) as f64);
+}
+
+// Takes up the axes as set, keeping what it works out at base. Returns the address after that.
+export function applyAxes(base: i32): i32 {
+  varied = false;
+  for (var i = 0; i < axisCount; i += 1) if (coords[i] != 0) varied = true;
+  var end = base;
+  if (!varied) return end;
+  for (var s = 0; s < 2; s += 1) {
+    let store = stores[s];
+    if (store == 0) continue;
+    let regions = store + u32(store + 2);
+    let n = u16(regions);
+    let count = u16(regions + 2);
+    scalars[s] = end;
+    end = reserve(end, count * 4);
+    for (var r = 0; r < count; r += 1) {
+      var x = 1.0;
+      for (var a = 0; a < n; a += 1) {
+        let p = regions + 4 + (r * n + a) * 6;
+        x = x * axisScalar(coordOf(a), i16(p), i16(p + 2), i16(p + 4));
+      }
+      setF32(scalars[s] + r * 4, x as f32);
+    }
+  }
+  return end;
+}
+
+// The correction at a place in a store.
+export function delta(s: i32, outer: i32, inner: i32): f64 {
+  let store = stores[s];
   if (!varied || store == 0 || outer >= u16(store + 6)) return 0.0;
-  let regions = store + u32(store + 2);
-  let axes = u16(regions);
+  let regions = u16(store + u32(store + 2) + 2);
   let data = store + u32(store + 8 + outer * 4);
   if (inner >= u16(data)) return 0.0;
   let words = u16(data + 2);
-  let long = (words & 0x8000) != 0;
   let wide = words & 0x7fff;
   let n = u16(data + 4);
-  let big = if (long) 4 else 2;
+  let big = if ((words & 0x8000) != 0) 4 else 2;
   var p = data + 6 + n * 2 + inner * (wide * big + (n - wide) * (big >> 1));
   var sum = 0.0;
   for (var i = 0; i < n; i += 1) {
     let size = if (i < wide) big else big >> 1;
     let v = if (size == 4) u32(p) else if (size == 2) i16(p) else i16(p) >> 8;
     p = p + size;
-    if (v != 0) sum = sum + scalar(regions + 4 + u16(data + 6 + i * 2) * axes * 6, axes) * (v as f64);
+    let r = u16(data + 6 + i * 2);
+    if (r < regions) sum = sum + (getF32(scalars[s] + r * 4) as f64) * (v as f64);
   }
   return sum;
+}
+
+export function hasAdvances(): boolean {
+  return stores[S_HVAR] != 0;
+}
+
+// What varying does to a glyph's advance.
+export function advanceDelta(g: i32): i32 {
+  let h = table(T_HVAR);
+  let map = u32(h + 8);
+  if (map == 0) return round(delta(S_HVAR, 0, g));
+  let m = h + map;
+  let format = u8(m + 1);
+  let long = u8(m) == 1;
+  let n = if (long) u32(m + 2) else u16(m + 2);
+  if (n == 0) return 0;
+  let size = ((format >> 4) & 3) + 1;
+  var p = m + (if (long) 6 else 4) + (if (g < n) g else n - 1) * size;
+  var v = 0;
+  for (var i = 0; i < size; i += 1) v = (v << 8) | u8(p + i);
+  let bits = (format & 15) + 1;
+  return round(delta(S_HVAR, v >> bits, v & ((1 << bits) - 1)));
 }

@@ -90,7 +90,7 @@ const MARKS = ['mark', 'mkmk'];
 
 const tag = (s: string) =>
 	((s.charCodeAt(0) << 24) | (s.charCodeAt(1) << 16) | (s.charCodeAt(2) << 8) | s.charCodeAt(3)) | 0;
-const untag = (t: number) => String.fromCharCode(t >>> 24, (t >> 16) & 255, (t >> 8) & 255, t & 255);
+export const untag = (t: number) => String.fromCharCode(t >>> 24, (t >> 16) & 255, (t >> 8) & 255, t & 255);
 
 /** Script tags that aren't the script's own name in lowercase, the newer first. */
 const SCRIPT_TAGS: Readonly<Record<string, string>> = {
@@ -223,6 +223,11 @@ export class Shaper {
 				// DFLT, or a tag that isn't a script's.
 			}
 		}
+	}
+
+	/** Forgets the plans, which the engine drops when the font's axes move. */
+	reset(): void {
+		this.#plans.clear();
 	}
 
 	/** Shapes one line of text. */

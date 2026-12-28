@@ -90,7 +90,7 @@ test('fonts it cannot read are refused by name', () => {
 	refuses(patched(0, ascii('wOFF')), 'NOT_WOFF2');
 	refuses(patched(4, ascii('ttcf')), 'COLLECTION');
 	refuses(patched(4, ascii('OTTO')), 'CFF');
-	refuses(new Uint8Array(0), 'CORRUPT');
+	refuses(new Uint8Array(0), 'NOT_WOFF2');
 	refuses(inter.subarray(0, inter.length / 2), 'CORRUPT');
 	const { glyf } = directory(inter);
 	refuses(patched(glyf, [10 | (3 << 6)]), 'PLAIN_GLYF');

@@ -1,5 +1,6 @@
 // Characters to glyphs, and how wide each glyph is: cmap and hmtx.
 import { u8, u16, i16, u32, offset32, ST_MISSING_TABLE, fail } from './mem.zena';
+import { varied, hasAdvances, advanceDelta } from './var.zena';
 import { needTable, hmtxTransformed, T_CMAP, T_HHEA, T_HMTX } from './woff2.zena';
 
 // ---- cmap ----
@@ -79,6 +80,13 @@ export function loadHmtx(): void {
 }
 
 export function advanceOf(g: i32): i32 {
+  let plain = plainAdvance(g);
+  if (!varied) return plain;
+  let v = plain + (if (hasAdvances()) advanceDelta(g) else 0);
+  return if (v < 0) 0 else v;
+}
+
+function plainAdvance(g: i32): i32 {
   let i = if (g < fullMetrics) g else fullMetrics - 1;
   // The transformed table is a flags byte and then the advances on their own.
   return if (hmtxTransformed) u16(hmtx + 1 + i * 2) else u16(hmtx + i * 4);

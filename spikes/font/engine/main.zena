@@ -14,9 +14,10 @@ import {
   readDirectory, streamAt as streamAtVar, streamLen as streamLenVar, table, needTable, T_HEAD, T_HHEA,
   T_OS2, T_GPOS, T_GSUB,
 } from './woff2.zena';
-import { indexGlyphs, drawGlyph, minX, glyphCount } from './glyf.zena';
+import { indexGlyphs, drawGlyph, startPoints, pointsEnd, minX, glyphCount } from './glyf.zena';
 import { loadCmap, loadHmtx, glyphFor, advanceOf, hasBearing, bearingOf } from './metrics.zena';
-import { loadClasses } from './otl.zena';
+import { loadClasses, variationStore } from './otl.zena';
+import { loadAxes, applyAxes, setAxis as setAxisTo, axisField, axisCount } from './var.zena';
 import { len as lenVar } from './buffer.zena';
 import { makePlan } from './plan.zena';
 import { start as startRun, resume as resumeRun, position as positionRun } from './shape.zena';
@@ -24,6 +25,8 @@ import { beginBounds, beginEdges, paint, width, height, left, top } from './rast
 
 // Where the scratch area starts: everything before it is kept.
 var free: i32 = 0;
+// Where it started before any plan.
+var kept: i32 = 0;
 var bitmap: i32 = 0;
 var unitsPerEm: i32 = 0;
 
@@ -61,6 +64,8 @@ export function load(n: i32): i32 {
     loadHmtx();
     let glyphs = indexGlyphs(reserve(IN_BASE, n));
     free = loadClasses(glyphs, glyphCount);
+    loadAxes(variationStore);
+    kept = free;
     0
   } catch (e) {
     -statusOf(e)
@@ -85,6 +90,28 @@ function readMetric(i: i32): i32 {
   }
   if (os2 != 0 && (u16(os2 + 62) & 128) != 0) return i16(os2 + 66 + i * 2);
   return i16(needTable(T_HHEA) + 2 + i * 2);
+}
+
+export function axes(): i32 {
+  return axisCount;
+}
+
+export function axis(i: i32, field: i32): f64 {
+  return axisField(i, field);
+}
+
+export function setAxis(i: i32, value: f64): void {
+  setAxisTo(i, value);
+}
+
+// Moves the font to the axes as set. Plans made before are gone.
+export function vary(): i32 {
+  return try {
+    free = applyAxes(kept);
+    0
+  } catch (e) {
+    -statusOf(e)
+  };
 }
 
 export function glyph(c: i32): i32 {
@@ -160,9 +187,10 @@ export function draw(n: i32, size: f64, rgb: i32): i32 {
   return try {
     let scale = size / (unitsPerEm as f64);
     let after = reserve(free, n * 12);
+    startPoints(after);
     beginBounds();
     drawRun(n, scale);
-    bitmap = beginEdges(after);
+    bitmap = beginEdges(pointsEnd);
     drawRun(n, scale);
     reserve(bitmap, width * height * 4);
     paint(bitmap, rgb);
