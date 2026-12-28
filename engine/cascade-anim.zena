@@ -28,7 +28,7 @@ import {
   animTimeline, animPlayState, animEffect, animRemove, AK_CSS_ANIMATION, AK_CSS_TRANSITION, AK_SCRIPT, KC_REPLACE,
   KC_ADD, KC_ACCUMULATE, KC_AUTO, RS_REMOVED, RS_ACTIVE, PS_FINISHED,
 } from './anim-store.zena';
-import { R_VAL, R_CNODE, R_CREC, CN_SIZE, CN_REC, CN_WM } from './layout.zena';
+import { R_VAL, R_CNODE, R_CREC, CN_SIZE, CN_REC } from './layout.zena';
 import { getI32 } from './mem.zena';
 import { regBase, regLen } from './region.zena';
 
@@ -452,13 +452,6 @@ function keyframeValue(p: i32, name: i32, r: i32): i32 {
 var rList: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var rGone: FixedArray<i32> = new FixedArray<i32>(16, 0);
 
-// Element el's writing mode key (engine/cascade-logical.zena's), as its last style pass left it: what maps a
-// flow-relative longhand onto the physical one it shares a value with.
-function wmKeyOf(el: i32): i32 {
-  if (el < 0 || (el + 1) * CN_SIZE > regLen(R_CNODE)) return 0;
-  return getI32(regBase(R_CNODE) + el * CN_SIZE + CN_WM);
-}
-
 // Whether animation a is replaceable: a script animation, or a CSS one no longer tied to its owner (a CSS
 // animation or transition tied to markup is never replaced), with an active replace state, finished, on a timeline,
 // and an effect that is in effect and has a target.
@@ -497,7 +490,7 @@ function names(e: i32, p: i32, name: i32, wm: i32): boolean {
 function replacedProp(i: i32, n: i32, p: i32, name: i32): boolean {
   let a = rList[i];
   let ea = animEffect(a);
-  let wm = wmKeyOf(effectTarget(ea));
+  let wm = 0;
   var pp = p;
   if (p != P_CUSTOM) pp = physicalOf(p, wm);
   var j = 0;
@@ -643,7 +636,7 @@ export function animCommitSample(el: i32, rec: i32, vars: i32, last: i32): i32 {
 }
 
 function collectCommitted(le: i32, el: i32): void {
-  let wm = wmKeyOf(el);
+  let wm = 0;
   let n = keyframeCount(le);
   var k = 0;
   while (k < n) {

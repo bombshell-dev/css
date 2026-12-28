@@ -50,7 +50,7 @@ import { getI32, setI32, getF64, setF64 } from './mem.zena';
 import { regBase, regLen, regPush, statusOf } from './region.zena';
 import {
   R_CNODE, R_CREC, R_VAL, ENV, ENV_WIDTH, ENV_HEIGHT, CN_SIZE, CN_REC, CN_FLAGS, CN_FS, CN_LHV, CN_RFS, CN_RLH, CN_FW,
-  CN_LHK, CN_WM, CN_PASS,
+  CN_LHK, CN_SCHEME, CN_PASS,
 } from './layout.zena';
 import {
   propCount, propInherited, compileValue, P_CUSTOM, W_INITIAL, W_INHERIT, W_UNSET, W_REVERT,
@@ -101,6 +101,7 @@ import {
   computeInit, computeBegin, computedValue, computedInitial, fontSizeOf, lineHeightOf, lineHeightPx,
   lineHeightRecord, fontWeightOf, isWidthProp, styleHidesAt, mediumWidth, lhKind, lhValue, widthPairs, nWidthPairs,
   P_FONT_SIZE, P_LINE_HEIGHT, P_FONT_WEIGHT, defaultInitial, isMatchParent, sideKeywordAt, alignKeyword,
+  colorSchemeOf,
 } from './cascade-compute.zena';
 import { mkNum, viewportUsed, containerUsed, setElementContext } from './values-math-simplify.zena';
 import { shareBegin, shareEnd, shareClear, shareFind, shareRecord, shareAdd, shareForget } from './cascade-share.zena';
@@ -110,10 +111,10 @@ import {
   directionOf, orientationOf, P_WRITING_MODE, P_DIRECTION_WM, P_TEXT_ORIENTATION,
 } from './cascade-logical.zena';
 import {
-  PID_ANIMATION_NAME, PID_TEXT_ALIGN_ALL, PID_TRANSITION_DELAY, PID_TRANSITION_DURATION,
+  PID_ANIMATION_NAME, PID_COLOR_SCHEME, PID_TEXT_ALIGN_ALL, PID_TRANSITION_DELAY, PID_TRANSITION_DURATION,
 } from './values-data.zena';
 import { KW_CURRENTCOLOR } from './keywords.zena';
-import { systemColorsDirty } from './values-color-compute.zena';
+import { systemColorsDirty, setScheme, schemeDirty } from './values-color-compute.zena';
 
 // Node table flags (layout.zena's CN_*): the element reads a non-inherited property from its parent; it read an
 // ancestor beyond (a container query or container query units); its record was computed outside the document.
@@ -199,7 +200,7 @@ function ensureNodes(): void {
     setF64(p + CN_RLH, 0.0);
     setF64(p + CN_FW, 0.0);
     setI32(p + CN_LHK, 0);
-    setI32(p + CN_WM, 0);
+    setI32(p + CN_SCHEME, 0);
     setI32(p + CN_PASS, 0);
     have = have + CN_SIZE;
   }
@@ -234,8 +235,8 @@ function lhKindOf(n: i32): i32 {
   return getI32(regBase(R_CNODE) + n * CN_SIZE + CN_LHK);
 }
 
-function wmOf(n: i32): i32 {
-  return getI32(regBase(R_CNODE) + n * CN_SIZE + CN_WM);
+function schemeOf(n: i32): i32 {
+  return getI32(regBase(R_CNODE) + n * CN_SIZE + CN_SCHEME);
 }
 
 // Whether two metrics are the same (NaN equal to NaN).
@@ -347,6 +348,9 @@ var mFw: f64 = 400.0;
 var curWm: i32 = 0;
 var wmFirst: boolean = false;
 
+// The color scheme light-dark() reads, from color-scheme: 0 the environment's, 1 light, 2 dark.
+var curScheme: i32 = 0;
+
 // Whether some element's values read the viewport (viewport or container query units), so a resize restyles.
 var vpUsed: boolean = false;
 // Whether some element read an ancestor beyond its parent (F_READS_ANC), so a change reaches below the children.
@@ -417,9 +421,17 @@ function metrics(parent: i32): void {
   mRlh = rlh;
   mFw = fw;
   computeBegin(fs, rfs, lh, rlh);
+  let cst = stateOf(PID_COLOR_SCHEME);
+  curScheme = 0;
+  if (cst == S_VALUE) {
+    curScheme = colorSchemeOf(dVal[PID_COLOR_SCHEME]);
+  } else if (cst != S_INITIAL && !top) {
+    curScheme = schemeOf(parent);
+  }
+  setScheme(curScheme);
 }
 
-// Takes node el's metrics and writing mode as those of the element being computed.
+// Takes node el's metrics and color scheme as those of the element being computed.
 function loadMetrics(el: i32): void {
   mFs = metric(el, CN_FS);
   mLhK = lhKindOf(el);
@@ -427,7 +439,7 @@ function loadMetrics(el: i32): void {
   mRfs = metric(el, CN_RFS);
   mRlh = metric(el, CN_RLH);
   mFw = metric(el, CN_FW);
-  curWm = wmOf(el);
+  curScheme = schemeOf(el);
   computeBegin(mFs, mRfs, lineHeightPx(mLhK, mLhV, mFs), mRlh);
 }
 
@@ -438,12 +450,12 @@ function storeMetrics(el: i32): void {
   setMetric(el, CN_RLH, mRlh);
   setMetric(el, CN_FW, mFw);
   setI32(regBase(R_CNODE) + el * CN_SIZE + CN_LHK, mLhK);
-  setI32(regBase(R_CNODE) + el * CN_SIZE + CN_WM, curWm);
+  setI32(regBase(R_CNODE) + el * CN_SIZE + CN_SCHEME, curScheme);
 }
 
 // Whether the metrics computeElement just stored for el differ from the given ones.
-function metricsDiffer(el: i32, fs: f64, lk: i32, lv: f64, rfs: f64, rlh: f64, fw: f64, wm: i32): boolean {
-  return wmOf(el) != wm || !sameF(metric(el, CN_FS), fs) || lhKindOf(el) != lk || !sameF(metric(el, CN_LHV), lv) ||
+function metricsDiffer(el: i32, fs: f64, lk: i32, lv: f64, rfs: f64, rlh: f64, fw: f64, cs: i32): boolean {
+  return schemeOf(el) != cs || !sameF(metric(el, CN_FS), fs) || lhKindOf(el) != lk || !sameF(metric(el, CN_LHV), lv) ||
     !sameF(metric(el, CN_RFS), rfs) || !sameF(metric(el, CN_RLH), rlh) || !sameF(metric(el, CN_FW), fw);
 }
 
@@ -911,7 +923,7 @@ function isCurrentColor(v: i32): boolean {
 function finish(p: i32, state: i32, v: i32): void {
   var s = state;
   if (s == S_VALUE) {
-    if (p == P_COLOR && isCurrentColor(v)) {
+    if (p == P_COLOR && isCurrentColor(computedValue(p, v))) {
       s = S_INHERIT;
     } else if (p == pAlignAll && isMatchParent(v)) {
       matchParent(p);
@@ -960,9 +972,7 @@ function matchParent(p: i32): void {
         if (side == 0) {
           put(p, R_CREC, recBody(rec), pv);
         } else {
-          var to = 1;
-          if ((wmRtl(wmOf(curParent)) != 0) == (side == 1)) to = 2;
-          put(p, R_VAL, 0, alignKeyword(to));
+          put(p, R_VAL, 0, alignKeyword(side));
         }
         return;
       }
@@ -970,11 +980,7 @@ function matchParent(p: i32): void {
     q = styleParent(q);
   }
   // No ancestor sets it: the parent has the initial value, start.
-  if (wmRtl(wmOf(curParent)) != 0) {
-    put(p, R_VAL, 0, alignKeyword(2));
-  } else {
-    put(p, R_VAL, 0, alignKeyword(1));
-  }
+  put(p, R_VAL, 0, alignKeyword(1));
 }
 
 // Longhand p inherits.
@@ -1051,6 +1057,7 @@ function escalate(): void {
   if (sheetsEnvRefresh()) allPending = true;
   if (customsEnvChanged()) allPending = true;
   if (systemColorsDirty()) allPending = true;
+  if (schemeDirty()) allPending = true;
   let w = getF64(ENV + ENV_WIDTH);
   let h = getF64(ENV + ENV_HEIGHT);
   if (vpUsed && (!sameF(w, lastW) || !sameF(h, lastH))) allPending = true;
@@ -1172,9 +1179,9 @@ function recompute(el: i32): i32 {
   let rfs = metric(el, CN_RFS);
   let rlh = metric(el, CN_RLH);
   let fw = metric(el, CN_FW);
-  let wm = wmOf(el);
+  let cs = schemeOf(el);
   let made = computeElement(el);
-  let moved = metricsDiffer(el, fs, lk, lv, rfs, rlh, fw, wm);
+  let moved = metricsDiffer(el, fs, lk, lv, rfs, rlh, fw, cs);
   if (made == old) {
     recRelease(made);
     if (moved) return 2;
