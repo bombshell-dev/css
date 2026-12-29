@@ -57,7 +57,9 @@ import {
   propCount, propInherited, compileValue, P_CUSTOM, W_INITIAL, W_INHERIT, W_UNSET, W_REVERT,
   W_REVERT_LAYER, W_REVERT_RULE,
 } from './values.zena';
-import { V_WIDE, V_UNPARSED, V_KEYWORD, valKind, valSub, valWord, valMark, valReset, valCopy } from './values-core.zena';
+import {
+  V_WIDE, V_UNPARSED, V_KEYWORD, V_LIST, valKind, valSub, valWord, valMark, valReset, valCopy, push, putList, stackTop,
+} from './values-core.zena';
 import {
   NK_ELEMENT, NK_FREE, D_STYLE, D_CHILD, D_BUILD, CHG_TREE, CHG_TEXT, CHG_OVERFLOW, CHG_CUSTOM_STATE, CHG_FORM, CHG_VALUE, stateChangesOf, changedStateCount, changedStateEl, changedStateBitsOf, nodeCount,
   kindOf, parentOf, firstChild, nextSibling, dirtyOf, markDirty, clearDirty, changesOf, changedAttrCount,
@@ -95,8 +97,8 @@ import {
 import { propertiesAny, propertiesReset } from './cascade-property.zena';
 import { functionsAny } from './cascade-function.zena';
 import {
-  buildBegin, buildProp, buildCustom, buildWrite, intern, recRetain, recRelease, recBody, recValue, recSameProp,
-  recSameCustoms, recCompactDue, recCompactPlan, recForward, recCompactFinish, recReset,
+  buildBegin, buildProp, buildCustom, buildWrite, buildFind, buildReg, buildBase, buildOff, intern, recRetain,
+  recRelease, recBody, recValue, recSameProp, recSameCustoms, recCompactDue, recCompactPlan, recForward, recCompactFinish, recReset,
 } from './cascade-record.zena';
 import {
   computeInit, computeBegin, computedValue, computedInitial, fontSizeOf, lineHeightOf, lineHeightPx,
@@ -113,8 +115,13 @@ import {
 } from './cascade-logical.zena';
 import {
   PID_ACCENT_COLOR, PID_ANIMATION_NAME, PID_COLOR_SCHEME, PID_CONTENT, PID_TEXT_ALIGN_ALL, PID_TRANSITION_DELAY, PID_TRANSITION_DURATION,
+  PID_DISPLAY, PID_FLOAT, PID_POSITION, PID_TEXT_DECORATION_LINE, PID_TEXT_DECORATION_STYLE, PID_TEXT_DECORATION_COLOR,
+  PID_TEXT_DECORATION_THICKNESS, PID_INTERNAL_APPLIED_TEXT_DECORATIONS,
 } from './values-data.zena';
-import { KW_AUTO, KW_CURRENTCOLOR } from './keywords.zena';
+import {
+  KW_ABSOLUTE, KW_AUTO, KW_CONTENTS, KW_CURRENTCOLOR, KW_FIXED, KW_INLINE, KW_INLINE_BLOCK, KW_INLINE_FLEX,
+  KW_INLINE_GRID, KW_INLINE_TABLE, KW_NONE, KW_FLOW,
+} from './keywords.zena';
 import {
   systemColorsDirty, setAccent, setCurrent, clearCurrent, currentRead, setCurrentRead, setScheme, schemeDirty,
 } from './values-color-compute.zena';
@@ -551,6 +558,119 @@ function accentPass(): void {
   }
 }
 
+// ---- Text decorations in effect (CSS Text Decoration 4 §2.1) ----
+
+// Decides the text decorations the element's text draws: those of its decorating ancestors that propagate to it,
+// outermost first, then its own, as a comma list of `<line>+ <style> <color> <thickness>` entries in
+// PID_INTERNAL_APPLIED_TEXT_DECORATIONS. Decorations aren't inherited, but propagate to every in-flow descendant
+// except atomic inlines (inline-block and the other inline-* boxes); an absolutely positioned or floated element
+// draws only its own. An element without a box (display: contents) passes its parent's on. Each entry keeps its
+// decorating box's color: currentcolor is that box's color when an element sets one, and stays currentcolor when the
+// renderer's own color is used. The record leaves the property out when no decoration is in effect and none is
+// blocked, and declarations of it are ignored. Only while the host resolves it (StyleDocument always does).
+function decorationsPass(): void {
+  let pid = PID_INTERNAL_APPLIED_TEXT_DECORATIONS;
+  if (resolve[pid] == 0) return;
+  let pv = if (curParentRec >= 0) recValue(curParentRec, pid) else -1;
+  // Most elements neither set a line nor sit under one.
+  let li = buildFind(PID_TEXT_DECORATION_LINE);
+  if (pv < 0 && li < 0) return;
+  let line = if (li < 0) computedInitial(PID_TEXT_DECORATION_LINE) else ownValueAt(li);
+  if (pv < 0 && isKeyword(line, KW_NONE)) return;
+  let display = ownValue(PID_DISPLAY);
+  let boxless = isKeyword(display, KW_CONTENTS);
+  let blocks = !boxless && (isAtomicInline(display) || isOutOfFlow());
+  let own = !boxless && !isKeyword(line, KW_NONE);
+  if (!own) {
+    if (pv < 0) return;
+    if (blocks) put(pid, R_VAL, 0, computedInitial(pid));
+    else put(pid, R_CREC, recBody(curParentRec), pv);
+    return;
+  }
+  let from = stackTop();
+  if (pv >= 0 && !blocks) {
+    let v = valCopy(R_CREC, recBody(curParentRec), pv, R_VAL, 0);
+    if (valKind(v) == V_LIST && valSub(v) == 1) {
+      let n = valWord(v, 1);
+      var i = 0;
+      while (i < n) {
+        push(valWord(v, 2 + i));
+        i = i + 1;
+      }
+    } else if (!isKeyword(v, KW_NONE)) {
+      push(v);
+    }
+  }
+  let entry = stackTop();
+  if (valKind(line) == V_LIST && valSub(line) == 0) {
+    let n = valWord(line, 1);
+    var i = 0;
+    while (i < n) {
+      push(valWord(line, 2 + i));
+      i = i + 1;
+    }
+  } else {
+    push(line);
+  }
+  push(ownValue(PID_TEXT_DECORATION_STYLE));
+  push(decorationColor());
+  push(ownValue(PID_TEXT_DECORATION_THICKNESS));
+  push(putList(0, entry, false));
+  put(pid, R_VAL, 0, putList(1, from, false));
+}
+
+// The R_VAL offset of non-inherited longhand p's computed value on the element being built.
+function ownValue(p: i32): i32 {
+  let i = buildFind(p);
+  if (i < 0) return computedInitial(p);
+  return ownValueAt(i);
+}
+
+// The element's text-decoration-color, with currentcolor taken as the element's color where one is set.
+function decorationColor(): i32 {
+  let c = ownValue(PID_TEXT_DECORATION_COLOR);
+  if (!isKeyword(c, KW_CURRENTCOLOR)) return c;
+  let i = buildFind(P_COLOR);
+  if (i >= 0) return ownValueAt(i);
+  let rec = colorRecord(curParent);
+  if (rec < 0) return c;
+  return valCopy(R_CREC, recBody(rec), recValue(rec, P_COLOR), R_VAL, 0);
+}
+
+// The R_VAL offset of the value of entry i of the record being built.
+function ownValueAt(i: i32): i32 {
+  if (buildReg(i) == R_VAL && buildBase(i) == 0) return buildOff(i);
+  return valCopy(buildReg(i), buildBase(i), buildOff(i), R_VAL, 0);
+}
+
+// Whether display value d makes an atomic inline-level box: inline-block, inline-flex, inline-grid, inline-table, or
+// `inline` with an inside other than flow.
+function isAtomicInline(d: i32): boolean {
+  if (valKind(d) == V_KEYWORD) {
+    let w = valWord(d, 1);
+    return w == KW_INLINE_BLOCK || w == KW_INLINE_FLEX || w == KW_INLINE_GRID || w == KW_INLINE_TABLE;
+  }
+  if (valKind(d) != V_LIST || valSub(d) != 0) return false;
+  let n = valWord(d, 1);
+  var hasInline = false;
+  var other = false;
+  var i = 0;
+  while (i < n) {
+    let k = valWord(d, 2 + i);
+    if (isKeyword(k, KW_INLINE)) hasInline = true;
+    else if (valKind(k) == V_KEYWORD && valWord(k, 1) != KW_FLOW) other = true;
+    i = i + 1;
+  }
+  return hasInline && other;
+}
+
+// Whether the element is absolutely positioned or floated, so out of flow.
+function isOutOfFlow(): boolean {
+  let pos = ownValue(PID_POSITION);
+  if (isKeyword(pos, KW_ABSOLUTE) || isKeyword(pos, KW_FIXED)) return true;
+  return !isKeyword(ownValue(PID_FLOAT), KW_NONE);
+}
+
 // Makes record rec's accent-color the one AccentColor stands for.
 function accentFrom(rec: i32): void {
   setAccent(-1);
@@ -789,16 +909,17 @@ function computePass(el: i32, parent: i32): i32 {
   var k = 0;
   while (k < nDecided) {
     let p = decided[k];
-    if (!isWidthProp(p)) finish(p, dState[p], dVal[p]);
+    if (!isWidthProp(p) && p != PID_INTERNAL_APPLIED_TEXT_DECORATIONS) finish(p, dState[p], dVal[p]);
     k = k + 1;
   }
   widthPass();
   var r = 0;
   while (r < nResolve) {
     let p = resolveList[r];
-    if (dGen[p] != stamp || dState[p] == 0) inherit(p);
+    if (p != PID_INTERNAL_APPLIED_TEXT_DECORATIONS && (dGen[p] != stamp || dState[p] == 0)) inherit(p);
     r = r + 1;
   }
+  decorationsPass();
   customsWalk();
   while (customsNext()) buildCustom(cAtom, vReg, vOff, vLen);
   let id = intern(buildWrite());

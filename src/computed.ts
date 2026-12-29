@@ -159,6 +159,24 @@ function popcount(v: number): number {
 	return (((n + (n >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24;
 }
 
+/** The engine's own property holding each element's text decorations in effect. Not a CSS property. */
+export const APPLIED_TEXT_DECORATIONS = '-internal-applied-text-decorations';
+
+/** A text decoration the element's text draws, from the box that specified it (CSS Text Decoration 4 §2.1). */
+export interface TextDecoration {
+	/** The lines it draws, as `text-decoration-line` names them: `underline`, `overline`, `line-through`, ... */
+	readonly lines: readonly string[];
+	/** Its `text-decoration-style`: `solid`, `double`, `dotted`, `dashed` or `wavy`. */
+	readonly style: string;
+	/**
+	 * Its `text-decoration-color`. `currentcolor` is the decorating box's color where an element sets one, and stays
+	 * `currentcolor` when that box takes the renderer's own color.
+	 */
+	readonly color: CssValue;
+	/** Its `text-decoration-thickness`. */
+	readonly thickness: CssValue;
+}
+
 /**
  * An element's computed style at the moment it was read. Longhands the record leaves out take their default here:
  * an inherited property the parent's value, any other its initial value. Shorthands have no value.
@@ -235,6 +253,38 @@ export class ComputedStyle {
 			return decodeValue({ view, atom }, r);
 		};
 		return decodeValue({ view: body.view, atom, resolve }, off);
+	}
+
+	/**
+	 * The text decorations the element's text draws, outermost decorating box first, ending with the element's own
+	 * (CSS Text Decoration 4 §2.1). Decorations aren't inherited but propagate: every in-flow descendant draws its
+	 * decorating ancestors', except inside an atomic inline (`inline-block` and the other `inline-*` boxes), and an
+	 * absolutely positioned or floated element draws only its own. An element with `display: contents` draws its
+	 * parent's. The cascade resolves them into each element's record, so they cost the same at any depth, also with
+	 * `inherit: false`.
+	 */
+	get textDecorations(): TextDecoration[] {
+		const p = this.#props.id(APPLIED_TEXT_DECORATIONS)!;
+		const body = this.#chain[0];
+		const off = body?.offset(p);
+		const v =
+			off === undefined
+				? undefined
+				: this.#decode(body!, { off, property: APPLIED_TEXT_DECORATIONS });
+		if (v === undefined || (v.type === 'keyword' && v.value === 'none')) return [];
+		const entries = v.type === 'list' && v.separator === ',' ? v.items : [v];
+		return entries.map((entry) => {
+			const items = entry.type === 'list' ? entry.items : [entry];
+			const [style, color, thickness] = items.slice(-3);
+			return {
+				lines: items
+					.slice(0, -3)
+					.map((line) => (line.type === 'keyword' ? line.value : serializeValue(line))),
+				style: style?.type === 'keyword' ? style.value : 'solid',
+				color: color!,
+				thickness: thickness!,
+			};
+		});
 	}
 
 	/** A property's value as CSS text, as CSSOM's `getPropertyValue`: `''` when `get` has none. */

@@ -1,6 +1,6 @@
 // The host API: one StyleDocument per engine instance, holding the tree store, the style sheets, the environment and
 // the computed styles. docs/host-api.md is the reference and the rationale.
-import { ComputedStyle, Properties, RecordBody } from './computed.ts';
+import { APPLIED_TEXT_DECORATIONS, ComputedStyle, Properties, RecordBody } from './computed.ts';
 import { instantiate, write, type Exports } from './engine.ts';
 import {
 	InputSizeError,
@@ -372,6 +372,8 @@ export class StyleDocument {
 		const accent = this.#props.id('accent-color')!;
 		if (forcedColors === 'active') want.delete(accent);
 		else want.add(accent);
+		// ComputedStyle.textDecorations reads the decorations the cascade propagates into each record.
+		want.add(this.#props.id(APPLIED_TEXT_DECORATIONS)!);
 		for (const p of this.#resolved) if (!want.has(p)) this.#x.resolveInherited(p, 0);
 		for (const p of want) this.#x.resolveInherited(p, 1);
 		this.#resolved = want;

@@ -87,6 +87,29 @@ export function buildProp(prop: i32, reg: i32, base: i32, off: i32): void {
   nb = nb + 1;
 }
 
+// The index in the record being built of longhand prop, or -1 when it isn't in it yet. buildReg, buildBase and
+// buildOff give that entry's source.
+export function buildFind(prop: i32): i32 {
+  var i = nb - 1;
+  while (i >= 0) {
+    if (bProp[i] == prop) return i;
+    i = i - 1;
+  }
+  return -1;
+}
+
+export function buildReg(i: i32): i32 {
+  return bReg[i];
+}
+
+export function buildBase(i: i32): i32 {
+  return bBase[i];
+}
+
+export function buildOff(i: i32): i32 {
+  return bOff[i];
+}
+
 // Adds custom property atom with len bytes of text at offset off of region reg. Customs come sorted by atom.
 export function buildCustom(atom: i32, reg: i32, off: i32, len: i32): void {
   if (nc == cAtom.length) {
