@@ -573,9 +573,9 @@ function decorationsPass(): void {
   if (resolve[pid] == 0) return;
   let pv = if (curParentRec >= 0) recValue(curParentRec, pid) else -1;
   // Most elements neither set a line nor sit under one.
-  let li = buildFind(PID_TEXT_DECORATION_LINE);
-  if (pv < 0 && li < 0) return;
-  let line = if (li < 0) computedInitial(PID_TEXT_DECORATION_LINE) else ownValueAt(li);
+  let lp = PID_TEXT_DECORATION_LINE;
+  if (pv < 0 && (dGen[lp] != stamp || dState[lp] == 0)) return;
+  let line = ownValue(lp);
   if (pv < 0 && isKeyword(line, KW_NONE)) return;
   let display = ownValue(PID_DISPLAY);
   let boxless = isKeyword(display, KW_CONTENTS);
