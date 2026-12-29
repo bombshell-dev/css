@@ -15,7 +15,7 @@ export {
 	type StyleSheet,
 	type StyleSheetOptions,
 } from './document.ts';
-export type { ComputedStyle } from './computed.ts';
+export type { ComputedStyle, TextDecoration } from './computed.ts';
 export { serializeDeclarations } from './serialize-declarations.ts';
 export { parseStyleAttribute, type Declaration } from './style-attribute.ts';
 export { serializeValue, type ColorSpace, type CssValue } from './values.ts';

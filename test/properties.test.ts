@@ -428,8 +428,9 @@ const VALUES: Record<string, string | [value: string, computed: string]> = {
 	'z-index': '1',
 };
 
-// Only the user agent sets overlay (CSS Positioned Layout 4 §3.4).
-const SKIPPED = ['overlay'];
+// Only the user agent sets overlay (CSS Positioned Layout 4 §3.4). The cascade decides
+// -internal-applied-text-decorations itself and ignores declarations of it.
+const SKIPPED = ['overlay', '-internal-applied-text-decorations'];
 
 describe('every property', () => {
 	it('has a case here', () => {
