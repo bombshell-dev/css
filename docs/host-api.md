@@ -1,6 +1,6 @@
 # Host API
 
-`@bomb.sh/css` exports one stateful document class, `StyleDocument`, along with `tokenize`, `parseStyleAttribute`, `serializeDeclarations`, `loadTree`, `serializeValue`, `SYSTEM_COLORS`, `Dirty`, `NodeType`, `State`, and typed error classes. A `StyleDocument` owns one WebAssembly engine instance and holds everything that instance styles: the tree, the style sheets, the environment, and the computed styles.
+`@bomb.sh/css` exports one stateful document class, `StyleDocument`, along with `tokenize`, `parseStyleAttribute`, `serializeDeclarations`, `PROPERTY_NAMES`, `loadTree`, `serializeValue`, `SYSTEM_COLORS`, `Dirty`, `NodeType`, `State`, and typed error classes. A `StyleDocument` owns one WebAssembly engine instance and holds everything that instance styles: the tree, the style sheets, the environment, and the computed styles.
 
 ```ts
 import { Dirty, StyleDocument } from '@bomb.sh/css';
@@ -188,6 +188,18 @@ The text is normalized, not the original. It sets the same styles, with two choi
 
 - Declarations keep their order. Some browsers move `!important` ones last.
 - When a longhand overrides part of a shorthand that holds `var()`, as in `gap: var(--x); row-gap: 1px`, the shorthand is kept. Browsers write its other longhands with no value.
+
+
+### `PROPERTY_NAMES`
+
+`PROPERTY_NAMES` lists every property the engine parses, longhands and shorthands, in code point order, as a literal tuple. `PropertyName` is the union of its names. It leaves out custom properties and the engine's `-internal-` properties. A host can use it to build the property accessors of `element.style`, as `CSSStyleDeclaration` has one for each property a browser supports.
+
+```ts
+import { PROPERTY_NAMES, type PropertyName } from '@bomb.sh/css';
+
+PROPERTY_NAMES.includes('padding-inline-start'); // true
+const name: PropertyName = 'accent-color';
+```
 
 ### Errors
 
