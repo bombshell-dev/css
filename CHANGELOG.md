@@ -1,5 +1,11 @@
 # @bomb.sh/css
 
+## 0.4.3
+
+### Patch Changes
+
+- b456ada: Exports `PROPERTY_NAMES`, every property the engine parses as a literal tuple, and its `PropertyName` union, so a host can build `element.style` accessors without copying the table
+
 ## 0.4.2
 
 ### Patch Changes
