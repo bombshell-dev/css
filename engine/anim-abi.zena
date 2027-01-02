@@ -11,7 +11,7 @@ import { parentOf, isLive } from './source.zena';
 import { easingCompile } from './anim-easing.zena';
 import { timingActiveDuration, tPhase, tActive, tSimple, tIteration, tProgress, tDirected } from './anim-timing.zena';
 import { timingFunctionProp, transitionFactor, cssAnimationsDropFreed, cssAnimationsDetach } from './anim-css.zena';
-import { eventsSetOn, eventsFrame, eventsTake } from './anim-events.zena';
+import { eventsFrame, eventsTake } from './anim-events.zena';
 import { animatable } from './anim-types.zena';
 import { isShorthand, longhandCount, longhandAt } from './cascade-expand.zena';
 import { propCount } from './values.zena';
@@ -49,12 +49,6 @@ export function animTimeImpl(): i32 {
   animSetTime(f(0));
   eventsFrame();
   animRemoveReplaced();
-  return 0;
-}
-
-// With on = 1, CSS animations and transitions created from now on queue their events for animEvents.
-export function animEventsOnImpl(on: i32): i32 {
-  eventsSetOn(on != 0);
   return 0;
 }
 

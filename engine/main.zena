@@ -41,7 +41,7 @@ import {
   setSystemColor as setSysColor, evalLength, setCurrent, clearCurrent, usedColor, outCol,
 } from './values-color-compute.zena';
 import { fitLength } from './cascade-compute.zena';
-import { animTimeImpl, animRunningImpl, animEventsOnImpl, animEventsImpl } from './anim-abi.zena';
+import { animTimeImpl, animRunningImpl, animEventsImpl } from './anim-abi.zena';
 
 let ST_SELECTOR: i32 = 4;
 
@@ -770,11 +770,6 @@ export function animRunning(): i32 {
   } catch (e) {
     -statusOf(e)
   };
-}
-
-// Whether CSS animations and transitions created from now on queue their events (off until the host asks).
-export function animEventsOn(on: i32): i32 {
-  return animEventsOnImpl(on);
 }
 
 // Writes the events queued since the last call to results() in the order they fire, as 24-byte records: i32 type

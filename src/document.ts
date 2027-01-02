@@ -161,8 +161,6 @@ const CONTRAST: readonly Environment['contrast'][] = ['no-preference', 'more', '
 export interface StyleDocumentOptions {
 	/** The starting environment; anything left out takes its default. */
 	environment?: Partial<Environment>;
-	/** Whether to keep the events of CSS animations and transitions for `takeAnimationEvents`. Defaults to `false`. */
-	animationEvents?: boolean;
 }
 
 /** Options for `StyleDocument.computedStyle`. */
@@ -243,7 +241,6 @@ export class StyleDocument {
 		this.tree = new Tree(x);
 		this.tree.createRoot(false);
 		this.#props = new Properties(x);
-		x.animEventsOn(options.animationEvents ? 1 : 0);
 		this.setEnvironment(options.environment ?? {});
 	}
 
@@ -449,8 +446,8 @@ export class StyleDocument {
 	/**
 	 * The CSS animation and transition events fired since the last call, in the order to dispatch them. `setTime` fires
 	 * them, except a cancel that a style change causes, which the restyle does. So the host calls this once per frame,
-	 * after `update()`. Always empty without the `animationEvents` option, and until they are taken, events are kept. A
-	 * released element's are dropped.
+	 * after `update()`. Frames it skips count as one long frame: nothing piles up when it never calls this. A released
+	 * element's events are dropped.
 	 */
 	takeAnimationEvents(): AnimationEventRecord[] {
 		const x = this.#x;

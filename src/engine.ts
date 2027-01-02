@@ -23,8 +23,6 @@ export interface Exports extends StoreExports {
 	animTime(): number;
 	/** 1 when an animation is running or pending. */
 	animRunning(): number;
-	/** Whether animations and transitions created from now on queue their events. */
-	animEventsOn(on: number): number;
 	/** Moves the queued events to `results`, 24 bytes each: i32 type, element, name atom; f64 elapsed ms at 16. */
 	animEvents(): number;
 	results(): number;

@@ -3,8 +3,8 @@ import { StyleDocument } from '../src/index.ts';
 
 const HTML = 'http://www.w3.org/1999/xhtml';
 
-function setup(css: string, options = { animationEvents: true }) {
-	const doc = new StyleDocument(options);
+function setup(css: string) {
+	const doc = new StyleDocument();
 	doc.addStyleSheet(css);
 	const html = doc.tree.createElement('html', HTML, []);
 	doc.tree.insert(0, html, null);
@@ -241,13 +241,56 @@ describe('animation events', () => {
 		expect(take()).toEqual([]);
 	});
 
-	it('keeps none unless the host asks', () => {
-		const { add, frame } = setup(`${KEYFRAMES} .a { animation: k 100ms }`, {
-			animationEvents: false,
-		});
-		add('a');
-		frame(0);
-		expect(frame(0)).toEqual([]);
-		expect(frame(100)).toEqual([]);
+	it('takes the frames between two calls as one', () => {
+		const { doc, add, classes, take } = setup(
+			`${KEYFRAMES} .a { animation: k 100ms infinite } .t { opacity: 0; transition: opacity 100ms } .t.u { opacity: 1 }`,
+		);
+		const run = (...times: number[]) => {
+			for (const t of times) {
+				doc.setTime(t);
+				doc.update();
+			}
+		};
+		const a = add('a');
+		const t = add('t');
+		run(0, 0, 110, 210);
+		// The first call reports what is running.
+		expect(take()).toEqual([`animationstart k@${a} 0`]);
+		classes(t, 't u');
+		run(220, 220);
+		expect(take()).toEqual([`transitionrun opacity@${t} 0`, `transitionstart opacity@${t} 0`]);
+		run(310);
+		run(410, 510);
+		// The transition ended in a frame that was not taken, so retargeting it cancels nothing.
+		classes(t, 't');
+		run(520);
+		expect(take()).toEqual([
+			`animationiteration k@${a} 0.3`,
+			`transitionend opacity@${t} 0.1`,
+			`animationiteration k@${a} 0.5`,
+		]);
+	});
+
+	it('piles nothing up in a host that never takes events, or stops', () => {
+		const { doc, add, take } = setup(`${KEYFRAMES} .a { animation: k 1ms infinite }`);
+		const a = add('a');
+		let time = 0;
+		const run = () => {
+			for (let i = 0; i < 500; i++) {
+				const b = add('a');
+				doc.update();
+				doc.setTime(++time);
+				doc.tree.remove(b);
+				doc.setTime(++time);
+			}
+		};
+		run();
+		expect(take()).toEqual([`animationstart k@${a} 0`]);
+		run();
+		// The frame after the call, which queues its own, and all the others as one.
+		expect(take()).toEqual([
+			expect.stringContaining(`animationiteration k@${a}`),
+			expect.stringContaining(`animationiteration k@${a}`),
+		]);
 	});
 });

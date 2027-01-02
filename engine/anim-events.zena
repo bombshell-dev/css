@@ -1,9 +1,14 @@
-// The events CSS animations and transitions fire (CSS Animations 2 and CSS Transitions 2, "Event dispatch"), for a
-// host that asks for them (docs/host-api.md, "Animation events").
+// The events CSS animations and transitions fire (CSS Animations 2 and CSS Transitions 2, "Event dispatch"), which the
+// host takes (docs/host-api.md, "Animation events").
 //
 // At each frame an animation's phase is compared with its phase at the frame before, and the two decide its events.
 // Canceling fires at once, as it happens inside a restyle and leaves no animation for the next frame to see. An event
 // keeps all the host reads, so an animation can be freed, and its id reused, before the host takes its events.
+//
+// Taking events is what keeps them coming: a frame queues its events only if the host took some since the one before.
+// Otherwise the phases stay as they were, and the next take compares them with the current ones, as if the frames
+// between were one long one. So the queue never outgrows one frame's events and a cancel for each animation begun by
+// then, and a host that never takes any queues nothing.
 import { setI32, setF64 } from './mem.zena';
 import { regClear, regPush } from './region.zena';
 import { R_MOUT } from './layout.zena';
@@ -25,7 +30,10 @@ let EV_END: i32 = 2;
 let EV_CANCEL: i32 = 3;
 let EV_TRANSITION: i32 = 4;
 
-var on: boolean = false;
+// Whether the host took events since the last frame.
+var taken: boolean = false;
+// Whether the phases below are as of the current frame.
+var stepped: boolean = false;
 
 // Each animation's phase and current iteration at the last frame that saw it.
 var sPhase: FixedArray<i32> = new FixedArray<i32>(16, 0);
@@ -53,18 +61,12 @@ var nEvents: i32 = 0;
 // Each node's place in tree order, while eventsFrame sorts.
 var place: FixedArray<i32> = new FixedArray<i32>(1, 0);
 
-// With on, animations created from now on queue their events until eventsTake.
-export function eventsSetOn(want: boolean): void {
-  on = want;
-}
-
 export function eventsReset(): void {
   nEvents = 0;
 }
 
 // Starts animation a, which is new and may have a freed one's id, in the idle phase.
 export function eventsTrack(a: i32): void {
-  if (!on) return;
   if (a >= sPhase.length) {
     let phases = new FixedArray<i32>(a * 2, PH_IDLE);
     let iters = new FixedArray<f64>(a * 2, 0.0);
@@ -138,10 +140,18 @@ function step(a: i32): void {
   sIter[a] = iter;
 }
 
-// Queues the events of the frame animSetTime has just stepped to, sorted by scheduled time then composite order
-// (Web Animations 1 "update animations and send events"). An inactive timeline leaves every phase as it was.
+// Notes the frame animSetTime has just stepped to, and queues its events if the host is taking them.
 export function eventsFrame(): void {
-  if (!on || timelineTime != timelineTime) return;
+  stepped = false;
+  if (taken) stepAll();
+  taken = false;
+}
+
+// Queues the events of every animation since its phase was last noted, sorted by scheduled time then composite order
+// (Web Animations 1 "update animations and send events"). An inactive timeline leaves every phase as it was.
+function stepAll(): void {
+  stepped = true;
+  if (timelineTime != timelineTime) return;
   let from = nEvents;
   var a = 0;
   while (a < animCount()) {
@@ -152,9 +162,11 @@ export function eventsFrame(): void {
 }
 
 // Queues the cancel event of CSS animation or transition a, which still has its times and owner, unless it hasn't
-// begun or has ended.
+// begun or has ended. In a frame that queued nothing, it may have ended since its phase was noted.
 export function eventsCancel(a: i32): void {
-  if (!on || sPhase[a] == PH_IDLE || sPhase[a] == PH_AFTER) return;
+  if (sPhase[a] == PH_IDLE) return;
+  if (!stepped && timelineTime == timelineTime && !animPending(a)) step(a);
+  if (sPhase[a] == PH_AFTER) return;
   let e = animEffect(a);
   let ad = timingActiveDuration(effectDuration(e), effectIterations(e));
   push(a, EV_CANCEL, within(effectLocalTime(e) - effectDelay(e), ad), 0.0);
@@ -217,6 +229,8 @@ function before(x: Event, y: Event): boolean {
 // Writes the queued events to R_MOUT, each as i32 type, element and name atom at 0, 4 and 8 and f64 elapsed time in ms
 // at 16, and clears the queue. Returns how many.
 export function eventsTake(): i32 {
+  if (!stepped) stepAll();
+  taken = true;
   regClear(R_MOUT);
   var i = 0;
   while (i < nEvents) {
