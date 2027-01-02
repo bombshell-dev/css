@@ -40,6 +40,8 @@ import {
   effectDelay, effectEndDelay, effectIterStart, effectIterations, effectRawFill, effectRawDuration, effectDirection,
   PS_FINISHED, PS_IDLE, AL_CREATED, AL_CANCELLED,
 } from './anim-store.zena';
+import { eventsTrack, eventsCancel, eventsForget } from './anim-events.zena';
+import { connected, freedCount, freedId } from './source.zena';
 import { animated } from './cascade-anim.zena';
 import {
   PID_ANIMATION_COMPOSITION, PID_ANIMATION_DELAY, PID_ANIMATION_DIRECTION, PID_ANIMATION_DURATION,
@@ -296,8 +298,33 @@ function ownedAfter(el: i32, after: i32): i32 {
   return best;
 }
 
-// Lets go of every animation and transition of el, whose id is freed: the next element to take the id has none.
+// Lets go of every animation and transition of el, whose id is freed, and of the events they queued: the next element
+// to take the id has none.
 export function cssAnimationsDrop(el: i32): void {
+  dropOwned(el);
+  eventsForget(el);
+}
+
+// Drops those of every element freed since the last restyle. Its id may already be another element's.
+export function cssAnimationsDropFreed(): void {
+  var i = 0;
+  while (i < freedCount()) {
+    cssAnimationsDrop(freedId(i));
+    i = i + 1;
+  }
+}
+
+// Cancels the animations and transitions of every element that is out of the document at a frame (CSS Animations 2 §5,
+// CSS Transitions 1 §3). One moved within the document between two frames keeps them.
+export function cssAnimationsDetach(): void {
+  var a = 0;
+  while (a < animCount()) {
+    if (animLive(a) && animOwner(a) >= 0 && !connected(animOwner(a))) dropOwned(animOwner(a));
+    a = a + 1;
+  }
+}
+
+function dropOwned(el: i32): void {
   var a = ownedAfter(el, -1);
   while (a >= 0) {
     cancelCss(a);
@@ -341,11 +368,13 @@ function createCss(el: i32, name: i32, i: i32): i32 {
   cTf[a] = -1;
   cPaused[a] = 2;
   animSetCss(a, el, name, i);
+  eventsTrack(a);
   logAdd(a, AL_CREATED);
   return a;
 }
 
 function cancelCss(a: i32): void {
+  eventsCancel(a);
   if (animPlayState(a) != PS_IDLE) logAdd(a, AL_CANCELLED);
   animCancel(a);
   animSetCss(a, -1, animName(a), 0);
@@ -515,9 +544,13 @@ function selectorOffset(t: i32): f64 {
 
 // ---- CSS Transitions ----
 
+// The transition generation: the transitions one style change of an element starts share it (CSS Transitions 2 §4.1).
+var generation: i32 = 0;
+
 export function transitionsUpdate(el: i32, before: i32, after: i32): void {
   init();
   if (before < 0 || after < 0) return;
+  generation = generation + 1;
   let mark = valMark();
   let props = computedOn(el, after, P_T_PROPERTY);
   // Transitions of properties no longer listed are canceled, completed ones forgotten. (An element becoming
@@ -635,6 +668,7 @@ function runningFor(el: i32, p: i32): i32 {
 
 // Cancels running transition a, or forgets it when completed.
 function endTransition(a: i32): void {
+  eventsCancel(a);
   if (animPlayState(a) != PS_FINISHED) {
     if (animPlayState(a) != PS_IDLE) logAdd(a, AL_CANCELLED);
     animCancel(a);
@@ -715,7 +749,8 @@ function start(el: i32, p: i32, from: i32, to: i32, revStart: i32, factor: f64, 
   computeOffsets(e);
   let a = animNew(e, 0, AK_CSS_TRANSITION);
   side(a);
-  animSetCss(a, el, p, 0);
+  animSetCss(a, el, p, generation);
+  eventsTrack(a);
   tEnd[a] = blobStore(to);
   tRev[a] = blobStore(revStart);
   tFactor[a] = factor;

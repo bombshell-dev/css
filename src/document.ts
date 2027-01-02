@@ -23,6 +23,38 @@ const PSEUDO_ELEMENTS = [
 ] as const;
 export type PseudoElement = (typeof PSEUDO_ELEMENTS)[number];
 
+/** The event types, in the order of engine/anim-events.zena's EV_*. */
+const EVENT_TYPES = [
+	'animationstart',
+	'animationiteration',
+	'animationend',
+	'animationcancel',
+	'transitionstart',
+	'transitionrun',
+	'transitionend',
+	'transitioncancel',
+] as const;
+type EventType = (typeof EVENT_TYPES)[number];
+
+/** An event a CSS animation or transition fired: what a host needs to dispatch it. */
+export type AnimationEventRecord = {
+	/** The element that has the animation or transition. */
+	readonly element: number;
+	/** How long it had run, in seconds and without its delay, as the DOM events' `elapsedTime`. */
+	readonly elapsedTime: number;
+} & (
+	| {
+			readonly type: Extract<EventType, `animation${string}`>;
+			/** The name of its `@keyframes`. */
+			readonly animationName: string;
+	  }
+	| {
+			readonly type: Extract<EventType, `transition${string}`>;
+			/** The longhand it transitions. */
+			readonly propertyName: string;
+	  }
+);
+
 /** A style sheet's cascade origin. */
 export type Origin = 'user-agent' | 'user' | 'author';
 
@@ -129,6 +161,8 @@ const CONTRAST: readonly Environment['contrast'][] = ['no-preference', 'more', '
 export interface StyleDocumentOptions {
 	/** The starting environment; anything left out takes its default. */
 	environment?: Partial<Environment>;
+	/** Whether to keep the events of CSS animations and transitions for `takeAnimationEvents`. Defaults to `false`. */
+	animationEvents?: boolean;
 }
 
 /** Options for `StyleDocument.computedStyle`. */
@@ -209,6 +243,7 @@ export class StyleDocument {
 		this.tree = new Tree(x);
 		this.tree.createRoot(false);
 		this.#props = new Properties(x);
+		x.animEventsOn(options.animationEvents ? 1 : 0);
 		this.setEnvironment(options.environment ?? {});
 	}
 
@@ -409,6 +444,28 @@ export class StyleDocument {
 	/** Whether any animation or transition is running or pending, as of the last `setTime`: whether to keep ticking. */
 	get animating(): boolean {
 		return this.#x.animRunning() === 1;
+	}
+
+	/**
+	 * The CSS animation and transition events fired since the last call, in the order to dispatch them. `setTime` fires
+	 * them, except a cancel that a style change causes, which the restyle does. So the host calls this once per frame,
+	 * after `update()`. Always empty without the `animationEvents` option, and until they are taken, events are kept. A
+	 * released element's are dropped.
+	 */
+	takeAnimationEvents(): AnimationEventRecord[] {
+		const x = this.#x;
+		const n = this.#check(x.animEvents(), { what: 'take animation events' });
+		const v = new DataView(x.memory.buffer, x.results(), n * 24);
+		return Array.from({ length: n }, (_, i) => {
+			const at = i * 24;
+			const type = EVENT_TYPES[v.getInt32(at, true)]!;
+			const element = v.getInt32(at + 4, true);
+			const name = this.#props.atom(v.getInt32(at + 8, true));
+			const elapsedTime = v.getFloat64(at + 16, true) / 1000;
+			return type.startsWith('animation')
+				? { type, element, animationName: name, elapsedTime }
+				: { type, element, propertyName: name, elapsedTime };
+		}) as AnimationEventRecord[];
 	}
 
 	/**

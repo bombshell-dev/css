@@ -1,0 +1,232 @@
+// The events CSS animations and transitions fire (CSS Animations 2 and CSS Transitions 2, "Event dispatch"), for a
+// host that asks for them (docs/host-api.md, "Animation events").
+//
+// At each frame an animation's phase is compared with its phase at the frame before, and the two decide its events.
+// Canceling fires at once, as it happens inside a restyle and leaves no animation for the next frame to see. An event
+// keeps all the host reads, so an animation can be freed, and its id reused, before the host takes its events.
+import { setI32, setF64 } from './mem.zena';
+import { regClear, regPush } from './region.zena';
+import { R_MOUT } from './layout.zena';
+import { following } from './match-dom.zena';
+import { nodeCount } from './source.zena';
+import { propName } from './values.zena';
+import { timingActiveDuration, tPhase, tIteration, PH_IDLE, PH_BEFORE, PH_ACTIVE, PH_AFTER } from './anim-timing.zena';
+import {
+  animCount, animLive, animKind, animOwner, animName, animIndex, animEffect, animPending, animStartTime, animRate,
+  effectTimingAt, effectLocalTime, effectDelay, effectDuration, effectIterations, effectIterStart, effectEndTime,
+  timelineTime, AK_CSS_ANIMATION,
+} from './anim-store.zena';
+
+// Event types, in the order of src/document.ts's EVENT_TYPES. A transition's are 4 more than an animation's.
+let EV_START: i32 = 0;
+let EV_ITERATION: i32 = 1;
+let EV_RUN: i32 = 1;
+let EV_END: i32 = 2;
+let EV_CANCEL: i32 = 3;
+let EV_TRANSITION: i32 = 4;
+
+var on: boolean = false;
+
+// Each animation's phase and current iteration at the last frame that saw it.
+var sPhase: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var sIter: FixedArray<f64> = new FixedArray<f64>(16, 0.0);
+
+// An event: its type, element, name atom (the @keyframes' or the property's), elapsed time in ms, and what sorts it:
+// the timeline time it is scheduled for, then the animation's index in animation-name, or the transition's generation
+// and property.
+class Event {
+  var kind: i32;
+  var node: i32;
+  var name: i32;
+  var elapsed: f64;
+  var time: f64;
+  var index: i32;
+  var prop: i32;
+  new(kind: i32, node: i32, name: i32, elapsed: f64, time: f64, index: i32, prop: i32) :
+    kind = kind, node = node, name = name, elapsed = elapsed, time = time, index = index, prop = prop {}
+}
+
+let NONE: Event = new Event(0, 0, 0, 0.0, 0.0, 0, 0);
+var events: FixedArray<Event> = new FixedArray<Event>(16, NONE);
+var nEvents: i32 = 0;
+
+// Each node's place in tree order, while eventsFrame sorts.
+var place: FixedArray<i32> = new FixedArray<i32>(1, 0);
+
+// With on, animations created from now on queue their events until eventsTake.
+export function eventsSetOn(want: boolean): void {
+  on = want;
+}
+
+export function eventsReset(): void {
+  nEvents = 0;
+}
+
+// Starts animation a, which is new and may have a freed one's id, in the idle phase.
+export function eventsTrack(a: i32): void {
+  if (!on) return;
+  if (a >= sPhase.length) {
+    let phases = new FixedArray<i32>(a * 2, PH_IDLE);
+    let iters = new FixedArray<f64>(a * 2, 0.0);
+    var i = 0;
+    while (i < sPhase.length) {
+      phases[i] = sPhase[i];
+      iters[i] = sIter[i];
+      i = i + 1;
+    }
+    sPhase = phases;
+    sIter = iters;
+  }
+  sPhase[a] = PH_IDLE;
+}
+
+function push(a: i32, type: i32, elapsed: f64, time: f64): void {
+  if (nEvents == events.length) {
+    let b = new FixedArray<Event>(nEvents * 2, NONE);
+    var i = 0;
+    while (i < nEvents) {
+      b[i] = events[i];
+      i = i + 1;
+    }
+    events = b;
+  }
+  let css = animKind(a) == AK_CSS_ANIMATION;
+  let kind = if (css) type else type + EV_TRANSITION;
+  let name = if (css) animName(a) else propName(animName(a));
+  let prop = if (css) 0 else animName(a);
+  events[nEvents] = new Event(kind, animOwner(a), name, elapsed, time, animIndex(a), prop);
+  nEvents = nEvents + 1;
+}
+
+// x within an active interval of duration ad; 0 for NaN.
+function within(x: f64, ad: f64): f64 {
+  if (!(x > 0.0)) return 0.0;
+  if (x > ad) return ad;
+  return x;
+}
+
+// Animation a's event of type at active time elapsed, scheduled for the timeline time that is.
+function fire(a: i32, type: i32, elapsed: f64): void {
+  push(a, type, elapsed, animStartTime(a) + (elapsed + effectDelay(animEffect(a))) / animRate(a));
+}
+
+// The events of animation a's move to the phase it is in now.
+function step(a: i32): void {
+  let e = animEffect(a);
+  effectTimingAt(e);
+  let was = sPhase[a];
+  let phase = tPhase;
+  let iter = tIteration;
+  let delay = effectDelay(e);
+  let ad = timingActiveDuration(effectDuration(e), effectIterations(e));
+  let first = within(0.0 - delay, ad);
+  let last = within(effectEndTime(e) - delay, ad);
+  let css = animKind(a) == AK_CSS_ANIMATION;
+  if (!css && was == PH_IDLE) fire(a, EV_RUN, first);
+  if (was != phase) {
+    // Entering the active interval, or passing over it, starts it from the side it came from; leaving it ends it.
+    if (was != PH_ACTIVE && (phase == PH_ACTIVE || was == PH_AFTER || phase == PH_AFTER)) {
+      fire(a, EV_START, if (was == PH_AFTER) last else first);
+    }
+    if (phase == PH_AFTER) fire(a, EV_END, last);
+    if (phase == PH_BEFORE && was != PH_IDLE) fire(a, EV_END, first);
+  } else if (css && phase == PH_ACTIVE && iter != sIter[a]) {
+    let boundary = if (iter < sIter[a]) iter + 1.0 else iter;
+    fire(a, EV_ITERATION, (boundary - effectIterStart(e)) * effectDuration(e));
+  }
+  sPhase[a] = phase;
+  sIter[a] = iter;
+}
+
+// Queues the events of the frame animSetTime has just stepped to, sorted by scheduled time then composite order
+// (Web Animations 1 "update animations and send events"). An inactive timeline leaves every phase as it was.
+export function eventsFrame(): void {
+  if (!on || timelineTime != timelineTime) return;
+  let from = nEvents;
+  var a = 0;
+  while (a < animCount()) {
+    if (animLive(a) && animOwner(a) >= 0 && !animPending(a)) step(a);
+    a = a + 1;
+  }
+  if (nEvents - from > 1) sort(from);
+}
+
+// Queues the cancel event of CSS animation or transition a, which still has its times and owner, unless it hasn't
+// begun or has ended.
+export function eventsCancel(a: i32): void {
+  if (!on || sPhase[a] == PH_IDLE || sPhase[a] == PH_AFTER) return;
+  let e = animEffect(a);
+  let ad = timingActiveDuration(effectDuration(e), effectIterations(e));
+  push(a, EV_CANCEL, within(effectLocalTime(e) - effectDelay(e), ad), 0.0);
+  sPhase[a] = PH_IDLE;
+}
+
+// Drops the events of node, whose id is freed: the host would take them for the next node to get the id.
+export function eventsForget(node: i32): void {
+  var n = 0;
+  var i = 0;
+  while (i < nEvents) {
+    if (events[i].node != node) {
+      events[n] = events[i];
+      n = n + 1;
+    }
+    i = i + 1;
+  }
+  nEvents = n;
+}
+
+// Stably sorts the events from index from on. They come nearly sorted, since ids follow creation.
+function sort(from: i32): void {
+  place = new FixedArray<i32>(nodeCount(), 0);
+  var n = 0;
+  var at = 0;
+  while (n >= 0) {
+    place[n] = at;
+    at = at + 1;
+    n = following(n, 0);
+  }
+  var i = from + 1;
+  while (i < nEvents) {
+    let x = events[i];
+    var j = i;
+    while (j > from && before(x, events[j - 1])) {
+      events[j] = events[j - 1];
+      j = j - 1;
+    }
+    events[j] = x;
+    i = i + 1;
+  }
+  place = new FixedArray<i32>(1, 0);
+}
+
+function before(x: Event, y: Event): boolean {
+  // An unresolved time, which a paused animation's is, comes first.
+  let xn = x.time != x.time;
+  let yn = y.time != y.time;
+  if (xn != yn) return xn;
+  if (!xn && x.time != y.time) return x.time < y.time;
+  // Composite order: transitions, then animations, each by tree order.
+  let xt = x.kind >= EV_TRANSITION;
+  if (xt != (y.kind >= EV_TRANSITION)) return xt;
+  if (x.node != y.node) return place[x.node] < place[y.node];
+  if (x.index != y.index) return x.index < y.index;
+  // Property ids are in name order.
+  return x.prop < y.prop;
+}
+
+// Writes the queued events to R_MOUT, each as i32 type, element and name atom at 0, 4 and 8 and f64 elapsed time in ms
+// at 16, and clears the queue. Returns how many.
+export function eventsTake(): i32 {
+  regClear(R_MOUT);
+  var i = 0;
+  while (i < nEvents) {
+    let p = regPush(R_MOUT, 24);
+    setI32(p, events[i].kind);
+    setI32(p + 4, events[i].node);
+    setI32(p + 8, events[i].name);
+    setF64(p + 16, events[i].elapsed);
+    i = i + 1;
+  }
+  nEvents = 0;
+  return i;
+}

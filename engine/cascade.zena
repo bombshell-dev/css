@@ -83,6 +83,7 @@ import {
 } from './cascade-order.zena';
 import { animSample, animVarsStale, animMetrics, animCommitSample, animBaseBlob } from './cascade-anim.zena';
 import { cssAnimationsUpdate, cssAnimationsDrop, animationsCompact, transitionsUpdate, cssReset } from './anim-css.zena';
+import { eventsReset } from './anim-events.zena';
 import { effectsOn, ownsAny, animReset, AK_CSS_ANIMATION, AK_CSS_TRANSITION } from './anim-store.zena';
 import { easingReset } from './anim-easing.zena';
 import {
@@ -1770,6 +1771,7 @@ export function cascadeReset(): void {
   forgetPseudos();
   recReset();
   animReset();
+  eventsReset();
   cssReset();
   easingReset();
   propertiesReset();

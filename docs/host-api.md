@@ -30,7 +30,7 @@ doc.querySelectorAll(0, '.card'); // [card]
 
 ### `new StyleDocument(options?)`
 
-Instantiates the engine (the WebAssembly module compiles once per process), seeds the tree store's name hash from `crypto.getRandomValues`, and starts with node `0` as an empty document. `options.environment` sets the starting environment.
+Instantiates the engine (the WebAssembly module compiles once per process), seeds the tree store's name hash from `crypto.getRandomValues`, and starts with node `0` as an empty document. `options.environment` sets the starting environment, and `options.animationEvents` turns on [animation events](#animation-events).
 
 ### Style sheets
 
@@ -137,8 +137,31 @@ CSS animations (`animation-*` and `@keyframes`) and CSS transitions (`transition
 | `setTime(ms)` | Sets the document timeline's current time in ms (`NaN` is inactive) and steps animations: pending plays and pauses commit, finished animations settle, and affected elements are marked `Style`. Call once per frame before `update()`. |
 | `time` | The time last passed to `setTime`, or `NaN` before the first call. |
 | `animating` | Whether any animation or transition is running or pending as of the last `setTime`. |
+| `takeAnimationEvents()` | Returns the events animations and transitions fired since the last call. Always empty without the `animationEvents` option. |
 
 A frame is `setTime(now)`, then `update()`, then rebuilding what `update()` returned. Between two `setTime` calls, time stands still so repeated reads in one frame agree. Transitions start during `update()` or `computedStyle()` when a transitioned property changes at the current time. While `animating` is `false`, the host does not need to keep calling `setTime`.
+
+An animation or transition whose element is out of the document at a `setTime` is canceled. An element removed and inserted again between two `setTime` calls keeps its own.
+
+#### Animation events
+
+With `new StyleDocument({ animationEvents: true })`, `takeAnimationEvents()` returns what the host needs to dispatch the DOM's `AnimationEvent` and `TransitionEvent`:
+
+```ts
+doc.setTime(now);
+doc.update();
+for (const event of doc.takeAnimationEvents()) {
+	// { type: 'animationend', element: 4, animationName: 'fade', elapsedTime: 0.3 }
+	// { type: 'transitionend', element: 7, propertyName: 'color', elapsedTime: 0.15 }
+}
+```
+
+- `elapsedTime` is in seconds and leaves out the delay, as in the DOM.
+- Events follow CSS Animations 2 and CSS Transitions 2. Each `setTime` compares every animation's phase with the one before, so a frame that passes over several iterations fires one `animationiteration`, and one that passes over the whole animation fires `animationstart` and `animationend`. A frame's events are in order of scheduled time, then composite order.
+- `animationcancel` and `transitioncancel` fire when a restyle cancels (in `update()` or `computedStyle()`), or at the next `setTime` for an element taken out of the document. Take events after `update()` to get them in the same frame.
+- A new animation or transition begins at the `setTime` after the restyle that made it, and fires `animationstart` or `transitionrun` then. One canceled before that fires nothing.
+- Events are kept until they are taken, so a host that turns them on should take them every frame. Releasing an element drops its events, since its id may be reused.
+- Pseudo-elements have no animations, so every event is the element's own.
 
 ### Computed styles
 
