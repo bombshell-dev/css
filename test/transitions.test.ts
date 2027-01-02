@@ -127,7 +127,7 @@ describe('what starts a transition', () => {
 		expect(doc.animating).toBe(false);
 	});
 
-	it('is a style change that also starts an animation', () => {
+	it('is not a style change that also starts an animation of the property', () => {
 		const { html, make, set, at, px } = page(
 			`@keyframes k { from, to { width: 500px } } .a { width: 100px; transition: width 100ms linear }
 			.b { width: 200px; animation: k 1s linear }`,
@@ -137,8 +137,6 @@ describe('what starts a transition', () => {
 		set(el, 'a b');
 		at(0);
 		at(50);
-		expect(px(el, 'width')).toBe(150);
-		at(110);
 		expect(px(el, 'width')).toBe(500);
 	});
 
