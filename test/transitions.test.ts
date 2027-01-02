@@ -153,21 +153,40 @@ describe('what starts a transition', () => {
 		expect(doc.animating).toBe(false);
 	});
 
-	it("is not an animation of the parent's, running or ending", () => {
+	// Chromium ends the child's transition at the style without the parent's animation.
+	it("is an animation of the parent's that the child inherits", () => {
 		const { doc, html, make, at, get } = page(
 			`@keyframes k { from { color: rgb(0 0 0) } to { color: rgb(200 0 0) } }
 			.p { color: rgb(0 0 200); animation: k 100ms linear } .a { transition: color 1s linear }`,
 		);
-		const p = make(html, 'p');
-		const el = make(p, 'a');
+		const el = make(make(html, 'p'), 'a');
 		at(0);
 		at(50);
-		expect(get(el, 'color')).toBe('rgb(100, 0, 0)');
+		expect(get(el, 'color')).toBe('rgb(0, 0, 0)');
 		at(60);
-		expect(get(el, 'color')).toBe('rgb(120, 0, 0)');
+		expect(get(el, 'color')).toBe('rgb(0, 0, 2)');
 		at(110);
+		expect(get(el, 'color')).toBe('rgb(0, 0, 12)');
+		at(1050);
 		expect(get(el, 'color')).toBe('rgb(0, 0, 200)');
 		expect(doc.animating).toBe(false);
+	});
+
+	it('is a change of an ancestor in the update another ancestor starts its transition in', () => {
+		const { html, make, set, at, get } = page(
+			`.p { color: rgb(0 0 0); transition: color 1s linear } .p.b { color: rgb(0 200 0) }
+			.r { color: rgb(200 0 0) } .a { transition: color 100ms linear }`,
+		);
+		const p = make(html, 'p');
+		const mid = make(p, 'r');
+		const el = make(mid, 'a');
+		at(0);
+		set(p, 'p b');
+		set(mid, '');
+		at(0);
+		expect(get(el, 'color')).toBe('rgb(200, 0, 0)');
+		at(50);
+		expect(get(el, 'color')).toBe('rgb(100, 100, 0)');
 	});
 
 	it('is a style change once an animation has ended, from the style without it', () => {
@@ -206,7 +225,7 @@ describe('a transition under a changing parent', () => {
 	it("runs to the parent's end value once, not restarted on each frame", () => {
 		const { html, make, set, at, px } = page(
 			`.p { font-size: 10px; transition: font-size 100ms linear } .p.b { font-size: 20px }
-			.a { width: 1em; transition: width 200ms linear, font-size 200ms linear }`,
+			.a { width: 1em; transition: font-size 200ms linear, width 200ms linear }`,
 		);
 		const p = make(html, 'p');
 		const el = make(make(p, ''), 'a');
@@ -223,7 +242,47 @@ describe('a transition under a changing parent', () => {
 		expect(px(el, 'width')).toBe(20);
 	});
 
-	it('follows the parent after a shorter transition, without starting again', () => {
+	// Browsers only compute the style after the parent's transition for what the parent itself animates.
+	it('starts one of an em length anew on each frame', () => {
+		const { doc, html, make, set, at, px } = page(
+			`.p { font-size: 10px; transition: font-size 100ms linear } .p.b { font-size: 20px }
+			.a { width: 1em; transition: width 200ms linear }`,
+		);
+		const p = make(html, 'p');
+		const el = make(p, 'a');
+		at(0);
+		set(p, 'p b');
+		at(0);
+		at(25);
+		expect(px(el, 'width')).toBe(10);
+		at(50);
+		expect(px(el, 'width')).toBeCloseTo(10.3125, 3);
+		at(75);
+		expect(px(el, 'width')).toBeCloseTo(10.8984, 3);
+		at(100);
+		expect(px(el, 'width')).toBeCloseTo(11.7236, 3);
+		at(300);
+		expect(px(el, 'width')).toBe(20);
+		expect(doc.animating).toBe(false);
+	});
+
+	it('moves one that starts anew on each frame, with one update a frame', () => {
+		const { doc, html, make, set, at, px } = page(
+			`.p { font-size: 10px; transition: font-size 100ms linear } .p.b { font-size: 20px }
+			.a { width: 1em; transition: width 200ms linear }`,
+		);
+		const p = make(html, 'p');
+		const el = make(p, 'a');
+		at(0);
+		set(p, 'p b');
+		for (let t = 0; t <= 100; t += 20) {
+			doc.setTime(t);
+			doc.update();
+		}
+		expect(px(el, 'width')).toBeGreaterThan(10.5);
+	});
+
+	it('starts again when it ends before the parent does', () => {
 		const { html, make, set, at, px, doc } = page(
 			`.p { font-size: 10px; transition: font-size 100ms linear } .p.b { font-size: 20px }
 			.a { transition: font-size 50ms linear }`,
@@ -238,8 +297,10 @@ describe('a transition under a changing parent', () => {
 		at(60);
 		expect(px(el, 'font-size')).toBe(16);
 		at(80);
-		expect(px(el, 'font-size')).toBe(18);
-		at(100);
+		expect(px(el, 'font-size')).toBe(16);
+		at(90);
+		expect(px(el, 'font-size')).toBeCloseTo(16.8, 3);
+		at(130);
 		expect(px(el, 'font-size')).toBe(20);
 		expect(doc.animating).toBe(false);
 	});
@@ -491,5 +552,61 @@ describe('an element becoming display: none', () => {
 		expect(get(el, 'display')).toBe('none');
 		expect(px(el, 'width')).toBe(100);
 		expect(doc.animating).toBe(false);
+	});
+});
+
+describe('what browsers keep and drop', () => {
+	it('keeps an animation until the discrete exit of its element ends', () => {
+		const { html, make, set, at, get } = page(
+			`@keyframes k { from { top: 0 } to { top: 100px } } .a { animation: k 200ms linear; transition: all 100ms linear allow-discrete }
+			.b { opacity: 0; display: none }`,
+		);
+		const el = make(html, 'a');
+		at(0);
+		at(50);
+		set(el, 'a b');
+		at(50);
+		expect(get(el, 'top')).toBe('25px');
+		at(100);
+		expect(get(el, 'top')).toBe('50px');
+		at(160);
+		expect(get(el, 'display')).toBe('none');
+		expect(get(el, 'top')).toBe('auto');
+	});
+
+	it('takes an !important color for currentcolor in keyframes', () => {
+		const { html, make, at, get } = page(
+			`@keyframes k { from { background-color: rgb(0 0 0); color: rgb(0 0 0) } to { background-color: currentcolor; color: rgb(0 0 0) } }
+			.a { color: rgb(200 0 0) !important; animation: k 100ms linear }`,
+		);
+		const el = make(html, 'a');
+		at(0);
+		at(50);
+		expect(get(el, 'background-color')).toBe('rgb(100, 0, 0)');
+	});
+
+	it('lets logical and physical names in keyframes override each other', () => {
+		const { html, make, at, px } = page(
+			`@keyframes k { from { width: 100px } from { inline-size: 0 } to { inline-size: 50px; width: 200px } }
+			.a { animation: k 100ms linear }`,
+		);
+		const el = make(html, 'a');
+		at(0);
+		at(50);
+		expect(px(el, 'width')).toBe(100);
+	});
+
+	it('removes a tree deeper than calls can nest', () => {
+		const { doc, html, make } = page('.a { color: red }');
+		const top = make(html, '');
+		let last = top;
+		for (let i = 0; i < 20_000; i++) {
+			const el = doc.tree.createElement('div', HTML, []);
+			doc.tree.insert(last, el, null);
+			last = el;
+		}
+		doc.update();
+		doc.tree.remove(top);
+		expect(() => doc.update()).not.toThrow();
 	});
 });

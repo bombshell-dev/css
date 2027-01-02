@@ -135,17 +135,14 @@ function effectBit(e: i32): i32 {
   return if (animKind(a) == AK_CSS_TRANSITION) 1 else 2;
 }
 
-// Whether transitions (1) and other animations (2) in effect on element el change what its children inherit, or
-// with any, whatever they read from it.
-export function animatedInherit(el: i32, any: boolean): i32 {
-  var bits = 0;
+// Whether effects on element el change what its children inherit, or with any, whatever they read from it.
+export function animatedInherit(el: i32, any: boolean): boolean {
   var e = effectsOn(el);
   while (e >= 0) {
-    let b = effectBit(e);
-    if ((b | bits) != bits && (any || namesInherited(e))) bits = bits | b;
+    if (effectBit(e) != 0 && (any || namesInherited(e))) return true;
     e = effectNextOn(e);
   }
-  return bits;
+  return false;
 }
 
 function namesInherited(e: i32): boolean {
@@ -163,17 +160,60 @@ function namesInherited(e: i32): boolean {
   return false;
 }
 
+// The longhands el's effects animate at the current time, once per keyframe declaration.
+var named: FixedArray<i32> = new FixedArray<i32>(16, 0);
+
+// Fills named, and returns how many.
+export function animatedNames(el: i32): i32 {
+  var n = 0;
+  var e = effectsOn(el);
+  while (e >= 0) {
+    if (effectPseudo(e) < 0 && effectBit(e) != 0) {
+      var k = 0;
+      while (k < keyframeCount(e)) {
+        let r = keyframeAt(e, k);
+        var d = 0;
+        while (d < kfDeclCount(r)) {
+          if (kfDeclProp(r, d) != P_CUSTOM) {
+            named = growNames(named, n);
+            named[n] = physicalOf(kfDeclProp(r, d), 0);
+            n = n + 1;
+          }
+          d = d + 1;
+        }
+        k = k + 1;
+      }
+    }
+    e = effectNextOn(e);
+  }
+  return n;
+}
+
+function growNames(a: FixedArray<i32>, n: i32): FixedArray<i32> {
+  if (n < a.length) return a;
+  let b = new FixedArray<i32>(n * 2, 0);
+  var i = 0;
+  while (i < n) {
+    b[i] = a[i];
+    i = i + 1;
+  }
+  return b;
+}
+
+export function animatedNameAt(i: i32): i32 {
+  return named[i];
+}
+
 // How el's animations other than transitions take part in the style change being computed, for each longhand their
 // keyframes name: AM_* bits, valid while markGen is markNow.
 export let AM_OLD: i32 = 1;
 export let AM_NEW: i32 = 2;
-export let AM_IDLE: i32 = 4;
 var marks: FixedArray<i32> = new FixedArray<i32>(0, 0);
 var markGen: FixedArray<i32> = new FixedArray<i32>(0, 0);
 var markNow: i32 = 0;
 
 // Notes the longhands el's animations name, before (old) or after its animation-* properties update them: AM_OLD and
-// AM_NEW when in effect at the current time, AM_IDLE for an old one that isn't.
+// AM_NEW, when in effect at the current time.
 export function markAnimated(el: i32, old: boolean): void {
   if (old) markNow = markNow + 1;
   if (marks.length == 0) {
@@ -183,9 +223,7 @@ export function markAnimated(el: i32, old: boolean): void {
   var e = effectsOn(el);
   while (e >= 0) {
     if (effectPseudo(e) < 0 && animLive(effectAnimation(e)) && animKind(effectAnimation(e)) != AK_CSS_TRANSITION) {
-      let b = effectBit(e);
-      if (b != 0) markEffect(e, if (old) AM_OLD else AM_NEW);
-      else if (old) markEffect(e, AM_IDLE);
+      if (effectBit(e) != 0) markEffect(e, if (old) AM_OLD else AM_NEW);
     }
     e = effectNextOn(e);
   }
@@ -327,7 +365,7 @@ function sampleEffect(e: i32): void {
     let r = keyframeAt(e, k);
     var d = 0;
     while (d < kfDeclCount(r)) {
-      let p = kfDeclProp(r, d);
+      let p = declProp(r, d);
       let name = kfDeclName(r, d);
       if (!seenBefore(e, k, d, p, name)) sampleProperty(e, p, name, progress, iteration);
       d = d + 1;
@@ -345,7 +383,7 @@ function seenBefore(e: i32, k: i32, d: i32, p: i32, name: i32): boolean {
     var end = kfDeclCount(r);
     if (j == k) end = d;
     while (i < end) {
-      if (kfDeclProp(r, i) == p && (p != P_CUSTOM || kfDeclName(r, i) == name)) return true;
+      if (declProp(r, i) == p && (p != P_CUSTOM || kfDeclName(r, i) == name)) return true;
       i = i + 1;
     }
     j = j + 1;
@@ -353,12 +391,19 @@ function seenBefore(e: i32, k: i32, d: i32, p: i32, name: i32): boolean {
   return false;
 }
 
-// The keyframe declaration of p in keyframe record r, -1 for none.
+// The longhand keyframe record r's declaration i sets: a logical one's physical one, which it shares its value with.
+function declProp(r: i32, i: i32): i32 {
+  let p = kfDeclProp(r, i);
+  return if (p == P_CUSTOM) p else physicalOf(p, 0);
+}
+
+// The keyframe declaration of p in keyframe record r, -1 for none. Where logical and physical names both set it, the
+// last one counts.
 function declIn(r: i32, p: i32, name: i32): i32 {
-  var i = 0;
-  while (i < kfDeclCount(r)) {
-    if (kfDeclProp(r, i) == p && (p != P_CUSTOM || kfDeclName(r, i) == name)) return i;
-    i = i + 1;
+  var i = kfDeclCount(r) - 1;
+  while (i >= 0) {
+    if (declProp(r, i) == p && (p != P_CUSTOM || kfDeclName(r, i) == name)) return i;
+    i = i - 1;
   }
   return -1;
 }
@@ -778,7 +823,7 @@ function collectCommitted(le: i32, el: i32): void {
     let r = keyframeAt(le, k);
     var d = 0;
     while (d < kfDeclCount(r)) {
-      let p = kfDeclProp(r, d);
+      let p = declProp(r, d);
       let name = kfDeclName(r, d);
       if (!seenBefore(le, k, d, p, name)) commitProperty(p, name, wm);
       d = d + 1;
