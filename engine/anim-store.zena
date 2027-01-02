@@ -812,7 +812,7 @@ function addDecl(k: i32, prop: i32, name: i32, blob: i32, src: i32): void {
 // Adds the declarations below node n of R_RULE (the parser's output) to keyframe k: shorthands expand; invalid,
 // !important and unanimatable ones are dropped. easingProp, when not -1, is animation-timing-function: a declaration
 // of it sets the keyframe's easing instead (a @keyframes rule's keyframe-specific easing, CSS Animations 1 §4.1), as
-// one of animation-composition (looked up by the caller as compositionProp) sets its composite.
+// one of animation-composition (compositionProp) sets its composite. A script's keyframe has -1, and drops both.
 export function keyframeDecls(k: i32, n: i32, easingProp: i32): void {
   let cmark = cdCount();
   var d = nodeWord(n, NODE_CHILD);
@@ -832,7 +832,7 @@ export function keyframeDecls(k: i32, n: i32, easingProp: i32): void {
             kEasing[k] = easingCompile(v);
             kEasingBlob[k] = blobStore(v);
           }
-        } else if (v >= 0 && prop == compositionProp && compositionProp >= 0) {
+        } else if (v >= 0 && prop == compositionProp && easingProp >= 0) {
           kComp[k] = compositionOf(v);
         } else if (v >= 0) {
           expandDecl(prop, v, a);

@@ -627,6 +627,8 @@ describe('StyleDocument.animations', () => {
 						'--b': '(x; y)',
 						nope: '1px',
 						'min-width': '',
+						'animation-composition': 'add',
+						'animation-timing-function': 'step-end',
 					},
 				},
 			],
@@ -634,6 +636,10 @@ describe('StyleDocument.animations', () => {
 			fill: 'both',
 		});
 		animations.finish(a);
+		expect(animations.keyframes(animations.getEffect(a)!)[0]).toMatchObject({
+			composite: 'auto',
+			easing: 'linear',
+		});
 		expect(
 			['margin-left', 'margin-top', 'border-top-width', 'border-left-width'].map((p) => get(p)),
 		).toEqual(['1px', '3px', '4px', '5px']);
