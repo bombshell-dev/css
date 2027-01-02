@@ -1,14 +1,14 @@
-// The animation entry points' bodies (docs/host-api.md's animations exports), which engine/main.zena and
-// engine/probe.zena both export under the same names. f64 arguments and results go through the input buffer
+// The animation entry points' bodies (docs/host-api.md's animations exports), which engine/main.zena
+// exports under the same names. f64 arguments and results go through the input buffer
 // (IN_BASE); lists go to R_MOUT. Each returns a value >= 0, or a negative status.
 import { getI32, setI32, getF64, setF64, memMove } from './mem.zena';
 import { regClear, regPush, regLen } from './region.zena';
 import { IN_BASE, R_MOUT } from './layout.zena';
 import { fillTokens } from './tokens.zena';
 import { compileValue } from './values.zena';
-import { valMark, valReset, valKind, V_LIST } from './values-core.zena';
+import { valMark, valReset } from './values-core.zena';
 import { parentOf, isLive } from './source.zena';
-import { easingCompile } from './anim-easing.zena';
+import { easingOf } from './anim-easing.zena';
 import { timingActiveDuration, tPhase, tActive, tSimple, tIteration, tProgress, tDirected } from './anim-timing.zena';
 import { timingFunctionProp, transitionFactor } from './anim-css.zena';
 import { animatable } from './anim-types.zena';
@@ -18,14 +18,15 @@ import {
   effectNew, effectFree, effectLive, effectSetTarget, effectSetTiming, effectSetEasing, effectSetComposite,
   effectTimingAt, effectLocalTime, effectDuration, effectEndTime, effectTarget, effectPseudo, effectDelay,
   effectEndDelay, effectIterStart, effectIterations, effectDirection, effectComposite, effectIterComposite,
-  keyframesClear, keyframeAdd, keyframeCount, keyframeAt, kfOffset, animNew, animFree, animLive, animSetEffect,
+  keyframesClear, keyframeAdd, keyframeCount, keyframeAt, kfOffset, animNew, animLive, animSetEffect,
   animSetTimelineTo, animPlay, animPause, animFinish, animCancel, animReverse, animPersist, animUpdateRate,
   animSetRate, animSetCurrentTime, animSetStartTime, animCurrentTime, animStartTime, animRate, animEffectiveRate,
   animPlayState, animPending, animPendingTask, animReplaceState, animKind, animEffect, animOwner, animName,
   animIndex, animOrder, animTimeline, animRelevant, animCount, animSetTime, animRunning, animSetOverride,
-  logCount, logAnim, logKind, logClear, logSetOn, effectRawFill, effectRawDuration, AK_SCRIPT, ST_ANIM_STATE,
+  logCount, logAnim, logKind, logClear, effectRawFill, effectRawDuration, AK_SCRIPT, ST_ANIM_STATE,
   effectAnimation, effectKfEasing, kfSpecifiedOffset, kfComposite, kfEasingBlob, kfDeclCount, kfDeclProp, kfDeclName,
-  kfDeclBlob, blobLoad, BLOB_INITIAL, animHold, animSetHoldNew,
+  kfDeclBlob, blobLoad, BLOB_INITIAL, animHold, animHeld,
+  keyframesTake, logAdd, AL_CANCELLED, PS_IDLE, PS_PAUSED, OV_PLAY_STATE, OV_KEYFRAMES,
 } from './anim-store.zena';
 import { animRemoveReplaced, committedCount, committedProp, committedName, committedBlob } from './cascade-anim.zena';
 import { cascadeCommit, cascadeBaseValue } from './cascade.zena';
@@ -36,8 +37,9 @@ function f(i: i32): f64 {
   return getF64(IN_BASE + i);
 }
 
+// Whether the host holds animation a: only then may it use the id, which is another animation's once it lets go.
 function live(a: i32): boolean {
-  return animLive(a);
+  return animHeld(a);
 }
 
 // ---- The timeline ----
@@ -110,12 +112,10 @@ export function animEffectTimingImpl(e: i32): i32 {
     memMove(IN_BASE, IN_BASE + 52, len);
     let n = fillTokens(len);
     let v = compileValue(timingFunctionProp(), 0, n - 1);
-    if (v < 0 || valKind(v) == V_LIST) {
-      valReset(mark);
-      return -ST_INPUT;
-    }
-    effectSetEasing(e, easingCompile(v));
+    let easing = easingOf(v);
     valReset(mark);
+    if (easing < 0) return -ST_INPUT;
+    effectSetEasing(e, easing);
   }
   effectSetTiming(e, delay, endDelay, iterStart, iters, dur, fill, dir);
   return 0;
@@ -222,30 +222,46 @@ export function animEffectReadImpl(e: i32): i32 {
   return 0;
 }
 
+// Gives animation a the keyframes of effect from, a scratch one, which is freed. @keyframes no longer changes them.
+export function animKeyframesTakeImpl(a: i32, from: i32): i32 {
+  if (!live(a) || !effectLive(from)) return -ST_INPUT;
+  keyframesTake(animEffect(a), from);
+  animSetOverride(a, OV_KEYFRAMES);
+  return 0;
+}
+
 // ---- Animations ----
 
-export function animNewImpl(e: i32, timeline: i32): i32 {
-  var x = e;
-  if (!effectLive(x)) x = -1;
-  return animNew(x, timeline, AK_SCRIPT);
+// A new idle animation of effect e, held for the host.
+export function animNewImpl(e: i32): i32 {
+  let a = animNew(e, 0, AK_SCRIPT);
+  animHold(a, 1);
+  return a;
 }
 
-export function animFreeImpl(a: i32): i32 {
-  animFree(a);
-  return 0;
-}
-
-// Adds delta to the host's holds on animation a: a CSS animation style let go of is freed once none is left.
-export function animHoldImpl(a: i32, delta: i32): i32 {
+// Lets go of animation a for the host: it is freed once it has no effect left to give.
+export function animReleaseImpl(a: i32): i32 {
   if (!live(a)) return -ST_INPUT;
-  animHold(a, delta);
+  animHold(a, -1);
   return 0;
 }
 
-// With on = 1, each CSS animation style creates from now on starts with one hold, the host's.
-export function animHoldNewImpl(on: i32): i32 {
-  animSetHoldNew(on != 0);
+export function animEffectImpl(a: i32): i32 {
+  if (!live(a)) return -ST_INPUT;
+  return animEffect(a);
+}
+
+// Marks what script set on a CSS animation (anim-store.zena's OV_*), so CSS no longer changes it.
+export function animOverrideImpl(a: i32, bits: i32): i32 {
+  if (!live(a)) return -ST_INPUT;
+  animSetOverride(a, bits);
   return 0;
+}
+
+// animation-play-state stops applying to animation a once script plays, pauses or cancels it, or takes it into or out
+// of the paused state another way (CSS Animations 2 §2).
+function unpaused(a: i32, was: i32): void {
+  if ((was == PS_PAUSED) != (animPlayState(a) == PS_PAUSED)) animSetOverride(a, OV_PLAY_STATE);
 }
 
 export function animSetEffectImpl(a: i32, e: i32): i32 {
@@ -265,28 +281,40 @@ export function animSetTimelineImpl(a: i32, t: i32): i32 {
 
 export function animPlayImpl(a: i32, autoRewind: i32): i32 {
   if (!live(a)) return -ST_INPUT;
-  return animPlay(a, autoRewind != 0);
+  let s = animPlay(a, autoRewind != 0);
+  if (s == 0) animSetOverride(a, OV_PLAY_STATE);
+  return s;
 }
 
 export function animPauseImpl(a: i32): i32 {
   if (!live(a)) return -ST_INPUT;
-  return animPause(a);
+  let s = animPause(a);
+  if (s == 0) animSetOverride(a, OV_PLAY_STATE);
+  return s;
 }
 
 export function animFinishImpl(a: i32): i32 {
   if (!live(a)) return -ST_INPUT;
-  return animFinish(a);
+  let was = animPlayState(a);
+  let s = animFinish(a);
+  unpaused(a, was);
+  return s;
 }
 
 export function animCancelImpl(a: i32): i32 {
   if (!live(a)) return -ST_INPUT;
+  if (animPlayState(a) != PS_IDLE) logAdd(a, AL_CANCELLED);
   animCancel(a);
+  animSetOverride(a, OV_PLAY_STATE);
   return 0;
 }
 
 export function animReverseImpl(a: i32): i32 {
   if (!live(a)) return -ST_INPUT;
-  return animReverse(a);
+  let was = animPlayState(a);
+  let s = animReverse(a);
+  unpaused(a, was);
+  return s;
 }
 
 export function animPersistImpl(a: i32): i32 {
@@ -313,14 +341,9 @@ export function animSetCurrentTimeImpl(a: i32): i32 {
 
 export function animSetStartTimeImpl(a: i32): i32 {
   if (!live(a)) return -ST_INPUT;
+  let was = animPlayState(a);
   animSetStartTime(a, f(0));
-  return 0;
-}
-
-// Marks what a script set on a CSS animation (anim-store.zena's OV_*), so CSS no longer changes it.
-export function animOverrideImpl(a: i32, bits: i32): i32 {
-  if (!live(a)) return -ST_INPUT;
-  animSetOverride(a, bits);
+  unpaused(a, was);
   return 0;
 }
 
@@ -352,7 +375,7 @@ export function animReadImpl(a: i32): i32 {
 // Web Animations 1 §6.4.6: evaluates the effect stack of animation a's target up to and including a, over the base
 // style (removed animations count), and writes (longhand id, custom property name atom, value R_VAL offset) i32
 // triples to R_MOUT for every property a's effect animates, flow-relative longhands as physical ones. The values
-// live until the next call. Returns the count.
+// are dropped but stay readable until the next call that writes. Returns the count.
 export function animCommitImpl(a: i32): i32 {
   if (!live(a)) return -ST_INPUT;
   let e = animEffect(a);
@@ -361,6 +384,7 @@ export function animCommitImpl(a: i32): i32 {
   if (el < 0 || !isLive(el)) return 0;
   cascadeCommit(el, a);
   let n = committedCount();
+  let mark = valMark();
   regClear(R_MOUT);
   var i = 0;
   while (i < n) {
@@ -370,6 +394,7 @@ export function animCommitImpl(a: i32): i32 {
     setI32(p + 8, blobLoad(committedBlob(i)));
     i = i + 1;
   }
+  valReset(mark);
   return n;
 }
 
@@ -383,12 +408,6 @@ export function animBaseValueImpl(node: i32, p: i32, name: i32): i32 {
 }
 
 // ---- Lists ----
-
-// With on = 1, the engine logs from now on for animLog; with 0 it stops and drops what it logged.
-export function animLogOnImpl(on: i32): i32 {
-  logSetOn(on != 0);
-  return 0;
-}
 
 // Writes the log's (animation, AL_*) pairs to R_MOUT and clears it; returns the pair count.
 export function animLogImpl(): i32 {
@@ -406,7 +425,8 @@ export function animLogImpl(): i32 {
 }
 
 // Writes the relevant animations whose effect targets node (or, with subtree, node or a descendant; every one for
-// node 0 with subtree) to R_MOUT in creation order; returns how many. The host sorts them into composite order.
+// node 0 with subtree) to R_MOUT in creation order, and holds each for the host; returns how many. The host sorts them
+// into composite order.
 export function animListImpl(node: i32, subtree: i32): i32 {
   regClear(R_MOUT);
   var n = 0;
@@ -416,6 +436,7 @@ export function animListImpl(node: i32, subtree: i32): i32 {
       let t = effectTarget(animEffect(a));
       if (t >= 0 && within(t, node, subtree != 0)) {
         setI32(regPush(R_MOUT, 4), a);
+        if (!animHeld(a)) animHold(a, 1);
         n = n + 1;
       }
     }

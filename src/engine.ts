@@ -23,6 +23,38 @@ export interface Exports extends StoreExports {
 	animTime(): number;
 	/** 1 when an animation is running or pending. */
 	animRunning(): number;
+	// Web Animations (src/animations.ts). Numbers in and out are at `inbuf`: engine/anim-abi.zena has their layouts.
+	animEffectNew(): number;
+	animEffectFree(effect: number): number;
+	animEffectTarget(effect: number, node: number, pseudo: number): number;
+	animEffectTiming(effect: number): number;
+	animEffectComposite(effect: number, composite: number, iteration: number): number;
+	animEffectRead(effect: number): number;
+	animEffectComputed(effect: number): number;
+	animKeyframeAdd(effect: number): number;
+	/** Moves the keyframes of effect `from` to an animation's and frees `from`. */
+	animKeyframesTake(animation: number, from: number): number;
+	animNew(effect: number): number;
+	animRelease(animation: number): number;
+	/** An animation's effect. */
+	animEffect(animation: number): number;
+	animOverride(animation: number, bits: number): number;
+	animPlay(animation: number, rewind: number): number;
+	animPause(animation: number): number;
+	animFinish(animation: number): number;
+	animCancel(animation: number): number;
+	animReverse(animation: number): number;
+	animPersist(animation: number): number;
+	animUpdateRate(animation: number): number;
+	animSetRate(animation: number): number;
+	animSetCurrentTime(animation: number): number;
+	animSetStartTime(animation: number): number;
+	animRead(animation: number): number;
+	/** Moves i32 (property, custom name atom, offset from `values`) triples to `results`. */
+	animCommit(animation: number): number;
+	/** Moves i32 (animation, change) pairs to `results`. */
+	animLog(): number;
+	animList(node: number, subtree: number): number;
 	results(): number;
 	selectorMatches(len: number, node: number): number;
 	selectorClosest(len: number, node: number): number;

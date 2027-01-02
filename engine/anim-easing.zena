@@ -145,6 +145,16 @@ function argAt(f: i32, i: i32): i32 {
   return a;
 }
 
+// The easing id of record off, or -1 when it isn't one <easing-function>: a list, a CSS-wide keyword or var().
+export function easingOf(off: i32): i32 {
+  if (off < 0) return -1;
+  let k = valKind(off);
+  if (k != V_KEYWORD && k != V_FUNC) return -1;
+  let e = easingCompile(off);
+  if (k == V_KEYWORD && e == EASE_LINEAR && valWord(off, 1) != KW_LINEAR) return -1;
+  return e;
+}
+
 // The easing id of easing record off; linear for a record it doesn't know.
 export function easingCompile(off: i32): i32 {
   if (off < 0) return EASE_LINEAR;

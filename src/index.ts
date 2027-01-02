@@ -1,3 +1,13 @@
+export type {
+	AnimationChange,
+	AnimationKeyframe,
+	AnimationOptions,
+	Animations,
+	AnimationState,
+	AnimationTiming,
+	AnimationTimingOptions,
+	CompositeOperation,
+} from './animations.ts';
 export { tokenize } from './engine.ts';
 export type * from './token.ts';
 export {
@@ -34,6 +44,7 @@ export {
 	type TreeSource,
 } from './tree-source.ts';
 export {
+	AnimationError,
 	InputSizeError,
 	PropertyError,
 	RecordError,

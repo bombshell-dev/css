@@ -25,7 +25,7 @@ import { atomTok, atomTokLower } from './atoms.zena';
 import { propertyId, compileValue, P_CUSTOM } from './values.zena';
 import { expandDecl, cdCount, cdTruncate, cdProp, cdSrc, cdValue, cdName, CDV_INITIAL } from './cascade-expand.zena';
 import {
-  easingCompile, easingUsed, easingCompactBegin, easingKeep, easingCompactEnd, EASE_LINEAR,
+  easingCompile, easingOf, easingUsed, easingCompactBegin, easingKeep, easingCompactEnd, EASE_LINEAR,
 } from './anim-easing.zena';
 import {
   timingAt, timingEndTime, timingActiveDuration, tPhase, tActive, tIteration, PH_IDLE, PH_BEFORE, PH_ACTIVE, PH_AFTER,
@@ -65,7 +65,6 @@ export let RS_REMOVED: i32 = 1;
 export let RS_PERSISTED: i32 = 2;
 
 // Log records.
-export let AL_CREATED: i32 = 1;
 export let AL_CANCELLED: i32 = 2;
 export let AL_READY: i32 = 3;
 export let AL_FINISHED: i32 = 4;
@@ -151,10 +150,8 @@ var aOverride: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var aSeen: FixedArray<i32> = new FixedArray<i32>(16, -1);
 // The next animation with the same owner (oHead).
 var aNextO: FixedArray<i32> = new FixedArray<i32>(16, -1);
-// Holds on the id from outside the engine (animHold): a CSS animation style let go of is freed once none is left.
+// Holds on the id from outside the engine (animHold): an animation that style doesn't own is freed once none is left.
 var aHolds: FixedArray<i32> = new FixedArray<i32>(16, 0);
-// Whether each CSS animation starts with one hold, the host's (animSetHoldNew).
-var holdNew: boolean = false;
 var nAnims: i32 = 0;
 var nextOrder: i32 = 0;
 
@@ -490,6 +487,16 @@ export function effectFree(e: i32): void {
   eTarget[e] = -1;
 }
 
+// Leaves the effects that target node, whose id is freed, without a target: the next node to take the id has none.
+export function effectsForget(node: i32): void {
+  var e = effectsOn(node);
+  while (e >= 0) {
+    let next = eNextT[e];
+    effectSetTarget(e, -1, -1);
+    e = next;
+  }
+}
+
 // Marks the effect's target for restyle.
 function touch(e: i32): void {
   let t = eTarget[e];
@@ -680,11 +687,11 @@ export function keyframeAdd(e: i32, offset: f64, comp: i32, at: i32, easingLen: 
     memMove(IN_BASE, IN_BASE + at, easingLen);
     let n = fillTokens(easingLen);
     let v = compileValue(easingProp, 0, n - 1);
-    if (v < 0 || (getI32(valAddr(v)) & 0xff) == V_LIST) {
+    easing = easingOf(v);
+    if (easing < 0) {
       valReset(mark);
       return -ST_ANIM_TYPE;
     }
-    easing = easingCompile(v);
     easingBlob = blobStore(v);
   }
   let k = nKeyframes;
@@ -844,6 +851,14 @@ export function keyframeDecl(k: i32, prop: i32, name: i32, off: i32): void {
   addDecl(k, prop, name, blobStore(off), -1);
 }
 
+// Gives effect e the keyframes of effect from, which is freed.
+export function keyframesTake(e: i32, from: i32): void {
+  eKfFirst[e] = eKfFirst[from];
+  eKfCount[e] = eKfCount[from];
+  effectFree(from);
+  touch(e);
+}
+
 // Moves effect e's keyframes to the end of the keyframe table, so one can be added.
 function keyframesLast(e: i32): void {
   if (eKfFirst[e] + eKfCount[e] == nKeyframes) return;
@@ -933,6 +948,8 @@ export function computeOffsets(e: i32): void {
 
 
 export let OV_PLAY_STATE: i32 = 1;
+// The keyframes, which @keyframes and animation-timing-function then leave alone.
+export let OV_KEYFRAMES: i32 = 2;
 export let OV_EFFECT: i32 = 4;
 // A timing member script set through updateTiming(), which animation-delay and the like then leave alone.
 export let OV_DELAY: i32 = 8;
@@ -940,6 +957,7 @@ export let OV_DURATION: i32 = 16;
 export let OV_ITERATIONS: i32 = 32;
 export let OV_FILL: i32 = 64;
 export let OV_DIRECTION: i32 = 128;
+export let OV_COMPOSITE: i32 = 256;
 
 export function animCount(): i32 {
   return nAnims;
@@ -999,50 +1017,41 @@ export function animNew(e: i32, timeline: i32, kind: i32): i32 {
   aName[a] = -1;
   aIndex[a] = 0;
   aOverride[a] = 0;
-  aHolds[a] = if (holdNew && kind != AK_SCRIPT) 1 else 0;
+  aHolds[a] = 0;
   animSetEffect(a, e);
   return a;
 }
 
-export function animFree(a: i32): void {
-  if (!animLive(a)) return;
-  let e = aEffect[a];
-  if (e >= 0 && effectLive(e)) {
-    touch(e);
-    eAnim[e] = -1;
-  }
-  unlinkOwner(a);
-  aOwner[a] = -1;
-  aLive[a] = 0;
-}
-
 // ---- Lifetime (docs/contracts.md#lifetime-of-css-animations) ----
-
-// With on, each CSS animation or transition style creates from now on starts with one hold: the host's, which keeps
-// the id while it derives events from the log, and releases with animHold(a, -1).
-export function animSetHoldNew(on: boolean): void {
-  holdNew = on;
-}
 
 // Adds delta to the holds on animation a, then frees it if nothing can reach it any more.
 export function animHold(a: i32, delta: i32): void {
   if (!animLive(a)) return;
   aHolds[a] = aHolds[a] + delta;
   if (aHolds[a] < 0) aHolds[a] = 0;
+  if (aHolds[a] == 0) logForget(a);
   animCollect(a);
 }
 
-// Frees CSS animation a, with its effect, when style has let go of it (no owner), nothing holds it, and it has no
-// value now or later: idle or finished, with no pending task and no active time. Nothing marks its target, since it
-// contributed nothing. Its effect goes with it: script reaches an effect only through an animation it holds.
+export function animHeld(a: i32): boolean {
+  return animLive(a) && aHolds[a] > 0;
+}
+
+// Frees animation a, with its effect, when no element's style owns it, nothing holds it, and it has no value now or
+// later: idle or finished with no pending task and no active time, replaced, or without a target. Nothing marks its
+// target, since it contributed nothing. Its effect goes with it: script reaches an effect only through an animation it
+// holds.
 export function animCollect(a: i32): void {
-  if (!animLive(a) || aKind[a] == AK_SCRIPT || aOwner[a] >= 0 || aHolds[a] > 0 || aTask[a] != TASK_NONE) return;
-  let st = animPlayState(a);
-  if (st != PS_IDLE && st != PS_FINISHED) return;
+  if (!animLive(a) || aOwner[a] >= 0 || aHolds[a] > 0) return;
   let e = aEffect[a];
   if (e >= 0 && effectLive(e)) {
-    effectTimingAt(e);
-    if (!isNaN(tActive)) return;
+    if (eTarget[e] >= 0 && aReplace[a] != RS_REMOVED) {
+      if (aTask[a] != TASK_NONE) return;
+      let st = animPlayState(a);
+      if (st != PS_IDLE && st != PS_FINISHED) return;
+      effectTimingAt(e);
+      if (!isNaN(tActive)) return;
+    }
     unlinkTarget(e);
     eLive[e] = 0;
     eTarget[e] = -1;
@@ -1207,21 +1216,30 @@ export function animPlayState(a: i32): i32 {
 var logA: FixedArray<i32> = new FixedArray<i32>(32, 0);
 var logK: FixedArray<i32> = new FixedArray<i32>(32, 0);
 var nLog: i32 = 0;
-// Whether the log records anything: only a host that reads it turns it on (docs/contracts.md#the-animation-log).
-var logOn: boolean = false;
 
-export function logSetOn(on: boolean): void {
-  logOn = on;
-  if (!on) nLog = 0;
-}
-
+// Logs kind for animation a, if the host holds it: nobody reads the others'.
 export function logAdd(a: i32, kind: i32): void {
-  if (!logOn) return;
+  if (aHolds[a] == 0) return;
   logA = growI(logA, nLog, 0);
   logK = growI(logK, nLog, 0);
   logA[nLog] = a;
   logK[nLog] = kind;
   nLog = nLog + 1;
+}
+
+// Drops a's entries, since its id may become another animation's.
+function logForget(a: i32): void {
+  var n = 0;
+  var i = 0;
+  while (i < nLog) {
+    if (logA[i] != a) {
+      logA[n] = logA[i];
+      logK[n] = logK[i];
+      n = n + 1;
+    }
+    i = i + 1;
+  }
+  nLog = n;
 }
 
 export function logCount(): i32 {
@@ -1577,6 +1595,8 @@ export function animSetTime(t: f64): void {
       // play state changes.
       if (st == PS_RUNNING || st != aSeen[a]) effectTouch(a);
       aSeen[a] = st;
+      // One the host let go of while it ran.
+      animCollect(a);
     }
     a = a + 1;
   }

@@ -64,6 +64,20 @@ export class SystemColorError extends Error {
 	}
 }
 
+/** An animation call that can't be done. */
+export class AnimationError extends Error {
+	/**
+	 * `value`: an argument isn't valid, which a DOM maps to a `TypeError`. `state`: the animation can't do it as it is,
+	 * an `InvalidStateError` `DOMException`. `released`: the animation was released, or never existed.
+	 */
+	readonly reason: 'value' | 'state' | 'released';
+	constructor(reason: 'value' | 'state' | 'released', message: string) {
+		super(`css: ${message}`);
+		this.name = 'AnimationError';
+		this.reason = reason;
+	}
+}
+
 /** A value record the decoder doesn't know: the engine and this package disagree, which is a bug in css. */
 export class RecordError extends Error {
 	/** The record's kind byte and its offset. */
