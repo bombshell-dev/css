@@ -17,7 +17,7 @@ import { recValue, recBody } from './cascade-record.zena';
 import { computedInitial } from './cascade-compute.zena';
 import { PID_COLOR } from './values-data.zena';
 import { propInherited } from './values.zena';
-import { parentOf, kindOf, hostOf, shadowRootOf, NK_ELEMENT } from './source.zena';
+import { parentOf, kindOf, hostOf, shadowRootOf, elementOf, NK_ELEMENT } from './source.zena';
 import { assignedSlot } from './match-dom.zena';
 import {
   V_NUM, V_KEYWORD, V_STRING, V_URL, V_COLOR, V_LIST, V_FUNC, V_MATH, V_MIX, V_LIGHT_DARK, V_CFN,
@@ -379,18 +379,16 @@ function combineFunc(op: i32, a: i32, b: i32, t: f64): i32 {
 
 // ---- The combining context ----
 //
-// While engine/cascade-anim.zena samples an element's effects it sets the element, its pseudo-element and the record
+// While engine/cascade-anim.zena samples an element's effects it sets the element, or pseudo-element, and the record
 // of its base style (the style without animations and transitions, engine/cascade-record.zena's id) here, so a type
-// whose rule reads the element's other computed values (calc-size() reads interpolate-size, CSS Sizing 4) can. All
-// three are -1 outside sampling (in the probe, for one).
+// whose rule reads the element's other computed values (calc-size() reads interpolate-size, CSS Sizing 4) can. Both
+// are -1 outside sampling (in the probe, for one).
 
 var ctxEl: i32 = -1;
-var ctxPe: i32 = -1;
 var ctxRec: i32 = -1;
 
-export function combineSetContext(el: i32, pe: i32, rec: i32): void {
+export function combineSetContext(el: i32, rec: i32): void {
   ctxEl = el;
-  ctxPe = pe;
   ctxRec = rec;
 }
 
@@ -417,7 +415,7 @@ export function combineSetProp(p: i32): void {
 // parent's in `color` itself.
 function resolveUsed(off: i32): boolean {
   if (resolveColor(R_VAL, 0, off)) return true;
-  if (!currentMissing || ctxEl < 0) return false;
+  if (!currentMissing || ctxEl == -1) return false;
   clearCurrent();
   let own = if (ctxProp == PID_COLOR) -1 else recValue(ctxRec, PID_COLOR);
   if (ctxProp != PID_COLOR && ctxColor >= 0) {
@@ -450,14 +448,9 @@ function currentAbove(el: i32): void {
   setCurrentUsed(regBase(R_VAL), v);
 }
 
-// The element being sampled, -1 outside sampling.
+// The element or pseudo-element being sampled, -1 outside sampling.
 export function combineElement(): i32 {
   return ctxEl;
-}
-
-// Its pseudo-element (a PS_* id), -1 for the element itself or outside sampling.
-export function combinePseudo(): i32 {
-  return ctxPe;
 }
 
 // The record of its base style, -1 outside sampling.
@@ -468,15 +461,15 @@ export function combineRecord(): i32 {
 // Longhand p's computed value on the element being sampled, as a new R_VAL record: its base style's, the nearest
 // ancestor's that holds one for an inherited property, or the initial value. -1 outside sampling.
 export function combineComputed(p: i32): i32 {
-  if (ctxEl < 0) return -1;
+  if (ctxEl == -1) return -1;
   return computedOn(ctxEl, ctxRec, p);
 }
 
-// Longhand p's computed value on element el whose record is rec, as a new R_VAL record.
+// Longhand p's computed value on element or pseudo-element el whose record is rec, as a new R_VAL record.
 export function computedOn(el: i32, rec: i32, p: i32): i32 {
   var r = rec;
   var n = el;
-  while (n >= 0) {
+  while (n != -1) {
     let v = recValue(r, p);
     if (v >= 0) return valCopy(R_CREC, recBody(r), v, R_VAL, 0);
     if (!propInherited(p)) return computedInitial(p);
@@ -486,8 +479,10 @@ export function computedOn(el: i32, rec: i32, p: i32): i32 {
   return computedInitial(p);
 }
 
-// The element el inherits from: the flat tree's parent (CSS Scoping §2.3), as engine/cascade.zena's styleParent.
+// The element el inherits from: for a pseudo-element its own element, for an element the flat tree's parent (CSS
+// Scoping §2.3), as engine/cascade.zena's styleParent.
 export function flatParent(el: i32): i32 {
+  if (el < -1) return elementOf(el);
   let p = parentOf(el);
   if (p < 0) return -1;
   if (kindOf(p) != NK_ELEMENT) return hostOf(p);

@@ -33,7 +33,7 @@ import {
   timingAt, timingEndTime, timingActiveDuration, tPhase, tProgress, tActive, tIteration, PH_IDLE, PH_BEFORE, PH_ACTIVE, PH_AFTER,
   FILL_NONE, FILL_BOTH, FILL_AUTO, DIR_NORMAL,
 } from './anim-timing.zena';
-import { isLive, markDirty, markTicked, D_STYLE } from './source.zena';
+import { isLive, markDirty, markTicked, elementOf, D_STYLE } from './source.zena';
 import { KW_ACCUMULATE, KW_ADD } from './keywords.zena';
 
 export let ST_ANIM_TYPE: i32 = 2;
@@ -156,6 +156,7 @@ var unstepped: boolean = false;
 // CSS animations and transitions: the owning element, the name atom or transitioned property, the index in
 // animation-name or the transition generation, and the animation-* properties a script overrode (OV_*).
 var aOwner: FixedArray<i32> = new FixedArray<i32>(16, -1);
+var aSubject: FixedArray<i32> = new FixedArray<i32>(16, -1);
 var aName: FixedArray<i32> = new FixedArray<i32>(16, -1);
 var aIndex: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var aOverride: FixedArray<i32> = new FixedArray<i32>(16, 0);
@@ -462,8 +463,10 @@ export function effectNextOn(e: i32): i32 {
   return eNextT[e];
 }
 
-// The first animation node owns (a CSS animation or transition), -1 for none; animNextOwned walks the rest.
-export function animsOwned(node: i32): i32 {
+// The first animation that the element of n, or a pseudo-element of it, owns (a CSS animation or transition), -1 for
+// none; animNextOwned walks the rest.
+export function animsOwned(n: i32): i32 {
+  let node = elementOf(n);
   return if (node >= 0 && node < oHead.length) oHead[node] else -1;
 }
 
@@ -1051,6 +1054,7 @@ function growAnims(n: i32): void {
   aGone = growI(aGone, n, 0);
   aQueued = growI(aQueued, n, 0);
   aOwner = growI(aOwner, n, -1);
+  aSubject = growI(aSubject, n, -1);
   aName = growI(aName, n, -1);
   aIndex = growI(aIndex, n, 0);
   aOverride = growI(aOverride, n, 0);
@@ -1078,6 +1082,7 @@ export function animNew(e: i32, timeline: i32, kind: i32): i32 {
   nextOrder = nextOrder + 1;
   aNotified[a] = 0;
   aOwner[a] = -1;
+  aSubject[a] = -1;
   aNextO[a] = -1;
   aSeen[a] = -1;
   aProg[a] = NAN;
@@ -1149,6 +1154,11 @@ export function animOwner(a: i32): i32 {
   return aOwner[a];
 }
 
+// What owns animation a: its owner, or the pseudo-element of it (source.zena's pseudoId).
+export function animSubject(a: i32): i32 {
+  return aSubject[a];
+}
+
 export function animName(a: i32): i32 {
   return aName[a];
 }
@@ -1165,7 +1175,10 @@ export function animSetOverride(a: i32, bits: i32): void {
   aOverride[a] = aOverride[a] | bits;
 }
 
-export function animSetCss(a: i32, owner: i32, name: i32, index: i32): void {
+// Gives animation a to subject, an element or pseudo-element, or to none (-1).
+export function animSetCss(a: i32, subject: i32, name: i32, index: i32): void {
+  let owner = elementOf(subject);
+  aSubject[a] = subject;
   if (aOwner[a] != owner) {
     unlinkOwner(a);
     aOwner[a] = owner;
@@ -1766,7 +1779,8 @@ function progressOf(a: i32): f64 {
 }
 
 function tick(a: i32): void {
-  if (aEffect[a] < 0) return;
+  // What a pseudo-element animates comes down to nothing.
+  if (aEffect[a] < 0 || ePseudo[aEffect[a]] >= 0) return;
   let t = eTarget[aEffect[a]];
   if (t >= 0 && isLive(t)) markTicked(t);
 }
@@ -1805,17 +1819,18 @@ export function animForget(a: i32): void {
   aProg[a] = NAN;
 }
 
-// The longhands that animations showed on an element in its last style and a script took off it since, by giving the
-// animation or its effect another effect, target or keyframes: (element, longhand) pairs, until the element's next
+// The longhands that animations showed on an element or pseudo-element in its last style and a script took off it since, by giving the
+// animation or its effect another effect, target or keyframes: (element, pseudo-element, longhand), until the element's next
 // style.
 var goneEl: FixedArray<i32> = new FixedArray<i32>(16, -1);
+var gonePe: FixedArray<i32> = new FixedArray<i32>(16, -1);
 var goneProp: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var nGone: i32 = 0;
 
 function goneFrom(e: i32): void {
   let a = eAnim[e];
   let el = eTarget[e];
-  if (a < 0 || !animLive(a) || el < 0 || ePseudo[e] >= 0 || !animShown(a)) return;
+  if (a < 0 || !animLive(a) || el < 0 || !animShown(a)) return;
   if (animTransitions(a)) return;
   var k = 0;
   while (k < eKfCount[e]) {
@@ -1824,8 +1839,10 @@ function goneFrom(e: i32): void {
     while (d < kfDeclCount(r)) {
       if (kfDeclProp(r, d) != P_CUSTOM) {
         goneEl = growI(goneEl, nGone, -1);
+        gonePe = growI(gonePe, nGone, -1);
         goneProp = growI(goneProp, nGone, 0);
         goneEl[nGone] = el;
+        gonePe[nGone] = ePseudo[e];
         goneProp[nGone] = kfDeclProp(r, d);
         nGone = nGone + 1;
       }
@@ -1836,14 +1853,15 @@ function goneFrom(e: i32): void {
   animForget(a);
 }
 
-// Takes one of el's off the list: a longhand, -1 when it has none left.
-export function animGoneTake(el: i32): i32 {
+// Takes one of el's, or of its pseudo-element pe's, off the list: a longhand, -1 when it has none left.
+export function animGoneTake(el: i32, pe: i32): i32 {
   var i = 0;
   while (i < nGone) {
-    if (goneEl[i] == el) {
+    if (goneEl[i] == el && gonePe[i] == pe) {
       let p = goneProp[i];
       nGone = nGone - 1;
       goneEl[i] = goneEl[nGone];
+      gonePe[i] = gonePe[nGone];
       goneProp[i] = goneProp[nGone];
       return p;
     }
@@ -1897,11 +1915,11 @@ export function animReset(): void {
 }
 
 // Whether any effect could apply: the cascade's fast path skips sampling when none is.
-// Whether element el owns a live animation of kind (a CSS animation or transition it holds).
-export function ownsAny(el: i32, kind: i32): boolean {
-  var a = animsOwned(el);
+// Whether s, an element or pseudo-element, owns a live animation of kind (a CSS animation or transition it holds).
+export function ownsAny(s: i32, kind: i32): boolean {
+  var a = animsOwned(s);
   while (a >= 0) {
-    if (aLive[a] != 0 && aKind[a] == kind) return true;
+    if (aLive[a] != 0 && aKind[a] == kind && aSubject[a] == s) return true;
     a = aNextO[a];
   }
   return false;

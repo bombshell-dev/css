@@ -166,7 +166,9 @@ for (const event of doc.takeAnimationEvents()) {
 - Take events every frame. Frames between two calls count as one long frame, so their iterations merge into one `animationiteration`, and an animation that began and was canceled between them fires nothing. A host that never takes events pays nothing for them, and the first call reports the animations already running as started.
 - A script's changes through [`doc.animations`](#web-animations) fire them too. `cancel` and removing the timeline fire a cancel, and removing the effect an end.
 - Releasing an element drops its events, since its id may be reused.
-- Pseudo-elements have no animations, so every event is the element's own.
+- An event of a pseudo-element's animation has the element in `element`, and the pseudo-element in `pseudoElement`, as `'::before'`. The DOM's `pseudoElement` is an empty string for the element's own. Between an element's events and its children's, which come after, those of `::before` come first and those of `::after` last. A `::placeholder` animates but fires no events, as in browsers.
+
+Pseudo-elements run their own animations and transitions, and `update()` reports their element. A pseudo-element's end, and start over later, when it goes away: when no rule gives it a style, its `display` computes to `none` by more than an animation of its own, a `::before` or `::after` computes to `content: none` or `normal`, or a `::placeholder` stops showing because the control has a value (`tree.setValue`) or no `placeholder` attribute.
 
 ### Web Animations
 
@@ -200,12 +202,12 @@ Animations and effects are numbers, in two separate series.
 | `getEffect(a)`, `setEffect(a, effect)`, `setTimeline(a, timeline)` | `Animation.effect` and `timeline` |
 | `updatePlaybackRate(a, rate)` | `Animation.updatePlaybackRate` |
 | `read(a)` | the other `Animation` attributes |
-| `createEffect(element, { keyframes, ...timing })` | `new KeyframeEffect(element, keyframes, timing)` |
-| `setElement(e, element)`, `setKeyframes(e, keyframes)`, `setTiming(e, timing)` | `KeyframeEffect.target`, `setKeyframes` and `updateTiming`, with `composite` and `iterationComposite` in `timing` |
+| `createEffect(element, { keyframes, pseudoElement?, ...timing })` | `new KeyframeEffect(element, keyframes, { pseudoElement, ...timing })` |
+| `setElement(e, element)`, `setPseudoElement(e, pseudo)`, `setKeyframes(e, keyframes)`, `setTiming(e, timing)` | `KeyframeEffect.target` and `pseudoElement`, `setKeyframes` and `updateTiming`, with `composite` and `iterationComposite` in `timing` |
 | `keyframes(e)` | `getKeyframes()` of a CSS animation or transition, with computed values. Colors are written as `computedStyle` writes them: names and `currentcolor` stay |
-| `readEffect(e)` | `getTiming()`, `getComputedTiming()` and `target` in one object |
+| `readEffect(e)` | `getTiming()`, `getComputedTiming()`, `target` and `pseudoElement` in one object |
 | `list(element, { subtree? })` | `Element.getAnimations()`, and `Document.getAnimations()` for node `0` with `subtree`. Empty outside the document |
-| `committedStyles(a)` | `Animation.commitStyles()`: returns the `Declaration`s to write to the `style` attribute. As in Chromium, running transitions aren't part of them |
+| `committedStyles(a)` | `Animation.commitStyles()`: returns the `Declaration`s to write to the `style` attribute. As in Chromium, running transitions aren't part of them. Throws for a pseudo-element's |
 | `takeChanges()` | what settles `ready` and `finished`, and fires `finish`, `cancel` and `remove` |
 | `release(a)`, `releaseEffect(e)` | the DOM object being garbage collected |
 
@@ -217,8 +219,9 @@ Animations and effects are numbers, in two separate series.
 - **CSS animations and transitions** are in `list`, as of the last `update()`. What the host sets on one stays set, as CSS Animations 2 says: CSS no longer changes its play state after `play` or `pause`, its keyframes after `setKeyframes`, or the timing members given to `setTiming`. A `composite` lasts only until the animation's style changes, as in Chromium. After `setEffect`, CSS changes only its play state.
 - **Lifetime.** A number from `create`, `list`, `createEffect` or `getEffect` is valid until it is released. Release it when the DOM object goes away, with a `FinalizationRegistry` for example. A released animation still runs to its end, and one that fills stays until a later one replaces it or its element is released. `list` and `getEffect` can return it again. One that is never released stays in memory.
 - **Elements.** Releasing an element leaves its effects without one. Taking it out of the document cancels neither its script animations nor their effect.
+- **Pseudo-elements.** With `pseudoElement`, an effect animates that pseudo-element of its element whenever there is one, and does nothing while there isn't. `list` has the animations of pseudo-elements with `subtree` only, and as in Chromium it leaves out a `::placeholder`'s. Those a script puts on one that isn't there, or on a `::placeholder`, are in the document's list alone.
 
-The document's timeline is the only one, and pseudo-elements can't be animated.
+The document's timeline is the only one.
 
 ### Computed styles
 

@@ -8,6 +8,7 @@
 // display isn't in transition (exits).
 // transitionsUpdate applies CSS Transitions 1 §3's rules between the before-change style and the after-change style, as
 // Chromium defines them.
+// Throughout, el is an element or a pseudo-element (source.zena's pseudoId).
 import { getI32, memMove, divU } from './mem.zena';
 import { IN_BASE, R_RULE, NODE_SIZE, NODE_KIND, NODE_CHILD, NODE_NEXT, NODE_FIRST, NODE_END, NK_QUALIFIED, R_VAL, R_CREC } from
   './layout.zena';
@@ -37,7 +38,7 @@ import { tProgress, FILL_NONE, FILL_FORWARDS, FILL_BACKWARDS, FILL_BOTH, DIR_NOR
 import {
   animUpdateFinished, effectNew, effectSetNeutralEasing, effectSetTarget, effectSetTiming, effectSetComposite, effectSetEasing, effectTimingAt, keyframesClear, keyframeAddRaw,
   keyframeDecl, keyframeDecls, keyframesSort, keyframeCount, kfDeclCount, kfDeclBlob, keyframeAt, kfEasing, kfSetEasingBlob, effectSetKfEasing, computeOffsets, animNew, animCount,
-  animLive, animKind, animOwner, animName, animEffect, animOverride, animSetCss, animSetIndex, animPlay, animPause,
+  animLive, animKind, animOwner, animSubject, animName, animEffect, animOverride, animSetCss, animSetIndex, animPlay, animPause,
   animCancel, animCollect, animPlayState, animPending, animsOwned, animNextOwned, blobStore, blobLoad, compactDue, compactBegin, compactBlob, compactEnd, compactCancel, logAdd, setCompositionProp,
   AK_CSS_ANIMATION, AK_CSS_TRANSITION, KC_REPLACE, KC_ADD, KC_ACCUMULATE, KC_AUTO, OV_DELAY, OV_DURATION, OV_ITERATIONS, OV_FILL, OV_DIRECTION, OV_PLAY_STATE, OV_EFFECT, OV_KEYFRAMES,
   effectIterComposite, effectDelay, effectEndDelay, effectIterStart, effectIterations, effectRawFill, effectRawDuration, effectDirection,
@@ -45,16 +46,17 @@ import {
 } from './anim-store.zena';
 import { animatedMarks, animEffectValue, AM_OLD, AM_NEW } from './cascade-anim.zena';
 import { eventsTrack, eventsCancel, eventsForget } from './anim-events.zena';
-import { connected, hasLeft, freedCount, freedId } from './source.zena';
+import { PSEUDOS, pseudoOf } from './cascade-order.zena';
+import { connected, hasLeft, pseudoId, pseudoIndex, elementOf, freedCount, freedId } from './source.zena';
 import {
   PID_ANIMATION_COMPOSITION, PID_ANIMATION_DELAY, PID_ANIMATION_DIRECTION, PID_ANIMATION_DURATION,
   PID_ANIMATION_FILL_MODE, PID_ANIMATION_ITERATION_COUNT, PID_ANIMATION_NAME, PID_ANIMATION_PLAY_STATE,
-  PID_ANIMATION_TIMING_FUNCTION, PID_COLOR, PID_CONTENT_VISIBILITY, PID_DISPLAY, PID_FONT_SIZE, PID_FONT_WEIGHT, PID_TRANSITION_BEHAVIOR, PID_TRANSITION_DELAY, PID_TRANSITION_DURATION,
+  PID_ANIMATION_TIMING_FUNCTION, PID_COLOR, PID_CONTENT, PID_CONTENT_VISIBILITY, PID_DISPLAY, PID_FONT_SIZE, PID_FONT_WEIGHT, PID_TRANSITION_BEHAVIOR, PID_TRANSITION_DELAY, PID_TRANSITION_DURATION,
   PID_TRANSITION_PROPERTY, PID_TRANSITION_TIMING_FUNCTION,
 } from './values-data.zena';
 import {
   KW_ACCUMULATE, KW_ADD, KW_ALL, KW_ALLOW_DISCRETE, KW_ALTERNATE, KW_ALTERNATE_REVERSE, KW_BACKWARDS, KW_BOTH,
-  KW_FORWARDS, KW_FROM, KW_INFINITE, KW_NONE, KW_PAUSED, KW_REVERSE, KW_TO,
+  KW_FORWARDS, KW_FROM, KW_INFINITE, KW_NONE, KW_NORMAL, KW_PAUSED, KW_REVERSE, KW_TO,
 } from './keywords.zena';
 
 let INF: f64 = 1.0 / 0.0;
@@ -304,17 +306,32 @@ function ownedAfter(el: i32, after: i32): i32 {
   var best = -1;
   var a = animsOwned(el);
   while (a >= 0) {
-    if (a > after && (best < 0 || a < best)) best = a;
+    if (animSubject(a) == el && a > after && (best < 0 || a < best)) best = a;
     a = animNextOwned(a);
   }
   return best;
 }
 
-// Cancels every animation and transition of el, which is outside the document or was.
+// Cancels every animation and transition of element el and its pseudo-elements, which are outside the document or were.
 export function cssAnimationsDrop(el: i32): void {
+  end(el, true);
+  var k = 0;
+  while (k < PSEUDOS.length && animsOwned(el) >= 0) {
+    end(pseudoId(el, k), true);
+    k = k + 1;
+  }
+}
+
+// Cancels every animation and transition of pseudo-element s, which a pass found isn't generated any more.
+export function cssAnimationsEnd(s: i32): void {
+  end(s, false);
+}
+
+function end(el: i32, gone: boolean): void {
   var a = ownedAfter(el, -1);
   while (a >= 0) {
-    if (isTransitionOf(a, el)) {
+    if (isTransitionOf(a, el) && !gone) endTransition(a);
+    else if (isTransitionOf(a, el)) {
       // Not endTransition: what it does for a pass is not for an element that is gone.
       eventsCancel(a);
       dropTransition(a);
@@ -370,7 +387,7 @@ export function transitionsDrop(el: i32): void {
 }
 
 function isCssAnimationOf(a: i32, el: i32): boolean {
-  return animLive(a) && animKind(a) == AK_CSS_ANIMATION && animOwner(a) == el;
+  return animLive(a) && animKind(a) == AK_CSS_ANIMATION && animSubject(a) == el;
 }
 
 function matchName(el: i32, rec: i32, name: i32, i: i32): void {
@@ -397,7 +414,7 @@ function matchName(el: i32, rec: i32, name: i32, i: i32): void {
 
 function createCss(el: i32, name: i32, i: i32): i32 {
   let e = effectNew();
-  effectSetTarget(e, el, -1);
+  effectSetTarget(e, elementOf(el), pseudoOf(el));
   let a = animNew(e, 0, AK_CSS_ANIMATION);
   side(a);
   cGen[a] = -1;
@@ -586,6 +603,9 @@ function selectorOffset(t: i32): f64 {
 
 // ---- CSS Transitions ----
 
+// Whether the last transitionsUpdate started one.
+export var transitionsBegun: boolean = false;
+
 // The transition generation: the transitions one style change of an element starts share it (CSS Transitions 2 §4.1).
 var generation: i32 = 0;
 
@@ -682,6 +702,7 @@ export function transitionsUpdate(
 ): void {
   init();
   generation = generation + 1;
+  transitionsBegun = false;
   let mark = valMark();
   cAfter = after;
   cOld = old;
@@ -708,17 +729,22 @@ export function transitionsUpdate(
     return;
   }
   // Whether a pair transitions is combine's answer, which may read the element's other values.
-  combineSetContext(el, -1, after);
+  combineSetContext(el, after);
   let changed = !fresh && (moved || old != base || oldUp != baseUp);
   // An element that becomes display: none has none running, unless display itself transitions
-  // (transition-behavior: allow-discrete).
+  // (transition-behavior: allow-discrete). The same goes for a ::before or ::after that loses its content.
+  let content = hasBox(el);
   if (pdAt.length == 0) pdAt = new FixedArray<i32>(propCount(), -1);
   if (changed) {
     nPend = 0;
     consider(el, P_DISPLAY, listedIndex(props, P_DISPLAY));
+    if (content) consider(el, PID_CONTENT, listedIndex(props, PID_CONTENT));
     applyPending(el);
   }
-  if (kwIs(computedOn(el, after, P_DISPLAY), KW_NONE) && !displayRuns(el)) {
+  if (
+    (kwIs(computedOn(el, after, P_DISPLAY), KW_NONE) && !displayRuns(el)) ||
+    (content && noContent(computedOn(el, after, PID_CONTENT)) && !runs(el, PID_CONTENT))
+  ) {
     a = ownedAfter(el, -1);
     while (a >= 0) {
       if (isTransitionOf(a, el)) endTransition(a);
@@ -727,7 +753,7 @@ export function transitionsUpdate(
   } else if (changed) {
     considerAll(el, props);
   }
-  combineSetContext(-1, -1, -1);
+  combineSetContext(-1, -1);
   valReset(mark);
 }
 
@@ -749,10 +775,25 @@ export function displayExits(el: i32, rec: i32, before: i32): boolean {
   return r;
 }
 
+// Whether el is a ::before or ::after, which its content generates.
+function hasBox(el: i32): boolean {
+  let k = pseudoIndex(el);
+  return k >= 0 && k < 2;
+}
+
+// Whether content value v (-1: initial) generates no box for a ::before or ::after.
+function noContent(v: i32): boolean {
+  return v < 0 || kwIs(v, KW_NONE) || kwIs(v, KW_NORMAL);
+}
+
 // Whether a transition of el's display is running.
 export function displayRuns(el: i32): boolean {
   init();
-  let a = runningFor(el, P_DISPLAY);
+  return runs(el, P_DISPLAY);
+}
+
+function runs(el: i32, p: i32): boolean {
+  let a = runningFor(el, p);
   return a >= 0 && animPlayState(a) != PS_FINISHED;
 }
 
@@ -806,8 +847,8 @@ function reach(p: i32): void {
 // Considers longhand l, as the physical longhand it maps to, for item i.
 function considerListed(el: i32, l: i32, i: i32): void {
   let p = physicalOf(l, 0);
-  // transitionsUpdate has considered display already.
-  if (!animatable(p) || p == P_DISPLAY) return;
+  // transitionsUpdate has considered these already.
+  if (!animatable(p) || p == P_DISPLAY || (p == PID_CONTENT && hasBox(el))) return;
   reach(p);
   let to = if (useStatic) cStatic else cBase;
   let toUp = if (useStatic) cStaticUp else cBaseUp;
@@ -880,7 +921,7 @@ function covers(s: i32, p: i32): boolean {
 }
 
 function isTransitionOf(a: i32, el: i32): boolean {
-  return animLive(a) && animKind(a) == AK_CSS_TRANSITION && animOwner(a) == el;
+  return animLive(a) && animKind(a) == AK_CSS_TRANSITION && animSubject(a) == el;
 }
 
 function runningFor(el: i32, p: i32): i32 {
@@ -1031,8 +1072,9 @@ function consider(el: i32, p: i32, idx: i32): void {
 }
 
 function start(el: i32, p: i32, from: i32, to: i32, revStart: i32, factor: f64, dur: f64, delay: f64, tf: i32): i32 {
+  transitionsBegun = true;
   let e = effectNew();
-  effectSetTarget(e, el, -1);
+  effectSetTarget(e, elementOf(el), pseudoOf(el));
   effectSetTiming(e, delay, 0.0, 0.0, 1.0, dur, FILL_BACKWARDS, DIR_NORMAL);
   // The timing function is the effect's: what getTiming() and the keyframes read, and what setKeyframes() leaves.
   effectSetEasing(e, easingCompile(tf), blobStore(tf));

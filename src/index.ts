@@ -23,12 +23,12 @@ export {
 	type SystemColors,
 	type Origin,
 	type ComputedStyleOptions,
-	type PseudoElement,
 	type PseudoStyleOptions,
 	type StyleDocumentOptions,
 	type StyleSheet,
 	type StyleSheetOptions,
 } from './document.ts';
+export type { PseudoElement } from './pseudo.ts';
 export type { ComputedStyle, TextDecoration } from './computed.ts';
 export { serializeDeclarations } from './serialize-declarations.ts';
 export { parseStyleAttribute, type Declaration } from './style-attribute.ts';

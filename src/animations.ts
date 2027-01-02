@@ -4,6 +4,7 @@ import type { Properties } from './computed.ts';
 import type { Exports } from './engine.ts';
 import { AnimationError, InputSizeError, ResourceError } from './errors.ts';
 import type { Declaration } from './style-attribute.ts';
+import { PSEUDO_ELEMENTS, pseudoId, subjectOf, type PseudoElement } from './pseudo.ts';
 import { NodeType, StoreError, type Tree } from './tree-source.ts';
 import { decodeValue, serializeIdent, serializeValue } from './values.ts';
 
@@ -67,8 +68,10 @@ export interface AnimationComputedKeyframe extends Required<AnimationKeyframe> {
 	readonly computedOffset: number;
 }
 
-/** What `createEffect` takes: the keyframes and the timing. */
+/** What `createEffect` takes: the keyframes, the timing and the pseudo-element. */
 export interface AnimationEffectOptions extends AnimationTimingOptions {
+	/** Animates this pseudo-element of the element, while there is one. Null, the default, is the element itself. */
+	readonly pseudoElement?: PseudoElement | null;
 	readonly keyframes: readonly AnimationKeyframe[];
 }
 
@@ -82,6 +85,8 @@ export interface AnimationOptions {
 export interface AnimationEffectState {
 	/** The element it animates; null for none, or once that is released. */
 	readonly element: number | null;
+	/** The pseudo-element of it that it animates instead; null for none. */
+	readonly pseudoElement: PseudoElement | null;
 	/** The timing as set. */
 	readonly timing: AnimationTiming;
 	/** The rest of the DOM's `ComputedEffectTiming`. */
@@ -151,6 +156,15 @@ const DEFAULT_TIMING: AnimationTiming = {
 	iterationComposite: 'replace',
 };
 
+/** An element and its pseudo-elements in the order their CSS animations have (Web Animations' composite order). */
+const PSEUDO_ORDER: readonly (PseudoElement | null)[] = [
+	null,
+	'::before',
+	'::checkmark',
+	'::picker-icon',
+	'::after',
+];
+
 const nullable = (n: number) => (Number.isNaN(n) ? null : n);
 
 /** An easing for the engine, which takes no text as none given, so an empty one is sent as a space: as invalid. */
@@ -204,12 +218,14 @@ export class Animations {
 	/** A new effect on element, or on nothing yet for null, as `new KeyframeEffect`. */
 	createEffect(
 		element: number | null,
-		{ keyframes, ...timing }: AnimationEffectOptions = { keyframes: [] },
+		{ keyframes, pseudoElement = null, ...timing }: AnimationEffectOptions = { keyframes: [] },
 	): number {
 		const target = this.#element(element);
+		const pseudo = this.#pseudo(pseudoElement);
 		const effect = this.#effect(keyframes);
 		try {
 			this.#setTiming(effect, { base: DEFAULT_TIMING, changes: timing });
+			this.#done(this.#x.animEffectPseudo(effect, pseudo));
 			this.#done(this.#x.animEffectTarget(effect, target));
 			return effect;
 		} catch (error) {
@@ -223,9 +239,14 @@ export class Animations {
 		this.#done(this.#x.animEffectRelease(effect));
 	}
 
-	/** Animates element instead, or nothing for null. */
+	/** Animates element instead, or nothing for null. Its pseudo-element stays the one set. */
 	setElement(effect: number, element: number | null): void {
 		this.#done(this.#x.animEffectTarget(effect, this.#element(element)));
+	}
+
+	/** Animates this pseudo-element of its element instead, or the element itself for null. */
+	setPseudoElement(effect: number, pseudo: PseudoElement | null): void {
+		this.#done(this.#x.animEffectPseudo(effect, this.#pseudo(pseudo)));
 	}
 
 	/** Replaces the keyframes, as `KeyframeEffect.setKeyframes`. */
@@ -241,10 +262,9 @@ export class Animations {
 	 * stand for. Ones that were set come back as the engine took them, with shorthands expanded.
 	 */
 	keyframes(effect: number): AnimationComputedKeyframe[] {
-		const { element } = this.readEffect(effect);
 		const frames = this.#engineKeyframes(effect);
 		const easing = this.#valueAt(this.#x.animKeyframeEasing(effect, -1));
-		if (easing !== undefined) return this.#grouped(frames, { element, easing: easingName(easing) });
+		if (easing !== undefined) return this.#grouped(frames, { effect, easing: easingName(easing) });
 		return frames;
 	}
 
@@ -265,6 +285,10 @@ export class Animations {
 		this.#done(x.animEffectRead(effect));
 		const v = new DataView(x.memory.buffer, at, 72);
 		const element = v.getInt32(56, true);
+		const target = {
+			element: element < 0 ? null : element,
+			pseudoElement: PSEUDO_ELEMENTS[v.getInt32(60, true)] ?? null,
+		};
 		const duration = v.getFloat64(32, true);
 		const timing = {
 			delay: v.getFloat64(0, true),
@@ -288,7 +312,7 @@ export class Animations {
 		};
 		// Last: it can grow the memory that v is of.
 		const easing = easingName(this.#valueAt(x.animEffectEasing(effect)));
-		return { element: element < 0 ? null : element, timing: { ...timing, easing }, ...computed };
+		return { ...target, timing: { ...timing, easing }, ...computed };
 	}
 
 	/**
@@ -417,8 +441,9 @@ export class Animations {
 
 	/**
 	 * The animations affecting element, or about to, in composite order, as `Element.getAnimations`: CSS's as of the
-	 * last `update`. With `subtree`, those of its descendants too; 0 with `subtree` lists the document's. Each stays
-	 * valid until `release`, including a CSS animation that style has since canceled, and always has the same number.
+	 * last `update`. With `subtree`, those of its pseudo-elements and descendants too; 0 with `subtree` lists the
+	 * document's. Each stays valid until `release`, including a CSS animation that style has since canceled, and always
+	 * has the same number.
 	 */
 	list(element: number, { subtree = false }: { subtree?: boolean } = {}): number[] {
 		const x = this.#x;
@@ -429,17 +454,18 @@ export class Animations {
 			ids.map((id) => {
 				x.animRead(id);
 				const v = new DataView(x.memory.buffer, at, 80);
-				const owner = v.getInt32(60, true);
+				const { element: owner, pseudoElement } = subjectOf(v.getInt32(60, true));
 				// Transitions, CSS animations, then the rest, which a CSS animation joins once style lets go of it.
-				const rank = owner < 0 ? 0 : v.getInt32(52, true);
+				const rank = owner === null ? 0 : v.getInt32(52, true);
 				const property = rank === 2 ? this.#props.names[v.getInt32(64, true)]! : '';
 				return [
 					id,
 					{
 						rank: [2, 1, 0][rank]!,
-						owner,
+						owner: owner ?? -1,
+						pseudo: PSEUDO_ORDER.indexOf(pseudoElement),
 						// The place in animation-name, or the style change that started a transition.
-						index: owner < 0 ? 0 : v.getInt32(68, true),
+						index: owner === null ? 0 : v.getInt32(68, true),
 						property,
 						order: v.getInt32(72, true),
 					},
@@ -457,6 +483,7 @@ export class Animations {
 			return (
 				p.rank - q.rank ||
 				placeOf(p.owner) - placeOf(q.owner) ||
+				p.pseudo - q.pseudo ||
 				p.index - q.index ||
 				(p.property < q.property ? -1 : Number(p.property > q.property)) ||
 				p.order - q.order
@@ -466,11 +493,12 @@ export class Animations {
 
 	/**
 	 * What `Animation.commitStyles` writes to the element's `style` attribute: the computed value of each property the
-	 * animation animates, with the animations below it applied. Empty without an element.
+	 * animation animates, with the animations below it applied. Empty without an element, and an error for a
+	 * pseudo-element, which has no such attribute.
 	 */
 	committedStyles(animation: number): Declaration[] {
 		const x = this.#x;
-		const count = this.#done(x.animCommit(animation));
+		const count = this.#done(x.animCommit(animation), 'commit the styles of a pseudo-element');
 		const words = new Int32Array(x.memory.buffer, x.results(), count * 3);
 		const source = {
 			view: new DataView(x.memory.buffer, x.values()),
@@ -520,6 +548,10 @@ export class Animations {
 			}
 			n = next;
 		}
+	}
+
+	#pseudo(name: PseudoElement | null): number {
+		return name === null ? -1 : index(PSEUDO_ELEMENTS, { value: name, what: 'pseudo-element' });
 	}
 
 	#element(element: number | null): number {
@@ -617,7 +649,7 @@ export class Animations {
 	 */
 	#grouped(
 		frames: readonly AnimationComputedKeyframe[],
-		{ element, easing }: { element: number | null; easing: string },
+		{ effect, easing }: { effect: number; easing: string },
 	): AnimationComputedKeyframe[] {
 		const last = new Map<string, number>();
 		const own = frames.map((f) =>
@@ -645,10 +677,13 @@ export class Animations {
 		groups = groups.filter((g) => g.properties.size > 0 || !g.overridden);
 		const names = new Set(groups.flatMap((g) => [...g.properties.keys()]));
 		if (names.size === 0) return [];
+		const { element, pseudoElement } = this.readEffect(effect);
+		const pseudo = this.#pseudo(pseudoElement);
+		const subject = element !== null && pseudo >= 0 ? pseudoId(element, pseudo) : element;
 		for (const offset of [0, 1]) {
 			const at = groups.filter((g) => g.offset === offset);
 			const missing = [...names].filter((name) => !at.some((g) => g.properties.has(name)));
-			if (element === null || missing.length === 0) continue;
+			if (subject === null || missing.length === 0) continue;
 			let g = at.find((x) => x.easing === easing);
 			if (!g) {
 				g = { offset, easing, composite: 'replace', properties: new Map(), overridden: false };
@@ -656,7 +691,7 @@ export class Animations {
 				groups.splice(after < 0 ? groups.length : after, 0, g);
 			}
 			for (const name of missing) {
-				const value = this.#valueAt(this.#x.animBaseValue(element, this.#props.id(name)!));
+				const value = this.#valueAt(this.#x.animBaseValue(subject, this.#props.id(name)!));
 				if (value !== undefined) g.properties.set(name, value);
 			}
 		}
