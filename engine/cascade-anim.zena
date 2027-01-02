@@ -63,6 +63,27 @@ export function animMetrics(pfs: f64, plh: f64, prfs: f64, prlh: f64, pfw: f64, 
   eRlh = rlh;
 }
 
+// The element's metrics as animMetricsKeep found them, for sampling the animation origin again once the transition
+// origin is known.
+var kFs: f64 = 16.0;
+var kRfs: f64 = 16.0;
+var kRlh: f64 = 19.2;
+var kLh: f64 = 19.2;
+
+export function animMetricsKeep(): void {
+  kFs = eFs;
+  kRfs = eRfs;
+  kRlh = eRlh;
+  kLh = eLh;
+}
+
+export function animMetricsBack(): void {
+  eFs = kFs;
+  eRfs = kRfs;
+  eRlh = kRlh;
+  eLh = kLh;
+}
+
 // ---- The results ----
 
 var sProp: FixedArray<i32> = new FixedArray<i32>(16, 0);
@@ -210,9 +231,15 @@ export function animVarsStale(): boolean {
   return false;
 }
 
+// The value the last animSample gave color, an R_VAL record, or -1.
+export function sampledColor(): i32 {
+  let s = slotOf(PID_COLOR, -1);
+  return if (s >= 0) sVal[s] else -1;
+}
+
 // Runs the stack over style rec, with var() in keyframes reading vars, and writes the declarations; returns their
-// count.
-export function animSample(el: i32, pe: i32, rec: i32, vars: i32, transitions: boolean): i32 {
+// count. currentcolor is color (an R_VAL record) when it isn't -1, or what the effects or rec make it.
+export function animSample(el: i32, pe: i32, rec: i32, vars: i32, transitions: boolean, color: i32): i32 {
   nS = 0;
   curEl = el;
   curRec = rec;
@@ -221,9 +248,10 @@ export function animSample(el: i32, pe: i32, rec: i32, vars: i32, transitions: b
   computeBegin(eFs, eRfs, eLh, eRlh);
   combineSetContext(el, pe, rec);
   combineColorsBegin();
+  combineSetColor(color);
   runStack(el, pe, transitions);
   let c = slotOf(PID_COLOR, -1);
-  if (combineReadCurrent && c >= 0) {
+  if (combineReadCurrent && c >= 0 && color < 0) {
     // currentcolor in the other properties is the color as the effects leave it.
     combineSetColor(sVal[c]);
     nS = 0;

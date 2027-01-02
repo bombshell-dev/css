@@ -83,6 +83,23 @@ describe('currentcolor in animations', () => {
 		expect(get(el, 'background-color')).toBe('rgb(50, 0, 0)');
 	});
 
+	it('reads the color as it transitions', () => {
+		const { html, make, set, at, get } = page(
+			`@keyframes k { from { background-color: rgb(0 0 0) } to { background-color: currentcolor } }
+			.a { color: rgb(0 0 0); animation: k 1s linear -500ms paused; transition: color 100ms linear }
+			.b { color: rgb(200 0 0) }`,
+		);
+		const el = make(html, 'a');
+		at(0);
+		set(el, 'a b');
+		at(0);
+		at(50);
+		expect(get(el, 'color')).toBe('rgb(100, 0, 0)');
+		expect(get(el, 'background-color')).toBe('rgb(50, 0, 0)');
+		at(100);
+		expect(get(el, 'background-color')).toBe('rgb(100, 0, 0)');
+	});
+
 	it('starts no transition when only the color behind currentcolor changes', () => {
 		const { doc, html, make, set, at, get } = page(
 			'.a { color: rgb(0 0 200); transition: border-top-color 100ms } .b { color: rgb(200 0 0) }',
@@ -108,6 +125,21 @@ describe('what starts a transition', () => {
 		at(110);
 		expect(px(el, 'width')).toBe(100);
 		expect(doc.animating).toBe(false);
+	});
+
+	it('is a style change that also starts an animation', () => {
+		const { html, make, set, at, px } = page(
+			`@keyframes k { from, to { width: 500px } } .a { width: 100px; transition: width 100ms linear }
+			.b { width: 200px; animation: k 1s linear }`,
+		);
+		const el = make(html, 'a');
+		at(0);
+		set(el, 'a b');
+		at(0);
+		at(50);
+		expect(px(el, 'width')).toBe(150);
+		at(110);
+		expect(px(el, 'width')).toBe(500);
 	});
 
 	it('is not an animation being removed', () => {

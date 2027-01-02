@@ -768,9 +768,10 @@ function transitionable(p: i32, a: i32, b: i32, discrete: boolean): boolean {
 // CSS Transitions 1 §3's rules for longhand p, matched by transition-property item idx.
 function consider(el: i32, p: i32, idx: i32): void {
   if (idx < 0) return;
-  // A property the animation origin animates isn't transitioned: both styles hold the animation's value. So they do
-  // when this style change is what ends the animation (CSS Transitions 1 §3).
-  if ((animatedMarks(p) & (AM_OLD | AM_NEW)) != 0) return;
+  // A property an animation animates isn't transitioned: both styles hold the animation's value, also when this style
+  // change is what ends the animation (CSS Transitions 1 §3). One this change starts is in neither style.
+  let marks = animatedMarks(p);
+  if ((marks & AM_OLD) != 0) return;
   if (valSame(staticValue(cOld, cOldUp, p), staticValue(cNew, cNewUp, p))) return;
   let after = cAfter;
   combineSetProp(p);
@@ -779,7 +780,7 @@ function consider(el: i32, p: i32, idx: i32): void {
   let delay = timeMs(item(computedOn(el, after, P_T_DELAY), idx));
   let discrete = kwIs(item(computedOn(el, after, P_T_BEHAVIOR), idx), KW_ALLOW_DISCRETE);
   let tf = item(computedOn(el, after, P_T_TIMING), idx);
-  let av = computedOn(el, after, p);
+  let av = if ((marks & AM_NEW) != 0) staticValue(cNew, cNewUp, p) else computedOn(el, after, p);
   var bv = -1;
   var a = runningFor(el, p);
   side(a + 1);

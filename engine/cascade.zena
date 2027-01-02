@@ -82,7 +82,7 @@ import {
   KEY_ANIMATION, KEY_TRANSITION, PSEUDOS, pseudoBits,
 } from './cascade-order.zena';
 import {
-  animSample, animVarsStale, animMetrics, animCommitSample, animBaseBlob, animatedInherit, markAnimated,
+  animSample, animVarsStale, sampledColor, animMetrics, animMetricsKeep, animMetricsBack, animCommitSample, animBaseBlob, animatedInherit, markAnimated,
 } from './cascade-anim.zena';
 import { combineReadCurrent } from './anim-values.zena';
 import { animatable } from './anim-types.zena';
@@ -847,9 +847,12 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean, 
   if (css) cssAnimationsUpdate(el, base, hiddenBelow(parent));
   if (trans) markAnimated(el, false);
   passMetrics(base);
+  animMetricsKeep();
   var after = base;
-  let n1 = animSample(el, pseudoTarget, base, base, false);
-  var current = combineReadCurrent;
+  var vars = base;
+  var stale = false;
+  let n1 = animSample(el, pseudoTarget, base, base, false, -1);
+  let blends = combineReadCurrent;
   if (n1 > 0) {
     candAFirst = cmark;
     candACount = n1;
@@ -857,12 +860,12 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean, 
     after = computePass(el, parent);
     if (animVarsStale()) {
       // var() in a keyframe reads custom properties as animated, which that pass computed.
-      let vars = after;
+      vars = after;
       accentFrom(vars);
       candAFirst = cdCount();
-      candACount = animSample(el, pseudoTarget, base, vars, false);
+      candACount = animSample(el, pseudoTarget, base, vars, false, -1);
       after = computePass(el, parent);
-      recRelease(vars);
+      stale = true;
     }
   }
   var inherits = false;
@@ -870,8 +873,16 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean, 
   else if (pseudoTarget < 0) keepStatic(el, base, NOT_KEPT);
   passMetrics(after);
   let first = cdCount();
-  let n2 = animSample(el, pseudoTarget, after, after, true);
-  if (combineReadCurrent) current = true;
+  let n2 = animSample(el, pseudoTarget, after, after, true, -1);
+  let current = blends || combineReadCurrent;
+  let color = sampledColor();
+  if (blends && color >= 0) {
+    // currentcolor in the keyframes is the color as it transitions.
+    accentFrom(vars);
+    animMetricsBack();
+    candAFirst = cdCount();
+    candACount = animSample(el, pseudoTarget, base, vars, false, color);
+  }
   var fin = after;
   if (n2 > 0) {
     candTFirst = first;
@@ -892,6 +903,7 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean, 
   // Each pass took a reference, to the same record when it changed nothing: fin's is the one to keep.
   if (n2 > 0) recRelease(after);
   if (n1 > 0) recRelease(base);
+  if (stale) recRelease(vars);
   cdTruncate(cmark);
   valReset(vmark);
   return fin;
@@ -1099,7 +1111,7 @@ function stylePass(n: i32, parent: i32, animations: boolean): i32 {
       let vmark = valMark();
       let cmark = cdCount();
       passMetrics(base);
-      let count = animSample(n, -1, base, base, false);
+      let count = animSample(n, -1, base, base, false, -1);
       if (count > 0) {
         candAFirst = cmark;
         candACount = count;
@@ -1109,7 +1121,7 @@ function stylePass(n: i32, parent: i32, animations: boolean): i32 {
           let vars = r;
           accentFrom(vars);
           candAFirst = cdCount();
-          candACount = animSample(n, -1, base, vars, false);
+          candACount = animSample(n, -1, base, vars, false, -1);
           r = computePass(n, parent);
           recRelease(vars);
         }
