@@ -448,6 +448,76 @@ describe('animations inside display: none', () => {
 		expect(doc.animating).toBe(false);
 	});
 
+	describe.each(['the hidden element', 'an unrelated element', 'another descendant'])(
+		'with a style of %s read between two changes',
+		(which) => {
+			/** nested(), with a second child, and a read of `which` element's style. */
+			function readable(css: string) {
+				const page = nested(css);
+				const { doc, html, el } = page;
+				const [other, sibling] = [el, html].map((parent) => {
+					const n = doc.tree.createElement('div', HTML, []);
+					doc.tree.insert(parent, n, null);
+					return n;
+				});
+				const target =
+					{ 'the hidden element': el, 'an unrelated element': sibling }[which] ?? other!;
+				return { ...page, read: () => page.value(target, 'display') };
+			}
+
+			it('starts the transitions of what was shown before the read', () => {
+				const { el, inner, frame, classes, value, read } = readable(
+					'.m { display: none } .m.o { display: block } .c { top: -50px } .m.s .c { top: 0px; transition: top 1s linear }',
+				);
+				classes(el, 'm');
+				frame(0);
+				classes(el, 'm o');
+				read();
+				classes(el, 'm o s');
+				frame(0);
+				frame(0);
+				frame(500);
+				expect(value(inner, 'top')).toBe('-25px');
+			});
+
+			it('cancels what was hidden at the read, though shown again since', () => {
+				const { doc, el, inner, frame, classes, value, read } = readable(
+					`${ANIMATED} .t { top: 0px; transition: top 1s linear } .u { top: 100px }`,
+				);
+				classes(inner, 'c t');
+				frame(0);
+				classes(inner, 'c t u');
+				frame(0);
+				frame(0);
+				frame(500);
+				expect(value(inner, 'top')).toBe('50px');
+				classes(el, 'h');
+				read();
+				classes(el, '');
+				frame(500);
+				frame(500);
+				frame(600);
+				expect(value(inner, 'width')).toBe('10px');
+				expect(value(inner, 'top')).toBe('100px');
+				expect(doc.animating).toBe(true);
+			});
+		},
+	);
+
+	it('starts a transition first declared after a read', () => {
+		const { doc, html, el, inner, frame, classes, value } = nested('.h { display: none }');
+		classes(el, 'h');
+		doc.tree.setAttribute(inner, attr('style', 'top: 0px'));
+		frame(0);
+		classes(el, '');
+		value(html, 'display');
+		doc.tree.setAttribute(inner, attr('style', 'top: 100px; transition: top 1s linear'));
+		frame(0);
+		frame(0);
+		frame(500);
+		expect(value(inner, 'top')).toBe('50px');
+	});
+
 	it('animates exactly the rendered elements over random changes', () => {
 		const { doc, html, frame, classes, value } = nested(
 			'@keyframes k { from { left: 5px } } .c { animation: k 1s paused } .h { display: none }',

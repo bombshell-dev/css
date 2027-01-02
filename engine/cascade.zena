@@ -74,7 +74,7 @@ import {
 } from './ruleindex.zena';
 import { sheetsRebuild, sheetsEnvRefresh, sheetsViewport, entryTree, O_UA, O_AUTHOR } from './cascade-sheets.zena';
 import {
-  expandInit, isShorthand, expandPick, cdProp, cdValue, cdSrc, cdCount, cdTruncate, CDV_INITIAL, P_ALL, P_COLOR,
+  expandInit, motionDeclared, isShorthand, expandPick, cdProp, cdValue, cdSrc, cdCount, cdTruncate, CDV_INITIAL, P_ALL, P_COLOR,
   P_DIRECTION, P_UNICODE_BIDI,
 } from './cascade-expand.zena';
 import {
@@ -162,6 +162,9 @@ var colorUsed: boolean = false;
 var colorPending: boolean = false;
 // Whether nodes moved since the last pass, so an element restyled then may inherit from another parent.
 var treeMoved: boolean = false;
+// Whether a style was read since the last pass without one of its own (cascadeCompute), so that F_HIDDEN may say less
+// than the host has seen: an ancestor shown before the read may be hidden still by F_HIDDEN.
+var readBetween: boolean = false;
 // Whether recompute's element took another color of its own.
 var colorMoved: boolean = false;
 var pAlignAll: i32 = -1;
@@ -769,7 +772,7 @@ var P_T_DELAY: i32 = -1;
 function computeFor(el: i32, parent: i32): i32 {
   candACount = 0;
   candTCount = 0;
-  let wasHidden = (flagsOf(el) & F_HIDDEN) != 0;
+  let wasHidden = (flagsOf(el) & F_HIDDEN) != 0 && (!readBetween || displaysNone(recOf(el)));
   let base = computePass(el, parent);
   if (P_ANIM_NAME < 0) {
     P_ANIM_NAME = PID_ANIMATION_NAME;
@@ -1687,6 +1690,7 @@ export function cascadeUpdate(): i32 {
     }
   }
   shareEnd();
+  readBetween = false;
   return computed;
 }
 
@@ -1709,9 +1713,15 @@ export function cascadeFull(): i32 {
 }
 
 // Brings element el's record up to date (and its ancestors'), for a synchronous getComputedStyle. Returns its record.
+// Once a sheet or style attribute declares animations or transitions, it runs a whole pass when one is due: a read is a
+// style change event (CSS Transitions 1 §3), so what starts and ends on every other element depends on it too.
 export function cascadeCompute(el: i32): i32 {
   escalate();
   if (kindOf(el) != NK_ELEMENT) return -1;
+  if (allPending || colorPending || (dirtyOf(0) & (D_STYLE | D_CHILD)) != 0) {
+    if (motionDeclared) cascadeUpdate();
+    else readBetween = true;
+  }
   // D_STYLE marks D_CHILD up to the root, so a clean root means every connected record is current.
   if (!allPending && connected(el) && recOf(el) >= 0 && (dirtyOf(0) & (D_STYLE | D_CHILD)) == 0) return recOf(el);
   // The chain from the top element down to el.
@@ -1785,7 +1795,10 @@ function onBase(el: i32, a: i32, p: i32, name: i32): i32 {
   candTCount = 0;
   let vmark = valMark();
   let cmark = cdCount();
+  // The flags are the record's, which stays.
+  let flags = flagsOf(el);
   let base = computePass(el, styleParent(el));
+  setFlags(el, flags);
   passMetrics(base);
   var r = -1;
   if (a >= 0) {
@@ -1813,6 +1826,7 @@ export function cascadeInitial(p: i32): i32 {
 
 // Forgets every record (the store was reset): the next pass computes everything.
 export function cascadeReset(): void {
+  readBetween = false;
   forgetPseudos();
   recReset();
   animReset();

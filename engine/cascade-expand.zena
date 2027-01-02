@@ -63,10 +63,11 @@ import {
 import { expandGridLine, expandGridArea, expandGridTemplate, expandGrid } from './cascade-expand-grid.zena';
 import { expandRule, expandRuleInset } from './cascade-expand-gaps.zena';
 import {
-  PID_ALIGN_CONTENT, PID_ALL, PID_BORDER_TOP_STYLE, PID_BORDER_TOP_WIDTH, PID_COLOR, PID_COLUMN_RULE,
+  PID_ALIGN_CONTENT, PID_ALL, PID_ANIMATION_NAME, PID_BORDER_TOP_STYLE, PID_BORDER_TOP_WIDTH, PID_COLOR, PID_COLUMN_RULE,
   PID_COLUMN_RULE_INSET, PID_COLUMN_RULE_INSET_CAP, PID_COLUMN_RULE_INSET_END, PID_COLUMN_RULE_INSET_JUNCTION,
   PID_COLUMN_RULE_INSET_START, PID_DIRECTION, PID_FLEX_BASIS, PID_RULE, PID_RULE_INSET, PID_RULE_INSET_CAP,
-  PID_RULE_INSET_END, PID_RULE_INSET_JUNCTION, PID_RULE_INSET_START, PID_UNICODE_BIDI,
+  PID_RULE_INSET_END, PID_RULE_INSET_JUNCTION, PID_RULE_INSET_START, PID_TRANSITION_DELAY, PID_TRANSITION_DURATION,
+  PID_UNICODE_BIDI,
 } from './values-data.zena';
 import {
   KW_AUTO, KW_BASELINE, KW_CENTER, KW_FIRST, KW_LAST, KW_LEFT, KW_LEGACY, KW_NONE, KW_RIGHT, KW_SAFE, KW_START,
@@ -201,7 +202,13 @@ export function ensureInput(n: i32): void {
 
 // ---- Entries ----
 
+// Whether a declaration so far could give an element CSS animations or transitions.
+export var motionDeclared: boolean = false;
+
 export function emit(prop: i32, value: i32, name: i32, src: i32): void {
+  if (prop == PID_ANIMATION_NAME || prop == PID_TRANSITION_DURATION || prop == PID_TRANSITION_DELAY) {
+    motionDeclared = true;
+  }
   let p = regPush(R_CDECL, CD_SIZE);
   setI32(p + CD_PROP, prop);
   setI32(p + CD_VALUE, value);
