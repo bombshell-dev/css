@@ -574,6 +574,44 @@ describe('what browsers keep and drop', () => {
 		expect(get(el, 'top')).toBe('auto');
 	});
 
+	it('ends an animation that runs again after it finished', () => {
+		const { doc, html, make, set, get } = page(
+			`@keyframes k { from { width: 0 } to { width: 100px } } .a { animation: k 50ms linear }
+			.a.long { animation-duration: 100ms }`,
+		);
+		const el = make(html, 'a');
+		for (const t of [0, 0, 60]) {
+			doc.setTime(t);
+			doc.update();
+		}
+		expect(get(el, 'width')).toBe('auto');
+		set(el, 'a long');
+		doc.update();
+		expect(get(el, 'width')).toBe('60px');
+		doc.setTime(110);
+		doc.update();
+		expect(get(el, 'width')).toBe('auto');
+	});
+
+	it('keeps a finished animation that fills forwards up with what it inherits', () => {
+		const { html, make, set, at, get } = page(
+			`@keyframes p { from { color: rgb(0 0 0) } to { color: rgb(200 0 0) } } .p { width: 10px; animation: p 200ms linear }
+			@keyframes b { from { color: lime } } .b { animation: b 50ms linear forwards }
+			@keyframes w { to { width: inherit } } .w { animation: w 50ms linear forwards } .q { width: 30px }`,
+		);
+		const p = make(html, 'p');
+		const el = make(p, 'b');
+		const wide = make(p, 'w');
+		at(0);
+		at(60);
+		at(150);
+		expect(get(el, 'color')).toBe('rgb(150, 0, 0)');
+		expect(get(wide, 'width')).toBe('10px');
+		set(p, 'p q');
+		at(160);
+		expect(get(wide, 'width')).toBe('30px');
+	});
+
 	it('takes an !important color for currentcolor in keyframes', () => {
 		const { html, make, at, get } = page(
 			`@keyframes k { from { background-color: rgb(0 0 0); color: rgb(0 0 0) } to { background-color: currentcolor; color: rgb(0 0 0) } }

@@ -30,7 +30,7 @@ import {
   effectTimingAt, effectNeutralEasing, keyframeCount, keyframeAt, kfOffset, kfEasing, kfComposite, kfDeclCount, kfDeclProp, kfDeclName,
   kfDeclBlob, kfDeclSrc, blobLoad, blobStore, effectSetBoundaryFill, animLive, animKind, animOrder, animIndex, animOwner, animReplaceState, animCount,
   animTimeline, animPlayState, animEffect, animRemove, AK_CSS_ANIMATION, AK_CSS_TRANSITION, AK_SCRIPT, KC_REPLACE,
-  KC_ADD, KC_ACCUMULATE, KC_AUTO, OV_EFFECT, animOverride, RS_REMOVED, RS_ACTIVE, PS_FINISHED,
+  KC_ADD, KC_ACCUMULATE, KC_AUTO, OV_EFFECT, animOverride, animTaken, RS_REMOVED, RS_ACTIVE, PS_FINISHED,
 } from './anim-store.zena';
 import { R_VAL, R_CNODE, R_CREC, CN_SIZE, CN_REC } from './layout.zena';
 import { getI32 } from './mem.zena';
@@ -252,6 +252,13 @@ export function animatedMarks(p: i32): i32 {
 
 // ---- Sampling ----
 
+// Whether a keyframe took a value from the parent that doesn't inherit by itself (`width: inherit`). The caller resets it.
+export var sampledParent: boolean = false;
+
+export function sampledParentReset(): void {
+  sampledParent = false;
+}
+
 var curEl: i32 = -1;
 var curRec: i32 = -1;
 // The record var() in a keyframe reads custom properties from, and whether one did since animSample began.
@@ -326,6 +333,7 @@ function runStack(el: i32, pe: i32, transitions: boolean): void {
       e = effectNextOn(e);
     }
     if (best < 0) break;
+    animTaken(effectAnimation(best));
     sampleEffect(best);
     last = best;
     lastKey = bestKey;
@@ -605,6 +613,7 @@ function keyframeValue(p: i32, name: i32, r: i32): i32 {
     }
     if (w == W_INITIAL) return computedInitial(p);
     if (w == W_INHERIT) {
+      if (!propInherited(p)) sampledParent = true;
       let parent = flatParent(curEl);
       if (parent < 0) return computedInitial(p);
       return computedOn(parent, getI32(regBase(R_CNODE) + parent * CN_SIZE + CN_REC), p);

@@ -1582,6 +1582,11 @@ export function animSetTime(t: f64): void {
   }
 }
 
+// Notes that a style took animation a as it is now, so that animSetTime marks the element when that changes.
+export function animTaken(a: i32): void {
+  aSeen[a] = animPlayState(a);
+}
+
 // Whether some animation is running or pending: the host keeps its frames going while one is.
 export function animRunning(): boolean {
   var a = 0;
