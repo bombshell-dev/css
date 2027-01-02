@@ -3,6 +3,7 @@ export type * from './token.ts';
 export {
 	StyleDocument,
 	SYSTEM_COLORS,
+	type AnimationEventRecord,
 	type Environment,
 	type PaletteColor,
 	type SystemColor,

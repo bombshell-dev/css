@@ -88,9 +88,10 @@ import {
 import { combineReadCurrent, computedOn } from './anim-values.zena';
 import { animatable } from './anim-types.zena';
 import {
-  cssAnimationsUpdate, cssAnimationsDrop, animationsCompact, transitionsUpdate, transitionsInherited, displayExits, displayRuns, reachBegin,
+  cssAnimationsUpdate, cssAnimationsDrop, cssAnimationsForget, animationsCompact, transitionsUpdate, transitionsInherited, displayExits, displayRuns, reachBegin,
   reachAdd,  cssReset,
 } from './anim-css.zena';
+import { eventsReset } from './anim-events.zena';
 import { effectsOn, ownsAny, animReset, AK_CSS_ANIMATION, AK_CSS_TRANSITION } from './anim-store.zena';
 import { easingReset } from './anim-easing.zena';
 import {
@@ -2042,7 +2043,7 @@ function drop(id: i32): void {
     recRelease(pastRec[id]);
     pastRec[id] = -1;
   }
-  cssAnimationsDrop(id);
+  cssAnimationsForget(id);
   dropPseudos(id);
   setFlags(id, 0);
   containerForget(id);
@@ -2576,6 +2577,7 @@ export function cascadeReset(): void {
   forgetPseudos();
   recReset();
   animReset();
+  eventsReset();
   cssReset();
   easingReset();
   propertiesReset();

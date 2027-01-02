@@ -751,6 +751,11 @@ function noteGone(id: i32): void {
   nGone = nGone + 1;
 }
 
+// Whether el left the document since takeLeft was last called for it.
+export function hasLeft(el: i32): boolean {
+  return (get(el, N_DIRTY) & D_LEFT) != 0;
+}
+
 // Whether el left the document since this was last called for it, other than by a move.
 export function takeLeft(el: i32): boolean {
   let d = get(el, N_DIRTY);
