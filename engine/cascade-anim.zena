@@ -29,8 +29,8 @@ import {
   effectsOn, effectNextOn, effectLive, effectTarget, effectPseudo, effectAnimation, effectComposite, effectIterComposite,
   effectTimingAt, effectNeutralEasing, keyframeCount, keyframeAt, kfOffset, kfEasing, kfComposite, kfDeclCount, kfDeclProp, kfDeclName,
   kfDeclBlob, kfDeclSrc, blobLoad, blobStore, effectSetBoundaryFill, animLive, animKind, animOrder, animIndex, animOwner, animReplaceState, animCount,
-  animTimeline, animPlayState, animEffect, animRemove, AK_CSS_ANIMATION, AK_CSS_TRANSITION, AK_SCRIPT, KC_REPLACE,
-  KC_ADD, KC_ACCUMULATE, KC_AUTO, OV_EFFECT, animOverride, animTaken, animShown, RS_REMOVED, RS_ACTIVE, PS_FINISHED,
+  animTimeline, animPlayState, animEffect, animRemove, AK_CSS_ANIMATION, AK_SCRIPT, KC_REPLACE,
+  KC_ADD, KC_ACCUMULATE, KC_AUTO, OV_EFFECT, animOverride, animTaken, animShown, animForget, animGoneTake, animTransitions, RS_REMOVED, RS_ACTIVE, PS_FINISHED,
 } from './anim-store.zena';
 import { R_VAL, R_CNODE, R_CREC, CN_SIZE, CN_REC } from './layout.zena';
 import { getI32 } from './mem.zena';
@@ -132,7 +132,7 @@ function effectBit(e: i32): i32 {
   if (!effectLive(e) || !animLive(a) || animReplaceState(a) == RS_REMOVED) return 0;
   effectTimingAt(e);
   if (tProgress != tProgress) return 0;
-  return if (animKind(a) == AK_CSS_TRANSITION) 1 else 2;
+  return if (animTransitions(a)) 1 else 2;
 }
 
 // The longhands el's effects animate at the current time, once per keyframe declaration.
@@ -205,11 +205,28 @@ export function markAnimated(el: i32, old: boolean): void {
   }
   var e = effectsOn(el);
   while (e >= 0) {
-    if (effectPseudo(e) < 0 && animLive(effectAnimation(e)) && animKind(effectAnimation(e)) != AK_CSS_TRANSITION) {
-      if (effectBit(e) != 0 || (old && animShown(effectAnimation(e)))) markEffect(e, if (old) AM_OLD else AM_NEW);
+    let a = effectAnimation(e);
+    if (effectPseudo(e) < 0 && animLive(a) && !animTransitions(a)) {
+      let on = effectBit(e) != 0;
+      if (on || (old && animShown(a))) markEffect(e, if (old) AM_OLD else AM_NEW);
+      // Nothing samples a replaced one again.
+      if (!on && animReplaceState(a) == RS_REMOVED) animForget(a);
     }
     e = effectNextOn(e);
   }
+  if (!old) return;
+  // What a script took off el since.
+  var p = animGoneTake(el);
+  while (p >= 0) {
+    mark(p, AM_OLD);
+    p = animGoneTake(el);
+  }
+}
+
+function mark(l: i32, bit: i32): void {
+  let p = physicalOf(l, 0);
+  marks[p] = bit | animatedMarks(p);
+  markGen[p] = markNow;
 }
 
 function markEffect(e: i32, bit: i32): void {
@@ -219,9 +236,7 @@ function markEffect(e: i32, bit: i32): void {
     var d = 0;
     while (d < kfDeclCount(r)) {
       if (kfDeclProp(r, d) != P_CUSTOM) {
-        let p = physicalOf(kfDeclProp(r, d), 0);
-        marks[p] = bit | animatedMarks(p);
-        markGen[p] = markNow;
+        mark(kfDeclProp(r, d), bit);
       }
       d = d + 1;
     }
@@ -231,6 +246,40 @@ function markEffect(e: i32, bit: i32): void {
 
 export function animatedMarks(p: i32): i32 {
   return if (markGen[p] == markNow) marks[p] else 0;
+}
+
+// ---- Transitions under animations ----
+//
+// By the specifications an element's transitions and animations are one stack, where an animation replaces or adds to
+// what a transition of the property makes of it. Chromium leaves a transition of a property out while an animation
+// animates it: the animation adds to the style without the transition, and an !important declaration beats it.
+
+// What the element's animations animate, as the last animHides found it, and whether the transitions are being sampled.
+var hProp: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var hName: FixedArray<i32> = new FixedArray<i32>(16, -1);
+var nH: i32 = 0;
+var hiding: boolean = false;
+
+// Makes what the last animSample animated hide the transitions the next ones sample.
+export function animHides(): void {
+  nH = 0;
+  while (nH < nS) {
+    hProp = grown(hProp, nH);
+    hName = grown(hName, nH);
+    hProp[nH] = sProp[nH];
+    hName[nH] = sName[nH];
+    nH = nH + 1;
+  }
+}
+
+function hidden(p: i32, name: i32): boolean {
+  if (!hiding) return false;
+  var i = 0;
+  while (i < nH) {
+    if (hProp[i] == p && (p != P_CUSTOM || hName[i] == name)) return true;
+    i = i + 1;
+  }
+  return false;
 }
 
 // ---- Sampling ----
@@ -277,6 +326,7 @@ export function animSample(el: i32, pe: i32, rec: i32, vars: i32, transitions: b
   combineSetContext(el, pe, rec);
   combineColorsBegin();
   combineSetColor(color);
+  hiding = transitions;
   runStack(el, pe, transitions);
   let c = slotOf(PID_COLOR, -1);
   if (combineReadCurrent && c >= 0 && color < 0) {
@@ -285,6 +335,7 @@ export function animSample(el: i32, pe: i32, rec: i32, vars: i32, transitions: b
     nS = 0;
     runStack(el, pe, transitions);
   }
+  hiding = false;
   var i = 0;
   while (i < nS) {
     emit(sProp[i], sVal[i], sName[i], -1);
@@ -292,6 +343,19 @@ export function animSample(el: i32, pe: i32, rec: i32, vars: i32, transitions: b
   }
   combineSetContext(-1, -1, -1);
   return nS;
+}
+
+// Longhand p's value in effect e of el at the current time, over style rec; -1 when it has none.
+export function animEffectValue(el: i32, e: i32, rec: i32, p: i32): i32 {
+  nS = 0;
+  curEl = el;
+  curRec = rec;
+  varRec = rec;
+  computeBegin(eFs, eRfs, eLh, eRlh);
+  sampleEffect(e);
+  combineSetProp(p);
+  let s = slotOf(p, -1);
+  return if (s >= 0) sVal[s] else -1;
 }
 
 // Samples the effects of one origin, in composite order: selection by repeated minimum keeps this allocation-free and
@@ -330,7 +394,7 @@ function applies(e: i32, el: i32, pe: i32, transitions: boolean): boolean {
   let a = effectAnimation(e);
   if (!animLive(a) || animReplaceState(a) == RS_REMOVED) return false;
   if (animOwner(a) >= 0 && !connected(el)) return false;
-  return (animKind(a) == AK_CSS_TRANSITION) == transitions;
+  return animTransitions(a) == transitions;
 }
 
 // The composite order key: CSS animations of an owner by their animation-name position below script animations by
@@ -358,7 +422,7 @@ function sampleEffect(e: i32): void {
     while (d < kfDeclCount(r)) {
       let p = declProp(r, d);
       let name = kfDeclName(r, d);
-      if (!seenBefore(e, k, d, p, name)) sampleProperty(e, p, name, progress, iteration);
+      if (!hidden(p, name) && !seenBefore(e, k, d, p, name)) sampleProperty(e, p, name, progress, iteration);
       d = d + 1;
     }
     k = k + 1;
@@ -559,6 +623,7 @@ function endpoint(e: i32, r: i32, p: i32, name: i32, under: i32, iteration: f64,
 // element's, var() from varRec's custom properties. -1 for one this can't compute (revert).
 function keyframeValue(p: i32, name: i32, r: i32): i32 {
   let d = declIn(r, p, name);
+  if (d < 0) return -1;
   var v = blobLoad(kfDeclBlob(r, d));
   if (v == CDV_INITIAL) return computedInitial(p);
   if (v < 0) return -1;
@@ -681,17 +746,25 @@ function replacedProp(i: i32, n: i32, p: i32, name: i32): boolean {
 function allReplaced(i: i32, n: i32): boolean {
   let e = animEffect(rList[i]);
   let count = keyframeCount(e);
+  var any = false;
   var k = 0;
   while (k < count) {
     let r = keyframeAt(e, k);
     var d = 0;
     while (d < kfDeclCount(r)) {
       if (!replacedProp(i, n, kfDeclProp(r, d), kfDeclName(r, d))) return false;
+      any = true;
       d = d + 1;
     }
     k = k + 1;
   }
-  return true;
+  // One that animates nothing is, by any other on its target: like in Chromium, which looks at nothing when it is alone.
+  var j = 0;
+  while (j < n && !any) {
+    if (j != i && effectTarget(animEffect(rList[j])) == effectTarget(e) && effectPseudo(animEffect(rList[j])) == effectPseudo(e)) any = true;
+    j = j + 1;
+  }
+  return any;
 }
 
 // "Remove replaced animations": a replaceable animation is removed when every property of its effect is named by the
@@ -751,7 +824,7 @@ export function committedBlob(i: i32): i32 {
 // The composite order key of animation a among every animation of an element: transitions, then CSS animations by
 // animation-name position, then the rest by creation (CSS Animations 2 §4.2, Web Animations 1 §5.4.1).
 function stackKey(a: i32): i32 {
-  if (animKind(a) == AK_CSS_TRANSITION && animOwner(a) >= 0) return animOrder(a);
+  if (animTransitions(a)) return animOrder(a);
   if (animKind(a) == AK_CSS_ANIMATION && animOwner(a) >= 0) return 0x10000000 + animIndex(a);
   return 0x20000000 + animOrder(a);
 }
@@ -784,7 +857,8 @@ export function animCommitSample(el: i32, rec: i32, vars: i32, last: i32): i32 {
     var bestKey = 0;
     var e = effectsOn(el);
     while (e >= 0) {
-      if (inStack(e, el, pe)) {
+      // Transitions aren't part of it, like in Chromium (see animHides): committing one gives the style it goes to.
+      if (inStack(e, el, pe) && !animTransitions(effectAnimation(e))) {
         let k = stackKey(effectAnimation(e));
         if (k <= stop && (k > doneKey || (k == doneKey && e > done))) {
           if (best < 0 || k < bestKey || (k == bestKey && e < best)) {
@@ -850,6 +924,36 @@ export function animBaseBlob(el: i32, rec: i32, p: i32, name: i32): i32 {
   curRec = rec;
   combineSetContext(el, -1, rec);
   let v = underlying(p, name);
+  var b = -1;
+  if (v >= 0) b = blobStore(v);
+  combineSetContext(-1, -1, -1);
+  return b;
+}
+
+// Writes keyframe record r's custom properties as declarations; returns how many.
+export function animKeyframeCustoms(r: i32): i32 {
+  var n = 0;
+  var i = 0;
+  while (i < kfDeclCount(r)) {
+    if (kfDeclProp(r, i) == P_CUSTOM) {
+      emit(P_CUSTOM, blobLoad(kfDeclBlob(r, i)), kfDeclName(r, i), -1);
+      n = n + 1;
+    }
+    i = i + 1;
+  }
+  return n;
+}
+
+// Keyframe record r's value for longhand p computed on el's base style rec, with var() reading vars, as a blob; -1
+// when it has none.
+export function animKeyframeBlob(el: i32, rec: i32, vars: i32, r: i32, p: i32): i32 {
+  nS = 0;
+  curEl = el;
+  curRec = rec;
+  varRec = vars;
+  computeBegin(eFs, eRfs, eLh, eRlh);
+  combineSetContext(el, -1, rec);
+  let v = keyframeValue(p, -1, r);
   var b = -1;
   if (v >= 0) b = blobStore(v);
   combineSetContext(-1, -1, -1);

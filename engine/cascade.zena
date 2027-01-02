@@ -83,7 +83,7 @@ import {
   KEY_ANIMATION, KEY_TRANSITION, PSEUDOS, pseudoBits,
 } from './cascade-order.zena';
 import {
-  animSample, animVarsStale, sampledColor, sampledParent, sampledParentReset, animMetrics, animMetricsKeep, animMetricsBack, animCommitSample, animBaseBlob, animatedNames, animatedNameAt, animatedFar, markAnimated,
+  animSample, animVarsStale, sampledColor, sampledParent, sampledParentReset, animMetrics, animMetricsKeep, animMetricsBack, animCommitSample, animBaseBlob, animKeyframeCustoms, animKeyframeBlob, animHides, animatedNames, animatedNameAt, animatedFar, markAnimated,
 } from './cascade-anim.zena';
 import { combineReadCurrent, computedOn } from './anim-values.zena';
 import { animatable } from './anim-types.zena';
@@ -92,7 +92,7 @@ import {
   transitionsInherited, displayExits, displayRuns, reachBegin, reachAdd, reachStart, cssReset,
 } from './anim-css.zena';
 import { eventsReset } from './anim-events.zena';
-import { effectsOn, ownsAny, animReset, timelineTime, timelineFrame, AK_CSS_ANIMATION, AK_CSS_TRANSITION } from './anim-store.zena';
+import { effectsOn, effectTarget, keyframeCount, keyframeAt, ownsAny, animGoneClear, animReset, timelineTime, timelineFrame, AK_CSS_ANIMATION, AK_CSS_TRANSITION } from './anim-store.zena';
 import { easingReset } from './anim-easing.zena';
 import {
   containerFilter, startingSeen, startingStyle, functionContainers, containerRead, containerUnitsBegin, containerSetSize, containerSetScroll, containerForget,
@@ -976,6 +976,7 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean, 
       }
     }
   }
+  animHides();
   var inherits = false;
   if (trans) inherits = transition(el, parent, base, after, fresh);
   else if (pseudoTarget < 0) {
@@ -2501,6 +2502,7 @@ export function cascadeUpdate(): i32 {
   shareEnd();
   memoClear();
   pastClear();
+  animGoneClear();
   readBetween = false;
   entryPass = entryPass + 1;
   return computed;
@@ -2629,18 +2631,26 @@ export function cascadeCompute(el: i32): i32 {
 // many. The element's style is brought up to date first, and nothing it computes here is kept.
 export function cascadeCommit(el: i32, a: i32): i32 {
   if (cascadeCompute(el) < 0) return 0;
-  return onBase(el, a, -1, -1);
+  return onBase(el, a, -1, -1, -1);
 }
 
 // Element el's base style's value of longhand p (custom property name's), as an animation blob, -1 for none.
 export function cascadeBaseValue(el: i32, p: i32, name: i32): i32 {
   if (cascadeCompute(el) < 0) return -1;
-  return onBase(el, -1, p, name);
+  return onBase(el, -1, p, name, -1);
 }
 
-// Computes el's style without animations and hands it to the commit sampler (when a >= 0) or the base value
-// reader.
-function onBase(el: i32, a: i32, p: i32, name: i32): i32 {
+// What the value of longhand p in effect e's keyframe k computes to on its target, as an animation blob, -1 for none.
+export function cascadeKeyframeValue(e: i32, k: i32, p: i32): i32 {
+  let el = effectTarget(e);
+  // First: it may move and rebuild keyframes.
+  if (cascadeCompute(el) < 0 || k >= keyframeCount(e)) return -1;
+  return onBase(el, -1, p, -1, keyframeAt(e, k));
+}
+
+// Computes el's style without animations and hands it to the commit sampler (when a >= 0), the keyframe value reader
+// (when r >= 0) or the base value reader.
+function onBase(el: i32, a: i32, p: i32, name: i32, r: i32): i32 {
   pseudoTarget = -1;
   candACount = 0;
   candTCount = 0;
@@ -2651,16 +2661,28 @@ function onBase(el: i32, a: i32, p: i32, name: i32): i32 {
   let base = computePass(el, styleParent(el));
   setFlags(el, flags);
   passMetrics(base);
-  var r = -1;
+  var b = -1;
   if (a >= 0) {
-    r = animCommitSample(el, base, recOf(el), a);
+    b = animCommitSample(el, base, recOf(el), a);
+  } else if (r < 0) {
+    b = animBaseBlob(el, base, p, name);
   } else {
-    r = animBaseBlob(el, base, p, name);
+    // var() reads the keyframe's own custom properties over the element's.
+    candAFirst = cdCount();
+    candACount = animKeyframeCustoms(r);
+    if (candACount > 0) {
+      let vars = computePass(el, styleParent(el));
+      b = animKeyframeBlob(el, base, vars, r, p);
+      recRelease(vars);
+      candACount = 0;
+    } else {
+      b = animKeyframeBlob(el, base, base, r, p);
+    }
   }
   recRelease(base);
   cdTruncate(cmark);
   valReset(vmark);
-  return r;
+  return b;
 }
 
 // Whether any condition in the live sheets reads the viewport, so a viewport resize may restyle.

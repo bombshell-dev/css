@@ -1,5 +1,6 @@
 // The host API: one StyleDocument per engine instance, holding the tree store, the style sheets, the environment and
 // the computed styles. docs/host-api.md is the reference and the rationale.
+import { Animations } from './animations.ts';
 import { APPLIED_TEXT_DECORATIONS, ComputedStyle, Properties, RecordBody } from './computed.ts';
 import { instantiate, write, type Exports } from './engine.ts';
 import {
@@ -227,6 +228,8 @@ class Sheet implements StyleSheet {
 export class StyleDocument {
 	/** The tree: `@bomb.sh/html`'s `TreeSink<number>`, the DOM's mutations, and `tree.source`, a `TreeSource<number>`. */
 	readonly tree: Tree;
+	/** The animations a script creates, and CSS's, as Web Animations sees them. */
+	readonly animations: Animations;
 	readonly #x: Exports;
 	readonly #props: Properties;
 	#env: Environment = DEFAULT_ENVIRONMENT;
@@ -241,6 +244,7 @@ export class StyleDocument {
 		this.tree = new Tree(x);
 		this.tree.createRoot(false);
 		this.#props = new Properties(x);
+		this.animations = new Animations(x, { props: this.#props, tree: this.tree });
 		this.setEnvironment(options.environment ?? {});
 	}
 

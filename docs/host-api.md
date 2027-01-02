@@ -139,10 +139,10 @@ CSS animations (`animation-*` and `@keyframes`) and CSS transitions (`transition
 | --- | --- |
 | `setTime(ms)` | Sets the document timeline's current time in ms (`NaN` is inactive) and steps animations: pending plays and pauses commit, finished animations settle, and affected elements are marked `Style`. Call once per frame before `update()`. |
 | `time` | The time last passed to `setTime`, or `NaN` before the first call. |
-| `animating` | Whether any animation or transition is running or pending as of the last `setTime`. |
+| `animating` | Whether any animation or transition is running or pending as of the last `setTime`. After a script changes one, it stays `true` until the next `setTime`, which reports what came of it. |
 | `takeAnimationEvents()` | Returns the events animations and transitions fired since the last call. See [Animation events](#animation-events). |
 
-A frame is `setTime(now)`, then `update()`, then rebuilding what `update()` returned. Between two `setTime` calls, time stands still so repeated reads in one frame agree. Transitions start during `update()` or `computedStyle()` when a transitioned property changes at the current time. What counts is a change of the element's style without its own animations and transitions, so an animation of its own running or ending starts none. Below an ancestor that animates, transitions go as in Chromium, which departs from CSS Transitions there: one of a property the ancestor itself animates starts when the child restyles on a frame the ancestor's animation progresses in, which is usually the first one the inherited value moves in, and runs to the value without the ancestor's effects, and one of a length in `em` starts anew on each frame as the font size changes. An element that is new to the document (inserted again included, but not moved with `move`), or comes back from `display: none` (its own or an ancestor's), has no style to transition from, so it transitions only from its `@starting-style`. That needs a time: call `setTime` before the `update()` that should run entrances, or the elements show their final style at once. While `animating` is `false`, the host does not need to keep calling `setTime`.
+A frame is `setTime(now)`, then `update()`, then rebuilding what `update()` returned. Between two `setTime` calls, time stands still so repeated reads in one frame agree. Transitions start during `update()` or `computedStyle()` when a transitioned property changes at the current time. What counts is a change of the element's style without its own animations and transitions, so an animation of its own running or ending starts none, a script's included. While an animation animates a property, a transition of it goes on without showing: as in Chromium, the animation adds to the style without the transition, and an `!important` declaration beats it. Below an ancestor that animates, transitions go as in Chromium, which departs from CSS Transitions there: one of a property the ancestor itself animates starts when the child restyles on a frame the ancestor's animation progresses in, which is usually the first one the inherited value moves in, and runs to the value without the ancestor's effects, and one of a length in `em` starts anew on each frame as the font size changes. An element that is new to the document (inserted again included, but not moved with `move`), or comes back from `display: none` (its own or an ancestor's), has no style to transition from, so it transitions only from its `@starting-style`. That needs a time: call `setTime` before the `update()` that should run entrances, or the elements show their final style at once. While `animating` is `false`, the host does not need to keep calling `setTime`.
 
 An element inside a `display: none` one has no animations or transitions: the ones it has are canceled when the ancestor is hidden, and its animations start over when the ancestor is shown. That happens in `update()`, so what is hidden and shown again before it, or moved into a hidden element and back, goes on. While an ancestor's `display` transitions to `none` (`transition-behavior: allow-discrete`), its descendants keep theirs until it ends.
 
@@ -164,8 +164,61 @@ for (const event of doc.takeAnimationEvents()) {
 - `animationcancel` and `transitioncancel` fire when a restyle cancels (in `update()` or `computedStyle()`), or at a `setTime` that comes before the restyle for an element that was removed. Those of one element are in composite order. Take events after `update()` to get them in the same frame. An element removed and inserted again fires its cancels, and then starts over; one moved with `tree.move` fires nothing, unless it lands in a parent that is not displayed.
 - A new animation or transition begins at the `setTime` after the restyle that made it, and fires `animationstart` or `transitionrun` then. An animation canceled before that fires nothing, and a transition fires `transitionrun`, `transitionstart` unless it has a delay, and `transitioncancel`.
 - Take events every frame. Frames between two calls count as one long frame, so their iterations merge into one `animationiteration`, and an animation that began and was canceled between them fires nothing. A host that never takes events pays nothing for them, and the first call reports the animations already running as started.
+- A script's changes through [`doc.animations`](#web-animations) fire them too. `cancel` and removing the timeline fire a cancel, and removing the effect an end.
 - Releasing an element drops its events, since its id may be reused.
 - Pseudo-elements have no animations, so every event is the element's own.
+
+### Web Animations
+
+`doc.animations` is what a DOM needs for `Element.animate()`, `getAnimations()` and the `Animation` interface. It is the same model that runs CSS animations, without any DOM objects: the host owns the `Animation` and `KeyframeEffect` classes, and their promises and events.
+
+```ts
+const effect = doc.animations.createEffect(card, {
+	keyframes: [{ properties: { opacity: '0' } }, { properties: { opacity: '1' } }],
+	duration: 200,
+	easing: 'ease-out',
+	fill: 'forwards',
+});
+const fade = doc.animations.create(effect);
+doc.animations.play(fade);
+
+// Each frame:
+doc.setTime(now);
+doc.update();
+for (const { animation, type } of doc.animations.takeChanges()) {
+	// 'ready' and 'finish' resolve promises, 'cancel' rejects them, and all but 'ready' fire an event.
+}
+```
+
+Animations and effects are numbers, in two separate series.
+
+| Member | Like |
+| --- | --- |
+| `create(effect, { timeline? })` | `new Animation(effect, timeline)`: idle until `play` |
+| `play`, `pause`, `finish`, `cancel`, `reverse`, `persist` | the `Animation` methods |
+| `setCurrentTime(a, ms)`, `setStartTime(a, ms)`, `setPlaybackRate(a, rate)` | setting the `Animation` attributes |
+| `getEffect(a)`, `setEffect(a, effect)`, `setTimeline(a, timeline)` | `Animation.effect` and `timeline` |
+| `updatePlaybackRate(a, rate)` | `Animation.updatePlaybackRate` |
+| `read(a)` | the other `Animation` attributes |
+| `createEffect(element, { keyframes, ...timing })` | `new KeyframeEffect(element, keyframes, timing)` |
+| `setElement(e, element)`, `setKeyframes(e, keyframes)`, `setTiming(e, timing)` | `KeyframeEffect.target`, `setKeyframes` and `updateTiming`, with `composite` and `iterationComposite` in `timing` |
+| `keyframes(e)` | `getKeyframes()` of a CSS animation or transition, with computed values. Colors are written as `computedStyle` writes them: names and `currentcolor` stay |
+| `readEffect(e)` | `getTiming()`, `getComputedTiming()` and `target` in one object |
+| `list(element, { subtree? })` | `Element.getAnimations()`, and `Document.getAnimations()` for node `0` with `subtree`. Empty outside the document |
+| `committedStyles(a)` | `Animation.commitStyles()`: returns the `Declaration`s to write to the `style` attribute. As in Chromium, running transitions aren't part of them |
+| `takeChanges()` | what settles `ready` and `finished`, and fires `finish`, `cancel` and `remove` |
+| `release(a)`, `releaseEffect(e)` | the DOM object being garbage collected |
+
+- **Effects** belong to one animation at a time. Giving one to another animation takes it from the first, which then has none. An effect keeps its keyframes and timing without an animation, and an animation without an effect is finished or idle.
+- **Keyframes** are `{ properties, offset?, easing?, composite? }`, where `properties` maps CSS property names to text. The host turns the DOM's camel-case members and property-indexed form into it. Which of two overlapping properties wins is up to Web Animations, not their order.
+- **Reading keyframes.** For a CSS animation, `keyframes` gives the `@keyframes` as browsers report them: merged by offset, easing and composite, with `var()` replaced and missing 0% and 100% values filled in. After `setKeyframes` they are the ones set, with shorthands expanded and invalid values dropped. A DOM returns shorthands from `getKeyframes()` as they were given, so the host keeps what scripts pass in.
+- **Time** is the document's: `play` and `pause` take effect at the next `setTime`, and `doc.animating` covers these animations too. A call shows in the next `update()` or `computedStyle()`, also between frames.
+- **Changes.** A DOM settles `finished` in a microtask, and not if the animation runs again by then. Call `takeChanges` in one to get the same: a `finish` that is undone before the call isn't reported. `Animation.finish()` settles at once, so call it right after `finish`. The finishes of one frame come in the DOM's event order, and `time` is what to sort them by among other events.
+- **CSS animations and transitions** are in `list`, as of the last `update()`. What the host sets on one stays set, as CSS Animations 2 says: CSS no longer changes its play state after `play` or `pause`, its keyframes after `setKeyframes`, or the timing members given to `setTiming`. A `composite` lasts only until the animation's style changes, as in Chromium. After `setEffect`, CSS changes only its play state.
+- **Lifetime.** A number from `create`, `list`, `createEffect` or `getEffect` is valid until it is released. Release it when the DOM object goes away, with a `FinalizationRegistry` for example. A released animation still runs to its end, and one that fills stays until a later one replaces it or its element is released. `list` and `getEffect` can return it again. One that is never released stays in memory.
+- **Elements.** Releasing an element leaves its effects without one. Taking it out of the document cancels neither its script animations nor their effect.
+
+The document's timeline is the only one, and pseudo-elements can't be animated.
 
 ### Computed styles
 
@@ -241,4 +294,5 @@ Each failure mode throws its own error class so callers can distinguish them wit
 | `StyleSheetError` | A removed or foreign `StyleSheet` handle was passed. |
 | `PropertyError` | An unknown or non-inherited property name was passed in `environment.inherited` (`property` holds its name). |
 | `SystemColorError` | An invalid name or value was passed in `environment.systemColors` (`color` holds its name). |
+| `AnimationError` | An animation call can't be done: `reason` is `value` for an invalid argument, `state` where the DOM throws an `InvalidStateError`, and `released` for an animation that was released. |
 | `RecordError` | The decoder encountered an unknown internal value record kind. |

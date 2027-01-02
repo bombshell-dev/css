@@ -233,6 +233,23 @@ describe('animation events', () => {
 		expect(doc.animating).toBe(false);
 	});
 
+	it('cancels a transition whose element is removed before its first frame', () => {
+		const { doc, add, classes, frame } = setup(
+			'.a { width: 0px; transition: width 100ms linear } .b { width: 10px }',
+		);
+		const a = add('a');
+		frame(0);
+		classes(a, 'a b');
+		doc.update();
+		doc.update();
+		doc.tree.remove(a);
+		expect(frame(16)).toEqual([
+			`transitionrun width@${a} 0`,
+			`transitionstart width@${a} 0`,
+			`transitioncancel width@${a} 0`,
+		]);
+	});
+
 	it.each(['own', "parent's"])('cancels for its %s display: none, in composite order', (whose) => {
 		const { doc, add, classes, frame } = setup(
 			`${KEYFRAMES} .a { opacity: 0; width: 0px; transition: width 1s, opacity 1s } .b { opacity: 1; width: 9px; animation: k 1s, j 1s } .n { display: none }`,
@@ -380,5 +397,90 @@ describe('animation events', () => {
 			'animationcancel',
 			'animationiteration',
 		]);
+	});
+});
+
+describe('animation events of what a script does', () => {
+	type Document = StyleDocument['animations'];
+	/** What Chromium fires when a script does this to a CSS animation (and a transition) 30ms into its 100ms. */
+	const CASES: [name: string, act: (x: Document, a: number) => void, events: string[]][] = [
+		['cancel', (x, a) => x.cancel(a), ['cancel 0.03']],
+		['cancel twice', (x, a) => (x.cancel(a), x.cancel(a)), ['cancel 0.03']],
+		['cancel and play', (x, a) => (x.cancel(a), x.play(a)), ['cancel 0.03', 'begin 0']],
+		['cancel, play and cancel', (x, a) => (x.cancel(a), x.play(a), x.cancel(a)), ['cancel 0.03']],
+		['seek and cancel', (x, a) => (x.setCurrentTime(a, 60), x.cancel(a)), ['cancel 0.06']],
+		['finish', (x, a) => x.finish(a), ['end 0.1']],
+		['remove the effect', (x, a) => x.setEffect(a, null), ['end 0.1']],
+		['remove the effect and cancel', (x, a) => (x.setEffect(a, null), x.cancel(a)), ['end 0.1']],
+		[
+			'remove the effect and put it back',
+			(x, a) => {
+				const e = x.getEffect(a);
+				x.setEffect(a, null);
+				x.setEffect(a, e);
+			},
+			['end 0.1', 'start 0.1'],
+		],
+		[
+			'cancel and remove the effect',
+			(x, a) => (x.cancel(a), x.setEffect(a, null)),
+			['cancel 0.03'],
+		],
+		['give the effect away', (x, a) => void x.create(x.getEffect(a)), ['end 0.1']],
+		['add a delay', (x, a) => x.setTiming(x.getEffect(a)!, { delay: 50 }), ['end 0']],
+		['remove the timeline', (x, a) => x.setTimeline(a, null), ['cancel 0']],
+		['reverse', (x, a) => x.reverse(a), []],
+	];
+	const start = (kind: 'animation' | 'transition') => {
+		const all = setup(
+			`${KEYFRAMES} .a { animation: k 100ms } .t { left: 0px; transition: left 100ms } .u { left: 9px }`,
+		);
+		const el = all.add(kind === 'animation' ? 'a' : 't');
+		all.frame(0);
+		if (kind === 'transition') all.classes(el, 't u');
+		all.frame(0);
+		all.frame(0);
+		all.frame(30);
+		const [a] = all.doc.animations.list(el) as [number];
+		const name = `${kind === 'animation' ? 'k' : 'left'}@${el}`;
+		const expected = (events: string[]) =>
+			events.flatMap((e) => {
+				const [type, time] = e.split(' ') as [string, string];
+				const types =
+					type !== 'begin' ? [type] : kind === 'animation' ? ['start'] : ['run', 'start'];
+				return types.map((t) => `${kind}${t} ${name} ${time}`);
+			});
+		return { ...all, a, el, expected };
+	};
+
+	for (const kind of ['animation', 'transition'] as const) {
+		for (const [name, act, events] of CASES) {
+			it(`${kind}: ${name}`, () => {
+				const { doc, a, frame, expected } = start(kind);
+				act(doc.animations, a);
+				expect([...frame(30), ...frame(31), ...frame(32)]).toEqual(expected(events));
+			});
+		}
+
+		it(`${kind}: cancels once when style lets go of a canceled one`, () => {
+			const { doc, a, el, frame, classes, expected } = start(kind);
+			doc.animations.cancel(a);
+			classes(el, '');
+			expect([...frame(30), ...frame(31)]).toEqual(expected(['cancel 0.03']));
+		});
+	}
+
+	it('leaves out script animations', () => {
+		const { doc, add, frame } = setup('');
+		const el = add('');
+		const x = doc.animations;
+		const a = x.create(
+			x.createEffect(el, { keyframes: [{ properties: { left: '1px' } }], duration: 10 }),
+		);
+		x.play(a);
+		expect([...frame(0), ...frame(0), ...frame(5)]).toEqual([]);
+		x.cancel(a);
+		x.play(a);
+		expect([...frame(5), ...frame(50)]).toEqual([]);
 	});
 });

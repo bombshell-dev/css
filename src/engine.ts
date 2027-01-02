@@ -25,6 +25,52 @@ export interface Exports extends StoreExports {
 	animRunning(): number;
 	/** Moves the queued events to `results`, 24 bytes each: i32 type, element, name atom; f64 elapsed ms at 16. */
 	animEvents(): number;
+	// Web Animations (src/animations.ts). Numbers in and out are at `inbuf`: engine/anim-abi.zena has their layouts.
+	// The calls that give a value return its offset from `values` + 1, or 0 for none.
+	animEffectNew(): number;
+	animEffectRelease(effect: number): number;
+	animEffectTarget(effect: number, node: number): number;
+	animEffectTiming(effect: number): number;
+	animEffectComposite(effect: number, composite: number, iteration: number): number;
+	animEffectOverride(effect: number, bits: number): number;
+	animEffectRead(effect: number): number;
+	animEffectComputed(effect: number): number;
+	animEffectEasing(effect: number): number;
+	animKeyframeAdd(effect: number): number;
+	/** Gives the keyframe added last the `name: value` in the input's first len bytes. */
+	animKeyframeDecl(len: number): number;
+	animPropertyRank(prop: number): number;
+	/** Moves the keyframes of effect `from` to another and frees `from`. */
+	animKeyframesTake(effect: number, from: number): number;
+	animKeyframeRead(effect: number, keyframe: number): number;
+	animKeyframeDeclRead(effect: number, keyframe: number, i: number): number;
+	/** Keyframe -1's is the default of a CSS animation's keyframes. */
+	animKeyframeEasing(effect: number, keyframe: number): number;
+	/** A longhand's computed value without animations. */
+	animBaseValue(node: number, prop: number): number;
+	/** Timeline 0 is the document's, -1 none. Effect -1 is none. */
+	animNew(effect: number, timeline: number): number;
+	animRelease(animation: number): number;
+	/** An animation's effect + 1, or 0 for none. */
+	animEffect(animation: number): number;
+	animSetEffect(animation: number, effect: number): number;
+	animSetTimeline(animation: number, timeline: number): number;
+	animPlay(animation: number, rewind: number): number;
+	animPause(animation: number): number;
+	animFinish(animation: number): number;
+	animCancel(animation: number): number;
+	animReverse(animation: number): number;
+	animPersist(animation: number): number;
+	animUpdateRate(animation: number): number;
+	animSetRate(animation: number): number;
+	animSetCurrentTime(animation: number): number;
+	animSetStartTime(animation: number): number;
+	animRead(animation: number): number;
+	/** Moves i32 (property, custom name atom, offset from `values`) triples to `results`. */
+	animCommit(animation: number): number;
+	/** Moves the changes to `results`, 16 bytes each: f64 document time, i32 animation and change. */
+	animLog(): number;
+	animList(node: number, subtree: number): number;
 	results(): number;
 	selectorMatches(len: number, node: number): number;
 	selectorClosest(len: number, node: number): number;

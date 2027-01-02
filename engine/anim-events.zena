@@ -19,7 +19,7 @@ import { timingActiveDuration, tPhase, tIteration, PH_IDLE, PH_BEFORE, PH_ACTIVE
 import {
   animCount, animLive, animKind, animOwner, animName, animIndex, animEffect, animPending, animStartTime, animRate,
   effectTimingAt, effectLocalTime, effectDelay, effectDuration, effectIterations, effectIterStart, effectEndTime,
-  timelineTime, AK_CSS_ANIMATION,
+  timelineTime, animPlayState, PS_IDLE, AK_CSS_ANIMATION,
 } from './anim-store.zena';
 
 // Event types, in the order of src/document.ts's EVENT_TYPES. A transition's are 4 more than an animation's.
@@ -35,7 +35,7 @@ var taken: boolean = false;
 // Whether the phases below are as of the current frame.
 var stepped: boolean = false;
 
-// Each animation's phase and current iteration at the last frame that saw it.
+// Each animation's phase and current iteration at the last frame that saw it. The iteration is NaN from a cancel on.
 var sPhase: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var sIter: FixedArray<f64> = new FixedArray<f64>(16, 0.0);
 
@@ -80,6 +80,7 @@ export function eventsTrack(a: i32): void {
     sIter = iters;
   }
   sPhase[a] = PH_IDLE;
+  sIter[a] = 0.0;
 }
 
 function push(a: i32, type: i32, elapsed: f64, time: f64): void {
@@ -116,9 +117,14 @@ function fire(a: i32, type: i32, elapsed: f64): void {
 function step(a: i32): void {
   let e = animEffect(a);
   effectTimingAt(e);
+  // One a script canceled.
+  if (tPhase == PH_IDLE) return;
+  move(a, tPhase, tIteration);
+}
+
+function move(a: i32, phase: i32, iter: f64): void {
+  let e = animEffect(a);
   let was = sPhase[a];
-  let phase = tPhase;
-  let iter = tIteration;
   let delay = effectDelay(e);
   let ad = timingActiveDuration(effectDuration(e), effectIterations(e));
   let first = within(0.0 - delay, ad);
@@ -155,7 +161,7 @@ function stepAll(): void {
   let from = nEvents;
   var a = 0;
   while (a < animCount()) {
-    if (animLive(a) && animOwner(a) >= 0 && !animPending(a)) step(a);
+    if (animLive(a) && animOwner(a) >= 0 && animEffect(a) >= 0 && !animPending(a)) step(a);
     a = a + 1;
   }
   if (nEvents - from > 1) sort(from);
@@ -165,16 +171,36 @@ function stepAll(): void {
 // begun or has ended. In a frame that queued nothing, it may have ended since its phase was noted. A transition that a
 // style read started counts as begun, as in Chromium, if the host is taking events.
 export function eventsCancel(a: i32): void {
+  // One without an effect has ended, and one a script canceled is over until it plays again.
+  if (animOwner(a) < 0 || animEffect(a) < 0 || animPlayState(a) == PS_IDLE) return;
+  cancelAt(a, effectLocalTime(animEffect(a)));
+}
+
+// Queues the cancel event of animation a, which is about to lose its timeline and with it its time.
+export function eventsUntime(a: i32): void {
+  if (animOwner(a) < 0 || animEffect(a) < 0) return;
+  cancelAt(a, 0.0 / 0.0);
+}
+
+// Queues the events of animation a's losing its effect, which ends it.
+export function eventsDetach(a: i32): void {
+  if (animOwner(a) < 0 || animEffect(a) < 0 || animPlayState(a) == PS_IDLE) return;
+  if (sPhase[a] == PH_IDLE && !stepped) return;
+  move(a, PH_AFTER, 0.0);
+}
+
+function cancelAt(a: i32, time: f64): void {
   var from = nEvents;
   if (sPhase[a] == PH_IDLE) {
-    if (!stepped || animKind(a) == AK_CSS_ANIMATION) return;
+    if (!stepped || animKind(a) == AK_CSS_ANIMATION || sIter[a] != sIter[a]) return;
     step(a);
   } else if (!stepped && timelineTime == timelineTime && !animPending(a)) step(a);
   if (sPhase[a] == PH_AFTER) return;
   let e = animEffect(a);
   let ad = timingActiveDuration(effectDuration(e), effectIterations(e));
-  push(a, EV_CANCEL, within(effectLocalTime(e) - effectDelay(e), ad), 0.0);
+  push(a, EV_CANCEL, within(time - effectDelay(e), ad), 0.0);
   sPhase[a] = PH_IDLE;
+  sIter[a] = 0.0 / 0.0;
   while (from < nEvents) {
     settle(from);
     from = from + 1;
