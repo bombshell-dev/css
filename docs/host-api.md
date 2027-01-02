@@ -176,7 +176,7 @@ Animations and effects are numbers, in two separate series.
 | `setElement(e, element)`, `setKeyframes(e, keyframes)`, `setTiming(e, timing)` | `KeyframeEffect.target`, `setKeyframes` and `updateTiming`, with `composite` and `iterationComposite` in `timing` |
 | `keyframes(e)` | `getKeyframes()` of a CSS animation or transition |
 | `readEffect(e)` | `getTiming()`, `getComputedTiming()` and `target` in one object |
-| `list(element, { subtree? })` | `Element.getAnimations()`, and `Document.getAnimations()` for node `0` with `subtree` |
+| `list(element, { subtree? })` | `Element.getAnimations()`, and `Document.getAnimations()` for node `0` with `subtree`. Empty outside the document |
 | `committedStyles(a)` | `Animation.commitStyles()`: returns the `Declaration`s to write to the `style` attribute |
 | `takeChanges()` | what settles `ready` and `finished`, and fires `finish`, `cancel` and `remove` |
 | `release(a)`, `releaseEffect(e)` | the DOM object being garbage collected |
@@ -185,8 +185,8 @@ Animations and effects are numbers, in two separate series.
 - **Keyframes** are `{ properties, offset?, easing?, composite? }`, where `properties` maps CSS property names to text. The host turns the DOM's camel-case members and property-indexed form into it. Which of two overlapping properties wins is up to Web Animations, not their order.
 - **Reading keyframes.** For a CSS animation, `keyframes` gives the `@keyframes` as browsers report them: merged by offset, easing and composite, with `var()` replaced and missing 0% and 100% values filled in. After `setKeyframes` they are the ones set, with shorthands expanded and invalid values dropped. A DOM returns shorthands from `getKeyframes()` as they were given, so the host keeps what scripts pass in.
 - **Time** is the document's: `play` and `pause` take effect at the next `setTime`, and `doc.animating` covers these animations too. A call shows in the next `update()` or `computedStyle()`, also between frames.
-- **Changes.** A DOM settles `finished` in a microtask, and not if the animation runs again by then. Call `takeChanges` in one to get the same: a `finish` that is undone before the call isn't reported. `Animation.finish()` settles at once, so call it right after `finish`.
-- **CSS animations and transitions** are in `list`, as of the last `update()`. What the host sets on one stays set, as CSS Animations 2 says: CSS no longer changes its play state after `play` or `pause`, its keyframes after `setKeyframes`, or the timing members given to `setTiming`. After `setEffect`, CSS changes only its play state.
+- **Changes.** A DOM settles `finished` in a microtask, and not if the animation runs again by then. Call `takeChanges` in one to get the same: a `finish` that is undone before the call isn't reported. `Animation.finish()` settles at once, so call it right after `finish`. The finishes of one frame come in the DOM's event order, and `time` is what to sort them by among other events.
+- **CSS animations and transitions** are in `list`, as of the last `update()`. What the host sets on one stays set, as CSS Animations 2 says: CSS no longer changes its play state after `play` or `pause`, its keyframes after `setKeyframes`, or the timing members given to `setTiming`. A `composite` lasts only until the animation's style changes, as in Chromium. After `setEffect`, CSS changes only its play state.
 - **Lifetime.** A number from `create`, `list`, `createEffect` or `getEffect` is valid until it is released. Release it when the DOM object goes away, with a `FinalizationRegistry` for example. A released animation still runs to its end, and one that fills stays until a later one replaces it or its element is released. `list` and `getEffect` can return it again. One that is never released stays in memory.
 - **Elements.** Releasing an element leaves its effects without one. Taking it out of the document cancels neither its script animations nor their effect.
 

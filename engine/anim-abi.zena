@@ -7,7 +7,7 @@ import { IN_BASE, R_MOUT } from './layout.zena';
 import { fillTokens } from './tokens.zena';
 import { compileValue } from './values.zena';
 import { valMark, valReset, valKind, V_UNPARSED } from './values-core.zena';
-import { parentOf, isLive } from './source.zena';
+import { parentOf, isLive, connected } from './source.zena';
 import { easingOf } from './anim-easing.zena';
 import { timingActiveDuration, tPhase, tActive, tSimple, tIteration, tProgress, tDirected } from './anim-timing.zena';
 import { timingFunctionProp, transitionFactor } from './anim-css.zena';
@@ -23,7 +23,7 @@ import {
   animSetRate, animSetCurrentTime, animSetStartTime, animCurrentTime, animStartTime, animRate, animEffectiveRate,
   animPlayState, animPending, animPendingTask, animReplaceState, animKind, animEffect, animOwner, animName,
   animIndex, animOrder, animTimeline, animRelevant, animCount, animSetTime, animRunning, animSetOverride,
-  logCount, logAnim, logKind, logClear, effectRawFill, effectRawDuration, AK_SCRIPT, ST_ANIM_STATE,
+  logCount, logAnim, logKind, logTime, logClear, effectRawFill, effectRawDuration, AK_SCRIPT, ST_ANIM_STATE,
   effectAnimation, effectKfEasing, kfSpecifiedOffset, kfComposite, kfEasingBlob, kfDeclCount, kfDeclProp, kfDeclName,
   kfDeclBlob, blobLoad, blobStore, BLOB_INITIAL, animHold, animHeld,
   keyframesTake, logAdd, AL_CANCELLED, PS_IDLE, PS_PAUSED, OV_PLAY_STATE, OV_KEYFRAMES,
@@ -455,15 +455,17 @@ export function animBaseValueImpl(node: i32, p: i32, name: i32): i32 {
 
 // ---- Lists ----
 
-// Writes the log's (animation, AL_*) pairs to R_MOUT and clears it; returns the pair count.
+// Writes the log's entries to R_MOUT and clears it: f64 document time (NaN: none), then i32 animation and AL_*.
+// Returns how many.
 export function animLogImpl(): i32 {
   regClear(R_MOUT);
   let n = logCount();
   var i = 0;
   while (i < n) {
-    let p = regPush(R_MOUT, 8);
-    setI32(p, logAnim(i));
-    setI32(p + 4, logKind(i));
+    let p = regPush(R_MOUT, 16);
+    setF64(p, logTime(i));
+    setI32(p + 8, logAnim(i));
+    setI32(p + 12, logKind(i));
     i = i + 1;
   }
   logClear();
@@ -471,7 +473,7 @@ export function animLogImpl(): i32 {
 }
 
 // Writes the relevant animations whose effect targets node (or, with subtree, node or a descendant; every one for
-// node 0 with subtree) to R_MOUT in creation order, and holds each for the host; returns how many. The host sorts them
+// node 0 with subtree), in the document, to R_MOUT in creation order, and holds each for the host; returns how many. The host sorts them
 // into composite order.
 export function animListImpl(node: i32, subtree: i32): i32 {
   regClear(R_MOUT);
@@ -480,7 +482,7 @@ export function animListImpl(node: i32, subtree: i32): i32 {
   while (a < animCount()) {
     if (animLive(a) && animRelevant(a)) {
       let t = effectTarget(animEffect(a));
-      if (t >= 0 && within(t, node, subtree != 0)) {
+      if (t >= 0 && connected(t) && within(t, node, subtree != 0)) {
         setI32(regPush(R_MOUT, 4), a);
         if (!animHeld(a)) animHold(a, 1);
         n = n + 1;

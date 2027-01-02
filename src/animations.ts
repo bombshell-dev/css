@@ -113,6 +113,11 @@ export interface AnimationChange {
 	readonly animation: number;
 	/** `ready`: a pending play or pause took effect. `remove`: a later animation replaced it. */
 	readonly type: (typeof CHANGES)[number];
+	/**
+	 * The document time it was scheduled for, in ms; null before the first `setTime`. A `finish` has the time the
+	 * animation reached its end, which can be before the frame that reports it. The DOM sorts its events by it.
+	 */
+	readonly time: number | null;
 }
 
 // engine/region.zena's and engine/anim-store.zena's statuses.
@@ -127,7 +132,6 @@ const OVERRIDES: Partial<Record<keyof AnimationTimingOptions, number>> = {
 	iterations: 32,
 	fill: 64,
 	direction: 128,
-	composite: 256,
 };
 
 /** A property's name on the DOM's `CSSStyleDeclaration`. */
@@ -493,10 +497,11 @@ export class Animations {
 	takeChanges(): AnimationChange[] {
 		const x = this.#x;
 		const count = this.#done(x.animLog());
-		const words = new Int32Array(x.memory.buffer, x.results(), count * 2);
+		const v = new DataView(x.memory.buffer, x.results(), count * 16);
 		return Array.from({ length: count }, (_, i) => ({
-			animation: words[i * 2]!,
-			type: CHANGES[words[i * 2 + 1]! - 2]!,
+			animation: v.getInt32(i * 16 + 8, true),
+			type: CHANGES[v.getInt32(i * 16 + 12, true) - 2]!,
+			time: nullable(v.getFloat64(i * 16, true)),
 		}));
 	}
 

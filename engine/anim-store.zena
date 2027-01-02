@@ -1005,7 +1005,6 @@ export let OV_DURATION: i32 = 16;
 export let OV_ITERATIONS: i32 = 32;
 export let OV_FILL: i32 = 64;
 export let OV_DIRECTION: i32 = 128;
-export let OV_COMPOSITE: i32 = 256;
 
 export function animCount(): i32 {
   return nAnims;
@@ -1269,6 +1268,8 @@ export function animPlayState(a: i32): i32 {
 
 var logA: FixedArray<i32> = new FixedArray<i32>(32, 0);
 var logK: FixedArray<i32> = new FixedArray<i32>(32, 0);
+// The document time each was scheduled for, NaN for none.
+var logT: FixedArray<f64> = new FixedArray<f64>(32, NAN);
 var nLog: i32 = 0;
 
 // Logs kind for animation a, if the host holds it: nobody reads the others'.
@@ -1276,9 +1277,53 @@ export function logAdd(a: i32, kind: i32): void {
   if (aHolds[a] == 0) return;
   logA = growI(logA, nLog, 0);
   logK = growI(logK, nLog, 0);
+  logT = growF(logT, nLog);
   logA[nLog] = a;
   logK[nLog] = kind;
+  logT[nLog] = if (kind == AL_FINISHED) endedAt(a) else timelineTime;
   nLog = nLog + 1;
+}
+
+// The document time at which animation a reached its end, or its start when it plays backwards.
+function endedAt(a: i32): f64 {
+  if (isNaN(aStart[a]) || aRate[a] == 0.0) return timelineTime;
+  if (aRate[a] < 0.0) return aStart[a];
+  return aStart[a] + endTimeOf(a) / aRate[a];
+}
+
+// Puts the entries from index from on, which one frame made, in the order the DOM has them: what became ready, then
+// what finished, by scheduled time and then composite order (Web Animations 1 §4.4.1).
+function logSort(from: i32): void {
+  var i = from + 1;
+  while (i < nLog) {
+    var j = i;
+    while (j > from && logBefore(j, j - 1)) {
+      let a = logA[j];
+      logA[j] = logA[j - 1];
+      logA[j - 1] = a;
+      let k = logK[j];
+      logK[j] = logK[j - 1];
+      logK[j - 1] = k;
+      let t = logT[j];
+      logT[j] = logT[j - 1];
+      logT[j - 1] = t;
+      j = j - 1;
+    }
+    i = i + 1;
+  }
+}
+
+function logBefore(i: i32, j: i32): boolean {
+  if (logK[i] != AL_FINISHED || logK[j] != AL_FINISHED) return logK[i] != AL_FINISHED && logK[j] == AL_FINISHED;
+  if (logT[i] != logT[j]) return logT[i] < logT[j];
+  let a = logA[i];
+  let b = logA[j];
+  // Transitions, CSS animations, then the rest, which a CSS one joins once style lets go of it.
+  let p = if (aOwner[a] < 0) 3 - AK_SCRIPT else 3 - aKind[a];
+  let q = if (aOwner[b] < 0) 3 - AK_SCRIPT else 3 - aKind[b];
+  if (p != q) return p < q;
+  if (aOwner[a] >= 0 && aOwner[a] == aOwner[b] && aIndex[a] != aIndex[b]) return aIndex[a] < aIndex[b];
+  return aOrder[a] < aOrder[b];
 }
 
 // Drops a's entries of kind, or all of them for -1, once its id may become another animation's.
@@ -1289,6 +1334,7 @@ function logForget(a: i32, kind: i32): void {
     if (logA[i] != a || (kind >= 0 && logK[i] != kind)) {
       logA[n] = logA[i];
       logK[n] = logK[i];
+      logT[n] = logT[i];
       n = n + 1;
     }
     i = i + 1;
@@ -1306,6 +1352,10 @@ export function logAnim(i: i32): i32 {
 
 export function logKind(i: i32): i32 {
   return logK[i];
+}
+
+export function logTime(i: i32): f64 {
+  return logT[i];
 }
 
 export function logClear(): void {
@@ -1459,7 +1509,7 @@ export function animPlay(a: i32, autoRewind: boolean): i32 {
 
 // §4.5.9 "Pausing an animation".
 export function animPause(a: i32): i32 {
-  if (aTask[a] == TASK_PAUSE) return 0;
+  if (animPlayState(a) == PS_PAUSED) return 0;
   var seek = NAN;
   if (isNaN(animCurrentTime(a))) {
     if (animEffectiveRate(a) >= 0.0) {
@@ -1503,10 +1553,10 @@ export function animFinish(a: i32): i32 {
 // §4.5.14 "Canceling an animation": its pending tasks dropped, hold and start times cleared.
 export function animCancel(a: i32): void {
   if (animPlayState(a) != PS_IDLE) {
+    applyPendingRate(a);
     aTask[a] = TASK_NONE;
     aHold[a] = NAN;
     aStart[a] = NAN;
-    aPendingRate[a] = NAN;
   }
   aPrev[a] = NAN;
   unfinish(a);
@@ -1646,6 +1696,7 @@ export function effectTimingAt(e: i32): void {
 // and restyle marks.
 export function animSetTime(t: f64): void {
   timelineTime = t;
+  let first = nLog;
   var a = 0;
   while (a < nAnims) {
     if (aLive[a] != 0 && aTimeline[a] >= 0) {
@@ -1661,6 +1712,7 @@ export function animSetTime(t: f64): void {
     }
     a = a + 1;
   }
+  logSort(first);
 }
 
 // Whether some animation is running or pending: the host keeps its frames going while one is.

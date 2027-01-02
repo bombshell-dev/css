@@ -657,6 +657,77 @@ describe('StyleDocument.animations', () => {
 		expect(animations.list(el)).toEqual([]);
 	});
 
+	it('pauses once, and keeps a pending rate when canceled', () => {
+		const { frame, animations, grow, changes } = setup();
+		frame(0);
+		const a = grow();
+		frame(0);
+		animations.pause(a);
+		frame(10);
+		changes();
+		animations.pause(a);
+		expect(animations.read(a).pending).toBe(false);
+		animations.play(a);
+		frame(10);
+		animations.reverse(a);
+		animations.cancel(a);
+		expect(animations.read(a).playbackRate).toBe(-1);
+	});
+
+	it('reports the finishes of a frame by when they were due, then by composite order', () => {
+		const { frame, animations, grow, changes } = setup();
+		frame(0);
+		const [a, b, c] = [30, 20, 30].map((duration) => grow({ duration })) as [
+			number,
+			number,
+			number,
+		];
+		frame(0);
+		changes();
+		frame(100);
+		expect(animations.takeChanges()).toEqual([
+			{ animation: b, type: 'finish', time: 20 },
+			{ animation: a, type: 'finish', time: 30 },
+			{ animation: c, type: 'finish', time: 30 },
+		]);
+	});
+
+	it('does not remove a finished animation that animates nothing', () => {
+		const { el, frame, animations, make } = setup();
+		frame(0);
+		const a = make(el, { keyframes: [], duration: 1, fill: 'forwards' });
+		animations.play(a);
+		frame(0);
+		frame(10);
+		expect(animations.read(a)).toMatchObject({ playState: 'finished', replaceState: 'active' });
+	});
+
+	it("keeps a script's composite on a CSS animation until the animation's style changes", () => {
+		const { doc, el, frame, animations, fx } = setup(
+			'@keyframes k { to { width: 1px } } .a { animation: k 1s } .b { color: red } .c { animation-duration: 2s }',
+		);
+		frame(0);
+		const [a] = animations.list(el) as [number];
+		animations.setTiming(fx(a), { composite: 'add' });
+		doc.tree.setAttribute(el, attr('class', 'a b'));
+		frame(10);
+		expect(animations.readEffect(fx(a)).timing.composite).toBe('add');
+		doc.tree.setAttribute(el, attr('class', 'a b c'));
+		frame(20);
+		expect(animations.readEffect(fx(a)).timing.composite).toBe('replace');
+	});
+
+	it('lists nothing for an element outside the document', () => {
+		const { doc, html, el, frame, animations, grow } = setup();
+		frame(0);
+		const a = grow();
+		doc.tree.remove(el);
+		expect(animations.list(el)).toEqual([]);
+		expect(animations.read(a).playState).toBe('running');
+		doc.tree.insert(html, el, null);
+		expect(animations.list(el)).toEqual([a]);
+	});
+
 	it('throws for what the DOM would, and changes nothing', () => {
 		const { html, el, doc, frame, get, animations, grow, fx } = setup();
 		const text = doc.tree.createText('x');

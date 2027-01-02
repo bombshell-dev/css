@@ -66,7 +66,7 @@ export interface Exports extends StoreExports {
 	animRead(animation: number): number;
 	/** Moves i32 (property, custom name atom, offset from `values`) triples to `results`. */
 	animCommit(animation: number): number;
-	/** Moves i32 (animation, change) pairs to `results`. */
+	/** Moves the changes to `results`, 16 bytes each: f64 document time, i32 animation and change. */
 	animLog(): number;
 	animList(node: number, subtree: number): number;
 	results(): number;

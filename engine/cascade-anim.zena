@@ -511,17 +511,20 @@ function replacedProp(i: i32, n: i32, p: i32, name: i32): boolean {
 function allReplaced(i: i32, n: i32): boolean {
   let e = animEffect(rList[i]);
   let count = keyframeCount(e);
+  // One that animates nothing stays, like in Chromium.
+  var any = false;
   var k = 0;
   while (k < count) {
     let r = keyframeAt(e, k);
     var d = 0;
     while (d < kfDeclCount(r)) {
       if (!replacedProp(i, n, kfDeclProp(r, d), kfDeclName(r, d))) return false;
+      any = true;
       d = d + 1;
     }
     k = k + 1;
   }
-  return true;
+  return any;
 }
 
 // "Remove replaced animations": a replaceable animation is removed when every property of its effect is named by the

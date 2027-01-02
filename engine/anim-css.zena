@@ -37,8 +37,7 @@ import {
   animLive, animKind, animOwner, animName, animEffect, animOverride, animSetCss, animSetIndex, animPlay, animPause,
   animCancel, animCollect, animPlayState, animsOwned, animNextOwned, blobStore, blobLoad, compactDue, compactBegin, compactBlob, compactEnd, compactCancel, logAdd, setCompositionProp,
   AK_CSS_ANIMATION, AK_CSS_TRANSITION, KC_REPLACE, KC_ADD, KC_ACCUMULATE, KC_AUTO, OV_DELAY, OV_DURATION, OV_ITERATIONS, OV_FILL, OV_DIRECTION, OV_PLAY_STATE, OV_EFFECT, OV_KEYFRAMES,
-  OV_COMPOSITE,
-  effectDelay, effectEndDelay, effectIterStart, effectIterations, effectRawFill, effectRawDuration, effectDirection,
+  effectIterComposite, effectDelay, effectEndDelay, effectIterStart, effectIterations, effectRawFill, effectRawDuration, effectDirection,
   PS_FINISHED, PS_IDLE, AL_CANCELLED,
 } from './anim-store.zena';
 import { animated } from './cascade-anim.zena';
@@ -163,6 +162,8 @@ function nameAtom(v: i32): i32 {
 var cGen: FixedArray<i32> = new FixedArray<i32>(16, -1);
 var cTf: FixedArray<i32> = new FixedArray<i32>(16, -1);
 var cPaused: FixedArray<i32> = new FixedArray<i32>(16, 0);
+// The composite operation CSS last set.
+var cComp: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var tEnd: FixedArray<i32> = new FixedArray<i32>(16, -1);
 var tRev: FixedArray<i32> = new FixedArray<i32>(16, -1);
 var tFactor: FixedArray<f64> = new FixedArray<f64>(16, 1.0);
@@ -184,6 +185,7 @@ function side(a: i32): void {
   cGen = grow(cGen, a, -1);
   cTf = grow(cTf, a, -1);
   cPaused = grow(cPaused, a, 0);
+  cComp = grow(cComp, a, 0);
   tEnd = grow(tEnd, a, -1);
   tRev = grow(tRev, a, -1);
   if (a >= tFactor.length) {
@@ -340,6 +342,7 @@ function createCss(el: i32, name: i32, i: i32): i32 {
   cGen[a] = -1;
   cTf[a] = -1;
   cPaused[a] = 2;
+  cComp[a] = -1;
   animSetCss(a, el, name, i);
   return a;
 }
@@ -372,7 +375,8 @@ function compOf(v: i32): i32 {
 }
 
 // Effect e's timing from the animation-* properties at index i of el's style rec, except the members script set.
-function updateTiming(e: i32, el: i32, rec: i32, i: i32, ov: i32): void {
+// Returns whether that changed any.
+function updateTiming(e: i32, el: i32, rec: i32, i: i32, ov: i32): boolean {
   var delay = effectDelay(e);
   var dur = effectRawDuration(e);
   var iters = effectIterations(e);
@@ -386,7 +390,11 @@ function updateTiming(e: i32, el: i32, rec: i32, i: i32, ov: i32): void {
   }
   if ((ov & OV_FILL) == 0) fill = fillOf(item(computedOn(el, rec, P_FILL), i));
   if ((ov & OV_DIRECTION) == 0) dir = dirOf(item(computedOn(el, rec, P_DIRECTION), i));
+  // A new effect's duration is NaN, so its first style is a change.
+  let changed = delay != effectDelay(e) || dur != effectRawDuration(e) || iters != effectIterations(e) ||
+    fill != effectRawFill(e) || dir != effectDirection(e);
   effectSetTiming(e, delay, effectEndDelay(e), effectIterStart(e), iters, dur, fill, dir);
+  return changed;
 }
 
 function updateCss(a: i32, el: i32, rec: i32, i: i32, kf: i32): void {
@@ -395,11 +403,12 @@ function updateCss(a: i32, el: i32, rec: i32, i: i32, kf: i32): void {
   let e = animEffect(a);
   let ov = animOverride(a);
   if (e >= 0 && (ov & OV_EFFECT) == 0) {
-    updateTiming(e, el, rec, i, ov);
+    let timed = updateTiming(e, el, rec, i, ov);
     animUpdateFinished(a, false);
-    if ((ov & OV_COMPOSITE) == 0) {
-      effectSetComposite(e, compOf(item(computedOn(el, rec, P_COMPOSITION), i)), KC_REPLACE);
-    }
+    // Nothing keeps a composite that script set: like Chromium, it lasts until the animation's style changes.
+    let comp = compOf(item(computedOn(el, rec, P_COMPOSITION), i));
+    if (timed || comp != cComp[a]) effectSetComposite(e, comp, effectIterComposite(e));
+    cComp[a] = comp;
     let tf = item(computedOn(el, rec, P_TIMING), i);
     let kgen = keyframesGeneration();
     if ((ov & OV_KEYFRAMES) == 0 && (cGen[a] != kgen || !valSame(blobLoad(cTf[a]), tf))) {
