@@ -316,3 +316,178 @@ describe('StyleDocument animation clock', () => {
 		expect(doc.animating).toBe(false);
 	});
 });
+
+describe('animations inside display: none', () => {
+	/** setup()'s element with a child and a grandchild of class c. */
+	function nested(css: string) {
+		const page = setup(css);
+		const { doc, el } = page;
+		const [child, inner] = [0, 1].map(() => doc.tree.createElement('div', HTML, []));
+		doc.tree.insert(el, child!, null);
+		doc.tree.insert(child!, inner!, null);
+		const classes = (n: number, value: string) => doc.tree.setAttribute(n, attr('class', value));
+		classes(inner!, 'c');
+		const value = (n: number, p: string) => doc.computedStyle(n).getPropertyValue(p);
+		return { ...page, child: child!, inner: inner!, classes, value };
+	}
+	const ANIMATED =
+		'@keyframes w { from { width: 0px } to { width: 100px } } .c { animation: w 1s linear forwards } .h { display: none }';
+
+	it('cancels a descendant animation, and starts it over when shown', () => {
+		const { doc, el, inner, frame, classes, value } = nested(ANIMATED);
+		frame(0);
+		frame(0);
+		frame(500);
+		expect(value(inner, 'width')).toBe('50px');
+		classes(el, 'h');
+		frame(600);
+		expect(value(inner, 'width')).toBe('auto');
+		frame(700);
+		expect(doc.animating).toBe(false);
+		classes(el, '');
+		frame(800);
+		frame(800);
+		expect(doc.animating).toBe(true);
+		frame(900);
+		expect(value(inner, 'width')).toBe('10px');
+	});
+
+	it('keeps it canceled while another ancestor is hidden', () => {
+		const { doc, el, child, frame, classes } = nested(ANIMATED);
+		classes(el, 'h');
+		classes(child, 'h');
+		frame(0);
+		frame(0);
+		expect(doc.animating).toBe(false);
+		classes(el, '');
+		frame(100);
+		frame(100);
+		expect(doc.animating).toBe(false);
+		classes(child, '');
+		frame(200);
+		frame(200);
+		expect(doc.animating).toBe(true);
+	});
+
+	it('follows an element moved into and out of a hidden one', () => {
+		const { doc, html, el, inner, frame, classes, value } = nested(ANIMATED);
+		classes(el, 'h');
+		frame(0);
+		doc.tree.insert(html, inner, null);
+		frame(0);
+		frame(0);
+		frame(500);
+		expect(value(inner, 'width')).toBe('50px');
+		doc.tree.insert(el, inner, null);
+		frame(600);
+		frame(700);
+		expect(doc.animating).toBe(false);
+	});
+
+	it('cancels when one style is read before the update', () => {
+		const { doc, el, child, inner, frame, classes, value } = nested(ANIMATED);
+		frame(0);
+		frame(0);
+		frame(500);
+		classes(el, 'h');
+		value(child, 'width');
+		frame(600);
+		frame(700);
+		expect(doc.animating).toBe(false);
+		classes(el, '');
+		value(child, 'width');
+		frame(800);
+		frame(800);
+		frame(900);
+		expect(value(inner, 'width')).toBe('10px');
+	});
+
+	it('cancels a descendant transition, and starts none when shown', () => {
+		const { doc, el, inner, frame, classes, value } = nested(
+			'.c { width: 0px; transition: width 1s linear } .d { width: 100px } .h { display: none }',
+		);
+		frame(0);
+		classes(inner, 'c d');
+		frame(0);
+		frame(0);
+		frame(500);
+		expect(value(inner, 'width')).toBe('50px');
+		classes(el, 'h');
+		frame(600);
+		expect(value(inner, 'width')).toBe('100px');
+		frame(700);
+		expect(doc.animating).toBe(false);
+		classes(inner, 'c');
+		frame(800);
+		expect(value(inner, 'width')).toBe('0px');
+		classes(inner, 'c d');
+		classes(el, '');
+		frame(900);
+		frame(1000);
+		expect(doc.animating).toBe(false);
+		expect(value(inner, 'width')).toBe('100px');
+	});
+
+	it('keeps animating while display transitions to none', () => {
+		const { doc, el, inner, frame, classes, value } = nested(
+			`${ANIMATED} .x { display: block; transition: display 200ms allow-discrete } .x.h { display: none }`,
+		);
+		classes(el, 'x');
+		frame(0);
+		frame(0);
+		classes(el, 'x h');
+		frame(100);
+		frame(100);
+		frame(200);
+		expect(value(el, 'display')).toBe('block');
+		expect(value(inner, 'width')).toBe('20px');
+		frame(400);
+		expect(value(el, 'display')).toBe('none');
+		expect(value(inner, 'width')).toBe('auto');
+		frame(500);
+		expect(doc.animating).toBe(false);
+	});
+
+	it('animates exactly the rendered elements over random changes', () => {
+		const { doc, html, frame, classes, value } = nested(
+			'@keyframes k { from { left: 5px } } .c { animation: k 1s paused } .h { display: none }',
+		);
+		// A small linear congruential generator, so that a failure repeats.
+		let state = 1;
+		const below = (n: number) => {
+			state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+			return Math.floor((state / 2 ** 32) * n);
+		};
+		const parents = new Map<number, number>();
+		const hidden = new Set<number>();
+		const within = (n: number, outer: number): boolean =>
+			n === outer || (parents.has(n) && within(parents.get(n)!, outer));
+		const isHidden = (n: number): boolean =>
+			hidden.has(n) || (parents.has(n) && isHidden(parents.get(n)!));
+		const all = Array.from({ length: 12 }, () => doc.tree.createElement('div', HTML, []));
+		for (const [i, n] of all.entries()) {
+			const parent = i === 0 ? html : all[below(i)]!;
+			if (i % 2 === 0) classes(n, 'c');
+			doc.tree.insert(parent, n, null);
+			parents.set(n, parent);
+		}
+		for (let step = 0; step < 1000; step++) {
+			const n = all[below(all.length)]!;
+			const parent = all[below(all.length)]!;
+			if (below(4) === 0 && !within(parent, n)) {
+				doc.tree.insert(parent, n, null);
+				parents.set(n, parent);
+			} else {
+				if (!hidden.delete(n)) hidden.add(n);
+				classes(n, `${all.indexOf(n) % 2 === 0 ? 'c' : ''} ${hidden.has(n) ? 'h' : ''}`);
+			}
+			if (below(3) === 0) value(all[below(all.length)]!, 'left');
+			if (below(3) === 0) continue;
+			frame(step);
+			expect(
+				all.map((el) => value(el, 'left')),
+				`step ${step}`,
+			).toEqual(all.map((el, i) => (i % 2 === 0 && !isHidden(el) ? '5px' : 'auto')));
+		}
+	});
+});

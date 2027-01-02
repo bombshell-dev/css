@@ -140,6 +140,8 @@ CSS animations (`animation-*` and `@keyframes`) and CSS transitions (`transition
 
 A frame is `setTime(now)`, then `update()`, then rebuilding what `update()` returned. Between two `setTime` calls, time stands still so repeated reads in one frame agree. Transitions start during `update()` or `computedStyle()` when a transitioned property changes at the current time. While `animating` is `false`, the host does not need to keep calling `setTime`.
 
+An element inside a `display: none` one has no animations or transitions: the ones it has are canceled when the ancestor is hidden, and its animations start over when the ancestor is shown. While an ancestor's `display` transitions to `none` (`transition-behavior: allow-discrete`), its descendants keep theirs until it ends.
+
 ### Computed styles
 
 Computed styles are available in three forms:

@@ -1,11 +1,12 @@
 // CSS Animations and CSS Transitions as animations in the store (engine/anim-store.zena): docs/contracts.md#css-animations
 // and #css-transitions.
 //
-// cssAnimationsUpdate(el, rec) runs at each style change of el, with rec its style before animations: it matches the
-// names in animation-name to el's CSS animations (by name, in list order), creates the new ones whose @keyframes
-// exist, updates timing, keyframes and play state from the animation-* lists (except what a script overrode), and
-// cancels the ones no longer named. transitionsUpdate(el, before, after) applies CSS Transitions 1 §3's rules between
-// the before-change style (el's previous record) and the after-change style.
+// cssAnimationsUpdate(el, rec, hidden) runs at each style change of el, with rec its style before animations: it
+// matches the names in animation-name to el's CSS animations (by name, in list order), creates the new ones whose
+// @keyframes exist, updates timing, keyframes and play state from the animation-* lists (except what a script
+// overrode), and cancels the ones no longer named, or all when an ancestor is display: none (hidden).
+// transitionsUpdate(el, before, after, wasHidden, hidden) applies CSS Transitions 1 §3's rules between the before-change
+// style (el's previous record, whose element wasn't rendered if wasHidden) and the after-change style.
 import { getI32, memMove, divU } from './mem.zena';
 import { IN_BASE, R_RULE, NODE_SIZE, NODE_KIND, NODE_CHILD, NODE_NEXT, NODE_FIRST, NODE_END, NK_QUALIFIED } from
   './layout.zena';
@@ -257,13 +258,13 @@ function compact(): void {
 
 var matched: FixedArray<i32> = new FixedArray<i32>(16, 0);
 
-export function cssAnimationsUpdate(el: i32, rec: i32): void {
+export function cssAnimationsUpdate(el: i32, rec: i32, hidden: boolean): void {
   init();
   let mark = valMark();
   let names = computedOn(el, rec, P_NAME);
   var n = count(names);
-  // An element with display: none has no animations (CSS Animations 1 §3).
-  if (kwIs(computedOn(el, rec, P_DISPLAY), KW_NONE)) n = 0;
+  // An element with display: none has no animations, nor do its descendants (CSS Animations 1 §2).
+  if (hidden || kwIs(computedOn(el, rec, P_DISPLAY), KW_NONE)) n = 0;
   var a = animsOwned(el);
   while (a >= 0) {
     matched = grow(matched, a, 0);
@@ -515,20 +516,21 @@ function selectorOffset(t: i32): f64 {
 
 // ---- CSS Transitions ----
 
-export function transitionsUpdate(el: i32, before: i32, after: i32): void {
+export function transitionsUpdate(el: i32, before: i32, after: i32, wasHidden: boolean, hidden: boolean): void {
   init();
   if (before < 0 || after < 0) return;
   let mark = valMark();
   let props = computedOn(el, after, P_T_PROPERTY);
   // Transitions of properties no longer listed are canceled, completed ones forgotten. (An element becoming
-  // display: none keeps them: with transition-behavior: allow-discrete, display itself transitions to none.)
+  // display: none keeps them: with transition-behavior: allow-discrete, display itself transitions to none. Its
+  // descendants' are canceled once it computes to none, when they are no longer rendered: CSS Transitions 2 §3.)
   var a = ownedAfter(el, -1);
   while (a >= 0) {
-    if (isTransitionOf(a, el) && listedIndex(props, animName(a)) < 0) endTransition(a);
+    if (isTransitionOf(a, el) && (hidden || listedIndex(props, animName(a)) < 0)) endTransition(a);
     a = ownedAfter(el, a);
   }
-  // An element that was display: none has no before-change style (CSS Transitions 2 §3), so starts none.
-  if (kwIs(computedOn(el, before, P_DISPLAY), KW_NONE)) {
+  // An element that wasn't rendered has no before-change style (CSS Transitions 2 §3), so starts none.
+  if (hidden || wasHidden) {
     valReset(mark);
     return;
   }
