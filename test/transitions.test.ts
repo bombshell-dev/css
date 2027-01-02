@@ -365,6 +365,32 @@ describe('a transition under a changing parent', () => {
 		expect(doc.animating).toBe(false);
 	});
 
+	it.each([
+		['filled forwards', 'animation: k 100ms linear forwards', 200],
+		['in its delay', 'animation: k 1s linear 1s both', 0],
+		['paused', 'animation: k 200ms linear -100ms paused', 100],
+	])('starts none for a change below an animation %s', (_, animation, red) => {
+		const { doc, html, make, set, at, get } = page(
+			`@keyframes k { from { color: rgb(0 0 0) } to { color: rgb(200 0 0) } }
+			.p { color: rgb(0 0 200); ${animation} }
+			.a { transition: background-color 100ms linear, color 100ms linear } .h { background-color: rgb(0 200 0) }`,
+		);
+		const p = make(html, 'p');
+		const el = make(p, 'a');
+		const other = make(p, '');
+		for (let t = 0; t <= 300; t += 20) at(t);
+		const color = `rgb(${red}, 0, 0)`;
+		expect(get(el, 'color')).toBe(color);
+		set(el, 'a h');
+		for (let t = 320; t <= 480; t += 20) {
+			if (t === 380) doc.tree.move(p, el, null);
+			if (t === 420) doc.tree.move(p, other, null);
+			at(t);
+			expect(get(el, 'color')).toBe(color);
+		}
+		expect(get(el, 'background-color')).toBe('rgb(0, 200, 0)');
+	});
+
 	it('turns back once moved away from the parent it follows', () => {
 		const { doc, html, make, set, at, get } = page(
 			`html { color: rgb(0 0 0) } .p, .a { transition: color 100ms linear }
@@ -695,6 +721,44 @@ describe('what browsers keep and drop', () => {
 		at(160);
 		expect(get(wide, 'width')).toBe('30px');
 	});
+
+	it.each([false, true])(
+		'renders an element anew when its discrete exit is reversed as it ends (read: %s)',
+		(read) => {
+			const { doc, html, make, set, get, px } = page(
+				`@keyframes k { to { width: 1000px } } .a { width: 0; animation: k 1s linear }
+				.p { opacity: 1; transition: opacity 100ms linear, display 100ms allow-discrete }
+				.n { opacity: 0; display: none } div { display: block }`,
+			);
+			const p = make(html, 'p');
+			const el = make(p, 'a');
+			const frame = (t: number) => {
+				doc.setTime(t);
+				doc.update();
+			};
+			frame(0);
+			set(p, 'p n');
+			for (const t of [0, 0, 40, 80]) frame(t);
+			expect(get(p, 'display')).toBe('block');
+			expect(px(el, 'width')).toBe(80);
+			doc.setTime(120);
+			set(p, 'p');
+			const built = doc.update();
+			expect(built).toContain(p);
+			expect(doc.animating).toBe(true);
+			if (read) {
+				expect(get(p, 'display')).toBe('block');
+				expect(get(p, 'opacity')).toBe('1');
+			}
+			frame(140);
+			expect(get(p, 'display')).toBe('block');
+			expect(get(p, 'opacity')).toBe('1');
+			frame(140);
+			frame(160);
+			expect(get(p, 'opacity')).toBe('1');
+			expect(px(el, 'width')).toBe(20);
+		},
+	);
 
 	it('shows an element again at once when its discrete exit is reversed', () => {
 		const { html, make, set, at, get } = page(

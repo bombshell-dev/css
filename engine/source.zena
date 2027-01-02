@@ -192,6 +192,8 @@ let D_CONNECTED: i32 = 0x40000000;
 let D_LEFT: i32 = 0x20000000;
 // Beside it: moved within the document since its style was last computed.
 let D_MOVED: i32 = 0x10000000;
+// An animation or transition of its own progressed since then.
+let D_TICKED: i32 = 0x08000000;
 let D_HOST: i32 = 7;
 
 let ATTR_SIZE: i32 = 16;
@@ -754,6 +756,18 @@ export function takeLeft(el: i32): boolean {
   let d = get(el, N_DIRTY);
   if ((d & D_LEFT) == 0) return false;
   put(el, N_DIRTY, d ^ D_LEFT);
+  return true;
+}
+
+// Notes that an animation or transition of el progressed, and whether one did since the last call.
+export function markTicked(el: i32): void {
+  put(el, N_DIRTY, get(el, N_DIRTY) | D_TICKED);
+}
+
+export function takeTicked(el: i32): boolean {
+  let d = get(el, N_DIRTY);
+  if ((d & D_TICKED) == 0) return false;
+  put(el, N_DIRTY, d ^ D_TICKED);
   return true;
 }
 

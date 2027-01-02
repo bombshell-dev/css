@@ -670,7 +670,9 @@ export function displayExits(el: i32, rec: i32, before: i32): boolean {
   return r;
 }
 
-function displayRuns(el: i32): boolean {
+// Whether a transition of el's display is running.
+export function displayRuns(el: i32): boolean {
+  init();
   let a = runningFor(el, P_DISPLAY);
   return a >= 0 && animPlayState(a) != PS_FINISHED;
 }

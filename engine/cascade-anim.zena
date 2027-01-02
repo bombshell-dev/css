@@ -317,7 +317,7 @@ function runStack(el: i32, pe: i32, transitions: boolean): void {
     }
     if (best < 0) break;
     sampleEffect(best);
-    animTaken(effectAnimation(best), tProgress == tProgress);
+    animTaken(effectAnimation(best), tProgress);
     last = best;
     lastKey = bestKey;
   }
