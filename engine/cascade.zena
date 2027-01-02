@@ -137,6 +137,8 @@ let F_CURRENT: i32 = 8;
 let F_READS_COLOR: i32 = 16;
 // It isn't rendered: it or an ancestor computes to display: none. Kept current on every element with a record.
 let F_HIDDEN: i32 = 32;
+// A style read for another element restyled it, so the next update reports it even if the host clears its D_BUILD.
+let F_OWED: i32 = 512;
 
 // Decision states.
 let S_VALUE: i32 = 1;
@@ -165,6 +167,9 @@ var treeMoved: boolean = false;
 // Whether a style was read since the last pass without one of its own (cascadeCompute), so that F_HIDDEN may say less
 // than the host has seen: an ancestor shown before the read may be hidden still by F_HIDDEN.
 var readBetween: boolean = false;
+// Whether a style read restyled elements since the last call of cascadeRelink, and whether one is running a pass.
+var readBuilt: boolean = false;
+var readPass: boolean = false;
 // Whether recompute's element took another color of its own.
 var colorMoved: boolean = false;
 var pAlignAll: i32 = -1;
@@ -1506,6 +1511,12 @@ function recomputePseudos(el: i32, bits: i32): boolean {
   return changed;
 }
 
+// Marks el as having another style than the host last saw.
+function markBuild(el: i32): void {
+  markDirty(el, D_BUILD);
+  if (readPass) setFlags(el, flagsOf(el) | F_OWED);
+}
+
 // Recomputes el and stores its record. Returns 0 unchanged, 1 changed (inheritable part the same), 2 changed in
 // what children inherit.
 function recompute(el: i32): i32 {
@@ -1516,6 +1527,7 @@ function recompute(el: i32): i32 {
     setRec(el, -1);
   }
   let old = recOf(el);
+  let owed = flagsOf(el) & F_OWED;
   let fs = metric(el, CN_FS);
   let lk = lhKindOf(el);
   let lv = metric(el, CN_LHV);
@@ -1525,18 +1537,18 @@ function recompute(el: i32): i32 {
   let cs = schemeOf(el);
   let made = computeElement(el);
   let hidden = hiddenBelow(styleParent(el)) || displaysNone(made);
-  setFlags(el, (flagsOf(el) & (F_HIDDEN ^ -1)) | (if (hidden) F_HIDDEN else 0));
+  setFlags(el, (flagsOf(el) & ((F_HIDDEN | F_OWED) ^ -1)) | owed | (if (hidden) F_HIDDEN else 0));
   let moved = metricsDiffer(el, fs, lk, lv, rfs, rlh, fw, cs);
   colorMoved = made != old && (old < 0 || !recSameProp(old, made, P_COLOR));
   setRec(el, made);
-  if (recomputePseudos(el, pseudoBits)) markDirty(el, D_BUILD);
+  if (recomputePseudos(el, pseudoBits)) markBuild(el);
   if (made == old) {
     recRelease(made);
     if (moved) return 2;
     return 0;
   }
   containerRecordChanged(old, made);
-  markDirty(el, D_BUILD);
+  markBuild(el);
   var result = 1;
   if (moved || inheritableDiffers(old, made)) result = 2;
   recRelease(old);
@@ -1627,7 +1639,7 @@ export function cascadeUpdate(): i32 {
       }
       if (((flagsOf(n) ^ flags) & F_HIDDEN) != 0) hid = 1;
       if (color != 0 && !recolor && recValue(recOf(n), P_COLOR) >= 0 && (flagsOf(n) & F_READS_COLOR) == 0) color = 0;
-      if (color != 0 && readsCurrent(n)) markDirty(n, D_BUILD);
+      if (color != 0 && readsCurrent(n)) markBuild(n);
       if (colorMoved) color = 1;
       if (need || color != 0) {
         setI32(regBase(R_CNODE) + n * CN_SIZE + CN_PASS,
@@ -1694,6 +1706,21 @@ export function cascadeUpdate(): i32 {
   return computed;
 }
 
+// Marks D_BUILD again, up to the root, on every element that carries it or F_OWED. A host rebuilding what the last
+// update returned may read a style after a write, and go on clearing the bits of what that restyled, or of its
+// ancestors.
+export function cascadeRelink(): void {
+  if (!readBuilt) return;
+  readBuilt = false;
+  var n = 0;
+  while (n < nodeCount()) {
+    let flags = flagsOf(n);
+    if ((flags & F_OWED) != 0 || (dirtyOf(n) & D_BUILD) != 0) markDirty(n, D_BUILD);
+    setFlags(n, flags & (F_OWED ^ -1));
+    n = n + 1;
+  }
+}
+
 // Recomputes every connected element from scratch, as if no record existed, and returns how many. For testing
 // invalidation against.
 export function cascadeFull(): i32 {
@@ -1713,15 +1740,24 @@ export function cascadeFull(): i32 {
 }
 
 // Brings element el's record up to date (and its ancestors'), for a synchronous getComputedStyle. Returns its record.
-// Once a sheet or style attribute declares animations or transitions, it runs a whole pass when one is due: a read is a
-// style change event (CSS Transitions 1 §3), so what starts and ends on every other element depends on it too.
+// Once a sheet, or a style attribute cascaded so far, declares animations or transitions, it runs a whole pass when one
+// is due: a read is a style change event (CSS Transitions 1 §3), so what starts and ends on every other element depends
+// on it too. Reading an element outside the document isn't one, as in browsers.
 export function cascadeCompute(el: i32): i32 {
   escalate();
   if (kindOf(el) != NK_ELEMENT) return -1;
-  if (allPending || colorPending || (dirtyOf(0) & (D_STYLE | D_CHILD)) != 0) {
-    if (motionDeclared) cascadeUpdate();
-    else readBetween = true;
+  if (connected(el) && (allPending || colorPending || (dirtyOf(0) & (D_STYLE | D_CHILD)) != 0)) {
+    readBuilt = true;
+    if (motionDeclared) {
+      readPass = true;
+      cascadeUpdate();
+      readPass = false;
+    } else {
+      readBetween = true;
+    }
   }
+  // The caller sees el's style.
+  setFlags(el, flagsOf(el) & (F_OWED ^ -1));
   // D_STYLE marks D_CHILD up to the root, so a clean root means every connected record is current.
   if (!allPending && connected(el) && recOf(el) >= 0 && (dirtyOf(0) & (D_STYLE | D_CHILD)) == 0) return recOf(el);
   // The chain from the top element down to el.
