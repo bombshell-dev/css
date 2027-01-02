@@ -422,8 +422,9 @@ export class StyleDocument {
 	}
 
 	/**
-	 * An element's computed style, brought up to date first for it and its ancestors only, as a synchronous
-	 * `getComputedStyle`. With `pseudo`, the style of that pseudo-element, or `undefined` when no rule matches it; for
+	 * An element's computed style, as a synchronous `getComputedStyle`. It is brought up to date first: the whole
+	 * document if animations or transitions are declared and the element is in it, else the element and its ancestors.
+	 * With `pseudo`, the style of that pseudo-element, or `undefined` when no rule matches it; for
 	 * `::before` and `::after`, when none that sets `content` does.
 	 */
 	computedStyle(element: number, options: PseudoStyleOptions): ComputedStyle | undefined;

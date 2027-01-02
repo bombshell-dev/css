@@ -27,7 +27,7 @@ import {
   sheetAdd as sheetAddImpl, sheetReplace as sheetReplaceImpl, sheetRemove as sheetRemoveImpl,
 } from './cascade-sheets.zena';
 import {
-  cascadeResolve, cascadeUpdate, cascadeCompute, cascadeReset, cascadeViewport, recOf,
+  cascadeResolve, cascadeUpdate, cascadeRelink, cascadeCompute, cascadeReset, cascadeViewport, recOf,
   cascadeInitial, cascadeContainerSize, colorRecord, readsCurrent,
 } from './cascade.zena';
 import { styleList } from './cascade-order.zena';
@@ -583,6 +583,7 @@ export function containers(): i32 {
 export function update(): i32 {
   return try {
     cascadeUpdate();
+    cascadeRelink();
     collectBuild()
   } catch (e) {
     -statusOf(e)

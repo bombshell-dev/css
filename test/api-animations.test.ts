@@ -317,6 +317,39 @@ describe('StyleDocument animation clock', () => {
 	});
 });
 
+describe('a style read while the host rebuilds', () => {
+	it('leaves what it restyled for the next update', () => {
+		const { doc, html, el, frame } = setup('.a { transition: top 1s } .w { width: 1px }');
+		const child = doc.tree.createElement('div', HTML, []);
+		doc.tree.insert(el, child, null);
+		frame(0);
+		doc.tree.setAttribute(el, attr('style', 'width: 2px'));
+		for (const n of doc.update()) {
+			if (n === html) doc.tree.setAttribute(child, attr('class', 'w'));
+			doc.packedStyle(n);
+			doc.tree.clearDirty(n, Dirty.Build);
+		}
+		expect(doc.update()).toEqual([html, el, child]);
+	});
+
+	it('reports what was restyled after the host read it', () => {
+		const { doc, html, el, frame } = setup('.a { transition: top 1s } .w { width: 1px }');
+		const next = doc.tree.createElement('div', HTML, []);
+		doc.tree.insert(html, next, null);
+		frame(0);
+		for (const n of [el, next]) doc.tree.setAttribute(n, attr('style', 'width: 2px'));
+		const changed = doc.update();
+		expect(changed).toEqual([html, el, next]);
+		for (const n of changed) {
+			if (n === next) doc.tree.setAttribute(el, attr('class', 'a w'));
+			if (n === next) doc.tree.setAttribute(el, attr('style', ''));
+			doc.packedStyle(n);
+		}
+		for (const n of changed) doc.tree.clearDirty(n, Dirty.Build);
+		expect(doc.update()).toEqual([html, el]);
+	});
+});
+
 describe('animations inside display: none', () => {
 	/** setup()'s element with a child and a grandchild of class c. */
 	function nested(css: string) {
@@ -503,6 +536,19 @@ describe('animations inside display: none', () => {
 			});
 		},
 	);
+
+	it('ignores a read of an element outside the document', () => {
+		const { doc, el, inner, frame, classes, value } = nested(ANIMATED);
+		const outside = doc.tree.createElement('div', HTML, []);
+		frame(0);
+		frame(0);
+		frame(500);
+		classes(el, 'h');
+		value(outside, 'width');
+		classes(el, '');
+		frame(600);
+		expect(value(inner, 'width')).toBe('60px');
+	});
 
 	it('starts a transition first declared after a read', () => {
 		const { doc, html, el, inner, frame, classes, value } = nested('.h { display: none }');
