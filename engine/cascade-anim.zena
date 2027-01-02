@@ -29,8 +29,8 @@ import {
   effectsOn, effectNextOn, effectLive, effectTarget, effectPseudo, effectAnimation, effectComposite, effectIterComposite,
   effectTimingAt, effectNeutralEasing, keyframeCount, keyframeAt, kfOffset, kfEasing, kfComposite, kfDeclCount, kfDeclProp, kfDeclName,
   kfDeclBlob, kfDeclSrc, blobLoad, blobStore, effectSetBoundaryFill, animLive, animKind, animOrder, animIndex, animOwner, animReplaceState, animCount,
-  animTimeline, animPlayState, animEffect, animRemove, AK_CSS_ANIMATION, AK_CSS_TRANSITION, AK_SCRIPT, KC_REPLACE,
-  KC_ADD, KC_ACCUMULATE, KC_AUTO, OV_EFFECT, animOverride, animTaken, animShown, animForget, animGoneTake, RS_REMOVED, RS_ACTIVE, PS_FINISHED,
+  animTimeline, animPlayState, animEffect, animRemove, AK_CSS_ANIMATION, AK_SCRIPT, KC_REPLACE,
+  KC_ADD, KC_ACCUMULATE, KC_AUTO, OV_EFFECT, animOverride, animTaken, animShown, animForget, animGoneTake, animTransitions, RS_REMOVED, RS_ACTIVE, PS_FINISHED,
 } from './anim-store.zena';
 import { R_VAL, R_CNODE, R_CREC, CN_SIZE, CN_REC } from './layout.zena';
 import { getI32 } from './mem.zena';
@@ -132,13 +132,7 @@ function effectBit(e: i32): i32 {
   if (!effectLive(e) || !animLive(a) || animReplaceState(a) == RS_REMOVED) return 0;
   effectTimingAt(e);
   if (tProgress != tProgress) return 0;
-  return if (ownedTransition(a)) 1 else 2;
-}
-
-// Whether animation a is a CSS transition style still has. One it let go of, which a script plays, is an animation like
-// any other (CSS Transitions 2 §4.1).
-function ownedTransition(a: i32): boolean {
-  return animKind(a) == AK_CSS_TRANSITION && animOwner(a) >= 0;
+  return if (animTransitions(a)) 1 else 2;
 }
 
 // The longhands el's effects animate at the current time, once per keyframe declaration.
@@ -212,7 +206,7 @@ export function markAnimated(el: i32, old: boolean): void {
   var e = effectsOn(el);
   while (e >= 0) {
     let a = effectAnimation(e);
-    if (effectPseudo(e) < 0 && animLive(a) && !ownedTransition(a)) {
+    if (effectPseudo(e) < 0 && animLive(a) && !animTransitions(a)) {
       let on = effectBit(e) != 0;
       if (on || (old && animShown(a))) markEffect(e, if (old) AM_OLD else AM_NEW);
       // Nothing samples a replaced one again.
@@ -400,7 +394,7 @@ function applies(e: i32, el: i32, pe: i32, transitions: boolean): boolean {
   let a = effectAnimation(e);
   if (!animLive(a) || animReplaceState(a) == RS_REMOVED) return false;
   if (animOwner(a) >= 0 && !connected(el)) return false;
-  return ownedTransition(a) == transitions;
+  return animTransitions(a) == transitions;
 }
 
 // The composite order key: CSS animations of an owner by their animation-name position below script animations by
@@ -752,7 +746,6 @@ function replacedProp(i: i32, n: i32, p: i32, name: i32): boolean {
 function allReplaced(i: i32, n: i32): boolean {
   let e = animEffect(rList[i]);
   let count = keyframeCount(e);
-  // One that animates nothing stays, like in Chromium.
   var any = false;
   var k = 0;
   while (k < count) {
@@ -764,6 +757,12 @@ function allReplaced(i: i32, n: i32): boolean {
       d = d + 1;
     }
     k = k + 1;
+  }
+  // One that animates nothing is, by any other on its target: like in Chromium, which looks at nothing when it is alone.
+  var j = 0;
+  while (j < n && !any) {
+    if (j != i && effectTarget(animEffect(rList[j])) == effectTarget(e) && effectPseudo(animEffect(rList[j])) == effectPseudo(e)) any = true;
+    j = j + 1;
   }
   return any;
 }
@@ -825,7 +824,7 @@ export function committedBlob(i: i32): i32 {
 // The composite order key of animation a among every animation of an element: transitions, then CSS animations by
 // animation-name position, then the rest by creation (CSS Animations 2 §4.2, Web Animations 1 §5.4.1).
 function stackKey(a: i32): i32 {
-  if (ownedTransition(a)) return animOrder(a);
+  if (animTransitions(a)) return animOrder(a);
   if (animKind(a) == AK_CSS_ANIMATION && animOwner(a) >= 0) return 0x10000000 + animIndex(a);
   return 0x20000000 + animOrder(a);
 }
@@ -859,7 +858,7 @@ export function animCommitSample(el: i32, rec: i32, vars: i32, last: i32): i32 {
     var e = effectsOn(el);
     while (e >= 0) {
       // Transitions aren't part of it, like in Chromium (see animHides): committing one gives the style it goes to.
-      if (inStack(e, el, pe) && !ownedTransition(effectAnimation(e))) {
+      if (inStack(e, el, pe) && !animTransitions(effectAnimation(e))) {
         let k = stackKey(effectAnimation(e));
         if (k <= stop && (k > doneKey || (k == doneKey && e > done))) {
           if (best < 0 || k < bestKey || (k == bestKey && e < best)) {

@@ -6,12 +6,13 @@ import { regClear, regPush, regLen } from './region.zena';
 import { IN_BASE, R_MOUT } from './layout.zena';
 import { fillTokens } from './tokens.zena';
 import { compileValue } from './values.zena';
-import { valMark, valReset, valKind, V_UNPARSED } from './values-core.zena';
+import { valMark, valReset, valKind } from './values-core.zena';
 import { parentOf, isLive, connected } from './source.zena';
 import { easingOf } from './anim-easing.zena';
 import { timingActiveDuration, tPhase, tActive, tSimple, tIteration, tProgress, tDirected } from './anim-timing.zena';
 import { timingFunctionProp, transitionFactor, cssAnimationsForgetFreed, cssAnimationsDropGone } from './anim-css.zena';
 import { eventsFrame, eventsTake, eventsCancel, eventsDetach, eventsUntime } from './anim-events.zena';
+import { physicalOf } from './cascade-logical.zena';
 import { animatable } from './anim-types.zena';
 import { isShorthand, longhandCount, longhandAt } from './cascade-expand.zena';
 import { propCount, P_CUSTOM } from './values.zena';
@@ -26,8 +27,8 @@ import {
   animIndex, animOrder, animTimeline, animRelevant, animCount, animSetTime, animRunning, animSetOverride,
   logCount, logAnim, logKind, logTime, logClear, effectRawFill, effectRawDuration, AK_SCRIPT, ST_ANIM_STATE,
   effectAnimation, effectKfEasing, kfSpecifiedOffset, kfComposite, kfEasingBlob, kfDeclCount, kfDeclProp, kfDeclName,
-  kfDeclBlob, blobLoad, blobStore, BLOB_INITIAL, animHold, animHeld,
-  keyframesTake, logAdd, AL_CANCELLED, PS_IDLE, PS_PAUSED, OV_PLAY_STATE, OV_KEYFRAMES,
+  kfDeclBlob, blobLoad, blobStore, animHold, animHeld,
+  keyframesTake, animChanged, logAdd, AL_CANCELLED, PS_IDLE, PS_PAUSED, OV_PLAY_STATE, OV_KEYFRAMES,
   OV_EFFECT,
 } from './anim-store.zena';
 import { animRemoveReplaced, committedCount, committedProp, committedName, committedBlob } from './cascade-anim.zena';
@@ -107,6 +108,7 @@ export function animEffectReleaseImpl(e: i32): i32 {
 export function animEffectTargetImpl(e: i32, node: i32): i32 {
   if (!effectHeld(e)) return -ST_INPUT;
   effectSetTarget(e, node, -1);
+  animChanged(effectAnimation(e));
   return 0;
 }
 
@@ -136,6 +138,7 @@ export function animEffectTimingImpl(e: i32): i32 {
   effectSetTiming(e, delay, endDelay, iterStart, iters, dur, fill, dir);
   let a = effectAnimation(e);
   if (a >= 0) animUpdateFinished(a, false);
+  animChanged(a);
   return 0;
 }
 
@@ -190,9 +193,9 @@ export function animKeyframeReadImpl(e: i32, k: i32): i32 {
 }
 
 // Declaration i of keyframe k: its value as an R_VAL offset + 1 (0 for the initial marker of a shorthand's omitted
-// longhand), with the i32 longhand id at IN_BASE and the custom property's name atom at +4. The value is as the
-// keyframe holds it: specified for a CSS animation's, but computed when it has var(), and computed for a CSS
-// transition's.
+// longhand), with the i32 longhand id at IN_BASE and the custom property's name atom at +4. A CSS animation's keyframes
+// have physical longhands with what they compute to on its target, and a transition's are computed already. A script's
+// are as it gave them.
 export function animKeyframeDeclReadImpl(e: i32, k: i32, i: i32): i32 {
   if (!effectHeld(e) || k < 0 || k >= keyframeCount(e)) return -ST_INPUT;
   let r = keyframeAt(e, k);
@@ -200,19 +203,22 @@ export function animKeyframeDeclReadImpl(e: i32, k: i32, i: i32): i32 {
   let p = kfDeclProp(r, i);
   let name = kfDeclName(r, i);
   let b = kfDeclBlob(r, i);
-  if (b == BLOB_INITIAL || b < 0) {
-    setI32(IN_BASE, p);
-    setI32(IN_BASE + 4, name);
-    return 0;
+  var q = p;
+  var v = -1;
+  if (p != P_CUSTOM && effectKfEasing(e) >= 0) {
+    q = physicalOf(p, 0);
+    let el = effectTarget(e);
+    if (el >= 0) {
+      var c = cascadeKeyframeValue(e, k, q);
+      // One the engine can't compute (revert) leaves the element's own.
+      if (c < 0) c = cascadeBaseValue(el, q, -1);
+      if (c >= 0) v = blobLoad(c);
+    }
   }
-  var v = blobLoad(b);
-  if (p != P_CUSTOM && valKind(v) == V_UNPARSED && effectKfEasing(e) >= 0 && effectTarget(e) >= 0) {
-    let c = cascadeKeyframeValue(e, k, p);
-    if (c >= 0) v = blobLoad(c);
-  }
-  setI32(IN_BASE, p);
+  if (v < 0 && b >= 0) v = blobLoad(b);
+  setI32(IN_BASE, q);
   setI32(IN_BASE + 4, name);
-  return v + 1;
+  return if (v < 0) 0 else v + 1;
 }
 
 // Keyframe k's own <easing-function> as an R_VAL offset + 1, 0 when it has none (k = -1: the effect's default for its
@@ -275,6 +281,7 @@ export function animEffectReadImpl(e: i32): i32 {
 export function animKeyframesTakeImpl(e: i32, from: i32): i32 {
   if (!effectHeld(e) || !effectHeld(from)) return -ST_INPUT;
   keyframesTake(e, from);
+  animChanged(effectAnimation(e));
   return animEffectOverrideImpl(e, OV_KEYFRAMES);
 }
 
@@ -332,6 +339,7 @@ export function animSetEffectImpl(a: i32, e: i32): i32 {
   if (e < 0) eventsDetach(a);
   eventsGiven(e);
   animSetEffect(a, e);
+  animChanged(a);
   animUpdateFinished(a, false);
   animSetOverride(a, OV_EFFECT);
   return 0;
@@ -343,6 +351,7 @@ export function animSetTimelineImpl(a: i32, t: i32): i32 {
   let start = animStartTime(a);
   if (t < 0 && start == start) eventsUntime(a);
   animSetTimelineTo(a, t);
+  animChanged(a);
   return 0;
 }
 
@@ -393,17 +402,20 @@ export function animPersistImpl(a: i32): i32 {
 
 export function animUpdateRateImpl(a: i32): i32 {
   if (!live(a)) return -ST_INPUT;
+  animChanged(a);
   return animUpdateRate(a, f(0));
 }
 
 export function animSetRateImpl(a: i32): i32 {
   if (!live(a)) return -ST_INPUT;
   animSetRate(a, f(0));
+  animChanged(a);
   return 0;
 }
 
 export function animSetCurrentTimeImpl(a: i32): i32 {
   if (!live(a)) return -ST_INPUT;
+  animChanged(a);
   return animSetCurrentTime(a, f(0));
 }
 
@@ -411,6 +423,7 @@ export function animSetStartTimeImpl(a: i32): i32 {
   if (!live(a)) return -ST_INPUT;
   let was = animPlayState(a);
   animSetStartTime(a, f(0));
+  animChanged(a);
   unpaused(a, was);
   return 0;
 }

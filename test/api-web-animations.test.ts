@@ -480,6 +480,7 @@ describe('StyleDocument.animations', () => {
 			startTime: 0,
 		});
 		expect(get('width')).toBe('7px');
+		doc.setTime(doc.time);
 		expect(doc.animating).toBe(false);
 		animations.setTimeline(a, 'document');
 		expect(get('width')).toBe('50px');
@@ -548,7 +549,7 @@ describe('StyleDocument.animations', () => {
 		const used = { left: '11px', ...box('padding', '2px') };
 		expect(animations.keyframes(effect)).toEqual([
 			at(0, { easing: 'steps(1)', properties: { width: '3px' } }),
-			at(0, { easing: 'linear', properties: { height: '2em', ...box('margin', '1px') } }),
+			at(0, { easing: 'linear', properties: { height: '20px', ...box('margin', '1px') } }),
 			at(0, { composite: 'replace', properties: base }),
 			at(0.5, { composite: 'add', properties: { color: 'red' } }),
 			at(0.5, { properties: used }),
@@ -834,6 +835,34 @@ describe('StyleDocument.animations', () => {
 			expect(get('width')).toBe('200px');
 		});
 
+		it('cancels one that a script ended when style ends it, and not one that ran to its end', () => {
+			for (const scripted of [true, false]) {
+				const { animations, el, frame, changes, cls } = halfway();
+				const [t] = animations.list(el) as [number];
+				animations.play(t);
+				if (scripted) animations.finish(t);
+				else frame(150);
+				frame(160);
+				changes();
+				cls('a');
+				frame(160);
+				expect(changes()).toEqual(scripted ? [`cancel ${t}`] : []);
+			}
+		});
+
+		it('starts the next one over a finished one that fills', () => {
+			const { animations, el, get, frame, cls } = halfway();
+			const [t] = animations.list(el) as [number];
+			animations.setTiming(animations.getEffect(t)!, { fill: 'both' });
+			frame(200);
+			expect(get('width')).toBe('300px');
+			cls('a c');
+			frame(200);
+			frame(200);
+			frame(250);
+			expect(get('width')).toBe('175px');
+		});
+
 		it('turns around from what a script made of one', () => {
 			const { animations, el, get, frame, cls } = halfway();
 			const [t] = animations.list(el) as [number];
@@ -844,6 +873,83 @@ describe('StyleDocument.animations', () => {
 			frame(110);
 			expect(Number.parseFloat(get('width'))).toBeLessThan(160);
 		});
+	});
+
+	it('removes a finished animation that animates nothing when there is another', () => {
+		const { el, frame, animations, make, grow } = setup();
+		frame(0);
+		const empty = make(el, { keyframes: [], duration: 1, fill: 'forwards' });
+		animations.play(empty);
+		const other = grow({ duration: 1, fill: 'forwards' });
+		frame(0);
+		frame(10);
+		expect(animations.read(empty).replaceState).toBe('removed');
+		expect(animations.read(other).replaceState).toBe('active');
+	});
+
+	it("gives a CSS animation's keyframes as computed values of physical properties", () => {
+		const { el, frame, animations } = setup(
+			`@keyframes k {
+				from { inline-size: 2em; font-weight: bold; opacity: inherit }
+				to { width: calc(1em + 2px); font-weight: initial; opacity: 50% }
+			}
+			.a { font-size: 20px; animation: k 1s }`,
+		);
+		frame(0);
+		const [a] = animations.list(el) as [number];
+		const values = () => animations.keyframes(animations.getEffect(a)!).map((k) => k.properties);
+		expect(values()).toEqual([
+			{ width: '40px', 'font-weight': '700', opacity: '1' },
+			{ width: '22px', 'font-weight': '400', opacity: '0.5' },
+		]);
+		// A script's stay as they are given.
+		animations.setKeyframes(animations.getEffect(a)!, [{ properties: { 'inline-size': '2em' } }]);
+		expect(values()).toEqual([{ 'inline-size': '2em' }]);
+	});
+
+	it('asks for the frame that reports what a change between frames did', () => {
+		const { doc, el, frame, animations, grow } = setup(
+			'@keyframes k { from { width: 1px } } .k { animation: k 100ms }',
+		);
+		doc.tree.setAttribute(el, attr('class', 'k'));
+		const ends: ((a: number) => void)[] = [
+			(a) => animations.finish(a),
+			(a) => animations.setCurrentTime(a, 100),
+			(a) => animations.setStartTime(a, -1000),
+			(a) => animations.setTiming(animations.getEffect(a)!, { duration: 1 }),
+		];
+		for (const end of ends) {
+			doc.tree.setAttribute(el, attr('class', 'k'));
+			frame(0);
+			frame(0);
+			frame(10);
+			doc.takeAnimationEvents();
+			end((animations.list(el) as [number])[0]);
+			expect(doc.animating).toBe(true);
+			frame(10);
+			expect(doc.takeAnimationEvents().map((e) => e.type)).toEqual(['animationend']);
+			expect(doc.animating).toBe(false);
+			doc.tree.setAttribute(el, attr('class', ''));
+			frame(10);
+		}
+		const first = grow({ fill: 'forwards' });
+		animations.finish(first);
+		animations.finish(grow({ fill: 'forwards' }));
+		expect(doc.animating).toBe(true);
+		frame(20);
+		expect(animations.read(first).replaceState).toBe('removed');
+		expect(doc.animating).toBe(false);
+	});
+
+	it('reports what became ready in the order of the calls', () => {
+		const { frame, grow, animations, changes } = setup();
+		frame(0);
+		const [a, b, c] = [grow(), grow(), grow()] as [number, number, number];
+		frame(0);
+		changes();
+		for (const x of [c, a, b]) animations.pause(x);
+		frame(1);
+		expect(changes()).toEqual([`ready ${c}`, `ready ${a}`, `ready ${b}`]);
 	});
 
 	it('lists nothing for an element outside the document', () => {

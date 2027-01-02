@@ -41,7 +41,7 @@ import {
   animCancel, animCollect, animPlayState, animsOwned, animNextOwned, blobStore, blobLoad, compactDue, compactBegin, compactBlob, compactEnd, compactCancel, logAdd, setCompositionProp,
   AK_CSS_ANIMATION, AK_CSS_TRANSITION, KC_REPLACE, KC_ADD, KC_ACCUMULATE, KC_AUTO, OV_DELAY, OV_DURATION, OV_ITERATIONS, OV_FILL, OV_DIRECTION, OV_PLAY_STATE, OV_EFFECT, OV_KEYFRAMES,
   effectIterComposite, effectDelay, effectEndDelay, effectIterStart, effectIterations, effectRawFill, effectRawDuration, effectDirection,
-  PS_FINISHED, PS_IDLE, AL_CANCELLED, timelineTime, animSetStartTime,
+  PS_FINISHED, PS_IDLE, AL_CANCELLED, timelineTime, animSetStartTime, animCut, animGone,
 } from './anim-store.zena';
 import { animatedMarks, animEffectValue, AM_OLD, AM_NEW } from './cascade-anim.zena';
 import { eventsTrack, eventsCancel, eventsForget } from './anim-events.zena';
@@ -314,7 +314,8 @@ function ownedAfter(el: i32, after: i32): i32 {
 export function cssAnimationsDrop(el: i32): void {
   var a = ownedAfter(el, -1);
   while (a >= 0) {
-    cancelCss(a);
+    if (isTransitionOf(a, el)) endTransition(a);
+    else cancelCss(a);
     a = ownedAfter(el, a);
   }
 }
@@ -858,9 +859,11 @@ function runningFor(el: i32, p: i32): i32 {
 // Cancels running transition a, or forgets it when completed.
 function endTransition(a: i32): void {
   eventsCancel(a);
-  if (animPlayState(a) != PS_FINISHED) {
+  // In Chromium one that a script ended counts as running for style, and is canceled.
+  if (animPlayState(a) != PS_FINISHED || animCut(a)) {
     if (animPlayState(a) != PS_IDLE) logAdd(a, AL_CANCELLED);
     animCancel(a);
+    animGone(a);
   }
   animSetCss(a, -1, animName(a), 0);
   animCollect(a);

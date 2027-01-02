@@ -142,6 +142,15 @@ var aReplace: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var aPrev: FixedArray<f64> = new FixedArray<f64>(16, NAN);
 var aOrder: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var aNotified: FixedArray<i32> = new FixedArray<i32>(16, 0);
+// Whether it ended outside a frame, and whether style canceled it (transitions).
+var aCut: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var aGone: FixedArray<i32> = new FixedArray<i32>(16, 0);
+// When its pending task was asked for, in a count of them all.
+var aQueued: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var nextQueued: i32 = 0;
+// Whether animSetTime is running, and whether something changed since that the next one has to look at.
+var stepping: boolean = false;
+var unstepped: boolean = false;
 // CSS animations and transitions: the owning element, the name atom or transitioned property, the index in
 // animation-name or the transition generation, and the animation-* properties a script overrode (OV_*).
 var aOwner: FixedArray<i32> = new FixedArray<i32>(16, -1);
@@ -1036,6 +1045,9 @@ function growAnims(n: i32): void {
   aPrev = growF(aPrev, n);
   aOrder = growI(aOrder, n, 0);
   aNotified = growI(aNotified, n, 0);
+  aCut = growI(aCut, n, 0);
+  aGone = growI(aGone, n, 0);
+  aQueued = growI(aQueued, n, 0);
   aOwner = growI(aOwner, n, -1);
   aName = growI(aName, n, -1);
   aIndex = growI(aIndex, n, 0);
@@ -1067,6 +1079,8 @@ export function animNew(e: i32, timeline: i32, kind: i32): i32 {
   aNextO[a] = -1;
   aSeen[a] = -1;
   aProg[a] = NAN;
+  aCut[a] = 0;
+  aGone[a] = 0;
   aName[a] = -1;
   aIndex[a] = 0;
   aOverride[a] = 0;
@@ -1322,6 +1336,8 @@ function logSort(from: i32): void {
 }
 
 function logBefore(i: i32, j: i32): boolean {
+  // What became ready did so in the order it was asked to.
+  if (logK[i] == AL_READY && logK[j] == AL_READY) return aQueued[logA[i]] < aQueued[logA[j]];
   if (logK[i] != AL_FINISHED || logK[j] != AL_FINISHED) return logK[i] != AL_FINISHED && logK[j] == AL_FINISHED;
   if (logT[i] != logT[j]) return logT[i] < logT[j];
   let a = logA[i];
@@ -1371,6 +1387,11 @@ export function logClear(): void {
 }
 
 // ---- Procedures ----
+
+function queued(a: i32): void {
+  aQueued[a] = nextQueued;
+  nextQueued = nextQueued + 1;
+}
 
 function applyPendingRate(a: i32): void {
   if (!isNaN(aPendingRate[a])) {
@@ -1430,6 +1451,8 @@ function updateFinished(a: i32, didSeek: boolean): void {
   let finished = animPlayState(a) == PS_FINISHED;
   if (finished && aNotified[a] == 0) {
     aNotified[a] = 1;
+    aCut[a] = if (stepping) 0 else 1;
+    if (!stepping) unstepped = true;
     logAdd(a, AL_FINISHED);
   } else if (!finished) {
     unfinish(a);
@@ -1511,6 +1534,7 @@ export function animPlay(a: i32, autoRewind: boolean): i32 {
     return 0;
   }
   aTask[a] = TASK_PLAY;
+  queued(a);
   animUpdateFinished(a, false);
   return 0;
 }
@@ -1530,6 +1554,7 @@ export function animPause(a: i32): i32 {
   }
   if (!isNaN(seek)) aHold[a] = seek;
   aTask[a] = TASK_PAUSE;
+  queued(a);
   animUpdateFinished(a, false);
   return 0;
 }
@@ -1705,6 +1730,7 @@ export function effectTimingAt(e: i32): void {
 export function animSetTime(t: f64): void {
   timelineTime = t;
   let first = nLog;
+  stepping = true;
   var a = 0;
   while (a < nAnims) {
     if (aLive[a] != 0 && aTimeline[a] >= 0) {
@@ -1725,6 +1751,8 @@ export function animSetTime(t: f64): void {
     }
     a = a + 1;
   }
+  stepping = false;
+  if (!isNaN(t)) unstepped = false;
   logSort(first);
 }
 
@@ -1747,6 +1775,28 @@ export function animTaken(a: i32, progress: f64): void {
   aProg[a] = progress;
 }
 
+// Notes that a script changed animation a's times, effect or target between frames. What events it fires, and what it
+// replaces, is for the next one to find.
+export function animChanged(a: i32): void {
+  if (a >= 0) unstepped = true;
+}
+
+// Whether animation a ended by a script's call, not by a frame reaching its end.
+export function animCut(a: i32): boolean {
+  return aCut[a] != 0;
+}
+
+// Whether animation a is in the stack of transitions. One that style canceled, which a script plays again, is an
+// animation like any other (CSS Transitions 2 §4.1). One that ended is where it was, should it fill.
+export function animTransitions(a: i32): boolean {
+  return aKind[a] == AK_CSS_TRANSITION && aGone[a] == 0;
+}
+
+// Notes that style canceled transition a.
+export function animGone(a: i32): void {
+  aGone[a] = 1;
+}
+
 // Notes that no style shows animation a anymore.
 export function animForget(a: i32): void {
   aProg[a] = NAN;
@@ -1763,7 +1813,7 @@ function goneFrom(e: i32): void {
   let a = eAnim[e];
   let el = eTarget[e];
   if (a < 0 || !animLive(a) || el < 0 || ePseudo[e] >= 0 || !animShown(a)) return;
-  if (aKind[a] == AK_CSS_TRANSITION && aOwner[a] >= 0) return;
+  if (animTransitions(a)) return;
   var k = 0;
   while (k < eKfCount[e]) {
     let r = keyframeAt(e, k);
@@ -1808,8 +1858,10 @@ export function animShown(a: i32): boolean {
   return aProg[a] == aProg[a];
 }
 
-// Whether some animation is running or pending: the host keeps its frames going while one is.
+// Whether some animation is running or pending, or the next frame has more to report of one that was changed: the host
+// keeps its frames going while one is.
 export function animRunning(): boolean {
+  if (unstepped) return true;
   var a = 0;
   while (a < nAnims) {
     if (aLive[a] != 0 && aTimeline[a] >= 0) {
@@ -1836,6 +1888,7 @@ export function animReset(): void {
   keptEasings = 0;
   nLog = 0;
   nGone = 0;
+  unstepped = false;
   nextOrder = 0;
   timelineTime = NAN;
 }
