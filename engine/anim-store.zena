@@ -28,10 +28,10 @@ import {
   easingCompile, easingUsed, easingCompactBegin, easingKeep, easingCompactEnd, EASE_LINEAR,
 } from './anim-easing.zena';
 import {
-  timingAt, timingEndTime, timingActiveDuration, tPhase, tActive, tIteration, PH_IDLE, PH_BEFORE, PH_ACTIVE, PH_AFTER,
+  timingAt, timingEndTime, timingActiveDuration, tPhase, tProgress, tActive, tIteration, PH_IDLE, PH_BEFORE, PH_ACTIVE, PH_AFTER,
   FILL_NONE, FILL_BOTH, FILL_AUTO, DIR_NORMAL,
 } from './anim-timing.zena';
-import { isLive, markDirty, D_STYLE } from './source.zena';
+import { isLive, markDirty, markTicked, D_STYLE } from './source.zena';
 import { KW_ACCUMULATE, KW_ADD } from './keywords.zena';
 
 export let ST_ANIM_TYPE: i32 = 2;
@@ -149,6 +149,8 @@ var aIndex: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var aOverride: FixedArray<i32> = new FixedArray<i32>(16, 0);
 // The play state animSetTime last saw (-1: not yet): a paused or finished animation restyles its target once.
 var aSeen: FixedArray<i32> = new FixedArray<i32>(16, -1);
+// Where it was in the last style its element took, NaN when not in effect.
+var aProg: FixedArray<f64> = new FixedArray<f64>(16, NAN);
 // The next animation with the same owner (oHead).
 var aNextO: FixedArray<i32> = new FixedArray<i32>(16, -1);
 // Holds on the id from outside the engine (animHold): a CSS animation style let go of is freed once none is left.
@@ -954,6 +956,7 @@ function growAnims(n: i32): void {
   aKind = growI(aKind, n, 0);
   aEffect = growI(aEffect, n, -1);
   aSeen = growI(aSeen, n, -1);
+  aProg = growF(aProg, n);
   aNextO = growI(aNextO, n, -1);
   aHolds = growI(aHolds, n, 0);
   aTimeline = growI(aTimeline, n, 0);
@@ -996,6 +999,7 @@ export function animNew(e: i32, timeline: i32, kind: i32): i32 {
   aOwner[a] = -1;
   aNextO[a] = -1;
   aSeen[a] = -1;
+  aProg[a] = NAN;
   aName[a] = -1;
   aIndex[a] = 0;
   aOverride[a] = 0;
@@ -1575,11 +1579,40 @@ export function animSetTime(t: f64): void {
       let st = animPlayState(a);
       // A running animation's value moves with time. A paused or finished one's holds, so it restyles only when its
       // play state changes.
-      if (st == PS_RUNNING || st != aSeen[a]) effectTouch(a);
+      if (st == PS_RUNNING || st != aSeen[a]) {
+        effectTouch(a);
+        // In its delay a running one rests as well.
+        let p = progressOf(a);
+        if (p != aProg[a] && (p == p || aProg[a] == aProg[a])) tick(a);
+      }
       aSeen[a] = st;
     }
     a = a + 1;
   }
+}
+
+function progressOf(a: i32): f64 {
+  if (aEffect[a] < 0) return NAN;
+  effectTimingAt(aEffect[a]);
+  return tProgress;
+}
+
+function tick(a: i32): void {
+  if (aEffect[a] < 0) return;
+  let t = eTarget[aEffect[a]];
+  if (t >= 0 && isLive(t)) markTicked(t);
+}
+
+// Notes that a style took animation a as it is now, so that animSetTime marks the element when that changes.
+// progress: where it was, NaN when not in effect.
+export function animTaken(a: i32, progress: f64): void {
+  aSeen[a] = animPlayState(a);
+  aProg[a] = progress;
+}
+
+// Whether the last style its element took had animation a in effect.
+export function animShown(a: i32): boolean {
+  return aProg[a] == aProg[a];
 }
 
 // Whether some animation is running or pending: the host keeps its frames going while one is.

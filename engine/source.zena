@@ -188,6 +188,12 @@ let N_BUILT: i32 = 88;
 
 // Under node 0. Lives in N_DIRTY above the host's bits.
 let D_CONNECTED: i32 = 0x40000000;
+// It left the document since its style was last computed, wherever it is now. Lives there as well.
+let D_LEFT: i32 = 0x20000000;
+// Beside it: moved within the document since its style was last computed.
+let D_MOVED: i32 = 0x10000000;
+// An animation or transition of its own progressed since then.
+let D_TICKED: i32 = 0x08000000;
 let D_HOST: i32 = 7;
 
 let ATTR_SIZE: i32 = 16;
@@ -572,13 +578,14 @@ function markSubtree(root: i32): void {
   }
 }
 
-function clearSubtree(root: i32): void {
+// Clears the bits of a subtree leaving the document, and gives each node left (D_LEFT, or D_MOVED for a move).
+function clearSubtree(root: i32, left: i32): void {
   var c = root;
   while (c >= 0) {
-    put(c, N_DIRTY, 0);
+    put(c, N_DIRTY, (get(c, N_DIRTY) & (D_LEFT | D_MOVED)) | left);
     noteForm(c);
     let sr = shadowOf(c);
-    if (sr >= 0) clearSubtree(sr);
+    if (sr >= 0) clearSubtree(sr, left);
     c = nextIn(c, root);
   }
 }
@@ -714,14 +721,73 @@ function unlink(child: i32): void {
   put(child, N_NEXT, -1);
 }
 
-// Detaches child, marking what it leaves behind and clearing its subtree's bits.
-function detach(child: i32): void {
+// The roots of the subtrees that left the document since goneReset, wherever they are now.
+var gone: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var nGone: i32 = 0;
+
+export function goneCount(): i32 {
+  return nGone;
+}
+
+export function goneId(i: i32): i32 {
+  return gone[i];
+}
+
+export function goneReset(): void {
+  nGone = 0;
+}
+
+function noteGone(id: i32): void {
+  if (nGone == gone.length) {
+    let more = new FixedArray<i32>(nGone * 2, 0);
+    var i = 0;
+    while (i < nGone) {
+      more[i] = gone[i];
+      i = i + 1;
+    }
+    gone = more;
+  }
+  gone[nGone] = id;
+  nGone = nGone + 1;
+}
+
+// Whether el left the document since this was last called for it, other than by a move.
+export function takeLeft(el: i32): boolean {
+  let d = get(el, N_DIRTY);
+  if ((d & D_LEFT) == 0) return false;
+  put(el, N_DIRTY, d ^ D_LEFT);
+  return true;
+}
+
+// Notes that an animation or transition of el progressed, and whether one did since the last call.
+export function markTicked(el: i32): void {
+  put(el, N_DIRTY, get(el, N_DIRTY) | D_TICKED);
+}
+
+export function takeTicked(el: i32): boolean {
+  let d = get(el, N_DIRTY);
+  if ((d & D_TICKED) == 0) return false;
+  put(el, N_DIRTY, d ^ D_TICKED);
+  return true;
+}
+
+// Whether el moved within the document since the last call.
+export function takeMoved(el: i32): boolean {
+  let d = get(el, N_DIRTY);
+  if ((d & D_MOVED) == 0) return false;
+  put(el, N_DIRTY, d ^ D_MOVED);
+  return true;
+}
+
+// Detaches child, marking what it leaves behind and clearing its subtree's bits. With moves, it stays in the document.
+function detach(child: i32, moves: boolean): void {
   let parent = get(child, N_PARENT);
   if (parent < 0) return;
   if (connected(parent)) {
     let prev = get(child, N_PREV);
     let next = get(child, N_NEXT);
-    clearSubtree(child);
+    clearSubtree(child, if (moves) D_MOVED else D_LEFT);
+    if (!moves) noteGone(child);
     if (prev >= 0) markStyle(prev);
     if (next >= 0) markStyle(next);
     markStyle(parent);
@@ -752,6 +818,7 @@ export function storeReset(rootKind: i32): void {
   quirks = QM_NO_QUIRKS;
   xmlDoc = 0;
   shadows = false;
+  nGone = 0;
   changesReset();
   var k = rootKind;
   if (k != NK_FRAGMENT) k = NK_DOCUMENT;
@@ -863,7 +930,7 @@ export function attachShadow(host: i32): i32 {
 // Inserts child into parent before ref, or last when ref is -1, moving it if it has a parent. Fails with ST_NODE
 // for a dead node, a parent that can't have children, a document or fragment child, a ref that isn't parent's
 // child, or a parent inside child.
-export function insertAt(child: i32, parent: i32, ref: i32): void {
+export function insertAt(child: i32, parent: i32, ref: i32, move: boolean): void {
   need(child);
   need(parent);
   if (!isContainer(parent)) fail(ST_NODE);
@@ -884,7 +951,7 @@ export function insertAt(child: i32, parent: i32, ref: i32): void {
       c = up(c);
     }
   }
-  detach(child);
+  detach(child, move && connected(parent));
   epoch = epoch + 1;
   var prev = get(parent, N_LAST);
   if (before >= 0) prev = get(before, N_PREV);
@@ -918,7 +985,7 @@ export function insertAt(child: i32, parent: i32, ref: i32): void {
 // Detaches child from its parent. The subtree stays alive until released.
 export function remove(child: i32): void {
   need(child);
-  detach(child);
+  detach(child, false);
 }
 
 // Moves every child of from, in order, to the end of to.
@@ -931,7 +998,7 @@ export function moveChildren(from: i32, to: i32): void {
     if (c == from) fail(ST_NODE);
     c = up(c);
   }
-  while (get(from, N_FIRST) >= 0) insertAt(get(from, N_FIRST), to, -1);
+  while (get(from, N_FIRST) >= 0) insertAt(get(from, N_FIRST), to, -1, false);
 }
 
 // Detaches node and frees its subtree's ids (and a template's contents and a host's shadow root) for reuse. Node 0,
@@ -940,7 +1007,7 @@ export function release(node: i32): void {
   need(node);
   if (node == 0) fail(ST_NODE);
   if (get(node, N_KIND) == NK_FRAGMENT && get(node, N_Q) != 0) fail(ST_NODE);
-  detach(node);
+  detach(node, false);
   freeSubtree(node);
 }
 
