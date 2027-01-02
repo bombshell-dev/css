@@ -348,6 +348,18 @@ describe('a style read while the host rebuilds', () => {
 		for (const n of changed) doc.tree.clearDirty(n, Dirty.Build);
 		expect(doc.update()).toEqual([html, el]);
 	});
+
+	it('reports what was restyled and then out of the document for an update', () => {
+		const { doc, html, el, frame } = setup('.a { transition: top 1s } .w { width: 1px }');
+		frame(0);
+		doc.tree.setAttribute(el, attr('class', 'w'));
+		doc.computedStyle(html);
+		doc.tree.remove(el);
+		frame(0);
+		doc.tree.insert(html, el, null);
+		expect(frame(0)).toEqual([html, el]);
+		expect(frame(0)).toEqual([]);
+	});
 });
 
 describe('animations inside display: none', () => {
