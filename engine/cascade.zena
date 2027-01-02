@@ -183,7 +183,7 @@ var treeMoved: boolean = false;
 // Whether a style was read since the last pass without one of its own (cascadeCompute), so that F_HIDDEN may say less
 // than the host has seen: an ancestor shown before the read may be hidden still by F_HIDDEN.
 var readBetween: boolean = false;
-// Whether a style read restyled elements since the last call of cascadeRelink, and whether one is running a pass.
+// Whether an element may be F_OWED since the last call of cascadeRelink, and whether a style read is running a pass.
 var readBuilt: boolean = false;
 var readPass: boolean = false;
 // Whether recompute's element took another color of its own.
@@ -2170,6 +2170,8 @@ function recompute(el: i32): i32 {
   }
   let old = recOf(el);
   let owed = flagsOf(el) & F_OWED;
+  // It was outside the document at the last cascadeRelink.
+  if (owed != 0) readBuilt = true;
   let fs = metric(el, CN_FS);
   let lk = lhKindOf(el);
   let lv = metric(el, CN_LHV);
@@ -2371,13 +2373,16 @@ export function cascadeUpdate(): i32 {
 // update returned may read a style after a write, and go on clearing the bits of what that restyled, or of its
 // ancestors.
 export function cascadeRelink(): void {
+  // Left set by a read whose pass ran out of memory.
+  readPass = false;
   if (!readBuilt) return;
   readBuilt = false;
   var n = 0;
   while (n < nodeCount()) {
     let flags = flagsOf(n);
     if ((flags & F_OWED) != 0 || (dirtyOf(n) & D_BUILD) != 0) markDirty(n, D_BUILD);
-    setFlags(n, flags & (F_OWED ^ -1));
+    // One outside the document can't carry D_BUILD: it is owed until it is back.
+    if ((flags & F_OWED) != 0 && connected(n)) setFlags(n, flags ^ F_OWED);
     n = n + 1;
   }
 }
@@ -2416,8 +2421,8 @@ export function cascadeCompute(el: i32): i32 {
   escalate();
   if (kindOf(el) != NK_ELEMENT) return -1;
   if (connected(el) && (allPending || colorPending || (dirtyOf(0) & (D_STYLE | D_CHILD)) != 0)) {
-    readBuilt = true;
     if (motionDeclared) {
+      readBuilt = true;
       readPass = true;
       cascadeUpdate();
       readPass = false;
