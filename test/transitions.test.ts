@@ -612,6 +612,25 @@ describe('what browsers keep and drop', () => {
 		expect(get(wide, 'width')).toBe('30px');
 	});
 
+	it('shows an element again at once when its discrete exit is reversed', () => {
+		const { html, make, set, at, get } = page(
+			'.a { display: block; opacity: 1; transition: all 100ms linear allow-discrete } .b { opacity: 0; display: none }',
+		);
+		const el = make(html, 'a');
+		at(0);
+		set(el, 'a b');
+		at(0);
+		at(50);
+		expect(get(el, 'display')).toBe('block');
+		set(el, 'a');
+		at(50);
+		expect(get(el, 'display')).toBe('block');
+		expect(get(el, 'opacity')).toBe('0.5');
+		at(75);
+		expect(get(el, 'display')).toBe('block');
+		expect(get(el, 'opacity')).toBe('0.75');
+	});
+
 	it('takes an !important color for currentcolor in keyframes', () => {
 		const { html, make, at, get } = page(
 			`@keyframes k { from { background-color: rgb(0 0 0); color: rgb(0 0 0) } to { background-color: currentcolor; color: rgb(0 0 0) } }

@@ -719,7 +719,8 @@ function reached(p: i32): boolean {
 // Considers longhand l, as the physical longhand it maps to.
 function considerListed(el: i32, l: i32, props: i32): void {
   let p = physicalOf(l, 0);
-  if (!animatable(p)) return;
+  // transitionsUpdate has considered display already.
+  if (!animatable(p) || p == P_DISPLAY) return;
   if (reached(p)) useStatic = true;
   if (!useStatic && recSameProp(cOld, cBase, p) && recSameProp(cOldUp, cBaseUp, p)) return;
   if (useStatic && recSameProp(cOld, cStatic, p) && recSameProp(cOldUp, cStaticUp, p) && runningFor(el, p) < 0) return;
