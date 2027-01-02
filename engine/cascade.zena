@@ -63,7 +63,7 @@ import {
 import {
   NK_ELEMENT, NK_FREE, D_STYLE, D_CHILD, D_BUILD, CHG_TREE, CHG_TEXT, CHG_OVERFLOW, CHG_CUSTOM_STATE, CHG_FORM, CHG_VALUE, stateChangesOf, changedStateCount, changedStateEl, changedStateBitsOf, nodeCount,
   kindOf, parentOf, firstChild, nextSibling, dirtyOf, markDirty, clearDirty, changesOf, changedAttrCount,
-  changedAttr, changedAttrEl, freedCount, freedId, changesReset, goneCount, goneId, goneReset, shadowRootOf, hostOf, qOf, connected,
+  changedAttr, changedAttrEl, freedCount, freedId, changesReset, goneCount, goneId, goneReset, takeLeft, shadowRootOf, hostOf, qOf, connected,
 } from './source.zena';
 import { HA_SLOT } from './source-atoms.zena';
 import { assignedSlot } from './match-dom.zena';
@@ -924,6 +924,38 @@ function grownBy(a: FixedArray<i32>, n: i32): FixedArray<i32> {
   return b;
 }
 
+// The static records that changed since the last update began, by node (-1: this one didn't), and those nodes: what an
+// element whose own were not kept inherited before.
+var pastRec: FixedArray<i32> = new FixedArray<i32>(0, -1);
+var pastNode: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var nPast: i32 = 0;
+
+function pastOf(n: i32): i32 {
+  if (n < pastRec.length && pastRec[n] >= 0) return pastRec[n];
+  return if (staticOf(n) >= 0) staticOf(n) else recOf(n);
+}
+
+// Keeps rec as node n's past record, unless it has an older one.
+function keepPast(n: i32, rec: i32): void {
+  if (rec < 0) return;
+  if (n >= pastRec.length) pastRec = grownBy(pastRec, nodeCount());
+  if (pastRec[n] >= 0) return;
+  recRetain(rec);
+  pastRec[n] = rec;
+  pastNode = grown(pastNode, nPast);
+  pastNode[nPast] = n;
+  nPast = nPast + 1;
+}
+
+function pastClear(): void {
+  while (nPast > 0) {
+    nPast = nPast - 1;
+    let n = pastNode[nPast];
+    recRelease(pastRec[n]);
+    pastRec[n] = -1;
+  }
+}
+
 function keepStatic(el: i32, own: i32, up: i32): void {
   recRetain(own);
   recRetain(up);
@@ -945,8 +977,9 @@ function initMask(): void {
   }
 }
 
-// A record of the inherited longhands in the records from node n up, each from the nearest that has it. -1 for none.
-function inheritedRecord(n: i32): i32 {
+// A record of the inherited longhands in the records from node n up, each from the nearest that has it, or with past,
+// in their static ones before the last update. -1 for none.
+function inheritedRecord(n: i32, past: boolean): i32 {
   initMask();
   var left = new FixedArray<i32>(upMask.length, 0);
   var w = 0;
@@ -958,7 +991,7 @@ function inheritedRecord(n: i32): i32 {
   var any = false;
   var q = n;
   while (q >= 0) {
-    let rec = recOf(q);
+    let rec = if (past) pastOf(q) else recOf(q);
     w = 0;
     while (w < left.length) {
       var bits = recPresent(rec, w) & left[w];
@@ -1001,7 +1034,7 @@ function transition(el: i32, parent: i32, base: i32, after: i32, wasHidden: bool
   let before = recOf(el);
   // A new element, one that was outside the document, or one that wasn't rendered has no before-change style.
   let fresh = before < 0 || wasHidden;
-  let shownUp = inheritedRecord(parent);
+  let shownUp = inheritedRecord(parent, false);
   let bits = swapFind(el, parent);
   var next = base;
   var end = after;
@@ -1018,14 +1051,14 @@ function transition(el: i32, parent: i32, base: i32, after: i32, wasHidden: bool
     if ((bits & 2) != 0) {
       swapIn(el, false);
       next = stylePass(el, parent, false);
-      nextUp = inheritedRecord(parent);
+      nextUp = inheritedRecord(parent, false);
       swapOut();
     }
     swapIn(el, true);
     end = stylePass(el, parent, true);
     if ((bits & 2) == 0) {
       next = styleBase;
-      nextUp = inheritedRecord(parent);
+      nextUp = inheritedRecord(parent, false);
     } else {
       recRelease(styleBase);
     }
@@ -1037,12 +1070,14 @@ function transition(el: i32, parent: i32, base: i32, after: i32, wasHidden: bool
   if (old >= 0) oldUp = upStatic[el];
   else old = before;
   // Until el has a transition nothing keeps what it inherits.
-  if (oldUp == NOT_KEPT) oldUp = nextUp;
+  let made = oldUp == NOT_KEPT;
+  if (made) oldUp = inheritedRecord(parent, true);
   transitionsUpdate(el, fresh, hiddenBelow(parent), before, end, old, oldUp, next, nextUp, shownUp);
   if (bits != 0) {
     swapOut();
     loadMetrics(el);
   }
+  if (made) recRelease(oldUp);
   setStatic(el, next, nextUp);
   recRelease(end);
   recRelease(shownUp);
@@ -1782,6 +1817,11 @@ function escalate(): void {
       n = n + 1;
     }
     n = 0;
+    while (n < pastRec.length) {
+      pastRec[n] = recForward(pastRec[n]);
+      n = n + 1;
+    }
+    n = 0;
     while (n < ownStatic.length) {
       ownStatic[n] = recForward(ownStatic[n]);
       upStatic[n] = recForward(upStatic[n]);
@@ -1812,14 +1852,18 @@ function drop(id: i32): void {
   recRelease(recOf(id));
   setRec(id, -1);
   setStatic(id, -1, -1);
+  if (id < pastRec.length) {
+    recRelease(pastRec[id]);
+    pastRec[id] = -1;
+  }
   cssAnimationsDrop(id);
   dropPseudos(id);
   setFlags(id, 0);
   containerForget(id);
 }
 
-// Forgets the styles of the elements that are outside the document now, and ends their CSS animations and transitions:
-// when one comes back it is as new. One that only moved since the last pass keeps them, as with moveBefore().
+// Forgets the styles of the elements that are outside the document now, and ends their CSS animations and transitions.
+// recompute does so for one that left and came back. A move (source.zena's insertAt) is neither.
 function forgetGone(): void {
   var i = 0;
   while (i < goneCount()) {
@@ -1830,15 +1874,19 @@ function forgetGone(): void {
   goneReset();
 }
 
+// Makes element n as new.
+function forget(n: i32): void {
+  cssAnimationsDrop(n);
+  if (recOf(n) < 0) return;
+  containerRecordChanged(recOf(n), -1);
+  recRelease(recOf(n));
+  setRec(n, -1);
+  setStatic(n, -1, -1);
+  dropPseudos(n);
+}
+
 function forgetBelow(n: i32): void {
-  if (kindOf(n) == NK_ELEMENT && recOf(n) >= 0) {
-    containerRecordChanged(recOf(n), -1);
-    recRelease(recOf(n));
-    setRec(n, -1);
-    setStatic(n, -1, -1);
-    cssAnimationsDrop(n);
-    dropPseudos(n);
-  }
+  if (kindOf(n) == NK_ELEMENT) forget(n);
   var c = firstKid(n);
   while (c >= 0) {
     forgetBelow(c);
@@ -1934,6 +1982,7 @@ function recomputePseudos(el: i32, bits: i32): boolean {
 // Recomputes el and stores its record. Returns 0 unchanged, 1 changed (inheritable part the same), 2 changed in
 // what children inherit.
 function recompute(el: i32): i32 {
+  if (takeLeft(el)) forget(el);
   if ((flagsOf(el) & F_DETACHED) != 0 && connected(el)) {
     // The document never showed the style read while the element was outside it, so there is no style to compare with.
     containerRecordChanged(recOf(el), -1);
@@ -1957,10 +2006,11 @@ function recompute(el: i32): i32 {
   let moved = metricsDiffer(el, fs, lk, lv, rfs, rlh, fw, cs);
   colorMoved = made != old && (old < 0 || !recSameProp(old, made, P_COLOR));
   inheritsMoved = 0;
+  let still = was == (if (staticOf(el) >= 0) staticOf(el) else made);
+  if (!still) keepPast(el, was);
   if (inheritsUsed) {
     if (made != old && (old < 0 || inheritedDiffers(old, made))) inheritsMoved = F_INHERITS;
-    let now = staticOf(el);
-    if (was != (if (now >= 0) now else made)) inheritsMoved = inheritsMoved | F_TRANSITIONS;
+    if (!still) inheritsMoved = inheritsMoved | F_TRANSITIONS;
   }
   recRelease(was);
   setRec(el, made);
@@ -2140,6 +2190,7 @@ export function cascadeUpdate(): i32 {
   }
   shareEnd();
   memoClear();
+  pastClear();
   return computed;
 }
 
@@ -2157,6 +2208,8 @@ export function cascadeFull(): i32 {
   }
   forgetPseudos();
   nMemo = 0;
+  nPast = 0;
+  pastRec = new FixedArray<i32>(0, -1);
   ownStatic = new FixedArray<i32>(0, -1);
   upStatic = new FixedArray<i32>(0, -1);
   recReset();
@@ -2281,6 +2334,8 @@ export function cascadeReset(): void {
   ownStatic = new FixedArray<i32>(0, -1);
   upStatic = new FixedArray<i32>(0, -1);
   nMemo = 0;
+  nPast = 0;
+  pastRec = new FixedArray<i32>(0, -1);
   inheritsUsed = false;
   inheritsPending = 0;
   containerReset();

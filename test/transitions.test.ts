@@ -232,6 +232,23 @@ describe('a transition under a changing parent', () => {
 		expect(get(el, 'color')).toBe('rgb(200, 0, 0)');
 	});
 
+	it.each([false, true])(
+		'runs one that is declared in the same change (ancestor read first: %s)',
+		(read) => {
+			const { html, make, set, at, get } = page(
+				'.p { color: rgb(0 0 0) } .p.b { color: rgb(200 0 0) } .b .a { transition: color 100ms linear }',
+			);
+			const p = make(html, 'p');
+			const el = make(make(p, ''), 'a');
+			at(0);
+			set(p, 'p b');
+			if (read) expect(get(p, 'color')).toBe('rgb(200, 0, 0)');
+			at(0);
+			at(50);
+			expect(get(el, 'color')).toBe('rgb(100, 0, 0)');
+		},
+	);
+
 	it('runs one when the ancestor is read before the update', () => {
 		const { html, make, set, at, get } = page(
 			'.p { color: rgb(0 0 0) } .p.b { color: rgb(200 0 0) } .a { transition: color 100ms linear }',
@@ -336,18 +353,59 @@ describe('an element leaving the document', () => {
 		expect(px(el, 'width')).toBe(100);
 	});
 
-	it('keeps them when it only moved since the last update', () => {
-		const { doc, html, make, set, at, px } = page(css);
-		const el = make(html, 'a');
-		make(html, '');
-		at(0);
-		set(el, 'a b');
-		at(0);
-		at(50);
-		doc.tree.remove(el);
-		doc.tree.insert(html, el, null);
+	/** Two siblings, the second's child (`.a`) halfway through a transition and a `.k` halfway through an animation. */
+	function halfway() {
+		const p = page(
+			`${css} @keyframes k { to { width: 100px } } .k { width: 0; animation: k 100ms linear }`,
+		);
+		const first = p.make(p.html, '');
+		const wrap = p.make(p.html, '');
+		const el = p.make(wrap, 'a');
+		const k = p.make(wrap, 'k');
+		p.at(0);
+		p.set(el, 'a b');
+		p.at(0);
+		p.at(50);
+		return { ...p, first, wrap, el, k };
+	}
+
+	it('ends them when it is back before the next update', () => {
+		const { doc, html, first, wrap, el, k, at, px } = halfway();
+		doc.tree.remove(wrap);
+		doc.tree.insert(html, wrap, first);
+		at(60);
+		expect(px(el, 'width')).toBe(100);
+		expect(px(k, 'width')).toBe(0);
+		at(70);
+		expect(px(k, 'width')).toBe(10);
+	});
+
+	it('ends them when insert moves it', () => {
+		const { doc, html, first, wrap, el, k, px } = halfway();
+		doc.tree.insert(html, wrap, first);
+		expect(px(el, 'width')).toBe(100);
+		expect(px(k, 'width')).toBe(0);
+	});
+
+	it('keeps them when move does', () => {
+		const { doc, html, first, wrap, el, k, at, px } = halfway();
+		doc.tree.move(html, wrap, first);
+		expect(doc.querySelectorAll(html, ':first-child').includes(wrap)).toBe(true);
 		at(60);
 		expect(px(el, 'width')).toBe(60);
+		expect(px(k, 'width')).toBe(60);
+		doc.tree.move(first, el, null);
+		at(70);
+		expect(px(el, 'width')).toBe(70);
+	});
+
+	it('ends them when it was removed, then moved', () => {
+		const { doc, html, first, wrap, el, at, px } = halfway();
+		doc.tree.remove(wrap);
+		doc.tree.move(html, wrap, null);
+		doc.tree.move(html, wrap, first);
+		at(60);
+		expect(px(el, 'width')).toBe(100);
 	});
 });
 

@@ -169,9 +169,9 @@ export function storeTemplateContents(el: i32): i32 {
   };
 }
 
-export function storeInsert(child: i32, parent: i32, ref: i32): i32 {
+export function storeInsert(child: i32, parent: i32, ref: i32, move: i32): i32 {
   return try {
-    insertAt(child, parent, ref);
+    insertAt(child, parent, ref, move != 0);
     0
   } catch (e) {
     -statusOf(e)

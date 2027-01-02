@@ -49,6 +49,7 @@ Sheets cascade in the order they were added, within CSS Cascade 5's origin and l
 `doc.tree` is the tree store in WebAssembly memory:
 
 - **`TreeSink<number>` writes**, compatible with `@bomb.sh/html`'s parser: `createRoot`, `createElement`, `createText`, `createComment`, `createDoctype`, `createProcessingInstruction`, `templateContents`, `insert`, `remove`, `moveChildren`, `appendText`, `addAttributes`, `setQuirksMode`.
+- **`move(parent, child, ref)`** inserts like `insert`, but an element that is in the document never leaves it, as with DOM's `moveBefore()`: its CSS animations and transitions go on. Use it for keyed reorders.
 - **DOM mutations**: `insert` moves an attached node, `setAttribute`, `removeAttribute`, `setData`, `setXml`, `setState` (user-action, form, media, autofill, and picture-in-picture state as `State` bits), `setValue` (form control value), and `release` (frees a detached subtree's ids for reuse).
 - **Form validity**: `:valid` and `:invalid` read what the engine can compute from the tree (`required`, an e-mail type mismatch, `min` and `max` on number and range inputs, and the values passed to `setValue`). Any validity failure the host tracks in `ValidityState` (`customError`, `patternMismatch`, URL `typeMismatch`, `stepMismatch`, `tooShort`, `tooLong`, `badInput`) is reported with `State.ValidityFailed`. `:user-valid` and `:user-invalid` also check `State.UserInteracted`.
 - **Dirty bits**: `dirty(node)`, `markDirty(node, bits)`, and `clearDirty(node, bits)`, with `Dirty.Style`, `Dirty.ChildStyle`, and `Dirty.Build`.
@@ -126,7 +127,7 @@ Restyling is incremental. Tree writes mark `Style` on touched nodes and `ChildSt
 
 `computedStyle(element, { inherit: false })` reads only the element's own record. An inherited property the element doesn't set (and that `environment.inherited` doesn't resolve into records) is `undefined`, and its `usedLength` is `NaN`, for a renderer that inherits it itself. Custom properties are always in the record, and so is `text-align-all` once any element uses `text-align: match-parent`. A plain `computedStyle` copies every ancestor's record, so after `update()` this form also reads a style at the same cost however deep the element is.
 
-An element outside the document gets a style too. It has no CSS animations or transitions, and since nothing tracks its changes, each read computes its style and its ancestors' again. An `update()` that finds an element outside the document ends its CSS animations and transitions and forgets its style, so once it is inserted again the next `update()` treats it as new. One that was removed and inserted between two updates only moved: it keeps its style, and its animations and transitions go on.
+An element outside the document gets a style too. It has no CSS animations or transitions, and since nothing tracks its changes, each read computes its style and its ancestors' again. Removing an element from the document ends its CSS animations and transitions, as browsers do, even when it is back before the next `update()`; `insert` on an element that is already in the document removes it first. `move` keeps them.
 
 ### Animations and transitions
 

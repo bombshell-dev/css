@@ -144,7 +144,7 @@ export interface StoreExports {
 		sysLen: number,
 	): number;
 	storeTemplateContents(el: number): number;
-	storeInsert(child: number, parent: number, ref: number): number;
+	storeInsert(child: number, parent: number, ref: number, move: number): number;
 	storeRemove(child: number): number;
 	storeMoveChildren(from: number, to: number): number;
 	storeRelease(node: number): number;
@@ -360,7 +360,15 @@ export class Tree implements TreeSink<number> {
 	}
 
 	insert(parent: number, child: number, ref: number | null): void {
-		this.#check(this.#x.storeInsert(child, parent, ref ?? -1), 'insert a node');
+		this.#check(this.#x.storeInsert(child, parent, ref ?? -1, 0), 'insert a node');
+	}
+
+	/**
+	 * Inserts child as `insert` does, without taking it out of the document on the way, as DOM's `moveBefore()`: it and
+	 * what is below it keep their animations and transitions. When either is outside the document, this is `insert`.
+	 */
+	move(parent: number, child: number, ref: number | null): void {
+		this.#check(this.#x.storeInsert(child, parent, ref ?? -1, 1), 'move a node');
 	}
 
 	remove(child: number): void {
