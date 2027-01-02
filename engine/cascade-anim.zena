@@ -12,7 +12,7 @@ import { substituteFrom, wideResult } from './cascade-var.zena';
 import { emit, expandPick, CDV_INITIAL } from './cascade-expand.zena';
 import { computeBegin, computedValue, computedInitial, fontSizeOf, lineHeightOf, lineHeightRecord, lhKind, lhValue, fontWeightOf,
   P_FONT_SIZE, P_LINE_HEIGHT, P_FONT_WEIGHT } from './cascade-compute.zena';
-import { PID_COLOR } from './values-data.zena';
+import { PID_COLOR, PID_COLOR_SCHEME } from './values-data.zena';
 import { mkNum } from './values-math-simplify.zena';
 import { U_PX, U_NONE } from './values-core.zena';
 import { combine, combineCustom, customComputed } from './anim-interp.zena';
@@ -30,7 +30,7 @@ import {
   effectTimingAt, effectNeutralEasing, keyframeCount, keyframeAt, kfOffset, kfEasing, kfComposite, kfDeclCount, kfDeclProp, kfDeclName,
   kfDeclBlob, kfDeclSrc, blobLoad, blobStore, effectSetBoundaryFill, animLive, animKind, animOrder, animIndex, animOwner, animReplaceState, animCount,
   animTimeline, animPlayState, animEffect, animRemove, AK_CSS_ANIMATION, AK_CSS_TRANSITION, AK_SCRIPT, KC_REPLACE,
-  KC_ADD, KC_ACCUMULATE, KC_AUTO, OV_EFFECT, animOverride, animTaken, RS_REMOVED, RS_ACTIVE, PS_FINISHED,
+  KC_ADD, KC_ACCUMULATE, KC_AUTO, OV_EFFECT, animOverride, animTaken, animShown, RS_REMOVED, RS_ACTIVE, PS_FINISHED,
 } from './anim-store.zena';
 import { R_VAL, R_CNODE, R_CREC, CN_SIZE, CN_REC } from './layout.zena';
 import { getI32 } from './mem.zena';
@@ -135,37 +135,16 @@ function effectBit(e: i32): i32 {
   return if (animKind(a) == AK_CSS_TRANSITION) 1 else 2;
 }
 
-// Whether effects on element el change what its children inherit, or with any, whatever they read from it.
-export function animatedInherit(el: i32, any: boolean): boolean {
-  var e = effectsOn(el);
-  while (e >= 0) {
-    if (effectBit(e) != 0 && (any || namesInherited(e))) return true;
-    e = effectNextOn(e);
-  }
-  return false;
-}
-
-function namesInherited(e: i32): boolean {
-  var k = 0;
-  while (k < keyframeCount(e)) {
-    let r = keyframeAt(e, k);
-    var d = 0;
-    while (d < kfDeclCount(r)) {
-      let p = kfDeclProp(r, d);
-      if (p == P_CUSTOM || propInherited(p)) return true;
-      d = d + 1;
-    }
-    k = k + 1;
-  }
-  return false;
-}
-
 // The longhands el's effects animate at the current time, once per keyframe declaration.
 var named: FixedArray<i32> = new FixedArray<i32>(16, 0);
+
+// Whether they animate one that others compute from, a font's or a custom property.
+export var animatedFar: boolean = false;
 
 // Fills named, and returns how many.
 export function animatedNames(el: i32): i32 {
   var n = 0;
+  animatedFar = false;
   var e = effectsOn(el);
   while (e >= 0) {
     if (effectPseudo(e) < 0 && effectBit(e) != 0) {
@@ -176,8 +155,12 @@ export function animatedNames(el: i32): i32 {
         while (d < kfDeclCount(r)) {
           if (kfDeclProp(r, d) != P_CUSTOM) {
             named = growNames(named, n);
-            named[n] = physicalOf(kfDeclProp(r, d), 0);
+            let p = physicalOf(kfDeclProp(r, d), 0);
+            named[n] = p;
             n = n + 1;
+            if (p == P_FONT_SIZE || p == P_LINE_HEIGHT || p == P_FONT_WEIGHT || p == PID_COLOR_SCHEME) animatedFar = true;
+          } else {
+            animatedFar = true;
           }
           d = d + 1;
         }
@@ -213,7 +196,7 @@ var markGen: FixedArray<i32> = new FixedArray<i32>(0, 0);
 var markNow: i32 = 0;
 
 // Notes the longhands el's animations name, before (old) or after its animation-* properties update them: AM_OLD and
-// AM_NEW, when in effect at the current time.
+// AM_NEW, when in effect at the current time, or for an old one, in the last style.
 export function markAnimated(el: i32, old: boolean): void {
   if (old) markNow = markNow + 1;
   if (marks.length == 0) {
@@ -223,7 +206,7 @@ export function markAnimated(el: i32, old: boolean): void {
   var e = effectsOn(el);
   while (e >= 0) {
     if (effectPseudo(e) < 0 && animLive(effectAnimation(e)) && animKind(effectAnimation(e)) != AK_CSS_TRANSITION) {
-      if (effectBit(e) != 0) markEffect(e, if (old) AM_OLD else AM_NEW);
+      if (effectBit(e) != 0 || (old && animShown(effectAnimation(e)))) markEffect(e, if (old) AM_OLD else AM_NEW);
     }
     e = effectNextOn(e);
   }
@@ -333,8 +316,8 @@ function runStack(el: i32, pe: i32, transitions: boolean): void {
       e = effectNextOn(e);
     }
     if (best < 0) break;
-    animTaken(effectAnimation(best));
     sampleEffect(best);
+    animTaken(effectAnimation(best), tProgress == tProgress);
     last = best;
     lastKey = bestKey;
   }

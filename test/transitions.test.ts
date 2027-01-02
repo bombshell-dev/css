@@ -189,7 +189,23 @@ describe('what starts a transition', () => {
 		expect(get(el, 'color')).toBe('rgb(100, 100, 0)');
 	});
 
-	it('is a style change once an animation has ended, from the style without it', () => {
+	it('is a style change after an animation has ended, from the style without it', () => {
+		const { html, make, set, at, px } = page(
+			`@keyframes k { to { width: 200px } } .a { width: 100px; animation: k 100ms linear; transition: width 100ms linear }
+			.b { width: 0 }`,
+		);
+		const el = make(html, 'a');
+		at(0);
+		at(110);
+		at(120);
+		set(el, 'a b');
+		at(120);
+		expect(px(el, 'width')).toBe(100);
+		at(170);
+		expect(px(el, 'width')).toBe(50);
+	});
+
+	it('is none in the update an animation of the property ends in', () => {
 		const { html, make, set, at, px } = page(
 			`@keyframes k { to { width: 200px } } .a { width: 100px; animation: k 100ms linear; transition: width 100ms linear }
 			.b { width: 0 }`,
@@ -199,9 +215,28 @@ describe('what starts a transition', () => {
 		at(90);
 		set(el, 'a b');
 		at(110);
-		expect(px(el, 'width')).toBe(100);
-		at(160);
-		expect(px(el, 'width')).toBe(50);
+		expect(px(el, 'width')).toBe(0);
+	});
+
+	it('takes the last item of transition-property that matches', () => {
+		const { html, make, set, at, px } = page(
+			`.a { margin-left: 0; margin-top: 0; transition: margin 100ms linear, margin-left 200ms linear 100ms }
+			.b { margin-left: 100px; margin-top: 100px }`,
+		);
+		const el = make(html, 'a');
+		at(0);
+		set(el, 'a b');
+		at(0);
+		at(50);
+		expect(px(el, 'margin-top')).toBe(50);
+		expect(px(el, 'margin-left')).toBe(0);
+		set(el, 'a');
+		at(50);
+		at(75);
+		expect(px(el, 'margin-top')).toBe(25);
+		expect(px(el, 'margin-left')).toBe(0);
+		at(200);
+		expect(px(el, 'margin-left')).toBe(0);
 	});
 
 	it('continues from the value at the current time when interrupted', () => {
@@ -232,15 +267,38 @@ describe('a transition under a changing parent', () => {
 		at(0);
 		set(p, 'p b');
 		at(0);
+		// It starts once what it inherits has moved.
 		for (const t of [20, 50, 80, 100]) {
 			at(t);
 			expect(px(p, 'font-size')).toBeCloseTo(10 + t / 10);
-			expect(px(el, 'font-size')).toBeCloseTo(10 + t / 20);
-			expect(px(el, 'width')).toBeCloseTo(10 + t / 20);
+			expect(px(el, 'font-size')).toBeCloseTo(10 + (t - 20) / 20);
+			expect(px(el, 'width')).toBeCloseTo(10 + (t - 20) / 20);
 		}
-		at(200);
+		at(220);
 		expect(px(el, 'width')).toBe(20);
 	});
+
+	it.each(['a', 'a k'])(
+		"starts when the parent's transition moves, not in its delay (%s)",
+		(cls) => {
+			const { html, make, set, at, get } = page(
+				`@keyframes k { to { width: 10px } } .k { animation: k 1s infinite }
+			.p { color: rgb(0 0 0); transition: color 100ms linear 50ms } .p.b { color: rgb(200 0 0) }
+			.a { transition: color 100ms linear }`,
+			);
+			const p = make(html, 'p');
+			const el = make(p, cls);
+			at(0);
+			set(p, 'p b');
+			at(0);
+			at(40);
+			expect(get(el, 'color')).toBe('rgb(0, 0, 0)');
+			at(60);
+			expect(get(el, 'color')).toBe('rgb(0, 0, 0)');
+			at(110);
+			expect(get(el, 'color')).toBe('rgb(100, 0, 0)');
+		},
+	);
 
 	// Browsers only compute the style after the parent's transition for what the parent itself animates.
 	it('starts one of an em length anew on each frame', () => {
@@ -293,16 +351,40 @@ describe('a transition under a changing parent', () => {
 		set(p, 'p b');
 		at(0);
 		at(25);
+		expect(px(el, 'font-size')).toBe(10);
+		at(50);
 		expect(px(el, 'font-size')).toBe(15);
-		at(60);
-		expect(px(el, 'font-size')).toBe(16);
 		at(80);
-		expect(px(el, 'font-size')).toBe(16);
+		expect(px(el, 'font-size')).toBe(18);
 		at(90);
-		expect(px(el, 'font-size')).toBeCloseTo(16.8, 3);
+		expect(px(el, 'font-size')).toBe(18);
 		at(130);
+		expect(px(el, 'font-size')).toBeCloseTo(19.6, 3);
+		at(180);
 		expect(px(el, 'font-size')).toBe(20);
 		expect(doc.animating).toBe(false);
+	});
+
+	it('turns back once moved away from the parent it follows', () => {
+		const { doc, html, make, set, at, get } = page(
+			`html { color: rgb(0 0 0) } .p, .a { transition: color 100ms linear }
+			.b { color: rgb(200 0 0) } .s { letter-spacing: 1px }`,
+		);
+		const p = make(html, 'p');
+		const el = make(p, 'a');
+		at(0);
+		// Another inherited property changes along, so the child starts with its parent.
+		set(p, 'p b s');
+		at(0);
+		doc.setTime(20);
+		doc.tree.move(html, el, null);
+		doc.update();
+		expect(get(el, 'color')).toBe('rgb(40, 0, 0)');
+		at(30);
+		expect(get(p, 'color')).toBe('rgb(60, 0, 0)');
+		expect(get(el, 'color')).toBe('rgb(20, 0, 0)');
+		at(40);
+		expect(get(el, 'color')).toBe('rgb(0, 0, 0)');
 	});
 
 	it('runs a transition of color when only an ancestor changes its color', () => {
@@ -366,8 +448,10 @@ describe('a transition under a changing parent', () => {
 		at(0);
 		at(50);
 		expect(get(p, 'color')).toBe('rgb(100, 0, 0)');
-		expect(get(el, 'color')).toBe('rgb(50, 0, 0)');
+		expect(get(el, 'color')).toBe('rgb(0, 0, 0)');
 		at(150);
+		expect(get(el, 'color')).toBe('rgb(100, 0, 0)');
+		at(200);
 		expect(get(el, 'color')).toBe('rgb(150, 0, 0)');
 	});
 });

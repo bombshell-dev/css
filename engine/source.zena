@@ -190,6 +190,8 @@ let N_BUILT: i32 = 88;
 let D_CONNECTED: i32 = 0x40000000;
 // It left the document since its style was last computed, wherever it is now. Lives there as well.
 let D_LEFT: i32 = 0x20000000;
+// Beside it: moved within the document since its style was last computed.
+let D_MOVED: i32 = 0x10000000;
 let D_HOST: i32 = 7;
 
 let ATTR_SIZE: i32 = 16;
@@ -574,11 +576,11 @@ function markSubtree(root: i32): void {
   }
 }
 
-// Clears the bits of a subtree leaving the document, and gives each node left (D_LEFT, or 0 for a move).
+// Clears the bits of a subtree leaving the document, and gives each node left (D_LEFT, or D_MOVED for a move).
 function clearSubtree(root: i32, left: i32): void {
   var c = root;
   while (c >= 0) {
-    put(c, N_DIRTY, (get(c, N_DIRTY) & D_LEFT) | left);
+    put(c, N_DIRTY, (get(c, N_DIRTY) & (D_LEFT | D_MOVED)) | left);
     noteForm(c);
     let sr = shadowOf(c);
     if (sr >= 0) clearSubtree(sr, left);
@@ -755,6 +757,14 @@ export function takeLeft(el: i32): boolean {
   return true;
 }
 
+// Whether el moved within the document since the last call.
+export function takeMoved(el: i32): boolean {
+  let d = get(el, N_DIRTY);
+  if ((d & D_MOVED) == 0) return false;
+  put(el, N_DIRTY, d ^ D_MOVED);
+  return true;
+}
+
 // Detaches child, marking what it leaves behind and clearing its subtree's bits. With moves, it stays in the document.
 function detach(child: i32, moves: boolean): void {
   let parent = get(child, N_PARENT);
@@ -762,7 +772,7 @@ function detach(child: i32, moves: boolean): void {
   if (connected(parent)) {
     let prev = get(child, N_PREV);
     let next = get(child, N_NEXT);
-    clearSubtree(child, if (moves) 0 else D_LEFT);
+    clearSubtree(child, if (moves) D_MOVED else D_LEFT);
     if (!moves) noteGone(child);
     if (prev >= 0) markStyle(prev);
     if (next >= 0) markStyle(next);
