@@ -287,10 +287,12 @@ describe('animation events', () => {
 		run();
 		expect(take()).toEqual([`animationstart k@${a} 0`]);
 		run();
-		// The frame after the call, which queues its own, and all the others as one.
-		expect(take()).toEqual([
-			expect.stringContaining(`animationiteration k@${a}`),
-			expect.stringContaining(`animationiteration k@${a}`),
+		// The frame after the call queues its own, with one element's start and cancel; the other 999 count as one.
+		expect(take().map((e) => e.split(' ')[0])).toEqual([
+			'animationiteration',
+			'animationstart',
+			'animationcancel',
+			'animationiteration',
 		]);
 	});
 });
