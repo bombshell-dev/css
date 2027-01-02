@@ -30,10 +30,10 @@ import {
   easingCompile, easingOf, easingUsed, easingCompactBegin, easingKeep, easingCompactEnd, EASE_LINEAR,
 } from './anim-easing.zena';
 import {
-  timingAt, timingEndTime, timingActiveDuration, tPhase, tActive, tIteration, PH_IDLE, PH_BEFORE, PH_ACTIVE, PH_AFTER,
+  timingAt, timingEndTime, timingActiveDuration, tPhase, tProgress, tActive, tIteration, PH_IDLE, PH_BEFORE, PH_ACTIVE, PH_AFTER,
   FILL_NONE, FILL_BOTH, FILL_AUTO, DIR_NORMAL,
 } from './anim-timing.zena';
-import { isLive, markDirty, D_STYLE } from './source.zena';
+import { isLive, markDirty, markTicked, D_STYLE } from './source.zena';
 import { KW_ACCUMULATE, KW_ADD } from './keywords.zena';
 
 export let ST_ANIM_TYPE: i32 = 2;
@@ -150,6 +150,8 @@ var aIndex: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var aOverride: FixedArray<i32> = new FixedArray<i32>(16, 0);
 // The play state animSetTime last saw (-1: not yet): a paused or finished animation restyles its target once.
 var aSeen: FixedArray<i32> = new FixedArray<i32>(16, -1);
+// Where it was in the last style its element took, NaN when not in effect.
+var aProg: FixedArray<f64> = new FixedArray<f64>(16, NAN);
 // The next animation with the same owner (oHead).
 var aNextO: FixedArray<i32> = new FixedArray<i32>(16, -1);
 // Holds on the id from outside the engine (animHold): an animation that style doesn't own is freed once none is left.
@@ -539,6 +541,7 @@ export function effectAnimation(e: i32): i32 {
 
 export function effectSetTarget(e: i32, node: i32, pe: i32): void {
   touch(e);
+  goneFrom(e);
   unlinkTarget(e);
   eTarget[e] = node;
   ePseudo[e] = pe;
@@ -899,6 +902,7 @@ export function keyframeDecl(k: i32, prop: i32, name: i32, off: i32): void {
 
 // Gives effect e the keyframes of effect from, which has no animation and is freed.
 export function keyframesTake(e: i32, from: i32): void {
+  goneFrom(e);
   eKfFirst[e] = eKfFirst[from];
   eKfCount[e] = eKfCount[from];
   eNeutral[e] = eNeutral[from];
@@ -1019,6 +1023,7 @@ function growAnims(n: i32): void {
   aKind = growI(aKind, n, 0);
   aEffect = growI(aEffect, n, -1);
   aSeen = growI(aSeen, n, -1);
+  aProg = growF(aProg, n);
   aNextO = growI(aNextO, n, -1);
   aHolds = growI(aHolds, n, 0);
   aTimeline = growI(aTimeline, n, 0);
@@ -1061,6 +1066,7 @@ export function animNew(e: i32, timeline: i32, kind: i32): i32 {
   aOwner[a] = -1;
   aNextO[a] = -1;
   aSeen[a] = -1;
+  aProg[a] = NAN;
   aName[a] = -1;
   aIndex[a] = 0;
   aOverride[a] = 0;
@@ -1208,6 +1214,7 @@ export function animEffectiveRate(a: i32): f64 {
 export function animSetEffect(a: i32, e: i32): void {
   let old = aEffect[a];
   if (old == e) return;
+  if (old >= 0) goneFrom(old);
   aEffect[a] = -1;
   if (old >= 0) {
     touch(old);
@@ -1217,6 +1224,7 @@ export function animSetEffect(a: i32, e: i32): void {
   if (e < 0) return;
   let prev = eAnim[e];
   if (prev >= 0) {
+    goneFrom(e);
     aEffect[prev] = -1;
     eAnim[e] = -1;
     updateFinished(prev, false);
@@ -1705,7 +1713,12 @@ export function animSetTime(t: f64): void {
       let st = animPlayState(a);
       // A running animation's value moves with time. A paused or finished one's holds, so it restyles only when its
       // play state changes.
-      if (st == PS_RUNNING || st != aSeen[a]) effectTouch(a);
+      if (st == PS_RUNNING || st != aSeen[a]) {
+        effectTouch(a);
+        // In its delay a running one rests as well.
+        let p = progressOf(a);
+        if (p != aProg[a] && (p == p || aProg[a] == aProg[a])) tick(a);
+      }
       aSeen[a] = st;
       // One the host let go of while it ran.
       animCollect(a);
@@ -1713,6 +1726,86 @@ export function animSetTime(t: f64): void {
     a = a + 1;
   }
   logSort(first);
+}
+
+function progressOf(a: i32): f64 {
+  if (aEffect[a] < 0) return NAN;
+  effectTimingAt(aEffect[a]);
+  return tProgress;
+}
+
+function tick(a: i32): void {
+  if (aEffect[a] < 0) return;
+  let t = eTarget[aEffect[a]];
+  if (t >= 0 && isLive(t)) markTicked(t);
+}
+
+// Notes that a style took animation a as it is now, so that animSetTime marks the element when that changes.
+// progress: where it was, NaN when not in effect.
+export function animTaken(a: i32, progress: f64): void {
+  aSeen[a] = animPlayState(a);
+  aProg[a] = progress;
+}
+
+// Notes that no style shows animation a anymore.
+export function animForget(a: i32): void {
+  aProg[a] = NAN;
+}
+
+// The longhands that animations showed on an element in its last style and a script took off it since, by giving the
+// animation or its effect another effect, target or keyframes: (element, longhand) pairs, until the element's next
+// style.
+var goneEl: FixedArray<i32> = new FixedArray<i32>(16, -1);
+var goneProp: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var nGone: i32 = 0;
+
+function goneFrom(e: i32): void {
+  let a = eAnim[e];
+  let el = eTarget[e];
+  if (a < 0 || !animLive(a) || el < 0 || ePseudo[e] >= 0 || !animShown(a)) return;
+  if (aKind[a] == AK_CSS_TRANSITION && aOwner[a] >= 0) return;
+  var k = 0;
+  while (k < eKfCount[e]) {
+    let r = keyframeAt(e, k);
+    var d = 0;
+    while (d < kfDeclCount(r)) {
+      if (kfDeclProp(r, d) != P_CUSTOM) {
+        goneEl = growI(goneEl, nGone, -1);
+        goneProp = growI(goneProp, nGone, 0);
+        goneEl[nGone] = el;
+        goneProp[nGone] = kfDeclProp(r, d);
+        nGone = nGone + 1;
+      }
+      d = d + 1;
+    }
+    k = k + 1;
+  }
+  animForget(a);
+}
+
+// Takes one of el's off the list: a longhand, -1 when it has none left.
+export function animGoneTake(el: i32): i32 {
+  var i = 0;
+  while (i < nGone) {
+    if (goneEl[i] == el) {
+      let p = goneProp[i];
+      nGone = nGone - 1;
+      goneEl[i] = goneEl[nGone];
+      goneProp[i] = goneProp[nGone];
+      return p;
+    }
+    i = i + 1;
+  }
+  return -1;
+}
+
+export function animGoneClear(): void {
+  nGone = 0;
+}
+
+// Whether the last style its element took had animation a in effect.
+export function animShown(a: i32): boolean {
+  return aProg[a] == aProg[a];
 }
 
 // Whether some animation is running or pending: the host keeps its frames going while one is.
@@ -1742,6 +1835,7 @@ export function animReset(): void {
   keptBlobs = 0;
   keptEasings = 0;
   nLog = 0;
+  nGone = 0;
   nextOrder = 0;
   timelineTime = NAN;
 }

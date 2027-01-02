@@ -214,6 +214,9 @@ var current: Col = new Col();
 // Whether computeColor met a currentcolor since the caller last cleared this.
 export var currentRead: boolean = false;
 
+// Whether the last resolveColor failed for want of a color for currentcolor.
+export var currentMissing: boolean = false;
+
 export function setCurrentRead(to: boolean): void {
   currentRead = to;
 }
@@ -223,6 +226,13 @@ export function setCurrentRead(to: boolean): void {
 export function setCurrent(frame: i32, off: i32): void {
   hasCurrent = false;
   hasCurrent = usedColor(frame, off);
+  current = outCol;
+}
+
+// As setCurrent, for a color resolved when it is used: a system color the host didn't set has its default, and a
+// currentcolor in this one stands for the color set before.
+export function setCurrentUsed(frame: i32, off: i32): void {
+  hasCurrent = resolveAt(frame, false, off);
   current = outCol;
 }
 
@@ -453,7 +463,10 @@ function srgbBytes(v: i32): Col {
 function keywordCol(off: i32): Col {
   if (keywordIs(off, KW_CURRENTCOLOR)) {
     if (absoluteOnly) currentRead = true;
-    if (!hasCurrent) return failCol();
+    if (!hasCurrent) {
+      currentMissing = true;
+      return failCol();
+    }
     return copyCol(current);
   }
   var s = flagsOf(off) - 1;
@@ -819,6 +832,7 @@ function resolveAt(frame: i32, val: boolean, off: i32): boolean {
   rAddr = frame;
   rVal = val;
   failed = false;
+  currentMissing = false;
   bound = false;
   var c = resolve(off);
   rAddr = sa;

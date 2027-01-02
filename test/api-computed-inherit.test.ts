@@ -111,7 +111,7 @@ it('starts no transition outside the document', () => {
 	expect(d.animating).toBe(false);
 });
 
-it('keeps an animation running when its element is read outside the document', () => {
+it('starts an animation again once its element is back in the document, read outside it or not', () => {
 	const { d, append, flush } = styled(
 		'@keyframes k { from { padding-left: 0px } to { padding-left: 100px } } i { animation: k 10s linear }',
 	);
@@ -125,5 +125,10 @@ it('keeps an animation running when its element is read outside the document', (
 	expect(d.computedStyle(child).getPropertyValue('padding-left')).toBe('0px');
 	d.tree.insert(0, child, null);
 	flush();
-	expect(d.computedStyle(child).getPropertyValue('padding-left')).toBe('50px');
+	expect(d.computedStyle(child).getPropertyValue('padding-left')).toBe('0px');
+	d.setTime(6000);
+	flush();
+	d.setTime(7000);
+	flush();
+	expect(d.computedStyle(child).getPropertyValue('padding-left')).toBe('10px');
 });

@@ -723,6 +723,129 @@ describe('StyleDocument.animations', () => {
 		expect(animations.readEffect(fx(a)).timing.composite).toBe('replace');
 	});
 
+	describe('with CSS transitions', () => {
+		const px = (width: string) => ({ properties: { width } });
+		/** el halfway through a transition of its width from 100px to 300px. */
+		const halfway = (css = '') => {
+			const all = setup(
+				`.a { width: 100px; transition: width 100ms linear } .b { width: 300px } .c { width: 50px } ${css}`,
+			);
+			const { doc, el, frame, get } = all;
+			const cls = (name: string) => doc.tree.setAttribute(el, attr('class', name));
+			frame(0);
+			cls('a b');
+			frame(0);
+			frame(10);
+			frame(60);
+			expect(get('width')).toBe('200px');
+			return { ...all, cls };
+		};
+		const over = (all: ReturnType<typeof setup>, options: AnimationEffectOptions) => {
+			const a = all.make(all.el, { duration: 1000, ...options });
+			all.animations.play(a);
+			return a;
+		};
+
+		it('shows a script animation over a running one, which goes on underneath', () => {
+			const all = halfway();
+			const a = over(all, { keyframes: [px('7px'), px('7px')] });
+			expect(all.get('width')).toBe('7px');
+			all.frame(70);
+			expect(all.get('width')).toBe('7px');
+			all.animations.cancel(a);
+			expect(all.get('width')).toBe('220px');
+		});
+
+		it('adds to the style without the transition, as Chromium does', () => {
+			const all = halfway();
+			const a = over(all, { keyframes: [px('7px'), px('7px')], composite: 'add' });
+			expect(all.get('width')).toBe('307px');
+			expect(all.animations.committedStyles(a)).toMatchObject([
+				{ property: 'width', value: { value: 307, unit: 'px' } },
+			]);
+		});
+
+		it('shows a CSS animation that starts during one', () => {
+			const { cls, get, frame } = halfway(
+				'@keyframes k { from, to { width: 7px } } .k { animation: k 20ms }',
+			);
+			cls('a b k');
+			expect(get('width')).toBe('7px');
+			frame(70);
+			expect(get('width')).toBe('7px');
+			frame(95);
+			expect(get('width')).toBe('270px');
+		});
+
+		it('leaves what an animation over one shows to an !important declaration', () => {
+			const all = halfway('.b { width: 300px !important }');
+			over(all, { keyframes: [px('7px'), px('7px')] });
+			expect(all.get('width')).toBe('300px');
+		});
+
+		it('starts none when a script ends an animation, however it does', () => {
+			const ends: Record<string, (all: ReturnType<typeof setup>, a: number) => void> = {
+				cancel: ({ animations }, a) => animations.cancel(a),
+				effect: ({ animations }, a) => animations.setEffect(a, null),
+				keyframes: ({ animations, fx }, a) =>
+					animations.setKeyframes(fx(a), [{ properties: { height: '1px' } }]),
+				target: ({ animations, fx, html }, a) => animations.setElement(fx(a), html),
+				timing: ({ animations, fx }, a) =>
+					animations.setTiming(fx(a), { duration: 1, fill: 'none' }),
+			};
+			for (const [name, end] of Object.entries(ends)) {
+				const all = setup(
+					'.a { width: 100px; transition: width 100ms linear } .b { width: 300px }',
+				);
+				all.frame(0);
+				const a = over(all, { keyframes: [px('5px'), px('5px')], fill: 'both' });
+				all.frame(10);
+				all.frame(20);
+				expect(all.get('width'), name).toBe('5px');
+				end(all, a);
+				all.doc.tree.setAttribute(all.el, attr('class', 'a b'));
+				expect(all.get('width'), name).toBe('300px');
+				// A later change transitions again.
+				all.frame(30);
+				all.doc.tree.setAttribute(all.el, attr('class', 'a'));
+				all.frame(30);
+				all.frame(40);
+				all.frame(90);
+				expect(all.get('width'), name).toBe('200px');
+			}
+		});
+
+		it('transitions a property whose animation was replaced and its replacement canceled', () => {
+			const all = setup('.a { width: 100px; transition: width 100ms linear } .b { width: 300px }');
+			const { animations, frame, get, doc, el } = all;
+			frame(0);
+			const a = over(all, { keyframes: [px('5px'), px('5px')], duration: 1, fill: 'both' });
+			const b = over(all, { keyframes: [px('6px'), px('6px')], duration: 1, fill: 'both' });
+			frame(0);
+			frame(10);
+			frame(20);
+			expect(animations.read(a).replaceState).toBe('removed');
+			animations.cancel(b);
+			frame(30);
+			doc.tree.setAttribute(el, attr('class', 'a b'));
+			frame(40);
+			frame(50);
+			frame(100);
+			expect(get('width')).toBe('200px');
+		});
+
+		it('turns around from what a script made of one', () => {
+			const { animations, el, get, frame, cls } = halfway();
+			const [t] = animations.list(el) as [number];
+			animations.setKeyframes(animations.getEffect(t)!, [px('10em'), px('20em')]);
+			expect(get('width')).toBe('240px');
+			cls('a c');
+			expect(get('width')).toBe('240px');
+			frame(110);
+			expect(Number.parseFloat(get('width'))).toBeLessThan(160);
+		});
+	});
+
 	it('lists nothing for an element outside the document', () => {
 		const { doc, html, el, frame, animations, grow } = setup();
 		frame(0);

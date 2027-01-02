@@ -49,6 +49,7 @@ Sheets cascade in the order they were added, within CSS Cascade 5's origin and l
 `doc.tree` is the tree store in WebAssembly memory:
 
 - **`TreeSink<number>` writes**, compatible with `@bomb.sh/html`'s parser: `createRoot`, `createElement`, `createText`, `createComment`, `createDoctype`, `createProcessingInstruction`, `templateContents`, `insert`, `remove`, `moveChildren`, `appendText`, `addAttributes`, `setQuirksMode`.
+- **`move(parent, child, ref)`** inserts like `insert`, but an element that is in the document never leaves it, as with DOM's `moveBefore()`: its CSS animations and transitions go on. Use it for keyed reorders. Where `moveBefore()` throws, because the element or the new parent is outside the document, it is `insert`.
 - **DOM mutations**: `insert` moves an attached node, `setAttribute`, `removeAttribute`, `setData`, `setXml`, `setState` (user-action, form, media, autofill, and picture-in-picture state as `State` bits), `setValue` (form control value), and `release` (frees a detached subtree's ids for reuse).
 - **Form validity**: `:valid` and `:invalid` read what the engine can compute from the tree (`required`, an e-mail type mismatch, `min` and `max` on number and range inputs, and the values passed to `setValue`). Any validity failure the host tracks in `ValidityState` (`customError`, `patternMismatch`, URL `typeMismatch`, `stepMismatch`, `tooShort`, `tooLong`, `badInput`) is reported with `State.ValidityFailed`. `:user-valid` and `:user-invalid` also check `State.UserInteracted`.
 - **Dirty bits**: `dirty(node)`, `markDirty(node, bits)`, and `clearDirty(node, bits)`, with `Dirty.Style`, `Dirty.ChildStyle`, and `Dirty.Build`.
@@ -122,11 +123,11 @@ Size queries and container query units (`cqw`, `cqh`, `cqi`, `cqb`, `cqmin`, `cq
 
 Restyling is incremental. Tree writes mark `Style` on touched nodes and `ChildStyle` up to the root, and the cascade walks only `ChildStyle` branches. Attribute and state changes restyle only the subtree selectors reading them can reach. Sheet changes and media query flips restyle the whole document.
 
-`computedStyle(element)` brings only the element and its ancestors up to date, like a synchronous `getComputedStyle`. Any element it restyles still receives `Build` for the next `update()`.
+`computedStyle(element)` is like a synchronous `getComputedStyle`. It brings only the element and its ancestors up to date, unless a sheet, or a `style` attribute on an element styled so far, declares animations or transitions. Then, as in browsers, reading an element in the document brings the whole document up to date when something changed, because what starts or ends on every element depends on it. Any element a read restyles still receives `Build` for the next `update()`. The others that a whole-document read restyles are in the next `update()` even if the host clears their `Build`, or their ancestors', after the read.
 
 `computedStyle(element, { inherit: false })` reads only the element's own record. An inherited property the element doesn't set (and that `environment.inherited` doesn't resolve into records) is `undefined`, and its `usedLength` is `NaN`, for a renderer that inherits it itself. Custom properties are always in the record, and so is `text-align-all` once any element uses `text-align: match-parent`. A plain `computedStyle` copies every ancestor's record, so after `update()` this form also reads a style at the same cost however deep the element is.
 
-An element outside the document gets a style too. It has no CSS animations or transitions, and since nothing tracks its changes, each read computes its style and its ancestors' again. Once it is inserted, the next `update()` treats it as new.
+An element outside the document gets a style too. It has no CSS animations or transitions, and since nothing tracks its changes, each read computes its style and its ancestors' again. Removing an element from the document ends its CSS animations and transitions, as browsers do, even when it is back before the next `update()`; `insert` on an element that is already in the document removes it first. `move` keeps them.
 
 ### Animations and transitions
 
@@ -138,7 +139,9 @@ CSS animations (`animation-*` and `@keyframes`) and CSS transitions (`transition
 | `time` | The time last passed to `setTime`, or `NaN` before the first call. |
 | `animating` | Whether any animation or transition is running or pending as of the last `setTime`. |
 
-A frame is `setTime(now)`, then `update()`, then rebuilding what `update()` returned. Between two `setTime` calls, time stands still so repeated reads in one frame agree. Transitions start during `update()` or `computedStyle()` when a transitioned property changes at the current time. While `animating` is `false`, the host does not need to keep calling `setTime`.
+A frame is `setTime(now)`, then `update()`, then rebuilding what `update()` returned. Between two `setTime` calls, time stands still so repeated reads in one frame agree. Transitions start during `update()` or `computedStyle()` when a transitioned property changes at the current time. What counts is a change of the element's style without its own animations and transitions, so an animation of its own running or ending starts none, a script's included. While an animation animates a property, a transition of it goes on without showing: as in Chromium, the animation adds to the style without the transition, and an `!important` declaration beats it. Below an ancestor that animates, transitions go as in Chromium, which departs from CSS Transitions there: one of a property the ancestor itself animates starts when the child restyles on a frame the ancestor's animation progresses in, which is usually the first one the inherited value moves in, and runs to the value without the ancestor's effects, and one of a length in `em` starts anew on each frame as the font size changes. While `animating` is `false`, the host does not need to keep calling `setTime`.
+
+An element inside a `display: none` one has no animations or transitions: the ones it has are canceled when the ancestor is hidden, and its animations start over when the ancestor is shown. That happens in `update()`, so what is hidden and shown again before it, or moved into a hidden element and back, goes on. While an ancestor's `display` transitions to `none` (`transition-behavior: allow-discrete`), its descendants keep theirs until it ends.
 
 ### Web Animations
 
@@ -177,7 +180,7 @@ Animations and effects are numbers, in two separate series.
 | `keyframes(e)` | `getKeyframes()` of a CSS animation or transition |
 | `readEffect(e)` | `getTiming()`, `getComputedTiming()` and `target` in one object |
 | `list(element, { subtree? })` | `Element.getAnimations()`, and `Document.getAnimations()` for node `0` with `subtree`. Empty outside the document |
-| `committedStyles(a)` | `Animation.commitStyles()`: returns the `Declaration`s to write to the `style` attribute |
+| `committedStyles(a)` | `Animation.commitStyles()`: returns the `Declaration`s to write to the `style` attribute. As in Chromium, running transitions aren't part of them |
 | `takeChanges()` | what settles `ready` and `finished`, and fires `finish`, `cancel` and `remove` |
 | `release(a)`, `releaseEffect(e)` | the DOM object being garbage collected |
 
