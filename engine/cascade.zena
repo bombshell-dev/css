@@ -74,7 +74,7 @@ import {
 } from './ruleindex.zena';
 import { sheetsRebuild, sheetsEnvRefresh, sheetsViewport, entryTree, O_UA, O_AUTHOR } from './cascade-sheets.zena';
 import {
-  expandInit, isShorthand, expandPick, cdProp, cdValue, cdSrc, cdCount, cdTruncate, CDV_INITIAL, P_ALL, P_COLOR,
+  expandInit, motionDeclared, isShorthand, expandPick, cdProp, cdValue, cdSrc, cdCount, cdTruncate, CDV_INITIAL, P_ALL, P_COLOR,
   P_DIRECTION, P_UNICODE_BIDI,
 } from './cascade-expand.zena';
 import {
@@ -135,6 +135,10 @@ let F_DETACHED: i32 = 4;
 // hear when the color changes; its own `color` reads its parent's, so it is computed again then.
 let F_CURRENT: i32 = 8;
 let F_READS_COLOR: i32 = 16;
+// It isn't rendered: it or an ancestor computes to display: none. Kept current on every element with a record.
+let F_HIDDEN: i32 = 32;
+// A style read for another element restyled it, so the next update reports it even if the host clears its D_BUILD.
+let F_OWED: i32 = 512;
 
 // Decision states.
 let S_VALUE: i32 = 1;
@@ -160,6 +164,12 @@ var colorUsed: boolean = false;
 var colorPending: boolean = false;
 // Whether nodes moved since the last pass, so an element restyled then may inherit from another parent.
 var treeMoved: boolean = false;
+// Whether a style was read since the last pass without one of its own (cascadeCompute), so that F_HIDDEN may say less
+// than the host has seen: an ancestor shown before the read may be hidden still by F_HIDDEN.
+var readBetween: boolean = false;
+// Whether an element may be F_OWED since the last call of cascadeRelink, and whether a style read is running a pass.
+var readBuilt: boolean = false;
+var readPass: boolean = false;
 // Whether recompute's element took another color of its own.
 var colorMoved: boolean = false;
 var pAlignAll: i32 = -1;
@@ -328,6 +338,30 @@ function styleParent(el: i32): i32 {
     if (slot >= 0) return slot;
   }
   return p;
+}
+
+// Whether what inherits from parent isn't rendered, going by parent's record.
+function hiddenBelow(parent: i32): boolean {
+  return parent >= 0 && (flagsOf(parent) & F_HIDDEN) != 0;
+}
+
+// Whether el, whose record is otherwise current, started or stopped being rendered because an ancestor did.
+function hiddenFlipped(el: i32): boolean {
+  let below = hiddenBelow(styleParent(el));
+  return below != ((flagsOf(el) & F_HIDDEN) != 0) && (below || !displaysNone(recOf(el)));
+}
+
+function displaysNone(rec: i32): boolean {
+  let v = recValue(rec, PID_DISPLAY);
+  if (v < 0) return false;
+  let a = regBase(R_CREC) + recBody(rec) + v;
+  return (getI32(a) & 0xff) == V_KEYWORD && getI32(a + 4) == KW_NONE;
+}
+
+// Whether el has CSS animations or transitions, or would have animations if it was rendered.
+function animates(el: i32): boolean {
+  return recValue(recOf(el), PID_ANIMATION_NAME) >= 0 || ownsAny(el, AK_CSS_ANIMATION) ||
+    ownsAny(el, AK_CSS_TRANSITION);
 }
 
 // The node the walk visits first below n: a host's shadow root, else its first child.
@@ -743,6 +777,7 @@ var P_T_DELAY: i32 = -1;
 function computeFor(el: i32, parent: i32): i32 {
   candACount = 0;
   candTCount = 0;
+  let wasHidden = (flagsOf(el) & F_HIDDEN) != 0 && (!readBetween || displaysNone(recOf(el)));
   let base = computePass(el, parent);
   if (P_ANIM_NAME < 0) {
     P_ANIM_NAME = PID_ANIMATION_NAME;
@@ -755,13 +790,13 @@ function computeFor(el: i32, parent: i32): i32 {
   let trans = live && (recValue(base, P_T_DURATION) >= 0 || recValue(base, P_T_DELAY) >= 0 ||
     ownsAny(el, AK_CSS_TRANSITION));
   if (!css && !trans && effectsOn(el) < 0) return base;
-  return animate(el, parent, base, css, trans);
+  return animate(el, parent, base, css, trans, wasHidden);
 }
 
-function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean): i32 {
+function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean, wasHidden: boolean): i32 {
   let vmark = valMark();
   let cmark = cdCount();
-  if (css) cssAnimationsUpdate(el, base);
+  if (css) cssAnimationsUpdate(el, base, hiddenBelow(parent));
   passMetrics(base);
   var after = base;
   let n1 = animSample(el, pseudoTarget, base, base, false);
@@ -780,7 +815,7 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean):
       recRelease(vars);
     }
   }
-  if (trans) transitionsUpdate(el, recOf(el), after);
+  if (trans) transitionsUpdate(el, recOf(el), after, wasHidden, hiddenBelow(parent));
   passMetrics(after);
   let first = cdCount();
   let n2 = animSample(el, pseudoTarget, after, after, true);
@@ -1476,6 +1511,12 @@ function recomputePseudos(el: i32, bits: i32): boolean {
   return changed;
 }
 
+// Marks el as having another style than the host last saw.
+function markBuild(el: i32): void {
+  markDirty(el, D_BUILD);
+  if (readPass) setFlags(el, flagsOf(el) | F_OWED);
+}
+
 // Recomputes el and stores its record. Returns 0 unchanged, 1 changed (inheritable part the same), 2 changed in
 // what children inherit.
 function recompute(el: i32): i32 {
@@ -1486,6 +1527,9 @@ function recompute(el: i32): i32 {
     setRec(el, -1);
   }
   let old = recOf(el);
+  let owed = flagsOf(el) & F_OWED;
+  // It was outside the document at the last cascadeRelink.
+  if (owed != 0) readBuilt = true;
   let fs = metric(el, CN_FS);
   let lk = lhKindOf(el);
   let lv = metric(el, CN_LHV);
@@ -1494,17 +1538,19 @@ function recompute(el: i32): i32 {
   let fw = metric(el, CN_FW);
   let cs = schemeOf(el);
   let made = computeElement(el);
+  let hidden = hiddenBelow(styleParent(el)) || displaysNone(made);
+  setFlags(el, (flagsOf(el) & ((F_HIDDEN | F_OWED) ^ -1)) | owed | (if (hidden) F_HIDDEN else 0));
   let moved = metricsDiffer(el, fs, lk, lv, rfs, rlh, fw, cs);
   colorMoved = made != old && (old < 0 || !recSameProp(old, made, P_COLOR));
   setRec(el, made);
-  if (recomputePseudos(el, pseudoBits)) markDirty(el, D_BUILD);
+  if (recomputePseudos(el, pseudoBits)) markBuild(el);
   if (made == old) {
     recRelease(made);
     if (moved) return 2;
     return 0;
   }
   containerRecordChanged(old, made);
-  markDirty(el, D_BUILD);
+  markBuild(el);
   var result = 1;
   if (moved || inheritableDiffers(old, made)) result = 2;
   recRelease(old);
@@ -1519,6 +1565,8 @@ var stChanged: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var stAnc: FixedArray<i32> = new FixedArray<i32>(64, 0);
 // Whether the color children inherit changed.
 var stColor: FixedArray<i32> = new FixedArray<i32>(64, 0);
+// Whether the parent started or stopped being rendered (F_HIDDEN), so its children did too.
+var stHid: FixedArray<i32> = new FixedArray<i32>(64, 0);
 // What recompute returned for each node in the pass that last recomputed it, and whether the color its children
 // inherit changed (CN_PASS: pass << 3 | PM_* bits).
 let PM_CHANGED: i32 = 1;
@@ -1558,6 +1606,7 @@ export function cascadeUpdate(): i32 {
   stChanged[0] = 0;
   stAnc[0] = 0;
   stColor[0] = if (recolor) 1 else 0;
+  stHid[0] = 0;
   while (n >= 0) {
     let dirty = dirtyOf(n);
     var descend = false;
@@ -1565,6 +1614,7 @@ export function cascadeUpdate(): i32 {
     var changed = 0;
     var anc = stAnc[d];
     var color = stColor[d];
+    var hid = 0;
     if (kindOf(n) == NK_ELEMENT) {
       var ps = stSpread[d];
       var pc = stChanged[d];
@@ -1576,18 +1626,22 @@ export function cascadeUpdate(): i32 {
       }
       if (moves && (dirty & D_STYLE) != 0) color = 1;
       let flags = flagsOf(n);
+      let flipped = recOf(n) >= 0 && hiddenFlipped(n);
       let need = all || (dirty & D_STYLE) != 0 || ps != 0 || (pc != 0 && (flags & F_READS_PARENT) != 0) ||
         (anc != 0 && (flags & F_READS_ANC) != 0) || (color != 0 && (flags & F_READS_COLOR) != 0) ||
-        recOf(n) < 0;
+        recOf(n) < 0 || (flipped && animates(n));
       colorMoved = false;
       if (need) {
         computed = computed + 1;
         let r = recompute(n);
         if (r > 0) changed = 1;
         if (r == 2) spread = 1;
+      } else if (flipped) {
+        setFlags(n, flags ^ F_HIDDEN);
       }
+      if (((flagsOf(n) ^ flags) & F_HIDDEN) != 0) hid = 1;
       if (color != 0 && !recolor && recValue(recOf(n), P_COLOR) >= 0 && (flagsOf(n) & F_READS_COLOR) == 0) color = 0;
-      if (color != 0 && readsCurrent(n)) markDirty(n, D_BUILD);
+      if (color != 0 && readsCurrent(n)) markBuild(n);
       if (colorMoved) color = 1;
       if (need || color != 0) {
         setI32(regBase(R_CNODE) + n * CN_SIZE + CN_PASS,
@@ -1595,13 +1649,14 @@ export function cascadeUpdate(): i32 {
       }
       if (changed != 0) anc = 1;
       descend = all || spread != 0 || changed != 0 || (dirty & D_CHILD) != 0 || (ancUsed && anc != 0) ||
-        (colorUsed && color != 0);
+        (colorUsed && color != 0) || hid != 0;
     } else if (hostOf(n) >= 0) {
       // A shadow root: its top-level elements inherit from the host.
       spread = stSpread[d];
       changed = stChanged[d];
+      hid = stHid[d];
       descend = all || spread != 0 || changed != 0 || (dirty & D_CHILD) != 0 || (ancUsed && anc != 0) ||
-        (colorUsed && color != 0);
+        (colorUsed && color != 0) || hid != 0;
     } else {
       descend = (dirty & D_CHILD) != 0 || all || (ancUsed && anc != 0) || (colorUsed && color != 0);
     }
@@ -1613,10 +1668,12 @@ export function cascadeUpdate(): i32 {
       stChanged = grown(stChanged, d);
       stAnc = grown(stAnc, d);
       stColor = grown(stColor, d);
+      stHid = grown(stHid, d);
       stSpread[d] = spread;
       stChanged[d] = changed;
       stAnc[d] = anc;
       stColor[d] = color;
+      stHid[d] = hid;
       n = c;
     } else {
       // The next node in pre-order, climbing out of finished subtrees; after a shadow tree, its host's children.
@@ -1647,7 +1704,26 @@ export function cascadeUpdate(): i32 {
     }
   }
   shareEnd();
+  readBetween = false;
   return computed;
+}
+
+// Marks D_BUILD again, up to the root, on every element that carries it or F_OWED. A host rebuilding what the last
+// update returned may read a style after a write, and go on clearing the bits of what that restyled, or of its
+// ancestors.
+export function cascadeRelink(): void {
+  // Left set by a read whose pass ran out of memory.
+  readPass = false;
+  if (!readBuilt) return;
+  readBuilt = false;
+  var n = 0;
+  while (n < nodeCount()) {
+    let flags = flagsOf(n);
+    if ((flags & F_OWED) != 0 || (dirtyOf(n) & D_BUILD) != 0) markDirty(n, D_BUILD);
+    // One outside the document can't carry D_BUILD: it is owed until it is back.
+    if ((flags & F_OWED) != 0 && connected(n)) setFlags(n, flags ^ F_OWED);
+    n = n + 1;
+  }
 }
 
 // Recomputes every connected element from scratch, as if no record existed, and returns how many. For testing
@@ -1669,9 +1745,24 @@ export function cascadeFull(): i32 {
 }
 
 // Brings element el's record up to date (and its ancestors'), for a synchronous getComputedStyle. Returns its record.
+// Once a sheet, or a style attribute cascaded so far, declares animations or transitions, it runs a whole pass when one
+// is due: a read is a style change event (CSS Transitions 1 §3), so what starts and ends on every other element depends
+// on it too. Reading an element outside the document isn't one, as in browsers.
 export function cascadeCompute(el: i32): i32 {
   escalate();
   if (kindOf(el) != NK_ELEMENT) return -1;
+  if (connected(el) && (allPending || colorPending || (dirtyOf(0) & (D_STYLE | D_CHILD)) != 0)) {
+    if (motionDeclared) {
+      readBuilt = true;
+      readPass = true;
+      cascadeUpdate();
+      readPass = false;
+    } else {
+      readBetween = true;
+    }
+  }
+  // The caller sees el's style.
+  setFlags(el, flagsOf(el) & (F_OWED ^ -1));
   // D_STYLE marks D_CHILD up to the root, so a clean root means every connected record is current.
   if (!allPending && connected(el) && recOf(el) >= 0 && (dirtyOf(0) & (D_STYLE | D_CHILD)) == 0) return recOf(el);
   // The chain from the top element down to el.
@@ -1690,10 +1781,12 @@ export function cascadeCompute(el: i32): i32 {
   var k = depth - 1;
   while (k >= 0) {
     let n = chain[k];
+    let flags = flagsOf(n);
+    let flipped = recOf(n) >= 0 && hiddenFlipped(n);
     // A disconnected element carries no dirty bits (source.zena's touch), so its record is recomputed every time.
     let need = allPending || !connected(n) || (dirtyOf(n) & D_STYLE) != 0 || spread || recOf(n) < 0 ||
       (changed && (flagsOf(n) & F_READS_PARENT) != 0) || (anc && (flagsOf(n) & F_READS_ANC) != 0) ||
-      (colorPending && (flagsOf(n) & F_READS_COLOR) != 0);
+      (colorPending && (flagsOf(n) & F_READS_COLOR) != 0) || (flipped && animates(n));
     spread = false;
     changed = false;
     if (need) {
@@ -1711,7 +1804,11 @@ export function cascadeCompute(el: i32): i32 {
       }
       if (r == 2) spread = true;
       if (!allPending) clearDirty(n, D_STYLE);
+    } else if (flipped) {
+      setFlags(n, flags ^ F_HIDDEN);
     }
+    // The next pass must reach the descendants, which started or stopped being rendered as well.
+    if (((flagsOf(n) ^ flags) & F_HIDDEN) != 0) markDirty(n, D_CHILD);
     k = k - 1;
   }
   return recOf(el);
@@ -1739,7 +1836,10 @@ function onBase(el: i32, a: i32, p: i32, name: i32): i32 {
   candTCount = 0;
   let vmark = valMark();
   let cmark = cdCount();
+  // The flags are the record's, which stays.
+  let flags = flagsOf(el);
   let base = computePass(el, styleParent(el));
+  setFlags(el, flags);
   passMetrics(base);
   var r = -1;
   if (a >= 0) {
@@ -1767,6 +1867,7 @@ export function cascadeInitial(p: i32): i32 {
 
 // Forgets every record (the store was reset): the next pass computes everything.
 export function cascadeReset(): void {
+  readBetween = false;
   forgetPseudos();
   recReset();
   animReset();

@@ -122,7 +122,7 @@ Size queries and container query units (`cqw`, `cqh`, `cqi`, `cqb`, `cqmin`, `cq
 
 Restyling is incremental. Tree writes mark `Style` on touched nodes and `ChildStyle` up to the root, and the cascade walks only `ChildStyle` branches. Attribute and state changes restyle only the subtree selectors reading them can reach. Sheet changes and media query flips restyle the whole document.
 
-`computedStyle(element)` brings only the element and its ancestors up to date, like a synchronous `getComputedStyle`. Any element it restyles still receives `Build` for the next `update()`.
+`computedStyle(element)` is like a synchronous `getComputedStyle`. It brings only the element and its ancestors up to date, unless a sheet, or a `style` attribute on an element styled so far, declares animations or transitions. Then, as in browsers, reading an element in the document brings the whole document up to date when something changed, because what starts or ends on every element depends on it. Any element a read restyles still receives `Build` for the next `update()`. The others that a whole-document read restyles are in the next `update()` even if the host clears their `Build`, or their ancestors', after the read.
 
 `computedStyle(element, { inherit: false })` reads only the element's own record. An inherited property the element doesn't set (and that `environment.inherited` doesn't resolve into records) is `undefined`, and its `usedLength` is `NaN`, for a renderer that inherits it itself. Custom properties are always in the record, and so is `text-align-all` once any element uses `text-align: match-parent`. A plain `computedStyle` copies every ancestor's record, so after `update()` this form also reads a style at the same cost however deep the element is.
 
@@ -139,6 +139,8 @@ CSS animations (`animation-*` and `@keyframes`) and CSS transitions (`transition
 | `animating` | Whether any animation or transition is running or pending as of the last `setTime`. |
 
 A frame is `setTime(now)`, then `update()`, then rebuilding what `update()` returned. Between two `setTime` calls, time stands still so repeated reads in one frame agree. Transitions start during `update()` or `computedStyle()` when a transitioned property changes at the current time. While `animating` is `false`, the host does not need to keep calling `setTime`.
+
+An element inside a `display: none` one has no animations or transitions: the ones it has are canceled when the ancestor is hidden, and its animations start over when the ancestor is shown. While an ancestor's `display` transitions to `none` (`transition-behavior: allow-discrete`), its descendants keep theirs until it ends.
 
 ### Computed styles
 
