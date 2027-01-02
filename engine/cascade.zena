@@ -63,7 +63,7 @@ import {
 import {
   NK_ELEMENT, NK_FREE, D_STYLE, D_CHILD, D_BUILD, CHG_TREE, CHG_TEXT, CHG_OVERFLOW, CHG_CUSTOM_STATE, CHG_FORM, CHG_VALUE, stateChangesOf, changedStateCount, changedStateEl, changedStateBitsOf, nodeCount,
   kindOf, parentOf, firstChild, nextSibling, dirtyOf, markDirty, clearDirty, changesOf, changedAttrCount,
-  changedAttr, changedAttrEl, freedCount, freedId, changesReset, shadowRootOf, hostOf, qOf, connected,
+  changedAttr, changedAttrEl, freedCount, freedId, changesReset, goneCount, goneId, goneReset, shadowRootOf, hostOf, qOf, connected,
 } from './source.zena';
 import { HA_SLOT } from './source-atoms.zena';
 import { assignedSlot } from './match-dom.zena';
@@ -81,8 +81,14 @@ import {
   orderMatch, orderCollect, orderCandidate, orderSort, listCount, listEntry, listKey, listOrigin, listRule,
   KEY_ANIMATION, KEY_TRANSITION, PSEUDOS, pseudoBits,
 } from './cascade-order.zena';
-import { animSample, animVarsStale, animMetrics, animCommitSample, animBaseBlob } from './cascade-anim.zena';
-import { cssAnimationsUpdate, cssAnimationsDrop, animationsCompact, transitionsUpdate, cssReset } from './anim-css.zena';
+import {
+  animSample, animVarsStale, animMetrics, animCommitSample, animBaseBlob, animatedInherit, markAnimated,
+} from './cascade-anim.zena';
+import { combineReadCurrent } from './anim-values.zena';
+import { animatable } from './anim-types.zena';
+import {
+  cssAnimationsUpdate, cssAnimationsDrop, animationsCompact, transitionsUpdate, transitionsInherited, cssReset,
+} from './anim-css.zena';
 import { effectsOn, ownsAny, animReset, AK_CSS_ANIMATION, AK_CSS_TRANSITION } from './anim-store.zena';
 import { easingReset } from './anim-easing.zena';
 import {
@@ -98,7 +104,7 @@ import { propertiesAny, propertiesReset } from './cascade-property.zena';
 import { functionsAny } from './cascade-function.zena';
 import {
   buildBegin, buildProp, buildCustom, buildWrite, buildFind, buildReg, buildBase, buildOff, intern, recRetain,
-  recRelease, recBody, recValue, recSameProp, recSameCustoms, recCompactDue, recCompactPlan, recForward, recCompactFinish, recReset,
+  recRelease, recBody, recValue, recSameProp, recSameCustoms, recPresent, recCompactDue, recCompactPlan, recForward, recCompactFinish, recReset,
 } from './cascade-record.zena';
 import {
   computeInit, computeBegin, computedValue, computedInitial, fontSizeOf, lineHeightOf, lineHeightPx,
@@ -135,6 +141,11 @@ let F_DETACHED: i32 = 4;
 // hear when the color changes; its own `color` reads its parent's, so it is computed again then.
 let F_CURRENT: i32 = 8;
 let F_READS_COLOR: i32 = 16;
+// One of its transitions is of an inherited property, so it is computed again when what it inherits changes, in its
+// parent's record or further up.
+let F_INHERITS: i32 = 64;
+// It has transitions, so it is computed again when an ancestor's static style changes, shown or not yet.
+let F_TRANSITIONS: i32 = 128;
 
 // Decision states.
 let S_VALUE: i32 = 1;
@@ -158,6 +169,11 @@ var colorUsed: boolean = false;
 // Whether the next pass takes every element's color as changed: a set system color did, which any color may name, or
 // a read between passes left the change out of sight of the pass.
 var colorPending: boolean = false;
+// Whether an element had F_TRANSITIONS, so the passes below follow the changes F_INHERITS and F_TRANSITIONS name; the
+// ones (those flags' bits) recompute's element made; and the ones a read between passes left out of sight of the next.
+var inheritsUsed: boolean = false;
+var inheritsMoved: i32 = 0;
+var inheritsPending: i32 = 0;
 // Whether nodes moved since the last pass, so an element restyled then may inherit from another parent.
 var treeMoved: boolean = false;
 // Whether recompute's element took another color of its own.
@@ -725,6 +741,42 @@ function computeElement(el: i32): i32 {
   return computeFor(el, styleParent(el));
 }
 
+// ---- Styles without transitions, or without animations ----
+//
+// What starts a transition is a style change, not time passing. So each element with animations or transitions keeps
+// its static style, the one without any of its own or its ancestors', to compare the next one with; and a transition
+// ends at the after-change style, which has the animations but no transition, an ancestor's included (CSS Transitions
+// 1 §3). Below an ancestor whose effects change what el inherits, both take other passes: the ancestors' records and
+// metrics are swapped for theirs without those effects while el is computed.
+
+// Per node: its static record, and a record of the inherited longhands its ancestors' static records hold (-1: none;
+// NOT_KEPT: not known). -1 for a node without animations and transitions, whose own record is its static one.
+let NOT_KEPT: i32 = -2;
+var ownStatic: FixedArray<i32> = new FixedArray<i32>(0, -1);
+var upStatic: FixedArray<i32> = new FixedArray<i32>(0, -1);
+
+// Whether the pass is for a style no element has: it isn't shared.
+var swapping: boolean = false;
+
+// The nodes whose styles are swapped: el, then its ancestors from the parent to the topmost one whose effects reach
+// el, with what the node table held for each.
+var swNode: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var swI: FixedArray<i32> = new FixedArray<i32>(64, 0);
+var swF: FixedArray<f64> = new FixedArray<f64>(80, 0.0);
+var nSwap: i32 = 0;
+
+// The ancestors' styles computed for swapping, for the rest of the pass: the elements below one share them. moAt
+// gives a node's entry for each kind (-1: none).
+var moAt: FixedArray<i32> = new FixedArray<i32>(0, -1);
+var moKey: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var moRec: FixedArray<i32> = new FixedArray<i32>(16, -1);
+var moI: FixedArray<i32> = new FixedArray<i32>(32, 0);
+var moF: FixedArray<f64> = new FixedArray<f64>(80, 0.0);
+var nMemo: i32 = 0;
+
+// stylePass's second result.
+var styleBase: i32 = -1;
+
 // ---- Animations and transitions (docs/contracts.md#cascade-origins) ----
 
 // The declarations of the animation and transition origins for the pass being computed: R_CDECL entries.
@@ -754,17 +806,23 @@ function computeFor(el: i32, parent: i32): i32 {
   let css = live && (recValue(base, P_ANIM_NAME) >= 0 || ownsAny(el, AK_CSS_ANIMATION));
   let trans = live && (recValue(base, P_T_DURATION) >= 0 || recValue(base, P_T_DELAY) >= 0 ||
     ownsAny(el, AK_CSS_TRANSITION));
-  if (!css && !trans && effectsOn(el) < 0) return base;
+  if (!css && !trans && effectsOn(el) < 0) {
+    if (pseudoTarget < 0) setStatic(el, -1, -1);
+    return base;
+  }
   return animate(el, parent, base, css, trans);
 }
 
 function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean): i32 {
   let vmark = valMark();
   let cmark = cdCount();
+  if (trans) markAnimated(el, true);
   if (css) cssAnimationsUpdate(el, base);
+  if (trans) markAnimated(el, false);
   passMetrics(base);
   var after = base;
   let n1 = animSample(el, pseudoTarget, base, base, false);
+  var current = combineReadCurrent;
   if (n1 > 0) {
     candAFirst = cmark;
     candACount = n1;
@@ -780,16 +838,27 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean):
       recRelease(vars);
     }
   }
-  if (trans) transitionsUpdate(el, recOf(el), after);
+  var inherits = false;
+  if (trans) inherits = transition(el, parent, base, after);
+  else if (pseudoTarget < 0) keepStatic(el, base, NOT_KEPT);
   passMetrics(after);
   let first = cdCount();
   let n2 = animSample(el, pseudoTarget, after, after, true);
+  if (combineReadCurrent) current = true;
   var fin = after;
   if (n2 > 0) {
     candTFirst = first;
     candTCount = n2;
     shareForget(el);
     fin = computePass(el, parent);
+  }
+  if (current) {
+    colorUsed = true;
+    setFlags(el, flagsOf(el) | F_READS_COLOR);
+  }
+  if (trans) {
+    inheritsUsed = true;
+    setFlags(el, flagsOf(el) | F_TRANSITIONS | (if (inherits) F_INHERITS else 0));
   }
   candACount = 0;
   candTCount = 0;
@@ -799,6 +868,332 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean):
   cdTruncate(cmark);
   valReset(vmark);
   return fin;
+}
+
+function staticOf(n: i32): i32 {
+  return if (n < ownStatic.length) ownStatic[n] else -1;
+}
+
+// Replaces node n's static records, taking over the caller's references.
+function setStatic(n: i32, own: i32, up: i32): void {
+  if (n >= ownStatic.length) {
+    if (own < 0) return;
+    ownStatic = grownBy(ownStatic, nodeCount());
+    upStatic = grownBy(upStatic, nodeCount());
+  }
+  recRelease(ownStatic[n]);
+  recRelease(upStatic[n]);
+  ownStatic[n] = own;
+  upStatic[n] = up;
+}
+
+function grownBy(a: FixedArray<i32>, n: i32): FixedArray<i32> {
+  let b = new FixedArray<i32>(n + (n >> 1) + 16, -1);
+  var i = 0;
+  while (i < a.length) {
+    b[i] = a[i];
+    i = i + 1;
+  }
+  return b;
+}
+
+function keepStatic(el: i32, own: i32, up: i32): void {
+  recRetain(own);
+  recRetain(up);
+  setStatic(el, own, up);
+}
+
+// The longhands a transition may take from an ancestor further up than the parent: the inherited ones, as a presence
+// bitmap's words.
+var upMask: FixedArray<i32> = new FixedArray<i32>(0, 0);
+
+function initMask(): void {
+  if (upMask.length > 0) return;
+  let count = propCount();
+  upMask = new FixedArray<i32>((count + 31) >> 5, 0);
+  var p = 1;
+  while (p < count) {
+    if (propInherited(p) && animatable(p) && !isLogical(p)) upMask[p >> 5] = upMask[p >> 5] | (1 << (p & 31));
+    p = p + 1;
+  }
+}
+
+// A record of the inherited longhands in the records from node n up, each from the nearest that has it. -1 for none.
+function inheritedRecord(n: i32): i32 {
+  initMask();
+  var left = new FixedArray<i32>(upMask.length, 0);
+  var w = 0;
+  while (w < left.length) {
+    left[w] = upMask[w];
+    w = w + 1;
+  }
+  buildBegin(propCount());
+  var any = false;
+  var q = n;
+  while (q >= 0) {
+    let rec = recOf(q);
+    w = 0;
+    while (w < left.length) {
+      var bits = recPresent(rec, w) & left[w];
+      left[w] = left[w] & (bits ^ -1);
+      while (bits != 0) {
+        let p = w * 32 + lowBit(bits);
+        buildProp(p, R_CREC, recBody(rec), recValue(rec, p));
+        any = true;
+        bits = bits & (bits - 1);
+      }
+      w = w + 1;
+    }
+    q = styleParent(q);
+  }
+  if (!any) return -1;
+  return intern(buildWrite());
+}
+
+@intrinsic('i32.ctz')
+declare function lowBit(x: i32): i32;
+
+// Whether records a and b differ in an inherited longhand.
+function inheritedDiffers(a: i32, b: i32): boolean {
+  initMask();
+  var w = 0;
+  while (w < upMask.length) {
+    var bits = (recPresent(a, w) | recPresent(b, w)) & upMask[w];
+    while (bits != 0) {
+      if (!recSameProp(a, b, w * 32 + lowBit(bits))) return true;
+      bits = bits & (bits - 1);
+    }
+    w = w + 1;
+  }
+  return false;
+}
+
+// Applies CSS Transitions' rules to el, whose style without animations is base and without transitions after. Returns
+// whether one of its transitions is of an inherited property.
+function transition(el: i32, parent: i32, base: i32, after: i32): boolean {
+  let before = recOf(el);
+  // A new element, one that was outside the document, or one that wasn't shown has no before-change style.
+  let fresh = before < 0 || displayNone(before);
+  let shownUp = inheritedRecord(parent);
+  let bits = swapFind(el, parent);
+  var next = base;
+  var end = after;
+  recRetain(next);
+  recRetain(end);
+  var nextUp = shownUp;
+  recRetain(nextUp);
+  if (bits != 0) {
+    let a = candAFirst;
+    let n = candACount;
+    recRelease(next);
+    recRelease(end);
+    recRelease(nextUp);
+    if ((bits & 2) != 0) {
+      swapIn(el, false);
+      next = stylePass(el, parent, false);
+      nextUp = inheritedRecord(parent);
+      swapOut();
+    }
+    swapIn(el, true);
+    end = stylePass(el, parent, true);
+    if ((bits & 2) == 0) {
+      next = styleBase;
+      nextUp = inheritedRecord(parent);
+    } else {
+      recRelease(styleBase);
+    }
+    candAFirst = a;
+    candACount = n;
+  }
+  var old = staticOf(el);
+  var oldUp = NOT_KEPT;
+  if (old >= 0) oldUp = upStatic[el];
+  else old = before;
+  // Until el has a transition nothing keeps what it inherits.
+  if (oldUp == NOT_KEPT) oldUp = nextUp;
+  transitionsUpdate(el, fresh, before, end, old, oldUp, next, nextUp, shownUp);
+  if (bits != 0) {
+    swapOut();
+    loadMetrics(el);
+  }
+  setStatic(el, next, nextUp);
+  recRelease(end);
+  recRelease(shownUp);
+  return transitionsInherited(el, after);
+}
+
+function displayNone(rec: i32): boolean {
+  let v = recValue(rec, PID_DISPLAY);
+  if (v < 0) return false;
+  let mark = valMark();
+  let none = isKeyword(valCopy(R_CREC, recBody(rec), v, R_VAL, 0), KW_NONE);
+  valReset(mark);
+  return none;
+}
+
+// n's style without transitions, and with its animations or not. Leaves n's metrics for it in the node table, and with
+// animations its style without them in styleBase; the caller takes a reference to each.
+function stylePass(n: i32, parent: i32, animations: boolean): i32 {
+  candACount = 0;
+  candTCount = 0;
+  swapping = true;
+  let base = computePass(n, parent);
+  var r = base;
+  if (animations) {
+    styleBase = base;
+    recRetain(base);
+    if (effectsOn(n) >= 0) {
+      let vmark = valMark();
+      let cmark = cdCount();
+      passMetrics(base);
+      let count = animSample(n, -1, base, base, false);
+      if (count > 0) {
+        candAFirst = cmark;
+        candACount = count;
+        r = computePass(n, parent);
+        recRelease(base);
+        if (animVarsStale()) {
+          let vars = r;
+          accentFrom(vars);
+          candAFirst = cdCount();
+          candACount = animSample(n, -1, base, vars, false);
+          r = computePass(n, parent);
+          recRelease(vars);
+        }
+        candACount = 0;
+      }
+      setAccent(-1);
+      cdTruncate(cmark);
+      valReset(vmark);
+    }
+  }
+  swapping = false;
+  return r;
+}
+
+// Lists the nodes to swap to compute el without its ancestors' transitions (1 in the result) or other animations (2).
+// 0 when none reaches it.
+function swapFind(el: i32, parent: i32): i32 {
+  var bits = 0;
+  var top = 0;
+  nSwap = 1;
+  swNode[0] = el;
+  var child = el;
+  var q = parent;
+  while (q >= 0) {
+    swNode = grown(swNode, nSwap);
+    swNode[nSwap] = q;
+    nSwap = nSwap + 1;
+    if (effectsOn(q) >= 0) {
+      let b = animatedInherit(q, (flagsOf(child) & F_READS_PARENT) != 0);
+      if (b != 0) top = nSwap;
+      bits = bits | b;
+    }
+    child = q;
+    q = styleParent(q);
+  }
+  nSwap = top;
+  return bits;
+}
+
+// Puts the swapped ancestors' styles in the node table, without transitions, and with animations or not. swapOut puts
+// back what it held, el's entry included.
+function swapIn(el: i32, animations: boolean): void {
+  if (swI.length < nSwap * 4) {
+    swI = new FixedArray<i32>(nSwap * 8, 0);
+    swF = new FixedArray<f64>(nSwap * 10, 0.0);
+  }
+  var i = nSwap - 1;
+  while (i >= 0) {
+    let n = swNode[i];
+    swI[i * 4] = recOf(n);
+    swI[i * 4 + 1] = flagsOf(n);
+    saveMetrics(n, swI, i * 4 + 2, swF, i * 5);
+    if (i > 0) {
+      let m = memoFind(n, animations);
+      if (m >= 0) {
+        setRec(n, moRec[m]);
+        restoreMetrics(n, moI, m * 2, moF, m * 5);
+      } else {
+        let r = stylePass(n, styleParent(n), animations);
+        if (animations) recRelease(styleBase);
+        setRec(n, r);
+        setFlags(n, swI[i * 4 + 1]);
+        memoAdd(n, animations, r);
+      }
+    }
+    i = i - 1;
+  }
+}
+
+function swapOut(): void {
+  var i = 0;
+  while (i < nSwap) {
+    let n = swNode[i];
+    setRec(n, swI[i * 4]);
+    setFlags(n, swI[i * 4 + 1]);
+    restoreMetrics(n, swI, i * 4 + 2, swF, i * 5);
+    i = i + 1;
+  }
+}
+
+function saveMetrics(n: i32, ints: FixedArray<i32>, i: i32, floats: FixedArray<f64>, f: i32): void {
+  ints[i] = lhKindOf(n);
+  ints[i + 1] = schemeOf(n);
+  floats[f] = metric(n, CN_FS);
+  floats[f + 1] = metric(n, CN_LHV);
+  floats[f + 2] = metric(n, CN_RFS);
+  floats[f + 3] = metric(n, CN_RLH);
+  floats[f + 4] = metric(n, CN_FW);
+}
+
+function restoreMetrics(n: i32, ints: FixedArray<i32>, i: i32, floats: FixedArray<f64>, f: i32): void {
+  setI32(regBase(R_CNODE) + n * CN_SIZE + CN_LHK, ints[i]);
+  setI32(regBase(R_CNODE) + n * CN_SIZE + CN_SCHEME, ints[i + 1]);
+  setMetric(n, CN_FS, floats[f]);
+  setMetric(n, CN_LHV, floats[f + 1]);
+  setMetric(n, CN_RFS, floats[f + 2]);
+  setMetric(n, CN_RLH, floats[f + 3]);
+  setMetric(n, CN_FW, floats[f + 4]);
+}
+
+function memoKey(n: i32, animations: boolean): i32 {
+  return n * 2 + (if (animations) 1 else 0);
+}
+
+function memoFind(n: i32, animations: boolean): i32 {
+  let k = memoKey(n, animations);
+  return if (k < moAt.length) moAt[k] else -1;
+}
+
+function memoAdd(n: i32, animations: boolean, rec: i32): void {
+  let k = memoKey(n, animations);
+  if (k >= moAt.length) moAt = grownBy(moAt, nodeCount() * 2);
+  moKey = grown(moKey, nMemo);
+  moRec = grown(moRec, nMemo);
+  moI = grown(moI, nMemo * 2 + 1);
+  if (moF.length < nMemo * 5 + 5) {
+    let b = new FixedArray<f64>(moF.length * 2, 0.0);
+    var i = 0;
+    while (i < moF.length) {
+      b[i] = moF[i];
+      i = i + 1;
+    }
+    moF = b;
+  }
+  moAt[k] = nMemo;
+  moKey[nMemo] = k;
+  moRec[nMemo] = rec;
+  saveMetrics(n, moI, nMemo * 2, moF, nMemo * 5);
+  nMemo = nMemo + 1;
+}
+
+function memoClear(): void {
+  while (nMemo > 0) {
+    nMemo = nMemo - 1;
+    moAt[moKey[nMemo]] = -1;
+    recRelease(moRec[nMemo]);
+  }
 }
 
 // Gives the sampler what keyframe values compute against: the parent's font metrics and the element's, as the last
@@ -850,7 +1245,7 @@ function computePass(el: i32, parent: i32): i32 {
   orderSort();
   let read = containerRead;
   // An element with animations of its own computes in full: they read what computing leaves behind.
-  let shares = pseudoTarget < 0 && candACount == 0 && candTCount == 0 && !read && effectsOn(el) < 0 &&
+  let shares = !swapping && pseudoTarget < 0 && candACount == 0 && candTCount == 0 && !read && effectsOn(el) < 0 &&
     !ownsAny(el, AK_CSS_ANIMATION) && !ownsAny(el, AK_CSS_TRANSITION);
   if (shares) {
     let from = shareFind(el, parent, curParentRec);
@@ -1368,6 +1763,12 @@ function escalate(): void {
       setRec(n, recForward(recOf(n)));
       n = n + 1;
     }
+    n = 0;
+    while (n < ownStatic.length) {
+      ownStatic[n] = recForward(ownStatic[n]);
+      upStatic[n] = recForward(upStatic[n]);
+      n = n + 1;
+    }
     var p = 0;
     while (p < peCount) {
       peRec[p] = recForward(peRec[p]);
@@ -1392,10 +1793,46 @@ function drop(id: i32): void {
   if (id < 0 || id >= nodeCount()) return;
   recRelease(recOf(id));
   setRec(id, -1);
+  setStatic(id, -1, -1);
   cssAnimationsDrop(id);
   dropPseudos(id);
   setFlags(id, 0);
   containerForget(id);
+}
+
+// Forgets the styles of the elements that are outside the document now, and ends their CSS animations and transitions:
+// when one comes back it is as new. One that only moved since the last pass keeps them, as with moveBefore().
+function forgetGone(): void {
+  var i = 0;
+  while (i < goneCount()) {
+    let n = goneId(i);
+    if (n < nodeCount() && kindOf(n) != NK_FREE && !connected(n)) forgetBelow(n);
+    i = i + 1;
+  }
+  goneReset();
+}
+
+function forgetBelow(n: i32): void {
+  if (kindOf(n) == NK_ELEMENT && recOf(n) >= 0) {
+    containerRecordChanged(recOf(n), -1);
+    recRelease(recOf(n));
+    setRec(n, -1);
+    setStatic(n, -1, -1);
+    cssAnimationsDrop(n);
+    dropPseudos(n);
+  }
+  var c = firstKid(n);
+  while (c >= 0) {
+    forgetBelow(c);
+    c = nextSibling(c);
+  }
+  if (firstKid(n) != firstChild(n)) {
+    c = firstChild(n);
+    while (c >= 0) {
+      forgetBelow(c);
+      c = nextSibling(c);
+    }
+  }
 }
 
 // ---- Query containers ----
@@ -1484,8 +1921,11 @@ function recompute(el: i32): i32 {
     containerRecordChanged(recOf(el), -1);
     recRelease(recOf(el));
     setRec(el, -1);
+    setStatic(el, -1, -1);
   }
   let old = recOf(el);
+  let was = if (staticOf(el) >= 0) staticOf(el) else old;
+  recRetain(was);
   let fs = metric(el, CN_FS);
   let lk = lhKindOf(el);
   let lv = metric(el, CN_LHV);
@@ -1496,6 +1936,13 @@ function recompute(el: i32): i32 {
   let made = computeElement(el);
   let moved = metricsDiffer(el, fs, lk, lv, rfs, rlh, fw, cs);
   colorMoved = made != old && (old < 0 || !recSameProp(old, made, P_COLOR));
+  inheritsMoved = 0;
+  if (inheritsUsed) {
+    if (made != old && (old < 0 || inheritedDiffers(old, made))) inheritsMoved = F_INHERITS;
+    let now = staticOf(el);
+    if (was != (if (now >= 0) now else made)) inheritsMoved = inheritsMoved | F_TRANSITIONS;
+  }
+  recRelease(was);
   setRec(el, made);
   if (recomputePseudos(el, pseudoBits)) markDirty(el, D_BUILD);
   if (made == old) {
@@ -1519,8 +1966,11 @@ var stChanged: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var stAnc: FixedArray<i32> = new FixedArray<i32>(64, 0);
 // Whether the color children inherit changed.
 var stColor: FixedArray<i32> = new FixedArray<i32>(64, 0);
-// What recompute returned for each node in the pass that last recomputed it, and whether the color its children
-// inherit changed (CN_PASS: pass << 3 | PM_* bits).
+// What changed above for F_INHERITS and F_TRANSITIONS: their bits.
+var stInherits: FixedArray<i32> = new FixedArray<i32>(64, 0);
+// What recompute returned for each node in the pass that last recomputed it, and whether the color or an inherited
+// property its children take from it or from above changed (CN_PASS: pass << 8 | PM_* bits; those of F_INHERITS and
+// F_TRANSITIONS are their own).
 let PM_CHANGED: i32 = 1;
 let PM_SPREAD: i32 = 2;
 let PM_COLOR: i32 = 4;
@@ -1535,13 +1985,14 @@ function slotChanged(n: i32): i32 {
   let sp = styleParent(n);
   if (sp < 0 || sp == parentOf(n)) return 0;
   let m = passMark(sp);
-  if ((m >> 3) != pass) return 0;
-  return m & 7;
+  if ((m >> 8) != pass) return 0;
+  return m & 0xff;
 }
 
 // Brings every connected element's record up to date. Returns the number of elements recomputed.
 export function cascadeUpdate(): i32 {
   escalate();
+  forgetGone();
   shareBegin();
   let all = allPending;
   allPending = false;
@@ -1549,7 +2000,9 @@ export function cascadeUpdate(): i32 {
   colorPending = false;
   let moves = treeMoved;
   treeMoved = false;
-  pass = (pass + 1) & 0xfffffff;
+  let reinherit = inheritsPending;
+  inheritsPending = 0;
+  pass = (pass + 1) & 0x7fffff;
   var computed = 0;
   if ((dirtyOf(0) & (D_STYLE | D_CHILD)) != 0) clearDirty(0, D_STYLE | D_CHILD);
   var n = firstChild(0);
@@ -1558,6 +2011,7 @@ export function cascadeUpdate(): i32 {
   stChanged[0] = 0;
   stAnc[0] = 0;
   stColor[0] = if (recolor) 1 else 0;
+  stInherits[0] = reinherit;
   while (n >= 0) {
     let dirty = dirtyOf(n);
     var descend = false;
@@ -1565,6 +2019,7 @@ export function cascadeUpdate(): i32 {
     var changed = 0;
     var anc = stAnc[d];
     var color = stColor[d];
+    var inherits = stInherits[d];
     if (kindOf(n) == NK_ELEMENT) {
       var ps = stSpread[d];
       var pc = stChanged[d];
@@ -1573,13 +2028,15 @@ export function cascadeUpdate(): i32 {
         ps = slot & PM_SPREAD;
         pc = slot & PM_CHANGED;
         color = slot & PM_COLOR;
+        inherits = slot & (F_INHERITS | F_TRANSITIONS);
       }
       if (moves && (dirty & D_STYLE) != 0) color = 1;
       let flags = flagsOf(n);
       let need = all || (dirty & D_STYLE) != 0 || ps != 0 || (pc != 0 && (flags & F_READS_PARENT) != 0) ||
         (anc != 0 && (flags & F_READS_ANC) != 0) || (color != 0 && (flags & F_READS_COLOR) != 0) ||
-        recOf(n) < 0;
+        (flags & inherits) != 0 || recOf(n) < 0;
       colorMoved = false;
+      inheritsMoved = 0;
       if (need) {
         computed = computed + 1;
         let r = recompute(n);
@@ -1589,21 +2046,23 @@ export function cascadeUpdate(): i32 {
       if (color != 0 && !recolor && recValue(recOf(n), P_COLOR) >= 0 && (flagsOf(n) & F_READS_COLOR) == 0) color = 0;
       if (color != 0 && readsCurrent(n)) markDirty(n, D_BUILD);
       if (colorMoved) color = 1;
-      if (need || color != 0) {
+      inherits = inherits | inheritsMoved;
+      if (need || color != 0 || inherits != 0) {
         setI32(regBase(R_CNODE) + n * CN_SIZE + CN_PASS,
-          (pass << 3) | (changed * PM_CHANGED) | (spread * PM_SPREAD) | (if (color != 0) PM_COLOR else 0));
+          (pass << 8) | (changed * PM_CHANGED) | (spread * PM_SPREAD) | (if (color != 0) PM_COLOR else 0) |
+          inherits);
       }
       if (changed != 0) anc = 1;
       descend = all || spread != 0 || changed != 0 || (dirty & D_CHILD) != 0 || (ancUsed && anc != 0) ||
-        (colorUsed && color != 0);
+        (colorUsed && color != 0) || (inheritsUsed && inherits != 0);
     } else if (hostOf(n) >= 0) {
       // A shadow root: its top-level elements inherit from the host.
       spread = stSpread[d];
       changed = stChanged[d];
       descend = all || spread != 0 || changed != 0 || (dirty & D_CHILD) != 0 || (ancUsed && anc != 0) ||
-        (colorUsed && color != 0);
+        (colorUsed && color != 0) || (inheritsUsed && inherits != 0);
     } else {
-      descend = (dirty & D_CHILD) != 0 || all || (ancUsed && anc != 0) || (colorUsed && color != 0);
+      descend = (dirty & D_CHILD) != 0 || all || (ancUsed && anc != 0) || (colorUsed && color != 0) || (inheritsUsed && inherits != 0);
     }
     if ((dirty & (D_STYLE | D_CHILD)) != 0) clearDirty(n, D_STYLE | D_CHILD);
     let c = firstKid(n);
@@ -1613,10 +2072,12 @@ export function cascadeUpdate(): i32 {
       stChanged = grown(stChanged, d);
       stAnc = grown(stAnc, d);
       stColor = grown(stColor, d);
+      stInherits = grown(stInherits, d);
       stSpread[d] = spread;
       stChanged[d] = changed;
       stAnc[d] = anc;
       stColor[d] = color;
+      stInherits[d] = inherits;
       n = c;
     } else {
       // The next node in pre-order, climbing out of finished subtrees; after a shadow tree, its host's children.
@@ -1647,6 +2108,7 @@ export function cascadeUpdate(): i32 {
     }
   }
   shareEnd();
+  memoClear();
   return computed;
 }
 
@@ -1663,6 +2125,9 @@ export function cascadeFull(): i32 {
     id = id + 1;
   }
   forgetPseudos();
+  nMemo = 0;
+  ownStatic = new FixedArray<i32>(0, -1);
+  upStatic = new FixedArray<i32>(0, -1);
   recReset();
   allPending = true;
   return cascadeUpdate();
@@ -1693,7 +2158,7 @@ export function cascadeCompute(el: i32): i32 {
     // A disconnected element carries no dirty bits (source.zena's touch), so its record is recomputed every time.
     let need = allPending || !connected(n) || (dirtyOf(n) & D_STYLE) != 0 || spread || recOf(n) < 0 ||
       (changed && (flagsOf(n) & F_READS_PARENT) != 0) || (anc && (flagsOf(n) & F_READS_ANC) != 0) ||
-      (colorPending && (flagsOf(n) & F_READS_COLOR) != 0);
+      (colorPending && (flagsOf(n) & F_READS_COLOR) != 0) || (flagsOf(n) & inheritsPending) != 0;
     spread = false;
     changed = false;
     if (need) {
@@ -1701,6 +2166,7 @@ export function cascadeCompute(el: i32): i32 {
       if (colorUsed && treeMoved && had && (dirtyOf(n) & D_STYLE) != 0) colorPending = true;
       let r = recompute(n);
       if (colorUsed && had && colorMoved) colorPending = true;
+      inheritsPending = inheritsPending | inheritsMoved;
       if (r > 0) {
         changed = true;
         anc = true;
@@ -1714,6 +2180,7 @@ export function cascadeCompute(el: i32): i32 {
     }
     k = k - 1;
   }
+  memoClear();
   return recOf(el);
 }
 
@@ -1773,6 +2240,11 @@ export function cascadeReset(): void {
   cssReset();
   easingReset();
   propertiesReset();
+  ownStatic = new FixedArray<i32>(0, -1);
+  upStatic = new FixedArray<i32>(0, -1);
+  nMemo = 0;
+  inheritsUsed = false;
+  inheritsPending = 0;
   containerReset();
   vpUsed = false;
   ancUsed = false;

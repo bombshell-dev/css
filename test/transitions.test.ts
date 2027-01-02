@@ -1,0 +1,407 @@
+import { describe, expect, it } from 'vitest';
+import { StyleDocument } from '../src/index.ts';
+
+const HTML = 'http://www.w3.org/1999/xhtml';
+
+function page(css: string) {
+	const doc = new StyleDocument();
+	doc.addStyleSheet(css);
+	const make = (parent: number, cls: string) => {
+		const el = doc.tree.createElement('div', HTML, []);
+		doc.tree.insert(parent, el, null);
+		set(el, cls);
+		return el;
+	};
+	const set = (el: number, cls: string) =>
+		doc.tree.setAttribute(el, {
+			namespace: null,
+			prefix: null,
+			localName: 'class',
+			value: cls,
+		});
+	const html = doc.tree.createElement('html', HTML, []);
+	doc.tree.insert(0, html, null);
+	/** A frame at t. What starts in it starts at t, rather than at the next frame's time. */
+	const at = (t: number) => {
+		doc.setTime(t);
+		doc.update();
+		doc.setTime(t);
+		doc.update();
+	};
+	const get = (el: number, p: string) => doc.computedStyle(el).getPropertyValue(p);
+	const px = (el: number, p: string) => Number.parseFloat(get(el, p));
+	return { doc, html, make, set, at, get, px };
+}
+
+describe('currentcolor in animations', () => {
+	it('interpolates from and to currentcolor in a transition', () => {
+		const { html, make, set, at, get } = page(
+			'.a { color: rgb(0 0 200); transition: border-top-color 100ms linear } .b { border-top-color: rgb(200 0 0) }',
+		);
+		const el = make(html, 'a');
+		at(0);
+		set(el, 'a b');
+		at(0);
+		expect(get(el, 'border-top-color')).toBe('rgb(0, 0, 200)');
+		at(50);
+		expect(get(el, 'border-top-color')).toBe('rgb(100, 0, 100)');
+		at(100);
+		expect(get(el, 'border-top-color')).toBe('rgb(200, 0, 0)');
+		set(el, 'a');
+		at(100);
+		at(125);
+		expect(get(el, 'border-top-color')).toBe('rgb(150, 0, 50)');
+	});
+
+	it('interpolates currentcolor in keyframes, and follows the inherited color', () => {
+		const { html, make, set, at, get } = page(
+			`@keyframes k { from { background-color: rgb(0 0 0) } to { background-color: currentcolor } }
+			.p { color: rgb(200 0 0) } .q { color: rgb(0 200 0) }
+			.a { animation: k 100ms linear paused; animation-delay: -50ms }`,
+		);
+		const p = make(html, 'p');
+		const el = make(p, 'a');
+		at(0);
+		expect(get(el, 'background-color')).toBe('rgb(100, 0, 0)');
+		set(p, 'q');
+		at(10);
+		expect(get(el, 'background-color')).toBe('rgb(0, 100, 0)');
+	});
+
+	it('reads the color as the same animation leaves it', () => {
+		const { html, make, at, get } = page(
+			`@keyframes k {
+				from { background-color: rgb(0 0 0); color: rgb(0 0 0) }
+				to { background-color: currentcolor; color: rgb(200 0 0) }
+			}
+			.a { animation: k 100ms linear }`,
+		);
+		const el = make(html, 'a');
+		at(0);
+		at(50);
+		expect(get(el, 'color')).toBe('rgb(100, 0, 0)');
+		expect(get(el, 'background-color')).toBe('rgb(50, 0, 0)');
+	});
+
+	it('starts no transition when only the color behind currentcolor changes', () => {
+		const { doc, html, make, set, at, get } = page(
+			'.a { color: rgb(0 0 200); transition: border-top-color 100ms } .b { color: rgb(200 0 0) }',
+		);
+		const el = make(html, 'a');
+		at(0);
+		set(el, 'a b');
+		at(0);
+		expect(doc.animating).toBe(false);
+		expect(get(el, 'border-top-color')).toBe('currentcolor');
+	});
+});
+
+describe('what starts a transition', () => {
+	it('is not an animation ending', () => {
+		const { doc, html, make, at, px } = page(
+			'@keyframes k { to { width: 200px } } .a { width: 100px; animation: k 100ms linear; transition: width 100ms linear }',
+		);
+		const el = make(html, 'a');
+		at(0);
+		at(90);
+		expect(px(el, 'width')).toBe(190);
+		at(110);
+		expect(px(el, 'width')).toBe(100);
+		expect(doc.animating).toBe(false);
+	});
+
+	it('is not an animation being removed', () => {
+		const { doc, html, make, set, at, px } = page(
+			'@keyframes k { to { width: 200px } } .a { width: 100px; transition: width 100ms linear } .b { animation: k 100ms linear }',
+		);
+		const el = make(html, 'a b');
+		at(0);
+		at(50);
+		set(el, 'a');
+		at(60);
+		expect(px(el, 'width')).toBe(100);
+		expect(doc.animating).toBe(false);
+	});
+
+	it("is not an animation of the parent's, running or ending", () => {
+		const { doc, html, make, at, get } = page(
+			`@keyframes k { from { color: rgb(0 0 0) } to { color: rgb(200 0 0) } }
+			.p { color: rgb(0 0 200); animation: k 100ms linear } .a { transition: color 1s linear }`,
+		);
+		const p = make(html, 'p');
+		const el = make(p, 'a');
+		at(0);
+		at(50);
+		expect(get(el, 'color')).toBe('rgb(100, 0, 0)');
+		at(60);
+		expect(get(el, 'color')).toBe('rgb(120, 0, 0)');
+		at(110);
+		expect(get(el, 'color')).toBe('rgb(0, 0, 200)');
+		expect(doc.animating).toBe(false);
+	});
+
+	it('is a style change once an animation has ended, from the style without it', () => {
+		const { html, make, set, at, px } = page(
+			`@keyframes k { to { width: 200px } } .a { width: 100px; animation: k 100ms linear; transition: width 100ms linear }
+			.b { width: 0 }`,
+		);
+		const el = make(html, 'a');
+		at(0);
+		at(90);
+		set(el, 'a b');
+		at(110);
+		expect(px(el, 'width')).toBe(100);
+		at(160);
+		expect(px(el, 'width')).toBe(50);
+	});
+
+	it('continues from the value at the current time when interrupted', () => {
+		const { html, make, set, at, px } = page(
+			'.a { width: 0; transition: width 100ms linear } .b { width: 100px } .c { width: 400px }',
+		);
+		const el = make(html, 'a');
+		at(0);
+		set(el, 'a b');
+		at(0);
+		at(10);
+		set(el, 'a c');
+		at(50);
+		expect(px(el, 'width')).toBe(50);
+		at(100);
+		expect(px(el, 'width')).toBe(225);
+	});
+});
+
+describe('a transition under a changing parent', () => {
+	it("runs to the parent's end value once, not restarted on each frame", () => {
+		const { html, make, set, at, px } = page(
+			`.p { font-size: 10px; transition: font-size 100ms linear } .p.b { font-size: 20px }
+			.a { width: 1em; transition: width 200ms linear, font-size 200ms linear }`,
+		);
+		const p = make(html, 'p');
+		const el = make(make(p, ''), 'a');
+		at(0);
+		set(p, 'p b');
+		at(0);
+		for (const t of [20, 50, 80, 100]) {
+			at(t);
+			expect(px(p, 'font-size')).toBeCloseTo(10 + t / 10);
+			expect(px(el, 'font-size')).toBeCloseTo(10 + t / 20);
+			expect(px(el, 'width')).toBeCloseTo(10 + t / 20);
+		}
+		at(200);
+		expect(px(el, 'width')).toBe(20);
+	});
+
+	it('follows the parent after a shorter transition, without starting again', () => {
+		const { html, make, set, at, px, doc } = page(
+			`.p { font-size: 10px; transition: font-size 100ms linear } .p.b { font-size: 20px }
+			.a { transition: font-size 50ms linear }`,
+		);
+		const p = make(html, 'p');
+		const el = make(p, 'a');
+		at(0);
+		set(p, 'p b');
+		at(0);
+		at(25);
+		expect(px(el, 'font-size')).toBe(15);
+		at(60);
+		expect(px(el, 'font-size')).toBe(16);
+		at(80);
+		expect(px(el, 'font-size')).toBe(18);
+		at(100);
+		expect(px(el, 'font-size')).toBe(20);
+		expect(doc.animating).toBe(false);
+	});
+
+	it('runs a transition of color when only an ancestor changes its color', () => {
+		const { html, make, set, at, get } = page(
+			'.p { color: rgb(0 0 0) } .p.b { color: rgb(200 0 0) } .a { transition: color 100ms linear }',
+		);
+		const p = make(html, 'p');
+		const el = make(make(p, ''), 'a');
+		const plain = make(p, '');
+		at(0);
+		set(p, 'p b');
+		at(0);
+		expect(get(el, 'color')).toBe('rgb(0, 0, 0)');
+		expect(get(plain, 'color')).toBe('rgb(200, 0, 0)');
+		at(50);
+		expect(get(el, 'color')).toBe('rgb(100, 0, 0)');
+		at(100);
+		expect(get(el, 'color')).toBe('rgb(200, 0, 0)');
+	});
+
+	it('runs one when the ancestor is read before the update', () => {
+		const { html, make, set, at, get } = page(
+			'.p { color: rgb(0 0 0) } .p.b { color: rgb(200 0 0) } .a { transition: color 100ms linear }',
+		);
+		const p = make(html, 'p');
+		const el = make(make(p, ''), 'a');
+		at(0);
+		set(p, 'p b');
+		expect(get(p, 'color')).toBe('rgb(200, 0, 0)');
+		at(0);
+		at(50);
+		expect(get(el, 'color')).toBe('rgb(100, 0, 0)');
+	});
+
+	it('runs both when parent and child transition the color', () => {
+		const { html, make, set, at, get } = page(
+			`.p { color: rgb(0 0 0); transition: color 100ms linear } .p.b { color: rgb(200 0 0) }
+			.a { transition: all 200ms linear }`,
+		);
+		const p = make(html, 'p');
+		const el = make(p, 'a');
+		at(0);
+		set(p, 'p b');
+		at(0);
+		at(50);
+		expect(get(p, 'color')).toBe('rgb(100, 0, 0)');
+		expect(get(el, 'color')).toBe('rgb(50, 0, 0)');
+		at(150);
+		expect(get(el, 'color')).toBe('rgb(150, 0, 0)');
+	});
+});
+
+describe('keyframes at one offset', () => {
+	it('take each property from the last that sets it', () => {
+		const { html, make, at, px } = page(
+			`@keyframes k {
+				from { width: 0; height: 0 }
+				50% { width: 10px; height: 40px } 50% { width: 100px }
+				to { width: 10px } to { width: 200px }
+			}
+			.a { animation: k 100ms linear forwards }`,
+		);
+		const el = make(html, 'a');
+		at(0);
+		at(25);
+		expect(px(el, 'width')).toBe(50);
+		expect(px(el, 'height')).toBe(20);
+		at(75);
+		expect(px(el, 'width')).toBe(150);
+		at(100);
+		expect(px(el, 'width')).toBe(200);
+	});
+});
+
+describe('flow-relative names in transition-property', () => {
+	it.each([
+		['inline-size', 'width'],
+		['padding-inline', 'padding-left'],
+		['margin-inline-start', 'margin-left'],
+	])('%s transitions %s', (name, physical) => {
+		const { html, make, set, at, px } = page(
+			`.a { ${physical}: 0; transition: ${name} 100ms linear } .b { ${physical}: 100px }`,
+		);
+		const el = make(html, 'a');
+		at(0);
+		set(el, 'a b');
+		at(0);
+		at(50);
+		expect(px(el, physical)).toBe(50);
+	});
+});
+
+describe('an element leaving the document', () => {
+	const css = '.a { width: 0; transition: width 100ms linear } .b { width: 100px }';
+
+	it('comes back without a transition from its old style', () => {
+		const { doc, html, make, set, at, px } = page(css);
+		const wrap = make(html, '');
+		const el = make(wrap, 'a');
+		at(0);
+		doc.tree.remove(wrap);
+		at(10);
+		set(el, 'a b');
+		doc.tree.insert(html, wrap, null);
+		at(20);
+		expect(px(el, 'width')).toBe(100);
+		expect(doc.animating).toBe(false);
+	});
+
+	it('ends its transitions', () => {
+		const { doc, html, make, set, at, px } = page(css);
+		const el = make(html, 'a');
+		at(0);
+		set(el, 'a b');
+		at(0);
+		at(50);
+		doc.tree.remove(el);
+		at(60);
+		expect(doc.animating).toBe(false);
+		doc.tree.insert(html, el, null);
+		at(70);
+		expect(px(el, 'width')).toBe(100);
+	});
+
+	it('keeps them when it only moved since the last update', () => {
+		const { doc, html, make, set, at, px } = page(css);
+		const el = make(html, 'a');
+		make(html, '');
+		at(0);
+		set(el, 'a b');
+		at(0);
+		at(50);
+		doc.tree.remove(el);
+		doc.tree.insert(html, el, null);
+		at(60);
+		expect(px(el, 'width')).toBe(60);
+	});
+});
+
+describe('an element becoming display: none', () => {
+	it('ends its transitions', () => {
+		const { doc, html, make, set, at, px } = page(
+			'.a { width: 0; transition: width 100ms linear } .b { width: 100px } .c { display: none }',
+		);
+		const el = make(html, 'a');
+		at(0);
+		set(el, 'a b');
+		at(0);
+		at(50);
+		set(el, 'a b c');
+		at(60);
+		expect(doc.animating).toBe(false);
+		expect(px(el, 'width')).toBe(100);
+	});
+
+	it.each(['all', 'display'])(
+		'hides at once without allow-discrete, with transition: %s',
+		(name) => {
+			const { doc, html, make, set, at, get } = page(
+				`.a { width: 0; content-visibility: visible; transition: ${name} 100ms linear }
+			.b { width: 100px; content-visibility: hidden; display: none }`,
+			);
+			const el = make(html, 'a');
+			at(0);
+			set(el, 'a b');
+			at(0);
+			expect(get(el, 'display')).toBe('none');
+			expect(get(el, 'content-visibility')).toBe('hidden');
+			expect(doc.animating).toBe(false);
+		},
+	);
+
+	it('runs them while display itself transitions, then ends them', () => {
+		const { doc, html, make, set, at, get, px } = page(
+			`.a { opacity: 1; width: 0; transition: opacity 100ms linear, width 1s linear, display 200ms allow-discrete }
+			.b { opacity: 0; width: 100px; display: none }`,
+		);
+		const el = make(html, 'a');
+		at(0);
+		set(el, 'a b');
+		at(0);
+		at(50);
+		expect(px(el, 'opacity')).toBe(0.5);
+		expect(get(el, 'display')).toBe('inline');
+		at(150);
+		expect(get(el, 'display')).toBe('inline');
+		expect(px(el, 'width')).toBe(15);
+		at(210);
+		expect(get(el, 'display')).toBe('none');
+		expect(px(el, 'width')).toBe(100);
+		expect(doc.animating).toBe(false);
+	});
+});

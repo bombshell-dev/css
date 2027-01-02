@@ -714,6 +714,36 @@ function unlink(child: i32): void {
   put(child, N_NEXT, -1);
 }
 
+// The roots of the subtrees that left the document since goneReset, wherever they are now.
+var gone: FixedArray<i32> = new FixedArray<i32>(16, 0);
+var nGone: i32 = 0;
+
+export function goneCount(): i32 {
+  return nGone;
+}
+
+export function goneId(i: i32): i32 {
+  return gone[i];
+}
+
+export function goneReset(): void {
+  nGone = 0;
+}
+
+function noteGone(id: i32): void {
+  if (nGone == gone.length) {
+    let more = new FixedArray<i32>(nGone * 2, 0);
+    var i = 0;
+    while (i < nGone) {
+      more[i] = gone[i];
+      i = i + 1;
+    }
+    gone = more;
+  }
+  gone[nGone] = id;
+  nGone = nGone + 1;
+}
+
 // Detaches child, marking what it leaves behind and clearing its subtree's bits.
 function detach(child: i32): void {
   let parent = get(child, N_PARENT);
@@ -722,6 +752,7 @@ function detach(child: i32): void {
     let prev = get(child, N_PREV);
     let next = get(child, N_NEXT);
     clearSubtree(child);
+    noteGone(child);
     if (prev >= 0) markStyle(prev);
     if (next >= 0) markStyle(next);
     markStyle(parent);
@@ -752,6 +783,7 @@ export function storeReset(rootKind: i32): void {
   quirks = QM_NO_QUIRKS;
   xmlDoc = 0;
   shadows = false;
+  nGone = 0;
   changesReset();
   var k = rootKind;
   if (k != NK_FRAGMENT) k = NK_DOCUMENT;

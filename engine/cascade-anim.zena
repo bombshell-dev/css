@@ -7,15 +7,19 @@
 // result of the effect below it. The results are computed values, which it writes to R_CDECL as declarations for the
 // cascade to put in the origin (engine/cascade.zena); it returns how many, and which properties in animProps.
 import { valKind, valSub, valWord, valCopy, V_WIDE, V_UNPARSED } from './values-core.zena';
-import { W_INITIAL, W_INHERIT, W_UNSET, P_CUSTOM, propInherited, compileValue } from './values.zena';
+import { W_INITIAL, W_INHERIT, W_UNSET, P_CUSTOM, propInherited, propCount, compileValue } from './values.zena';
 import { substituteFrom, wideResult } from './cascade-var.zena';
 import { emit, expandPick, CDV_INITIAL } from './cascade-expand.zena';
 import { computeBegin, computedValue, computedInitial, fontSizeOf, lineHeightOf, lineHeightRecord, lhKind, lhValue, fontWeightOf,
   P_FONT_SIZE, P_LINE_HEIGHT, P_FONT_WEIGHT } from './cascade-compute.zena';
+import { PID_COLOR } from './values-data.zena';
 import { mkNum } from './values-math-simplify.zena';
 import { U_PX, U_NONE } from './values-core.zena';
 import { combine, combineCustom, customComputed } from './anim-interp.zena';
-import { OP_INTERP, OP_ADD, OP_ACCUM, combineSetContext, computedOn, flatParent } from './anim-values.zena';
+import {
+  OP_INTERP, OP_ADD, OP_ACCUM, combineSetContext, computedOn, flatParent, combineColorsBegin, combineSetColor,
+  combineSetProp, combineReadCurrent,
+} from './anim-values.zena';
 import { recCustomFind, recCustomValue, recBody } from './cascade-record.zena';
 import { easingAt } from './anim-easing.zena';
 import { tProgress, tIteration, tActive, PH_BEFORE } from './anim-timing.zena';
@@ -26,7 +30,7 @@ import {
   effectTimingAt, effectNeutralEasing, keyframeCount, keyframeAt, kfOffset, kfEasing, kfComposite, kfDeclCount, kfDeclProp, kfDeclName,
   kfDeclBlob, kfDeclSrc, blobLoad, blobStore, effectSetBoundaryFill, animLive, animKind, animOrder, animIndex, animOwner, animReplaceState, animCount,
   animTimeline, animPlayState, animEffect, animRemove, AK_CSS_ANIMATION, AK_CSS_TRANSITION, AK_SCRIPT, KC_REPLACE,
-  KC_ADD, KC_ACCUMULATE, KC_AUTO, RS_REMOVED, RS_ACTIVE, PS_FINISHED,
+  KC_ADD, KC_ACCUMULATE, KC_AUTO, OV_EFFECT, animOverride, RS_REMOVED, RS_ACTIVE, PS_FINISHED,
 } from './anim-store.zena';
 import { R_VAL, R_CNODE, R_CREC, CN_SIZE, CN_REC } from './layout.zena';
 import { getI32 } from './mem.zena';
@@ -99,9 +103,92 @@ export function animatedName(i: i32): i32 {
   return sName[i];
 }
 
-// Whether the last animSample animated longhand p.
-export function animated(p: i32, name: i32): boolean {
-  return slotOf(p, name) >= 0;
+// ---- What an element's effects animate ----
+
+// Effect e's part in divergence below: 1 a transition's, 2 another animation's, 0 when it isn't in effect.
+function effectBit(e: i32): i32 {
+  let a = effectAnimation(e);
+  if (!effectLive(e) || !animLive(a) || animReplaceState(a) == RS_REMOVED) return 0;
+  effectTimingAt(e);
+  if (tProgress != tProgress) return 0;
+  return if (animKind(a) == AK_CSS_TRANSITION) 1 else 2;
+}
+
+// Whether transitions (1) and other animations (2) in effect on element el change what its children inherit, or
+// with any, whatever they read from it.
+export function animatedInherit(el: i32, any: boolean): i32 {
+  var bits = 0;
+  var e = effectsOn(el);
+  while (e >= 0) {
+    let b = effectBit(e);
+    if ((b | bits) != bits && (any || namesInherited(e))) bits = bits | b;
+    e = effectNextOn(e);
+  }
+  return bits;
+}
+
+function namesInherited(e: i32): boolean {
+  var k = 0;
+  while (k < keyframeCount(e)) {
+    let r = keyframeAt(e, k);
+    var d = 0;
+    while (d < kfDeclCount(r)) {
+      let p = kfDeclProp(r, d);
+      if (p == P_CUSTOM || propInherited(p)) return true;
+      d = d + 1;
+    }
+    k = k + 1;
+  }
+  return false;
+}
+
+// How el's animations other than transitions take part in the style change being computed, for each longhand their
+// keyframes name: AM_* bits, valid while markGen is markNow.
+export let AM_OLD: i32 = 1;
+export let AM_NEW: i32 = 2;
+export let AM_IDLE: i32 = 4;
+var marks: FixedArray<i32> = new FixedArray<i32>(0, 0);
+var markGen: FixedArray<i32> = new FixedArray<i32>(0, 0);
+var markNow: i32 = 0;
+
+// Notes the longhands el's animations name, before (old) or after its animation-* properties update them: AM_OLD and
+// AM_NEW when in effect at the current time, AM_IDLE for an old one that isn't.
+export function markAnimated(el: i32, old: boolean): void {
+  if (old) markNow = markNow + 1;
+  if (marks.length == 0) {
+    marks = new FixedArray<i32>(propCount(), 0);
+    markGen = new FixedArray<i32>(propCount(), 0);
+  }
+  var e = effectsOn(el);
+  while (e >= 0) {
+    if (effectPseudo(e) < 0 && animLive(effectAnimation(e)) && animKind(effectAnimation(e)) != AK_CSS_TRANSITION) {
+      let b = effectBit(e);
+      if (b != 0) markEffect(e, if (old) AM_OLD else AM_NEW);
+      else if (old) markEffect(e, AM_IDLE);
+    }
+    e = effectNextOn(e);
+  }
+}
+
+function markEffect(e: i32, bit: i32): void {
+  var k = 0;
+  while (k < keyframeCount(e)) {
+    let r = keyframeAt(e, k);
+    var d = 0;
+    while (d < kfDeclCount(r)) {
+      if (kfDeclProp(r, d) != P_CUSTOM) {
+        let p = physicalOf(kfDeclProp(r, d), 0);
+        marks[p] = bit | animatedMarks(p);
+        markGen[p] = markNow;
+      }
+      d = d + 1;
+    }
+    k = k + 1;
+  }
+}
+
+export function animatedMarks(p: i32): i32 {
+  return if (markGen[p] == markNow) marks[p] else 0;
 }
 
 // ---- Sampling ----
@@ -133,7 +220,27 @@ export function animSample(el: i32, pe: i32, rec: i32, vars: i32, transitions: b
   varRead = false;
   computeBegin(eFs, eRfs, eLh, eRlh);
   combineSetContext(el, pe, rec);
-  // The effects, in composite order: selection by repeated minimum keeps this allocation-free and lists are short.
+  combineColorsBegin();
+  runStack(el, pe, transitions);
+  let c = slotOf(PID_COLOR, -1);
+  if (combineReadCurrent && c >= 0) {
+    // currentcolor in the other properties is the color as the effects leave it.
+    combineSetColor(sVal[c]);
+    nS = 0;
+    runStack(el, pe, transitions);
+  }
+  var i = 0;
+  while (i < nS) {
+    emit(sProp[i], sVal[i], sName[i], -1);
+    i = i + 1;
+  }
+  combineSetContext(-1, -1, -1);
+  return nS;
+}
+
+// Samples the effects of one origin, in composite order: selection by repeated minimum keeps this allocation-free and
+// lists are short.
+function runStack(el: i32, pe: i32, transitions: boolean): void {
   var last = -1;
   var lastKey = -1;
   while (true) {
@@ -157,13 +264,6 @@ export function animSample(el: i32, pe: i32, rec: i32, vars: i32, transitions: b
     last = best;
     lastKey = bestKey;
   }
-  var i = 0;
-  while (i < nS) {
-    emit(sProp[i], sVal[i], sName[i], -1);
-    i = i + 1;
-  }
-  combineSetContext(-1, -1, -1);
-  return nS;
 }
 
 // Whether effect e targets el and pe, through an animation of the origin, and isn't replaced. CSS animations and
@@ -261,14 +361,20 @@ function setResult(p: i32, name: i32, v: i32): void {
 }
 
 function sampleProperty(e: i32, p: i32, name: i32, progress: f64, iteration: f64): void {
+  combineSetProp(p);
   let under = underlying(p, name);
   // The property-specific keyframes, with neutral keyframes (-1) at offsets 0 and 1 when missing.
   let n = keyframeCount(e);
+  let anim = effectAnimation(e);
+  // The rules of @keyframes cascade: of two that set p at one offset, the later one's value counts (CSS Animations 1
+  // §3). A script may mean both of its keyframes.
+  let css = animLive(anim) && animKind(anim) == AK_CSS_ANIMATION && (animOverride(anim) & OV_EFFECT) == 0;
   var m = 0;
   var k = 0;
   while (k < n) {
     let r = keyframeAt(e, k);
     if (declIn(r, p, name) >= 0) {
+      if (css && m > 0 && kfOffset(kfP[m - 1]) == kfOffset(r)) m = m - 1;
       kfP = grown(kfP, m + 2);
       kfV = grown(kfV, m + 2);
       kfP[m] = r;
@@ -603,6 +709,7 @@ export function animCommitSample(el: i32, rec: i32, vars: i32, last: i32): i32 {
   let le = animEffect(last);
   let pe = effectPseudo(le);
   combineSetContext(el, pe, rec);
+  combineColorsBegin();
   let stop = stackKey(last);
   effectSetBoundaryFill(le);
   var done = -1;
