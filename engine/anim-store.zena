@@ -109,6 +109,8 @@ function growF(a: FixedArray<f64>, n: i32): FixedArray<f64> {
 
 // The document timeline's current time, as the host last set it.
 export var timelineTime: f64 = NAN;
+// How many times the host set it: the frame.
+export var timelineFrame: i32 = 0;
 
 // ---- Stored values ----
 
@@ -1729,6 +1731,7 @@ export function effectTimingAt(e: i32): void {
 // and restyle marks.
 export function animSetTime(t: f64): void {
   timelineTime = t;
+  timelineFrame = timelineFrame + 1;
   let first = nLog;
   stepping = true;
   var a = 0;

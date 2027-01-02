@@ -35,7 +35,7 @@
 //   CR_IFIRST CR_ICOUNT  its !important ones
 //   CR_NHI CR_IHI        sort keys, set by the rebuild
 //   CR_ORDER   its position across live sheets, set by the rebuild
-//   CR_ON      0 when its conditions don't apply, 1 when they do, 2 when its @media do and it has @container ones
+//   CR_ON      0 when its conditions don't apply, 1 when they do, 2 when its @media do and it has @container or @starting-style ones
 import { getI32, setI32, divU } from './mem.zena';
 import { regBase, regLen, regClear, regPush, regTruncate } from './region.zena';
 import { R_CRULE, R_CENT, R_FLAT, R_SEL, R_COND, R_VAL, R_CDECL, IN_BASE, ENV, ENV_SIZE, K3_TRUE } from './layout.zena';

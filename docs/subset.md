@@ -4,7 +4,7 @@
 
 ## Supported
 
-- **Cascade and rules**: CSS Nesting, `@layer`, `revert`, `revert-layer`, `revert-rule`, inline `@import` blocks with layer and condition clauses, `@media` queries (Media Queries 4/5), size `@container` queries and container query units (`cqw`, `cqh`, `cqi`, `cqb`, `cqmin`, `cqmax`), `@supports` property checks, and `@keyframes`.
+- **Cascade and rules**: CSS Nesting, `@layer`, `revert`, `revert-layer`, `revert-rule`, inline `@import` blocks with layer and condition clauses, `@media` queries (Media Queries 4/5), size `@container` queries and container query units (`cqw`, `cqh`, `cqi`, `cqb`, `cqmin`, `cqmax`), `@supports` property checks, `@keyframes`, and `@starting-style`.
 - **Selectors**: Selectors 4 including `:is()`, `:where()`, `:not()`, `:has()`, `:nth-child(... of ...)`, attribute matchers with `i`/`s` flags, user-action states (`:hover`, `:active`, `:focus`, `:focus-visible`, `:focus-within`), and form states (`:valid`, `:invalid`, `:user-valid`, `:user-invalid`, `:placeholder-shown`, `:checked`, `:indeterminate`, `:disabled`, `:read-only`, `:read-write`, `:required`, `:optional`, `:in-range`, `:out-of-range`).
 - **Values and colors**: `var()` custom properties, `calc()`, `min()`, `max()`, `clamp()`, `round()`, `mod()`, `rem()`, `abs()`, `sign()`, `pow()`, `sqrt()`, `hypot()`, `log()`, `exp()`, hex/named/`rgb()`/`hsl()`/`hwb()`/`lab()`/`lch()`/`oklab()`/`oklch()` colors, `color-mix()`, relative colors (`rgb(from ...)` and the rest), `light-dark()` colors, system colors, and linear/radial/conic gradients.
 - **Layout and styling**: Flexbox, CSS Grid, anchor positioning, logical properties (horizontal left-to-right), box model, borders, backgrounds, shadows, transforms, filters, and 325 total CSS properties.

@@ -18,7 +18,8 @@
 // Group rules: @media and @container add a condition (a reference to their R_COND record, evaluated later); a flat
 // rule carries every enclosing one, as a chain from the innermost out, which is a conjunction. @supports doesn't
 // depend on the environment, so it is evaluated here: a false or invalid block is dropped and a true one adds
-// nothing. An invalid @container prelude drops its block. @layer blocks record the layer each rule is in.
+// nothing. @starting-style adds a condition that holds only while the cascade computes a starting style. An invalid
+// @container prelude drops its block. @layer blocks record the layer each rule is in.
 //
 // Layer order is the cascade's, from marks: every @layer block and every name in an @layer statement (`@layer a,
 // b.c;`) writes a mark, in document order, with the condition around it. CSS Cascade 5 6.4.3: a layer defined inside
@@ -71,8 +72,8 @@
 //            FD_VALUE        the value record (an R_VAL offset)
 //            FD_NAME         the property name's atom: lowercased, or exact for a custom property
 //            FD_FLAGS        FDF_IMPORTANT
-//   cond     FC_SIZE words, one per @media or @container rule, shared by every rule inside it
-//            FC_KIND         FCK_MEDIA or FCK_CONTAINER
+//   cond     FC_SIZE words, one per @media, @container or @starting-style rule, shared by every rule inside it
+//            FC_KIND         FCK_MEDIA, FCK_CONTAINER or FCK_STARTING
 //            FC_REC          FCK_MEDIA: compileMediaQueryList's record; FCK_CONTAINER: compileContainer's first
 //                            condition (containerNext walks the rest, containerName gives each one's name)
 //            FC_PARENT       the enclosing condition, -1 for none
@@ -142,7 +143,7 @@ import { functionRule, fnField, FN_NEXT, trimEnd } from './flatten-function.zena
 import {
   KW_CHARSET, KW_CONTAINER, KW_CUSTOM_MEDIA, KW_FALSE, KW_FUNCTION, KW_IMPORT, KW_INHERIT, KW_INHERITS, KW_INITIAL,
   KW_INITIAL_VALUE, KW_KEYFRAMES, KW_LAYER, KW_MEDIA, KW_NAMESPACE, KW_NONE, KW_PROPERTY, KW_REVERT, KW_REVERT_LAYER,
-  KW_REVERT_RULE, KW_SCOPE, KW_SUPPORTS, KW_SYNTAX, KW_TO, KW_TRUE, KW_UNSET, KW_URL, KW__WEBKIT_KEYFRAMES,
+  KW_REVERT_RULE, KW_SCOPE, KW_STARTING_STYLE, KW_SUPPORTS, KW_SYNTAX, KW_TO, KW_TRUE, KW_UNSET, KW_URL, KW__WEBKIT_KEYFRAMES,
 } from './keywords.zena';
 
 export let FH_FIRST: i32 = 0;
@@ -184,6 +185,7 @@ export let FC_PARENT: i32 = 2;
 export let FC_SIZE: i32 = 4;
 export let FCK_MEDIA: i32 = 0;
 export let FCK_CONTAINER: i32 = 1;
+export let FCK_STARTING: i32 = 2;
 
 export let LY_NEXT: i32 = 0;
 export let LY_PARENT: i32 = 1;
@@ -479,6 +481,9 @@ function flattenAt(n: i32, owner: i32): void {
     } else {
       cx[o + CX_COND] = emit4(FCK_CONTAINER, c, cx[o + CX_COND], 0);
     }
+  } else if (tokIs(name, KW_STARTING_STYLE)) {
+    keep = skipSpace(first, end) == end;
+    if (keep) cx[o + CX_COND] = emit4(FCK_STARTING, 0, cx[o + CX_COND], 0);
   } else if (tokIs(name, KW_SUPPORTS)) {
     let s = evalSupports(first, end);
     keep = s == K3_TRUE;
@@ -501,8 +506,8 @@ function flattenAt(n: i32, owner: i32): void {
       mark(l, cx[o + CX_COND]);
     }
   } else {
-    // @property and @function are read here and keep nothing; @font-face, @keyframes, @page, @starting-style and
-    // unknown at-rules are skipped with their contents.
+    // @property and @function are read here and keep nothing; @font-face, @keyframes, @page and unknown at-rules are
+    // skipped with their contents.
     if (tokIs(name, KW_PROPERTY) && owner < 0) property(n, first, end, cx[o + CX_COND], cx[o + CX_LAYER]);
     if (tokIs(name, KW_FUNCTION) && owner < 0) customFunction(n, first, end, cx[o + CX_COND], cx[o + CX_LAYER]);
     if ((tokIs(name, KW_KEYFRAMES) || tokIs(name, KW__WEBKIT_KEYFRAMES)) && owner < 0) {

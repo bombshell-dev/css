@@ -88,14 +88,14 @@ import {
 import { combineReadCurrent, computedOn } from './anim-values.zena';
 import { animatable } from './anim-types.zena';
 import {
-  cssAnimationsUpdate, cssAnimationsDrop, cssAnimationsForget, animationsCompact, transitionsUpdate, transitionsInherited, displayExits, displayRuns, reachBegin,
-  reachAdd, cssReset,
+  cssAnimationsUpdate, cssAnimationsDrop, cssAnimationsForget, transitionsDrop, transitionsResizing, animationsCompact, transitionsUpdate,
+  transitionsInherited, displayExits, displayRuns, reachBegin, reachAdd, reachStart, cssReset,
 } from './anim-css.zena';
 import { eventsReset } from './anim-events.zena';
-import { effectsOn, effectTarget, keyframeCount, keyframeAt, ownsAny, animGoneClear, animReset, AK_CSS_ANIMATION, AK_CSS_TRANSITION } from './anim-store.zena';
+import { effectsOn, effectTarget, keyframeCount, keyframeAt, ownsAny, animGoneClear, animReset, timelineTime, timelineFrame, AK_CSS_ANIMATION, AK_CSS_TRANSITION } from './anim-store.zena';
 import { easingReset } from './anim-easing.zena';
 import {
-  containerFilter, functionContainers, containerRead, containerUnitsBegin, containerSetSize, containerSetScroll, containerForget,
+  containerFilter, startingSeen, startingStyle, functionContainers, containerRead, containerUnitsBegin, containerSetSize, containerSetScroll, containerForget,
   containerRecordChanged, containerRecordsCleared,
   containerReset, containerViewportRead, clearContainerViewportRead,
 } from './cascade-container.zena';
@@ -149,6 +149,8 @@ let F_READS_COLOR: i32 = 16;
 let F_INHERITS: i32 = 64;
 // It isn't rendered: it or an ancestor computes to display: none. Kept current on every element with a record.
 let F_HIDDEN: i32 = 32;
+// A rule in @starting-style matches it.
+let F_STARTS: i32 = 256;
 // A style read for another element restyled it, so the next update reports it even if the host clears its D_BUILD.
 let F_OWED: i32 = 512;
 
@@ -375,9 +377,9 @@ function displaysNone(rec: i32): boolean {
   return (getI32(a) & 0xff) == V_KEYWORD && getI32(a + 4) == KW_NONE;
 }
 
-// Whether el has CSS animations or transitions, or would have animations if it was rendered.
+// Whether el has CSS animations or transitions, or could start some once rendered.
 function animates(el: i32): boolean {
-  return recValue(recOf(el), PID_ANIMATION_NAME) >= 0 || ownsAny(el, AK_CSS_ANIMATION) ||
+  return (flagsOf(el) & F_STARTS) != 0 || recValue(recOf(el), PID_ANIMATION_NAME) >= 0 || ownsAny(el, AK_CSS_ANIMATION) ||
     ownsAny(el, AK_CSS_TRANSITION);
 }
 
@@ -807,7 +809,7 @@ var aiPastGen: FixedArray<i32> = new FixedArray<i32>(0, 0);
 var aiPast: FixedArray<i32> = new FixedArray<i32>(0, -1);
 var aiNow: i32 = 1;
 // aiNow for a node whose style this pass computed anew for a change of it or a tick of its animations. Like Chromium,
-// only such an ancestor's effects make the static style another than the base style: below one whose animation rests,
+// only such an ancestor's effects, or those of one that enters again, make the static style another than the base style: below one whose animation rests,
 // before or after it runs or paused, what shows is all there is.
 var aiStir: FixedArray<i32> = new FixedArray<i32>(0, 0);
 var aiList: FixedArray<i32> = new FixedArray<i32>(64, 0);
@@ -816,6 +818,30 @@ var aiListLen: i32 = 0;
 var aiHeld: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var nHeld: i32 = 0;
 var aiStack: FixedArray<i32> = new FixedArray<i32>(16, 0);
+
+// What findReach found: no longhand of the element shows an effect of an ancestor's, so its static style is not asked for;
+// its static style is the same one with what the parent has without effects for what it inherits; or the element's own
+// values depend on the effects, so it has to be computed.
+let RE_NONE: i32 = 0;
+let RE_UP: i32 = 1;
+let RE_SWAPS: i32 = 2;
+
+// Elements that enter: become rendered without a before-change style. The ones inside a container enter again when its
+// size arrives, as long as nothing else changed: a browser lays the container out before it styles what is inside. entry
+// counts the updates, the ones for a size aside; enteredIn has the one each element last entered in.
+var entry: i32 = 0;
+var entryFrame: i32 = -1;
+// Its value at the last pass.
+var passEntry: i32 = -1;
+var lastEntry: i32 = -1;
+var enteredIn: FixedArray<i32> = new FixedArray<i32>(0, -1);
+// The pass each element enters again in, and the current or next pass.
+var reentersIn: FixedArray<i32> = new FixedArray<i32>(0, -1);
+var entryPass: i32 = 0;
+
+function reenters(el: i32): boolean {
+  return el < enteredIn.length && el < reentersIn.length && reentersIn[el] == entryPass && enteredIn[el] == entry;
+}
 
 // Whether the pass is for a style no element has: it isn't shared.
 var swapping: boolean = false;
@@ -860,7 +886,7 @@ function returning(el: i32, rec: i32): boolean {
 function computeFor(el: i32, parent: i32): i32 {
   candACount = 0;
   candTCount = 0;
-  let wasHidden = (flagsOf(el) & F_HIDDEN) != 0 && (!readBetween || displaysNone(recOf(el)));
+  let fresh = pseudoTarget < 0 && isFresh(el);
   let base = computePass(el, parent);
   if (P_ANIM_NAME < 0) {
     P_ANIM_NAME = PID_ANIMATION_NAME;
@@ -868,7 +894,7 @@ function computeFor(el: i32, parent: i32): i32 {
     P_T_DELAY = PID_TRANSITION_DELAY;
   }
   // An element not rendered has no animations: this transition started as the one to none had ended.
-  if (pseudoTarget < 0 && wasHidden && !displaysNone(base) && returning(el, recOf(el))) cssAnimationsDrop(el);
+  if (fresh && !displaysNone(base) && returning(el, recOf(el))) cssAnimationsDrop(el);
   // An element outside the document neither starts nor ends CSS animations and transitions.
   let live = pseudoTarget < 0 && connected(el);
   let css = live && (recValue(base, P_ANIM_NAME) >= 0 || ownsAny(el, AK_CSS_ANIMATION));
@@ -878,14 +904,42 @@ function computeFor(el: i32, parent: i32): i32 {
     if (pseudoTarget < 0) setBase(el, -1, -1);
     return base;
   }
-  return animate(el, parent, base, css, trans, wasHidden);
+  return animate(el, parent, base, css, trans, fresh);
 }
 
-function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean, wasHidden: boolean): i32 {
+function enter(el: i32): void {
+  if (!connected(el)) return;
+  if (el >= enteredIn.length) enteredIn = grownBy(enteredIn, nodeCount());
+  enteredIn[el] = entry;
+  lastEntry = entry;
+}
+
+// Records that el, whose style is current, started or stopped being rendered.
+function flip(el: i32): void {
+  if ((flagsOf(el) & F_HIDDEN) != 0) enter(el);
+  setFlags(el, flagsOf(el) ^ F_HIDDEN);
+}
+
+// Whether el has no before-change style (CSS Transitions 2 §3): it is new, was outside the document, or wasn't
+// rendered. It still has none when it enters again. What its first style started goes.
+function isFresh(el: i32): boolean {
+  // In Chromium, one that matches a rule in @starting-style keeps the transitions it turned back with.
+  if ((flagsOf(el) & F_STARTS) != 0 && returning(el, recOf(el))) return false;
+  if (recOf(el) >= 0 && ((flagsOf(el) & F_HIDDEN) == 0 || (readBetween && !displaysNone(recOf(el))))) {
+    if (!reenters(el)) return false;
+    transitionsDrop(el);
+  }
+  enter(el);
+  return true;
+}
+
+function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean, fresh: boolean): i32 {
   let vmark = valMark();
   let cmark = cdCount();
+  // The last pass doesn't see what only a transitioning property reads.
+  let reads = flagsOf(el) & F_READS_ANC;
   if (trans) markAnimated(el, true);
-  if (css) cssAnimationsUpdate(el, base, hiddenBelow(parent), trans && !wasHidden && displayExits(el, base, recOf(el)));
+  if (css) cssAnimationsUpdate(el, base, hiddenBelow(parent), trans && !fresh && displayExits(el, base, recOf(el)));
   if (trans) markAnimated(el, false);
   passMetrics(base);
   animMetricsKeep();
@@ -924,7 +978,7 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean, 
   }
   animHides();
   var inherits = false;
-  if (trans) inherits = transition(el, parent, base, after, wasHidden);
+  if (trans) inherits = transition(el, parent, base, after, fresh);
   else if (pseudoTarget < 0) {
     recRetain(base);
     setBase(el, base, NOT_KEPT);
@@ -952,6 +1006,7 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean, 
     colorUsed = true;
     setFlags(el, flagsOf(el) | F_READS_COLOR);
   }
+  if (reads != 0) setFlags(el, flagsOf(el) | reads);
   if (inherits || n1 > 0) {
     // What an animation leaves in place once it ends can build on what el inherits.
     inheritsUsed = true;
@@ -1087,7 +1142,7 @@ function stir(n: i32): void {
 }
 
 function stirred(n: i32): boolean {
-  return n < aiStir.length && aiStir[n] == aiNow;
+  return (n < aiStir.length && aiStir[n] == aiNow) || reenters(n);
 }
 
 // Brings ai*'s entry of node n and its ancestors up to date. Their records are current. Each takes its parent's, so the
@@ -1252,63 +1307,91 @@ function inheritedDiffers(a: i32, b: i32): boolean {
 
 // Applies CSS Transitions' rules to el, whose style without animations is base and without transitions after. Returns
 // whether one of its transitions is of an inherited property.
-function transition(el: i32, parent: i32, base: i32, after: i32, wasHidden: boolean): boolean {
+function transition(el: i32, parent: i32, base: i32, after: i32, fresh: boolean): boolean {
   let before = recOf(el);
-  // A new element, one that was outside the document, or one that wasn't rendered has no before-change style.
-  let fresh = before < 0 || wasHidden;
   var up = -1;
-  var next = base;
-  var nextUp = -1;
-  var swapped = false;
   reachBegin();
   if (parent >= 0) {
     ancInfo(parent);
     up = aiUp[parent];
-    nextUp = up;
-    let set = aiSet[parent];
-    if (set >= 0) {
-      let n = aiList[set];
-      var some = false;
-      // Without one, the static style is not asked for. With one, it is the base style with what the parent has without
-      // effects for what el inherits, unless its own values depend on them.
-      swapped = (aiFlags[parent] & AF_REACHES) != 0 || (flagsOf(el) & (F_READS_PARENT | F_READS_COLOR)) != 0;
-      var k = 0;
-      while (k < n) {
-        let p = aiList[set + 1 + k];
-        if (comesDown(el, base, parent, p)) {
-          reachAdd(p);
-          some = true;
-          if (recValue(base, p) >= 0) swapped = true;
-        }
-        k = k + 1;
-      }
-      if (!some) swapped = false;
-      else if (!swapped) nextUp = aiStatic[parent];
-    }
   }
-  if (swapped) {
+  let hidden = hiddenBelow(parent);
+  let reach = findReach(el, parent, base, false);
+  let next = if (reach == RE_SWAPS) staticPass(el, parent, false) else base;
+  let nextUp = if (reach == RE_NONE) up else aiStatic[parent];
+  // Without a time a transition would stay at its start.
+  if (fresh && timelineTime == timelineTime && !hidden && (flagsOf(el) & F_STARTS) != 0 && !displaysNone(after)) {
+    // Its starting style stands in for the before-change style (CSS Transitions 2 §3.1). It inherits from the ancestors
+    // as they show, or as they are without effects from the first longhand on that one of them animates, as in Chromium.
     let a = candAFirst;
     let n = candACount;
-    swapFind(el, parent);
+    swNode[0] = el;
+    nSwap = 1;
     swapIn(el);
-    next = stylePass(el, parent);
-    nextUp = aiStatic[parent];
+    startingStyle(true);
+    let start = stylePass(el, parent);
+    startingStyle(false);
+    let startReach = findReach(el, parent, start, true);
     swapOut();
     loadMetrics(el);
     candAFirst = a;
     candACount = n;
+    let startNext = if (startReach == RE_SWAPS) staticPass(el, parent, true) else start;
+    reachStart(startNext, if (startReach == RE_NONE) up else aiStatic[parent]);
+    // One that is display: none itself is no style to transition from.
+    transitionsUpdate(el, displaysNone(start), true, false, after, start, up, base, up, next, nextUp);
+    if (startReach == RE_SWAPS) recRelease(startNext);
+    recRelease(start);
+  } else {
+    var old = baseOf(el);
+    if (old < 0) old = before;
+    var oldUp = -1;
+    // Until el has a transition nothing keeps what it inherits.
+    if (!fresh) oldUp = if (baseOf(el) >= 0 && upBase[el] != NOT_KEPT) upBase[el] else pastUp(parent);
+    transitionsUpdate(el, fresh, moved, hidden, after, old, oldUp, base, up, next, nextUp);
   }
-  var old = baseOf(el);
-  if (old < 0) old = before;
-  var oldUp = -1;
-  // Until el has a transition nothing keeps what it inherits.
-  if (!fresh) oldUp = if (baseOf(el) >= 0 && upBase[el] != NOT_KEPT) upBase[el] else pastUp(parent);
-  transitionsUpdate(el, fresh, moved, hiddenBelow(parent), after, old, oldUp, base, up, next, nextUp);
-  if (swapped) recRelease(next);
+  if (reach == RE_SWAPS) recRelease(next);
   recRetain(base);
   recRetain(up);
   setBase(el, base, up);
   return transitionsInherited(el, after);
+}
+
+// Tells the transitions which longhands of rec, el's base style or its starting style (start), have a value an
+// ancestor's effect gives: it comes down to el unchanged. Returns RE_*. parent's ancInfo is current.
+function findReach(el: i32, parent: i32, rec: i32, start: boolean): i32 {
+  let set = if (parent >= 0) aiSet[parent] else -1;
+  if (set < 0) return RE_NONE;
+  let n = aiList[set];
+  var some = false;
+  var swaps = (aiFlags[parent] & AF_REACHES) != 0 || (flagsOf(el) & (F_READS_PARENT | F_READS_COLOR)) != 0;
+  var k = 0;
+  while (k < n) {
+    let p = aiList[set + 1 + k];
+    if (comesDown(el, rec, parent, p)) {
+      reachAdd(p, start);
+      some = true;
+      if (recValue(rec, p) >= 0) swaps = true;
+    }
+    k = k + 1;
+  }
+  return if (!some) RE_NONE else if (swaps) RE_SWAPS else RE_UP;
+}
+
+// el's style, or its starting style, without its ancestors' effects. The caller takes a reference.
+function staticPass(el: i32, parent: i32, starting: boolean): i32 {
+  let a = candAFirst;
+  let n = candACount;
+  swapFind(el, parent);
+  swapIn(el);
+  startingStyle(starting);
+  let r = stylePass(el, parent);
+  startingStyle(false);
+  swapOut();
+  loadMetrics(el);
+  candAFirst = a;
+  candACount = n;
+  return r;
 }
 
 // n's style without animations and transitions, with n's metrics for it left in the node table. The caller takes a
@@ -1479,6 +1562,7 @@ function computePass(el: i32, parent: i32): i32 {
   let cmark = cdCount();
   orderMatch(el, pseudoTarget);
   containerFilter(el, pseudoTarget >= 0);
+  if (startingSeen) curFlags = F_STARTS;
   functionContainers(el, pseudoTarget >= 0);
   orderCollect(el, pseudoTarget);
   if (candACount > 0) orderCandidate(KEY_ANIMATION, candAFirst, candACount, O_AUTHOR);
@@ -1577,7 +1661,7 @@ function computePass(el: i32, parent: i32): i32 {
   // Viewport units in the element's values, or relative lengths in its @container conditions.
   if (viewportUsed || containerViewportRead) vpUsed = true;
   clearContainerViewportRead();
-  if (shares && (curFlags & (F_CURRENT ^ -1)) == 0 && !attrRead && recValue(id, PID_ANIMATION_NAME) < 0) {
+  if (shares && (curFlags & ((F_CURRENT | F_STARTS) ^ -1)) == 0 && !attrRead && recValue(id, PID_ANIMATION_NAME) < 0) {
     shareAdd(el, parent, curParentRec, id);
   }
   return id;
@@ -1964,6 +2048,10 @@ function escalate(): void {
   lastW = w;
   lastH = h;
   let chg = changesOf();
+  if (allPending || chg != 0 || stateChangesOf() != 0 || changedAttrCount() > 0 || entryFrame != timelineFrame) {
+    entry = entry + 1;
+    entryFrame = timelineFrame;
+  }
   let deps = riDeps();
   if ((chg & CHG_TREE) != 0) treeMoved = true;
   if ((chg & CHG_OVERFLOW) != 0) allPending = true;
@@ -2031,7 +2119,7 @@ function reachFrom(el: i32, r: i32): void {
   } else if (r >= REACH_DESC && kindOf(el) != NK_FREE) {
     let p = if (r == REACH_SIB) parentOf(el) else el;
     if (p < 0) allPending = true;
-    else markBelow(p, true);
+    else markBelow(p, true, false);
   }
 }
 
@@ -2103,12 +2191,21 @@ function forgetPush(first: i32, n: i32): i32 {
 // ---- Query containers ----
 
 // Marks the elements below n for restyling: every one, or only those that read an ancestor (container queries,
-// container query units).
-function markBelow(n: i32, every: boolean): void {
+// container query units). With entered, the ones that entered in this frame enter again, restyled if they have a
+// starting style: that may read n when nothing else of the element does.
+function markBelow(n: i32, every: boolean, entered: boolean): void {
   ensureNodes();
   var x = firstChild(n);
   while (x >= 0) {
-    if (kindOf(x) == NK_ELEMENT && (every || (flagsOf(x) & F_READS_ANC) != 0)) markDirty(x, D_STYLE);
+    if (kindOf(x) == NK_ELEMENT) {
+      var reads = F_READS_ANC;
+      if (entered && x < enteredIn.length && enteredIn[x] == entry) {
+        if (x >= reentersIn.length) reentersIn = grownBy(reentersIn, nodeCount());
+        reentersIn[x] = entryPass;
+        reads = F_READS_ANC | F_STARTS;
+      }
+      if (every || (flagsOf(x) & reads) != 0) markDirty(x, D_STYLE);
+    }
     let c = firstChild(x);
     if (c >= 0) {
       x = c;
@@ -2123,7 +2220,7 @@ function markBelow(n: i32, every: boolean): void {
 
 function markReaders(n: i32): void {
   if (!ancUsed) return;
-  markBelow(n, false);
+  markBelow(n, false, false);
   // Its pseudo-elements read it as well.
   if (hasPseudos(n)) markDirty(n, D_STYLE);
 }
@@ -2131,7 +2228,10 @@ function markReaders(n: i32): void {
 // The host's report of query container n's content box, in CSS px (NaN: unknown). What reads it restyles on the next
 // pass.
 export function cascadeContainerSize(n: i32, w: f64, h: f64): void {
-  if (containerSetSize(n, w, h)) markReaders(n);
+  if (!containerSetSize(n, w, h)) return;
+  let entered = lastEntry == entry && entryFrame == timelineFrame;
+  if (ancUsed || entered) markBelow(n, false, entered);
+  if (ancUsed && hasPseudos(n)) markDirty(n, D_STYLE);
 }
 
 // The host's report of scroll container n's scroll state (cascade-container.zena's bits).
@@ -2270,6 +2370,8 @@ function slotChanged(n: i32): i32 {
 // Brings every connected element's record up to date. Returns the number of elements recomputed.
 export function cascadeUpdate(): i32 {
   escalate();
+  transitionsResizing(entry == passEntry);
+  passEntry = entry;
   forgetGone();
   shareBegin();
   let all = allPending;
@@ -2326,7 +2428,7 @@ export function cascadeUpdate(): i32 {
         if (r > 0) changed = 1;
         if (r == 2) spread = 1;
       } else if (flipped) {
-        setFlags(n, flags ^ F_HIDDEN);
+        flip(n);
       }
       if (((flagsOf(n) ^ flags) & F_HIDDEN) != 0) hid = 1;
       if (color != 0 && !recolor && recValue(recOf(n), P_COLOR) >= 0 && (flagsOf(n) & F_READS_COLOR) == 0) color = 0;
@@ -2402,6 +2504,7 @@ export function cascadeUpdate(): i32 {
   pastClear();
   animGoneClear();
   readBetween = false;
+  entryPass = entryPass + 1;
   return computed;
 }
 
@@ -2442,6 +2545,7 @@ export function cascadeFull(): i32 {
   aiListLen = 0;
   nPast = 0;
   pastRec = new FixedArray<i32>(0, -1);
+  enteredIn = new FixedArray<i32>(0, -1);
   ownBase = new FixedArray<i32>(0, -1);
   upBase = new FixedArray<i32>(0, -1);
   recReset();
@@ -2512,7 +2616,7 @@ export function cascadeCompute(el: i32): i32 {
       if (r == 2) spread = true;
       if (!allPending) clearDirty(n, D_STYLE);
     } else if (flipped) {
-      setFlags(n, flags ^ F_HIDDEN);
+      flip(n);
     }
     // The next pass must reach the descendants, which started or stopped being rendered as well.
     if (((flagsOf(n) ^ flags) & F_HIDDEN) != 0) markDirty(n, D_CHILD);
@@ -2603,6 +2707,7 @@ export function cascadeReset(): void {
   cssReset();
   easingReset();
   propertiesReset();
+  enteredIn = new FixedArray<i32>(0, -1);
   ownBase = new FixedArray<i32>(0, -1);
   upBase = new FixedArray<i32>(0, -1);
   nMemo = 0;
