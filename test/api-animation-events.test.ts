@@ -233,6 +233,23 @@ describe('animation events', () => {
 		expect(doc.animating).toBe(false);
 	});
 
+	it('cancels a transition whose element is removed before its first frame', () => {
+		const { doc, add, classes, frame } = setup(
+			'.a { width: 0px; transition: width 100ms linear } .b { width: 10px }',
+		);
+		const a = add('a');
+		frame(0);
+		classes(a, 'a b');
+		doc.update();
+		doc.update();
+		doc.tree.remove(a);
+		expect(frame(16)).toEqual([
+			`transitionrun width@${a} 0`,
+			`transitionstart width@${a} 0`,
+			`transitioncancel width@${a} 0`,
+		]);
+	});
+
 	it.each(['own', "parent's"])('cancels for its %s display: none, in composite order', (whose) => {
 		const { doc, add, classes, frame } = setup(
 			`${KEYFRAMES} .a { opacity: 0; width: 0px; transition: width 1s, opacity 1s } .b { opacity: 1; width: 9px; animation: k 1s, j 1s } .n { display: none }`,

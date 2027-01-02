@@ -314,8 +314,11 @@ function ownedAfter(el: i32, after: i32): i32 {
 export function cssAnimationsDrop(el: i32): void {
   var a = ownedAfter(el, -1);
   while (a >= 0) {
-    if (isTransitionOf(a, el)) endTransition(a);
-    else cancelCss(a);
+    if (isTransitionOf(a, el)) {
+      // Not endTransition: what it does for a pass is not for an element that is gone.
+      eventsCancel(a);
+      dropTransition(a);
+    } else cancelCss(a);
     a = ownedAfter(el, a);
   }
 }
