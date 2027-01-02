@@ -145,12 +145,13 @@ A frame is `setTime(now)`, then `update()`, then rebuilding what `update()` retu
 `doc.animations` is what a DOM needs for `Element.animate()`, `getAnimations()` and the `Animation` interface. It is the same model that runs CSS animations, without any DOM objects: the host owns the `Animation` and `KeyframeEffect` classes, and their promises and events.
 
 ```ts
-const fade = doc.animations.create(card, {
-	keyframes: [{ style: 'opacity: 0' }, { style: 'opacity: 1' }],
+const effect = doc.animations.createEffect(card, {
+	keyframes: [{ properties: { opacity: '0' } }, { properties: { opacity: '1' } }],
 	duration: 200,
 	easing: 'ease-out',
 	fill: 'forwards',
 });
+const fade = doc.animations.create(effect);
 doc.animations.play(fade);
 
 // Each frame:
@@ -161,28 +162,35 @@ for (const { animation, type } of doc.animations.takeChanges()) {
 }
 ```
 
-An animation is a number. Unlike the DOM's, it always has one effect, whose target, keyframes and timing are set on the animation itself.
+Animations and effects are numbers, in two separate series.
 
 | Member | Like |
 | --- | --- |
-| `create(element, { keyframes, ...timing })` | `new Animation(new KeyframeEffect(…))`: idle until `play` |
+| `create(effect, { timeline? })` | `new Animation(effect, timeline)`: idle until `play` |
 | `play`, `pause`, `finish`, `cancel`, `reverse`, `persist` | the `Animation` methods |
 | `setCurrentTime(a, ms)`, `setStartTime(a, ms)`, `setPlaybackRate(a, rate)` | setting the `Animation` attributes |
+| `getEffect(a)`, `setEffect(a, effect)`, `setTimeline(a, timeline)` | `Animation.effect` and `timeline` |
 | `updatePlaybackRate(a, rate)` | `Animation.updatePlaybackRate` |
-| `setElement(a, element)`, `setKeyframes(a, keyframes)`, `setTiming(a, timing)` | `KeyframeEffect.target`, `setKeyframes` and `updateTiming`, with `composite` and `iterationComposite` in `timing` |
-| `read(a)` | the `Animation` attributes, `getTiming()` and `getComputedTiming()` in one object |
+| `read(a)` | the other `Animation` attributes |
+| `createEffect(element, { keyframes, ...timing })` | `new KeyframeEffect(element, keyframes, timing)` |
+| `setElement(e, element)`, `setKeyframes(e, keyframes)`, `setTiming(e, timing)` | `KeyframeEffect.target`, `setKeyframes` and `updateTiming`, with `composite` and `iterationComposite` in `timing` |
+| `keyframes(e)` | `getKeyframes()` of a CSS animation or transition |
+| `readEffect(e)` | `getTiming()`, `getComputedTiming()` and `target` in one object |
 | `list(element, { subtree? })` | `Element.getAnimations()`, and `Document.getAnimations()` for node `0` with `subtree` |
 | `committedStyles(a)` | `Animation.commitStyles()`: returns the `Declaration`s to write to the `style` attribute |
 | `takeChanges()` | what settles `ready` and `finished`, and fires `finish`, `cancel` and `remove` |
-| `release(a)` | the DOM object being garbage collected |
+| `release(a)`, `releaseEffect(e)` | the DOM object being garbage collected |
 
-- **Keyframes** are `{ style, offset?, easing?, composite? }`, where `style` is the text of a `style` attribute. The host turns the DOM's camel-case members and property-indexed form into it.
+- **Effects** belong to one animation at a time. Giving one to another animation takes it from the first, which then has none. An effect keeps its keyframes and timing without an animation, and an animation without an effect is finished or idle.
+- **Keyframes** are `{ properties, offset?, easing?, composite? }`, where `properties` maps CSS property names to text. The host turns the DOM's camel-case members and property-indexed form into it. Which of two overlapping properties wins is up to Web Animations, not their order.
+- **Reading keyframes.** For a CSS animation, `keyframes` gives the `@keyframes` as browsers report them: merged by offset, easing and composite, with `var()` replaced and missing 0% and 100% values filled in. After `setKeyframes` they are the ones set, with shorthands expanded and invalid values dropped. A DOM returns shorthands from `getKeyframes()` as they were given, so the host keeps what scripts pass in.
 - **Time** is the document's: `play` and `pause` take effect at the next `setTime`, and `doc.animating` covers these animations too. A call shows in the next `update()` or `computedStyle()`, also between frames.
-- **CSS animations and transitions** are in `list`, as of the last `update()`. What the host sets on one stays set, as CSS Animations 2 says: CSS no longer changes its play state after `play` or `pause`, its keyframes after `setKeyframes`, or the timing members given to `setTiming`.
-- **Lifetime.** A number from `create` or `list` is valid until `release`. Release it when the DOM object goes away, with a `FinalizationRegistry` for example. A released animation still runs to its end, and one that fills stays until a later one replaces it or its element is released. `list` can return it again. One that is never released stays in memory.
-- **Elements.** Releasing an element leaves its animations without one. Taking it out of the document cancels neither its script animations nor their effect.
+- **Changes.** A DOM settles `finished` in a microtask, and not if the animation runs again by then. Call `takeChanges` in one to get the same: a `finish` that is undone before the call isn't reported. `Animation.finish()` settles at once, so call it right after `finish`.
+- **CSS animations and transitions** are in `list`, as of the last `update()`. What the host sets on one stays set, as CSS Animations 2 says: CSS no longer changes its play state after `play` or `pause`, its keyframes after `setKeyframes`, or the timing members given to `setTiming`. After `setEffect`, CSS changes only its play state.
+- **Lifetime.** A number from `create`, `list`, `createEffect` or `getEffect` is valid until it is released. Release it when the DOM object goes away, with a `FinalizationRegistry` for example. A released animation still runs to its end, and one that fills stays until a later one replaces it or its element is released. `list` and `getEffect` can return it again. One that is never released stays in memory.
+- **Elements.** Releasing an element leaves its effects without one. Taking it out of the document cancels neither its script animations nor their effect.
 
-A document's timeline is the only one. `read` leaves out the easing and the keyframes, which the host has for the animations it created. Pseudo-elements can't be animated.
+The document's timeline is the only one, and pseudo-elements can't be animated.
 
 ### Computed styles
 

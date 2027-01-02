@@ -1,5 +1,8 @@
 export type {
 	AnimationChange,
+	AnimationComputedKeyframe,
+	AnimationEffectOptions,
+	AnimationEffectState,
 	AnimationKeyframe,
 	AnimationOptions,
 	Animations,

@@ -5,6 +5,7 @@ import {
 	serializeValue,
 	StoreError,
 	StyleDocument,
+	type AnimationEffectOptions,
 	type AnimationTimingOptions,
 } from '../src/index.ts';
 
@@ -39,17 +40,25 @@ function setup(css = '') {
 		return doc.computedStyle(node).getPropertyValue(p);
 	};
 	const { animations } = doc;
+	/** An animation of node whose effect nothing else holds. */
+	const make = (node: number | null, options: AnimationEffectOptions) => {
+		const effect = animations.createEffect(node, options);
+		const a = animations.create(effect);
+		animations.releaseEffect(effect);
+		return a;
+	};
+	const fx = (a: number) => animations.getEffect(a)!;
 	/** An animation of el's width from 0 to 100px, played. */
 	const grow = (timing: AnimationTimingOptions = { duration: 100 }) => {
-		const a = animations.create(el, {
-			keyframes: [{ style: 'width: 0px' }, { style: 'width: 100px' }],
+		const a = make(el, {
+			keyframes: [{ properties: { width: '0px' } }, { properties: { width: '100px' } }],
 			...timing,
 		});
 		animations.play(a);
 		return a;
 	};
 	const changes = () => animations.takeChanges().map((c) => `${c.type} ${c.animation}`);
-	return { doc, html, el, add, frame, get, animations, grow, changes };
+	return { doc, html, el, add, frame, get, animations, make, fx, grow, changes };
 }
 
 const reason = (f: () => unknown) => {
@@ -64,10 +73,10 @@ const reason = (f: () => unknown) => {
 
 describe('StyleDocument.animations', () => {
 	it('is idle until played, then runs from the next frame', () => {
-		const { doc, el, frame, get, animations, changes } = setup('.a { width: 7px }');
+		const { doc, el, frame, get, animations, changes, make, fx } = setup('.a { width: 7px }');
 		frame(0);
-		const a = animations.create(el, {
-			keyframes: [{ style: 'width: 0px' }, { style: 'width: 100px' }],
+		const a = make(el, {
+			keyframes: [{ properties: { width: '0px' } }, { properties: { width: '100px' } }],
 			duration: 100,
 		});
 		expect(animations.read(a)).toMatchObject({ playState: 'idle', currentTime: null });
@@ -84,10 +93,14 @@ describe('StyleDocument.animations', () => {
 		expect(animations.read(a)).toMatchObject({
 			kind: 'script',
 			name: null,
-			element: el,
+			timeline: 'document',
 			currentTime: 50,
 			startTime: 10,
 			pending: false,
+		});
+		expect(animations.readEffect(fx(a))).toMatchObject({
+			element: el,
+			localTime: 50,
 			progress: 0.5,
 			currentIteration: 0,
 			activeDuration: 100,
@@ -136,7 +149,7 @@ describe('StyleDocument.animations', () => {
 	});
 
 	it('applies delay, iterations, direction, easing and composite', () => {
-		const { frame, get, animations, grow } = setup('.a { width: 10px }');
+		const { frame, get, animations, grow, fx } = setup('.a { width: 10px }');
 		frame(0);
 		const a = grow({
 			delay: 50,
@@ -153,7 +166,7 @@ describe('StyleDocument.animations', () => {
 		expect(get('width')).toBe('60px');
 		frame(160);
 		expect(get('width')).toBe('110px');
-		const { timing, endTime } = animations.read(a);
+		const { timing, endTime } = animations.readEffect(fx(a));
 		expect(timing).toMatchObject({
 			delay: 50,
 			iterations: Infinity,
@@ -162,18 +175,18 @@ describe('StyleDocument.animations', () => {
 		});
 		expect(endTime).toBe(Infinity);
 		// Only what is given changes: the easing stays.
-		animations.setTiming(a, { delay: 0, direction: 'normal' });
+		animations.setTiming(fx(a), { delay: 0, direction: 'normal' });
 		expect(get('width')).toBe('110px');
 	});
 
 	it('spaces keyframes, and takes their easing and composite', () => {
-		const { el, frame, get, animations } = setup('.a { width: 10px }');
+		const { el, frame, get, animations, make, fx } = setup('.a { width: 10px }');
 		frame(0);
-		const a = animations.create(el, {
+		const a = make(el, {
 			keyframes: [
-				{ style: 'width: 0px', easing: 'step-end' },
-				{ style: 'width: 20px; height: 1px !important; nope: 1' },
-				{ style: 'width: 40px', composite: 'add' },
+				{ properties: { width: '0px' }, easing: 'step-end' },
+				{ properties: { width: '20px', height: '1px !important', nope: '1' } },
+				{ properties: { width: '40px' }, composite: 'add' },
 			],
 			duration: 100,
 		});
@@ -183,13 +196,13 @@ describe('StyleDocument.animations', () => {
 		expect(get('width')).toBe('0px');
 		frame(75);
 		expect(get('width')).toBe('35px');
-		animations.setKeyframes(a, [{ style: 'width: 90px' }]);
+		animations.setKeyframes(fx(a), [{ properties: { width: '90px' } }]);
 		frame(50);
 		expect(get('width')).toBe('50px');
 	});
 
 	it('runs above CSS animations, and lists both in composite order', () => {
-		const { doc, html, el, add, frame, get, animations, grow } = setup(
+		const { doc, html, el, add, frame, get, animations, grow, fx } = setup(
 			`@keyframes k { from { width: 1px } to { width: 1px } }
 			.a, .c { animation: k 100ms; height: 0px; transition: height 100ms }
 			.b { height: 10px }`,
@@ -210,12 +223,12 @@ describe('StyleDocument.animations', () => {
 		expect(list[2]).toBe(script);
 		expect(animations.list(el)).toEqual(list);
 		const all = animations.list(0, { subtree: true });
-		expect(all.map((a) => animations.read(a).element)).toEqual([el, el, later, el]);
+		expect(all.map((a) => animations.readEffect(fx(a)).element)).toEqual([el, el, later, el]);
 		expect(animations.list(html)).toEqual([]);
 	});
 
 	it('keeps what a script sets on a CSS animation', () => {
-		const { doc, el, frame, get, animations } = setup(
+		const { doc, el, frame, get, animations, fx } = setup(
 			`@keyframes k { from { width: 0px } to { width: 100px } }
 			.a { animation: k 100ms linear }
 			.b { animation-play-state: paused; animation-duration: 400ms; animation-delay: -10ms }`,
@@ -225,8 +238,11 @@ describe('StyleDocument.animations', () => {
 		const [a] = animations.list(el) as [number];
 		animations.pause(a);
 		animations.play(a);
-		animations.setTiming(a, { duration: 200 });
-		animations.setKeyframes(a, [{ style: 'height: 0px' }, { style: 'height: 100px' }]);
+		animations.setTiming(fx(a), { duration: 200 });
+		animations.setKeyframes(fx(a), [
+			{ properties: { height: '0px' } },
+			{ properties: { height: '100px' } },
+		]);
 		frame(0);
 		doc.tree.setAttribute(el, attr('class', 'a b'));
 		frame(0);
@@ -301,12 +317,14 @@ describe('StyleDocument.animations', () => {
 	});
 
 	it('gives the values that commitStyles writes', () => {
-		const { doc, el, frame, get, animations } = setup(
+		const { doc, el, frame, get, animations, make } = setup(
 			'.a { width: 10px; font-size: 10px; --x: 0 }',
 		);
 		frame(0);
-		const a = animations.create(el, {
-			keyframes: [{ style: 'width: 2em; --x: 1; padding-inline-start: 3px; color: red' }],
+		const a = make(el, {
+			keyframes: [
+				{ properties: { width: '2em', '--x': '1', 'padding-inline-start': '3px', color: 'red' } },
+			],
 			duration: 10,
 			fill: 'forwards',
 		});
@@ -324,7 +342,7 @@ describe('StyleDocument.animations', () => {
 	});
 
 	it('stops animating a released element, not the next one to get its number', () => {
-		const { doc, html, el, add, frame, get, animations, grow } = setup();
+		const { doc, html, el, add, frame, get, animations, grow, fx } = setup();
 		frame(0);
 		const a = grow({ duration: 100, iterations: Infinity });
 		const loose = grow({ duration: 100, iterations: Infinity });
@@ -338,29 +356,323 @@ describe('StyleDocument.animations', () => {
 		frame(50);
 		expect(get('width', next)).toBe('50px');
 		expect(animations.list(next)).toEqual([b]);
-		expect(animations.read(a).element).toBeNull();
-		animations.setElement(a, next);
+		expect(animations.readEffect(fx(a)).element).toBeNull();
+		animations.setElement(fx(a), next);
 		expect(animations.list(next)).toEqual([a, b].sort());
-		animations.setElement(a, null);
+		animations.setElement(fx(a), null);
+		animations.releaseEffect(fx(a));
 		animations.release(a);
 		frame(100);
 		expect(doc.animating).toBe(false);
 	});
 
+	it('moves effects between animations, and reads them without one', () => {
+		const { el, frame, get, animations, grow, changes } = setup('.a { width: 7px }');
+		frame(0);
+		const a = grow();
+		frame(0);
+		frame(50);
+		changes();
+		const effect = animations.getEffect(a)!;
+		expect(animations.getEffect(a)).toBe(effect);
+		const b = animations.create(null);
+		expect(animations.getEffect(b)).toBeNull();
+		animations.setCurrentTime(b, 20);
+		animations.setEffect(b, effect);
+		expect(animations.getEffect(a)).toBeNull();
+		expect(animations.read(a).playState).toBe('finished');
+		expect(animations.readEffect(effect)).toMatchObject({ localTime: 20, progress: 0.2 });
+		expect(get('width')).toBe('20px');
+		expect(animations.list(el)).toEqual([b]);
+		animations.setEffect(b, null);
+		expect(get('width')).toBe('7px');
+		expect(animations.readEffect(effect)).toMatchObject({
+			element: el,
+			localTime: null,
+			progress: null,
+			endTime: 100,
+		});
+		// Each has its own number, and is freed on its own.
+		animations.setEffect(a, effect);
+		expect(animations.read(a).playState).toBe('running');
+		expect(get('width')).toBe('50px');
+		// It never ended, as far as promises go.
+		expect(changes()).toEqual([]);
+		animations.release(b);
+		animations.release(a);
+		frame(200);
+		// The effect still tells its animation's time, and can make it go on.
+		expect(animations.readEffect(effect).localTime).toBe(100);
+		animations.setTiming(effect, { duration: 400 });
+		frame(300);
+		expect(get('width')).not.toBe('7px');
+		frame(600);
+		animations.releaseEffect(effect);
+		expect(reason(() => animations.readEffect(effect))).toBe('released');
+		expect(grow()).toBeLessThan(2);
+	});
+
+	it('replaces the effect of a CSS animation, which CSS then leaves alone but for its play state', () => {
+		const { doc, el, frame, get, animations, changes } = setup(
+			`@keyframes k { from { width: 0px } to { width: 100px } }
+			.a { animation: k 100ms linear; width: 7px }
+			.b { animation-play-state: paused; animation-duration: 400ms; animation-composition: add }`,
+		);
+		frame(0);
+		frame(0);
+		frame(50);
+		const [a] = animations.list(el) as [number];
+		const old = animations.getEffect(a)!;
+		const next = animations.createEffect(el, {
+			keyframes: [{ properties: { height: '0px' } }, { properties: { height: '100px' } }],
+			duration: 200,
+		});
+		animations.setEffect(a, next);
+		expect([get('width'), get('height')]).toEqual(['7px', '25px']);
+		doc.tree.setAttribute(el, attr('class', 'a b'));
+		frame(60);
+		frame(70);
+		frame(100);
+		expect(get('height')).toBe('35px');
+		expect(animations.readEffect(next).timing).toMatchObject({
+			duration: 200,
+			composite: 'replace',
+		});
+		animations.setEffect(a, null);
+		doc.tree.setAttribute(el, attr('class', 'a'));
+		changes();
+		frame(110);
+		expect(animations.read(a).playState).toBe('finished');
+		expect(animations.keyframes(old)).toHaveLength(2);
+		doc.tree.setAttribute(el, attr('class', ''));
+		frame(120);
+		expect(animations.read(a).playState).toBe('idle');
+	});
+
+	it('finishes, or runs again, as soon as the timing says so', () => {
+		const { frame, animations, fx, grow, changes } = setup();
+		frame(0);
+		const a = grow({ duration: 100 });
+		frame(0);
+		frame(50);
+		changes();
+		animations.setTiming(fx(a), { duration: 25 });
+		expect(animations.read(a)).toMatchObject({ playState: 'finished', currentTime: 50 });
+		expect(changes()).toEqual([`finish ${a}`]);
+		animations.setTiming(fx(a), { duration: 200 });
+		expect(animations.read(a).playState).toBe('running');
+		animations.setTiming(fx(a), { duration: 25 });
+		animations.setTiming(fx(a), { duration: 200 });
+		expect(changes()).toEqual([]);
+	});
+
+	it('runs without a timeline only as far as Web Animations has it', () => {
+		const { doc, el, frame, get, animations, grow } = setup('.a { width: 7px }');
+		frame(0);
+		const a = grow();
+		frame(0);
+		frame(50);
+		animations.setTimeline(a, null);
+		expect(animations.read(a)).toMatchObject({
+			timeline: null,
+			playState: 'running',
+			currentTime: null,
+			startTime: 0,
+		});
+		expect(get('width')).toBe('7px');
+		expect(doc.animating).toBe(false);
+		animations.setTimeline(a, 'document');
+		expect(get('width')).toBe('50px');
+
+		const effect = animations.createEffect(el, {
+			keyframes: [{ properties: { height: '100px' } }],
+			duration: 100,
+		});
+		const b = animations.create(effect, { timeline: null });
+		animations.setCurrentTime(b, 50);
+		expect(animations.read(b)).toMatchObject({ playState: 'paused', currentTime: 50 });
+		animations.setTimeline(b, 'document');
+		expect(animations.read(b)).toMatchObject({ playState: 'paused', currentTime: 50 });
+		animations.play(b);
+		animations.setTimeline(b, null);
+		frame(60);
+		expect(animations.read(b).pending).toBe(true);
+		animations.setTimeline(b, 'document');
+		frame(70);
+		expect(animations.read(b)).toMatchObject({ playState: 'running', startTime: 20 });
+		// Nothing can move one that the host let go of.
+		animations.setTimeline(a, null);
+		animations.release(a);
+		expect(animations.create(null)).toBe(a);
+	});
+
+	it("reads a CSS animation's keyframes and timing as the DOM's getKeyframes and getTiming", () => {
+		const { frame, el, animations } = setup(
+			`@keyframes k {
+				from { width: 1px; animation-timing-function: step-end }
+				from { height: 2em; margin: 1px; animation-timing-function: linear }
+				from { width: 3px; animation-timing-function: steps(1) }
+				50% { color: red; --x: 1; top: 1px !important; animation-composition: add }
+				50%, 75% { --w: 9px; left: calc(var(--w) + var(--v)); padding: var(--v) }
+				to { height: 4px; animation-duration: 1s }
+			}
+			.a { animation: k 2s 1s ease-in infinite; font-size: 10px; width: 5px; --w: 1px; --v: 2px }`,
+		);
+		frame(0);
+		const [a] = animations.list(el) as [number];
+		const effect = animations.getEffect(a)!;
+		expect(animations.readEffect(effect).timing).toEqual({
+			delay: 1000,
+			endDelay: 0,
+			fill: 'none',
+			iterationStart: 0,
+			iterations: Infinity,
+			duration: 2000,
+			direction: 'normal',
+			easing: 'linear',
+			composite: 'replace',
+			iterationComposite: 'replace',
+		});
+		const at = (offset: number, rest: object) => ({
+			offset,
+			computedOffset: offset,
+			easing: 'ease-in',
+			composite: 'auto',
+			...rest,
+		});
+		const box = (name: string, value: string) =>
+			Object.fromEntries(
+				['top', 'right', 'bottom', 'left'].map((side) => [`${name}-${side}`, value]),
+			);
+		const base = { color: 'canvastext', left: 'auto', ...box('padding', '0px') };
+		const used = { left: '11px', ...box('padding', '2px') };
+		expect(animations.keyframes(effect)).toEqual([
+			at(0, { easing: 'steps(1)', properties: { width: '3px' } }),
+			at(0, { easing: 'linear', properties: { height: '2em', ...box('margin', '1px') } }),
+			at(0, { composite: 'replace', properties: base }),
+			at(0.5, { composite: 'add', properties: { color: 'red' } }),
+			at(0.5, { properties: used }),
+			at(0.75, { properties: used }),
+			at(1, {
+				properties: {
+					height: '4px',
+					width: '5px',
+					...base,
+					...box('margin', '0px'),
+				},
+			}),
+		]);
+	});
+
+	it('gives keyframes that were set as they were set', () => {
+		const { frame, el, animations } = setup(
+			'@keyframes k { to { width: 1px } } .a { animation: k 1s ease-in }',
+		);
+		frame(0);
+		const [a] = animations.list(el) as [number];
+		const effect = animations.getEffect(a)!;
+		const keyframes = [
+			{
+				offset: null,
+				easing: 'ease-out',
+				composite: 'add' as const,
+				properties: { '--x': 'a b', height: '1em' },
+			},
+		];
+		animations.setKeyframes(effect, keyframes);
+		frame(10);
+		expect(animations.keyframes(effect)).toEqual([{ ...keyframes[0], computedOffset: 1 }]);
+		expect(animations.keyframes(animations.createEffect(null))).toEqual([]);
+	});
+
+	it("reads a transition's keyframes and easing, and lists transitions by generation, then name", () => {
+		const { doc, el, frame, animations } = setup(
+			`.a { width: 0px; top: 0px; left: 0px; transition: 1s steps(2, end) }
+			.a { transition-property: width, top, left }
+			.b { width: 10px; left: 1em } .c { top: 10px }`,
+		);
+		frame(0);
+		doc.tree.setAttribute(el, attr('class', 'a c'));
+		frame(0);
+		doc.tree.setAttribute(el, attr('class', 'a b c'));
+		frame(10);
+		const list = animations.list(el);
+		expect(list.map((a) => animations.read(a).name)).toEqual(['top', 'left', 'width']);
+		const effect = animations.getEffect(list[1]!)!;
+		expect(animations.readEffect(effect).timing.easing).toBe('steps(2)');
+		const frames = { easing: 'linear', composite: 'auto' };
+		expect(animations.keyframes(effect)).toEqual([
+			{ offset: 0, computedOffset: 0, ...frames, properties: { left: '0px' } },
+			{ offset: 1, computedOffset: 1, ...frames, properties: { left: '16px' } },
+		]);
+	});
+
+	it('takes the properties of a keyframe in any order, each value on its own', () => {
+		const { frame, get, el, animations, make } = setup('.a { --a: 0; --b: 0 }');
+		frame(0);
+		const a = make(el, {
+			keyframes: [
+				{
+					properties: {
+						'margin-left': '1px',
+						'margin-inline-start': '2px',
+						margin: '3px',
+						'border-top': '4px solid',
+						'border-width': '5px',
+						border: '6px solid',
+						width: '7px; height: 7px',
+						height: '8px',
+						'max-width': '9px !important',
+						'--a': 'x; y',
+						'--b': '(x; y)',
+						nope: '1px',
+						'min-width': '',
+					},
+				},
+			],
+			duration: 1,
+			fill: 'both',
+		});
+		animations.finish(a);
+		expect(
+			['margin-left', 'margin-top', 'border-top-width', 'border-left-width'].map((p) => get(p)),
+		).toEqual(['1px', '3px', '4px', '5px']);
+		expect(['width', 'height', 'max-width', '--a', '--b'].map((p) => get(p))).toEqual([
+			'auto',
+			'8px',
+			'none',
+			'0',
+			'(x; y)',
+		]);
+	});
+
+	it('cancels a CSS animation whose @keyframes goes away', () => {
+		const { doc, el, frame, animations, changes } = setup('.a { animation: k 1s }');
+		const sheet = doc.addStyleSheet('@keyframes k { to { width: 1px } }');
+		frame(0);
+		const [a] = animations.list(el) as [number];
+		doc.replaceStyleSheet(sheet, '');
+		frame(10);
+		expect(changes()).toEqual([`ready ${a}`, `cancel ${a}`]);
+		expect(animations.list(el)).toEqual([]);
+	});
+
 	it('throws for what the DOM would, and changes nothing', () => {
-		const { html, el, doc, frame, get, animations, grow } = setup();
+		const { html, el, doc, frame, get, animations, grow, fx } = setup();
 		const text = doc.tree.createText('x');
 		doc.tree.insert(html, text, null);
-		expect(() => animations.create(text, { keyframes: [] })).toThrow(StoreError);
+		expect(() => animations.createEffect(text, { keyframes: [] })).toThrow(StoreError);
 		const a = grow({ duration: 100, iterations: Infinity });
 		expect(reason(() => animations.reverse(a))).toBe('state');
 		frame(0);
 		frame(50);
 		for (const easing of ['nope', '', ' ', 'ease, linear', 'inherit', 'var(--x)']) {
-			expect(reason(() => animations.setTiming(a, { easing, duration: 1 }))).toBe('value');
-			expect(reason(() => animations.setKeyframes(a, [{ style: '' }, { style: '', easing }]))).toBe(
-				'value',
-			);
+			expect(reason(() => animations.setTiming(fx(a), { easing, duration: 1 }))).toBe('value');
+			expect(
+				reason(() =>
+					animations.setKeyframes(fx(a), [{ properties: {} }, { properties: {}, easing }]),
+				),
+			).toBe('value');
 		}
 		for (const timing of [
 			{ duration: -1 },
@@ -369,11 +681,11 @@ describe('StyleDocument.animations', () => {
 			{ iterationStart: -1 },
 			{ fill: 'x' as 'none' },
 		]) {
-			expect(reason(() => animations.create(el, { keyframes: [], ...timing }))).toBe('value');
+			expect(reason(() => animations.createEffect(el, { keyframes: [], ...timing }))).toBe('value');
 		}
 		for (const offsets of [[0.5, 0.2], [2], [-1], [Number.NaN]]) {
-			const keyframes = offsets.map((offset) => ({ offset, style: '' }));
-			expect(reason(() => animations.setKeyframes(a, keyframes))).toBe('value');
+			const keyframes = offsets.map((offset) => ({ offset, properties: {} }));
+			expect(reason(() => animations.setKeyframes(fx(a), keyframes))).toBe('value');
 		}
 		expect(reason(() => animations.finish(a))).toBe('state');
 		expect(reason(() => animations.setCurrentTime(a, null))).toBe('value');

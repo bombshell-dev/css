@@ -6,30 +6,32 @@ import { regClear, regPush, regLen } from './region.zena';
 import { IN_BASE, R_MOUT } from './layout.zena';
 import { fillTokens } from './tokens.zena';
 import { compileValue } from './values.zena';
-import { valMark, valReset } from './values-core.zena';
+import { valMark, valReset, valKind, V_UNPARSED } from './values-core.zena';
 import { parentOf, isLive } from './source.zena';
 import { easingOf } from './anim-easing.zena';
 import { timingActiveDuration, tPhase, tActive, tSimple, tIteration, tProgress, tDirected } from './anim-timing.zena';
 import { timingFunctionProp, transitionFactor } from './anim-css.zena';
 import { animatable } from './anim-types.zena';
 import { isShorthand, longhandCount, longhandAt } from './cascade-expand.zena';
-import { propCount } from './values.zena';
+import { propCount, P_CUSTOM } from './values.zena';
 import {
-  effectNew, effectFree, effectLive, effectSetTarget, effectSetTiming, effectSetEasing, effectSetComposite,
+  effectNew, effectHold, effectHeld, effectLive, effectEasingBlob, animUpdateFinished, effectSetTarget, effectSetTiming, effectSetEasing, effectSetComposite,
   effectTimingAt, effectLocalTime, effectDuration, effectEndTime, effectTarget, effectPseudo, effectDelay,
   effectEndDelay, effectIterStart, effectIterations, effectDirection, effectComposite, effectIterComposite,
-  keyframesClear, keyframeAdd, keyframeCount, keyframeAt, kfOffset, animNew, animLive, animSetEffect,
+  keyframeAdd, keyframeAddDecl, keyframeCount, keyframeAt, kfOffset, animNew, animLive, animSetEffect,
   animSetTimelineTo, animPlay, animPause, animFinish, animCancel, animReverse, animPersist, animUpdateRate,
   animSetRate, animSetCurrentTime, animSetStartTime, animCurrentTime, animStartTime, animRate, animEffectiveRate,
   animPlayState, animPending, animPendingTask, animReplaceState, animKind, animEffect, animOwner, animName,
   animIndex, animOrder, animTimeline, animRelevant, animCount, animSetTime, animRunning, animSetOverride,
   logCount, logAnim, logKind, logClear, effectRawFill, effectRawDuration, AK_SCRIPT, ST_ANIM_STATE,
   effectAnimation, effectKfEasing, kfSpecifiedOffset, kfComposite, kfEasingBlob, kfDeclCount, kfDeclProp, kfDeclName,
-  kfDeclBlob, blobLoad, BLOB_INITIAL, animHold, animHeld,
+  kfDeclBlob, blobLoad, blobStore, BLOB_INITIAL, animHold, animHeld,
   keyframesTake, logAdd, AL_CANCELLED, PS_IDLE, PS_PAUSED, OV_PLAY_STATE, OV_KEYFRAMES,
+  OV_EFFECT,
 } from './anim-store.zena';
 import { animRemoveReplaced, committedCount, committedProp, committedName, committedBlob } from './cascade-anim.zena';
-import { cascadeCommit, cascadeBaseValue } from './cascade.zena';
+import { cascadeCommit, cascadeBaseValue, cascadeKeyframeValue } from './cascade.zena';
+import { isLogical } from './cascade-logical.zena';
 
 let ST_INPUT: i32 = 2;
 
@@ -78,27 +80,31 @@ export function animAnimatableImpl(p: i32): i32 {
 
 // ---- Effects ----
 
+// A new effect, held for the host.
 export function animEffectNewImpl(): i32 {
-  return effectNew();
+  let e = effectNew();
+  effectHold(e, 1);
+  return e;
 }
 
-export function animEffectFreeImpl(e: i32): i32 {
-  effectFree(e);
+// Lets go of effect e for the host: it stays while its animation does.
+export function animEffectReleaseImpl(e: i32): i32 {
+  if (!effectHeld(e)) return -ST_INPUT;
+  effectHold(e, -1);
   return 0;
 }
 
-export function animEffectTargetImpl(e: i32, node: i32, pe: i32): i32 {
-  if (!effectLive(e)) return -ST_INPUT;
-  var n = node;
-  if (n >= 0 && !isLive(n)) n = -1;
-  effectSetTarget(e, n, pe);
+export function animEffectTargetImpl(e: i32, node: i32): i32 {
+  if (!effectHeld(e)) return -ST_INPUT;
+  effectSetTarget(e, node, -1);
   return 0;
 }
 
 // f64 delay, end delay, iteration start, iterations, duration (NaN: auto); i32 fill, direction, easing length at 40,
-// 44, 48; the easing's bytes at 52 (none: linear). Status 2 when the easing isn't one <easing-function>.
+// 44, 48; the easing's bytes at 52 (none: unchanged). An animation it ends, or gives more to play, is finished, or
+// running, at once. Status 2 when the easing isn't one <easing-function>.
 export function animEffectTimingImpl(e: i32): i32 {
-  if (!effectLive(e)) return -ST_INPUT;
+  if (!effectHeld(e)) return -ST_INPUT;
   let delay = f(0);
   let endDelay = f(8);
   let iterStart = f(16);
@@ -113,45 +119,58 @@ export function animEffectTimingImpl(e: i32): i32 {
     let n = fillTokens(len);
     let v = compileValue(timingFunctionProp(), 0, n - 1);
     let easing = easingOf(v);
+    if (easing >= 0) effectSetEasing(e, easing, blobStore(v));
     valReset(mark);
     if (easing < 0) return -ST_INPUT;
-    effectSetEasing(e, easing);
   }
   effectSetTiming(e, delay, endDelay, iterStart, iters, dur, fill, dir);
+  let a = effectAnimation(e);
+  if (a >= 0) animUpdateFinished(a, false);
   return 0;
 }
 
 export function animEffectCompositeImpl(e: i32, c: i32, ic: i32): i32 {
-  if (!effectLive(e)) return -ST_INPUT;
+  if (!effectHeld(e)) return -ST_INPUT;
   effectSetComposite(e, c, ic);
   return 0;
 }
 
-export function animKeyframesClearImpl(e: i32): i32 {
-  if (!effectLive(e)) return -ST_INPUT;
-  keyframesClear(e);
-  return 0;
-}
-
-// f64 offset (NaN: none); i32 composite, easing length, declarations length at 8, 12, 16; the easing's bytes then
-// the declaration list's at 20. The keyframe's index, or status 2 for an invalid easing.
+// f64 offset (NaN: none); i32 composite and easing length at 8 and 12; the easing's bytes at 16. The keyframe's index,
+// or status 2 for an invalid easing.
 export function animKeyframeAddImpl(e: i32): i32 {
-  if (!effectLive(e)) return -ST_INPUT;
-  return keyframeAdd(e, f(0), getI32(IN_BASE + 8), 20, getI32(IN_BASE + 12), getI32(IN_BASE + 16),
-    timingFunctionProp());
+  if (!effectHeld(e)) return -ST_INPUT;
+  return keyframeAdd(e, f(0), getI32(IN_BASE + 8), 16, getI32(IN_BASE + 12), timingFunctionProp());
 }
 
-// Keyframe k's computed offset, as an f64 at IN_BASE.
-export function animKeyframeOffsetImpl(e: i32, k: i32): i32 {
-  if (!effectLive(e) || k < 0 || k >= keyframeCount(e)) return -ST_INPUT;
-  setF64(IN_BASE, kfOffset(keyframeAt(e, k)));
+// Gives the keyframe last added the declaration in the input's first len bytes.
+export function animKeyframeDeclImpl(len: i32): i32 {
+  keyframeAddDecl(len);
   return 0;
+}
+
+// What decides between two properties of one keyframe that set the same longhand, the lower winning (Web Animations 1
+// "computed keyframes"): 0 for a physical longhand, 1 for a flow-relative one, 1 + its longhands for a shorthand.
+export function animPropertyRankImpl(p: i32): i32 {
+  if (p <= 0 || p >= propCount()) return 0;
+  if (!isShorthand(p)) return if (isLogical(p)) 1 else 0;
+  return 1 + longhandsIn(p);
+}
+
+function longhandsIn(p: i32): i32 {
+  if (!isShorthand(p)) return 1;
+  var n = 0;
+  var i = 0;
+  while (i < longhandCount(p)) {
+    n = n + longhandsIn(longhandAt(p, i));
+    i = i + 1;
+  }
+  return n;
 }
 
 // Writes keyframe k's f64 specified offset (NaN for none) at 0 and computed offset at 8, i32 composite (KC_*) at 16
 // and declaration count at 20.
 export function animKeyframeReadImpl(e: i32, k: i32): i32 {
-  if (!effectLive(e) || k < 0 || k >= keyframeCount(e)) return -ST_INPUT;
+  if (!effectHeld(e) || k < 0 || k >= keyframeCount(e)) return -ST_INPUT;
   let r = keyframeAt(e, k);
   setF64(IN_BASE, kfSpecifiedOffset(r));
   setF64(IN_BASE + 8, kfOffset(r));
@@ -160,34 +179,54 @@ export function animKeyframeReadImpl(e: i32, k: i32): i32 {
   return 0;
 }
 
-// Declaration i of keyframe k: its value as an R_VAL offset (-1 for the initial marker of a shorthand's omitted
+// Declaration i of keyframe k: its value as an R_VAL offset + 1 (0 for the initial marker of a shorthand's omitted
 // longhand), with the i32 longhand id at IN_BASE and the custom property's name atom at +4. The value is as the
-// keyframe holds it: specified for a CSS animation's, computed for a CSS transition's.
+// keyframe holds it: specified for a CSS animation's, but computed when it has var(), and computed for a CSS
+// transition's.
 export function animKeyframeDeclReadImpl(e: i32, k: i32, i: i32): i32 {
-  if (!effectLive(e) || k < 0 || k >= keyframeCount(e)) return -ST_INPUT;
+  if (!effectHeld(e) || k < 0 || k >= keyframeCount(e)) return -ST_INPUT;
   let r = keyframeAt(e, k);
   if (i < 0 || i >= kfDeclCount(r)) return -ST_INPUT;
-  setI32(IN_BASE, kfDeclProp(r, i));
-  setI32(IN_BASE + 4, kfDeclName(r, i));
+  let p = kfDeclProp(r, i);
+  let name = kfDeclName(r, i);
   let b = kfDeclBlob(r, i);
-  if (b == BLOB_INITIAL || b < 0) return -1;
-  return blobLoad(b);
+  if (b == BLOB_INITIAL || b < 0) {
+    setI32(IN_BASE, p);
+    setI32(IN_BASE + 4, name);
+    return 0;
+  }
+  var v = blobLoad(b);
+  if (p != P_CUSTOM && valKind(v) == V_UNPARSED && effectKfEasing(e) >= 0 && effectTarget(e) >= 0) {
+    let c = cascadeKeyframeValue(e, k, p);
+    if (c >= 0) v = blobLoad(c);
+  }
+  setI32(IN_BASE, p);
+  setI32(IN_BASE + 4, name);
+  return v + 1;
 }
 
-// Keyframe k's own <easing-function> as an R_VAL offset, -1 when it has none (k = -1: the effect's default for its
+// Keyframe k's own <easing-function> as an R_VAL offset + 1, 0 when it has none (k = -1: the effect's default for its
 // keyframes, a CSS animation's animation-timing-function).
 export function animKeyframeEasingImpl(e: i32, k: i32): i32 {
-  if (!effectLive(e) || k < -1 || k >= keyframeCount(e)) return -ST_INPUT;
+  if (!effectHeld(e) || k < -1 || k >= keyframeCount(e)) return -ST_INPUT;
   var b = effectKfEasing(e);
   if (k >= 0) b = kfEasingBlob(keyframeAt(e, k));
-  if (b < 0) return -1;
-  return blobLoad(b);
+  if (b < 0) return 0;
+  return blobLoad(b) + 1;
+}
+
+// Effect e's own <easing-function> as an R_VAL offset + 1, 0 for linear.
+export function animEffectEasingImpl(e: i32): i32 {
+  if (!effectHeld(e)) return -ST_INPUT;
+  let b = effectEasingBlob(e);
+  if (b < 0) return 0;
+  return blobLoad(b) + 1;
 }
 
 // Writes f64 local time, active duration, end time, transformed progress, current iteration, active time, simple
 // iteration progress, directed progress at 0..56, and i32 phase at 64.
 export function animEffectComputedImpl(e: i32): i32 {
-  if (!effectLive(e)) return -ST_INPUT;
+  if (!effectHeld(e)) return -ST_INPUT;
   effectTimingAt(e);
   setF64(IN_BASE, effectLocalTime(e));
   setF64(IN_BASE + 8, timingActiveDuration(effectDuration(e), effectIterations(e)));
@@ -205,7 +244,7 @@ export function animEffectComputedImpl(e: i32): i32 {
 // auto), direction, composite, iteration composite, target, pseudo-element, keyframe count, owning animation (-1 for
 // none) at 40..68.
 export function animEffectReadImpl(e: i32): i32 {
-  if (!effectLive(e)) return -ST_INPUT;
+  if (!effectHeld(e)) return -ST_INPUT;
   setF64(IN_BASE, effectDelay(e));
   setF64(IN_BASE + 8, effectEndDelay(e));
   setF64(IN_BASE + 16, effectIterStart(e));
@@ -222,19 +261,27 @@ export function animEffectReadImpl(e: i32): i32 {
   return 0;
 }
 
-// Gives animation a the keyframes of effect from, a scratch one, which is freed. @keyframes no longer changes them.
-export function animKeyframesTakeImpl(a: i32, from: i32): i32 {
-  if (!live(a) || !effectLive(from)) return -ST_INPUT;
-  keyframesTake(animEffect(a), from);
-  animSetOverride(a, OV_KEYFRAMES);
+// Gives effect e the keyframes of effect from, a scratch one, which is freed. @keyframes no longer changes them.
+export function animKeyframesTakeImpl(e: i32, from: i32): i32 {
+  if (!effectHeld(e) || !effectHeld(from)) return -ST_INPUT;
+  keyframesTake(e, from);
+  return animEffectOverrideImpl(e, OV_KEYFRAMES);
+}
+
+// Marks what script set on a CSS animation's effect (anim-store.zena's OV_*), so CSS no longer changes it.
+export function animEffectOverrideImpl(e: i32, bits: i32): i32 {
+  if (!effectHeld(e)) return -ST_INPUT;
+  let a = effectAnimation(e);
+  if (a >= 0) animSetOverride(a, bits);
   return 0;
 }
 
 // ---- Animations ----
 
-// A new idle animation of effect e, held for the host.
-export function animNewImpl(e: i32): i32 {
-  let a = animNew(e, 0, AK_SCRIPT);
+// A new idle animation of effect e (-1: none) on timeline t (0: the document's, -1: none), held for the host.
+export function animNewImpl(e: i32, t: i32): i32 {
+  if (e >= 0 && !effectHeld(e)) return -ST_INPUT;
+  let a = animNew(e, t, AK_SCRIPT);
   animHold(a, 1);
   return a;
 }
@@ -246,16 +293,12 @@ export function animReleaseImpl(a: i32): i32 {
   return 0;
 }
 
+// Animation a's effect + 1, which is then held for the host; 0 for none.
 export function animEffectImpl(a: i32): i32 {
   if (!live(a)) return -ST_INPUT;
-  return animEffect(a);
-}
-
-// Marks what script set on a CSS animation (anim-store.zena's OV_*), so CSS no longer changes it.
-export function animOverrideImpl(a: i32, bits: i32): i32 {
-  if (!live(a)) return -ST_INPUT;
-  animSetOverride(a, bits);
-  return 0;
+  let e = animEffect(a);
+  if (e >= 0 && !effectHeld(e)) effectHold(e, 1);
+  return e + 1;
 }
 
 // animation-play-state stops applying to animation a once script plays, pauses or cancels it, or takes it into or out
@@ -264,15 +307,18 @@ function unpaused(a: i32, was: i32): void {
   if ((was == PS_PAUSED) != (animPlayState(a) == PS_PAUSED)) animSetOverride(a, OV_PLAY_STATE);
 }
 
+// Gives animation a effect e (-1: none), which leaves the animation it had. CSS changes neither any more.
 export function animSetEffectImpl(a: i32, e: i32): i32 {
   if (!live(a)) return -ST_INPUT;
-  var x = e;
-  if (!effectLive(x)) x = -1;
-  animSetEffect(a, x);
-  animSetOverride(a, 4);
+  if (e >= 0 && !effectHeld(e)) return -ST_INPUT;
+  if (animEffect(a) == e) return 0;
+  animSetEffect(a, e);
+  animUpdateFinished(a, false);
+  animSetOverride(a, OV_EFFECT);
   return 0;
 }
 
+// Moves animation a to timeline t: 0 is the document's, -1 none.
 export function animSetTimelineImpl(a: i32, t: i32): i32 {
   if (!live(a)) return -ST_INPUT;
   animSetTimelineTo(a, t);
@@ -399,12 +445,12 @@ export function animCommitImpl(a: i32): i32 {
 }
 
 // Longhand p's (custom property name atom's) computed value on element node's base style, without animations, as an
-// R_VAL offset; -1 when it has none.
+// R_VAL offset + 1; 0 when it has none.
 export function animBaseValueImpl(node: i32, p: i32, name: i32): i32 {
   if (node < 0 || !isLive(node)) return -ST_INPUT;
   let b = cascadeBaseValue(node, p, name);
-  if (b < 0) return -1;
-  return blobLoad(b);
+  if (b < 0) return 0;
+  return blobLoad(b) + 1;
 }
 
 // ---- Lists ----

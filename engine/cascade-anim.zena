@@ -389,6 +389,7 @@ function endpoint(e: i32, r: i32, p: i32, name: i32, under: i32, iteration: f64,
 // element's, var() from varRec's custom properties. -1 for one this can't compute (revert).
 function keyframeValue(p: i32, name: i32, r: i32): i32 {
   let d = declIn(r, p, name);
+  if (d < 0) return -1;
   var v = blobLoad(kfDeclBlob(r, d));
   if (v == CDV_INITIAL) return computedInitial(p);
   if (v < 0) return -1;
@@ -678,6 +679,36 @@ export function animBaseBlob(el: i32, rec: i32, p: i32, name: i32): i32 {
   curRec = rec;
   combineSetContext(el, -1, rec);
   let v = underlying(p, name);
+  var b = -1;
+  if (v >= 0) b = blobStore(v);
+  combineSetContext(-1, -1, -1);
+  return b;
+}
+
+// Writes keyframe record r's custom properties as declarations; returns how many.
+export function animKeyframeCustoms(r: i32): i32 {
+  var n = 0;
+  var i = 0;
+  while (i < kfDeclCount(r)) {
+    if (kfDeclProp(r, i) == P_CUSTOM) {
+      emit(P_CUSTOM, blobLoad(kfDeclBlob(r, i)), kfDeclName(r, i), -1);
+      n = n + 1;
+    }
+    i = i + 1;
+  }
+  return n;
+}
+
+// Keyframe record r's value for longhand p computed on el's base style rec, with var() reading vars, as a blob; -1
+// when it has none.
+export function animKeyframeBlob(el: i32, rec: i32, vars: i32, r: i32, p: i32): i32 {
+  nS = 0;
+  curEl = el;
+  curRec = rec;
+  varRec = vars;
+  computeBegin(eFs, eRfs, eLh, eRlh);
+  combineSetContext(el, -1, rec);
+  let v = keyframeValue(p, -1, r);
   var b = -1;
   if (v >= 0) b = blobStore(v);
   combineSetContext(-1, -1, -1);

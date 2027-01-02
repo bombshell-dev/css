@@ -68,7 +68,8 @@ export class SystemColorError extends Error {
 export class AnimationError extends Error {
 	/**
 	 * `value`: an argument isn't valid, which a DOM maps to a `TypeError`. `state`: the animation can't do it as it is,
-	 * an `InvalidStateError` `DOMException`. `released`: the animation was released, or never existed.
+	 * an `InvalidStateError` `DOMException`. `released`: the animation or effect was released, or never
+	 * existed.
 	 */
 	readonly reason: 'value' | 'state' | 'released';
 	constructor(reason: 'value' | 'state' | 'released', message: string) {

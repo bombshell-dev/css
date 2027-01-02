@@ -24,21 +24,35 @@ export interface Exports extends StoreExports {
 	/** 1 when an animation is running or pending. */
 	animRunning(): number;
 	// Web Animations (src/animations.ts). Numbers in and out are at `inbuf`: engine/anim-abi.zena has their layouts.
+	// The calls that give a value return its offset from `values` + 1, or 0 for none.
 	animEffectNew(): number;
-	animEffectFree(effect: number): number;
-	animEffectTarget(effect: number, node: number, pseudo: number): number;
+	animEffectRelease(effect: number): number;
+	animEffectTarget(effect: number, node: number): number;
 	animEffectTiming(effect: number): number;
 	animEffectComposite(effect: number, composite: number, iteration: number): number;
+	animEffectOverride(effect: number, bits: number): number;
 	animEffectRead(effect: number): number;
 	animEffectComputed(effect: number): number;
+	animEffectEasing(effect: number): number;
 	animKeyframeAdd(effect: number): number;
-	/** Moves the keyframes of effect `from` to an animation's and frees `from`. */
-	animKeyframesTake(animation: number, from: number): number;
-	animNew(effect: number): number;
+	/** Gives the keyframe added last the `name: value` in the input's first len bytes. */
+	animKeyframeDecl(len: number): number;
+	animPropertyRank(prop: number): number;
+	/** Moves the keyframes of effect `from` to another and frees `from`. */
+	animKeyframesTake(effect: number, from: number): number;
+	animKeyframeRead(effect: number, keyframe: number): number;
+	animKeyframeDeclRead(effect: number, keyframe: number, i: number): number;
+	/** Keyframe -1's is the default of a CSS animation's keyframes. */
+	animKeyframeEasing(effect: number, keyframe: number): number;
+	/** A longhand's computed value without animations. */
+	animBaseValue(node: number, prop: number): number;
+	/** Timeline 0 is the document's, -1 none. Effect -1 is none. */
+	animNew(effect: number, timeline: number): number;
 	animRelease(animation: number): number;
-	/** An animation's effect. */
+	/** An animation's effect + 1, or 0 for none. */
 	animEffect(animation: number): number;
-	animOverride(animation: number, bits: number): number;
+	animSetEffect(animation: number, effect: number): number;
+	animSetTimeline(animation: number, timeline: number): number;
 	animPlay(animation: number, rewind: number): number;
 	animPause(animation: number): number;
 	animFinish(animation: number): number;

@@ -19,7 +19,9 @@ import { R_VAL, R_AVAL, R_RULE, IN_BASE, NODE_SIZE, NODE_KIND, NODE_CHILD, NODE_
   NK_DECL, NF_IMPORTANT } from './layout.zena';
 import { animatable } from './anim-types.zena';
 import { valAddr, valKind, valMark, valReset, valCopy, V_LIST, V_UNPARSED } from './values-core.zena';
-import { fillTokens } from './tokens.zena';
+import { fillTokens, tokKind } from './tokens.zena';
+import { K_FUNCTION, K_SEMICOLON, K_LBRACKET, K_RBRACKET, K_LPAREN, K_RPAREN, K_LBRACE, K_RBRACE } from
+  './tokenizer.zena';
 import { parseDeclarationList } from './parser.zena';
 import { atomTok, atomTokLower } from './atoms.zena';
 import { propertyId, compileValue, P_CUSTOM } from './values.zena';
@@ -173,6 +175,8 @@ var eIters: FixedArray<f64> = new FixedArray<f64>(16, 1.0);
 var eDur: FixedArray<f64> = new FixedArray<f64>(16, 0.0);
 var eDir: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var eEasing: FixedArray<i32> = new FixedArray<i32>(16, 0);
+// The easing as a blob of its <easing-function> record (-1: none given, linear), for getTiming().
+var eEasingBlob: FixedArray<i32> = new FixedArray<i32>(16, -1);
 // The easing of the neutral keyframes the sampler adds: a CSS animation's animation-timing-function, else linear.
 var eNeutral: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var eComp: FixedArray<i32> = new FixedArray<i32>(16, 0);
@@ -181,6 +185,8 @@ var eKfFirst: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var eKfCount: FixedArray<i32> = new FixedArray<i32>(16, 0);
 // The easing blob a CSS animation's keyframes default to (its animation-timing-function), -1 for none.
 var eKfEasing: FixedArray<i32> = new FixedArray<i32>(16, -1);
+// Holds on the id from outside the engine (effectHold): an effect without an animation is freed once none is left.
+var eHolds: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var nEffects: i32 = 0;
 
 // Keyframes.
@@ -230,6 +236,8 @@ function growEffects(n: i32): void {
   eKfFirst = growI(eKfFirst, n, 0);
   eKfCount = growI(eKfCount, n, 0);
   eKfEasing = growI(eKfEasing, n, -1);
+  eEasingBlob = growI(eEasingBlob, n, -1);
+  eHolds = growI(eHolds, n, 0);
 }
 
 // ---- Compaction ----
@@ -289,6 +297,7 @@ export function compactEnd(): void {
   while (e < nEffects) {
     if (eLive[e] != 0) {
       compactBlob(eKfEasing[e]);
+      compactBlob(eEasingBlob[e]);
       var k = 0;
       while (k < eKfCount[e]) {
         let r = eKfFirst[e] + k;
@@ -341,6 +350,7 @@ export function compactEnd(): void {
       eKfFirst[e] = n;
       n = n + eKfCount[e];
       eKfEasing[e] = compactBlob(eKfEasing[e]);
+      eEasingBlob[e] = compactBlob(eEasingBlob[e]);
       eEasing[e] = easingKeep(eEasing[e]);
       eNeutral[e] = easingKeep(eNeutral[e]);
     }
@@ -474,17 +484,28 @@ export function effectNew(): i32 {
   eKfFirst[e] = 0;
   eKfCount[e] = 0;
   eKfEasing[e] = -1;
+  eEasingBlob[e] = -1;
+  eHolds[e] = 0;
   return e;
 }
 
-export function effectFree(e: i32): void {
-  if (!effectLive(e)) return;
-  touch(e);
-  let a = eAnim[e];
-  if (a >= 0 && animLive(a) && aEffect[a] == e) aEffect[a] = -1;
+function effectFree(e: i32): void {
   unlinkTarget(e);
   eLive[e] = 0;
   eTarget[e] = -1;
+  eAnim[e] = -1;
+}
+
+// Adds delta to the holds on effect e, then frees it, or its animation with it, if nothing can reach it any more.
+export function effectHold(e: i32, delta: i32): void {
+  eHolds[e] = eHolds[e] + delta;
+  if (eHolds[e] > 0) return;
+  if (eAnim[e] >= 0) animCollect(eAnim[e]);
+  else effectFree(e);
+}
+
+export function effectHeld(e: i32): boolean {
+  return effectLive(e) && eHolds[e] > 0;
 }
 
 // Leaves the effects that target node, whose id is freed, without a target: the next node to take the id has none.
@@ -493,6 +514,7 @@ export function effectsForget(node: i32): void {
   while (e >= 0) {
     let next = eNextT[e];
     effectSetTarget(e, -1, -1);
+    if (eAnim[e] >= 0) animCollect(eAnim[e]);
     e = next;
   }
 }
@@ -536,9 +558,15 @@ export function effectSetTiming(e: i32, delay: f64, endDelay: f64, iterStart: f6
   touch(e);
 }
 
-export function effectSetEasing(e: i32, easing: i32): void {
+// easing is an anim-easing.zena id, and blob its <easing-function> record's, -1 for linear.
+export function effectSetEasing(e: i32, easing: i32, blob: i32): void {
   eEasing[e] = easing;
+  eEasingBlob[e] = blob;
   touch(e);
+}
+
+export function effectEasingBlob(e: i32): i32 {
+  return eEasingBlob[e];
 }
 
 export function effectSetComposite(e: i32, comp: i32, iterComp: i32): void {
@@ -674,11 +702,9 @@ function nodeWord(n: i32, f: i32): i32 {
 }
 
 // Adds a keyframe to effect e (its keyframes must be the last ones added): offset (NaN for none), composite (KC_*),
-// and in the input, easingLen bytes of easing text then declLen bytes of declarations from byte at. Returns the
-// keyframe's index, or -ST_ANIM_TYPE when the easing isn't one <easing-function>. The declarations parse as a style
-// attribute's; invalid and !important ones are dropped, shorthands expand.
-export function keyframeAdd(e: i32, offset: f64, comp: i32, at: i32, easingLen: i32, declLen: i32, easingProp: i32):
-  i32 {
+// and in the input, easingLen bytes of easing text from byte at. Returns the keyframe's index, or -ST_ANIM_TYPE when
+// the easing isn't one <easing-function>.
+export function keyframeAdd(e: i32, offset: f64, comp: i32, at: i32, easingLen: i32, easingProp: i32): i32 {
   keyframesLast(e);
   var easing = EASE_LINEAR;
   var easingBlob = -1;
@@ -705,16 +731,29 @@ export function keyframeAdd(e: i32, offset: f64, comp: i32, at: i32, easingLen: 
   kDeclFirst[k] = nDecls;
   kDeclCount[k] = 0;
   eKfCount[e] = eKfCount[e] + 1;
-  if (declLen > 0) {
-    memMove(IN_BASE, IN_BASE + at + easingLen, declLen);
-    fillTokens(declLen);
-    parseDeclarationList();
-    keyframeDecls(k, 0, -1);
-  }
   valReset(mark);
   computeOffsets(e);
   touch(e);
   return eKfCount[e] - 1;
+}
+
+// Gives the keyframe last added the declaration in the input's first len bytes. One that is invalid or !important is
+// dropped, and so is text that doesn't hold just one: its value is no value of a property. A shorthand expands.
+export function keyframeAddDecl(len: i32): void {
+  let n = fillTokens(len);
+  var depth = 0;
+  var t = 0;
+  while (t < n) {
+    let k = tokKind(t);
+    if (k == K_FUNCTION || k == K_LPAREN || k == K_LBRACKET || k == K_LBRACE) depth = depth + 1;
+    if (k == K_RPAREN || k == K_RBRACKET || k == K_RBRACE) depth = depth - 1;
+    if (depth < 0 || (k == K_SEMICOLON && depth == 0)) return;
+    t = t + 1;
+  }
+  let mark = valMark();
+  parseDeclarationList();
+  keyframeDecls(nKeyframes - 1, 0, -1);
+  valReset(mark);
 }
 
 function growKeyframes(k: i32): void {
@@ -741,13 +780,20 @@ function copyKeyframe(src: i32): void {
 }
 
 function addDecl(k: i32, prop: i32, name: i32, blob: i32, src: i32): void {
-  // A later declaration of the same property in one keyframe replaces the earlier.
+  // A later declaration of the same property in one keyframe replaces the earlier, and comes last: a flow-relative
+  // longhand between them, which may map to the same physical one, loses to it.
   var i = kDeclFirst[k];
   while (i < nDecls) {
     if (dProp[i] == prop && (prop != P_CUSTOM || dName[i] == name)) {
-      dBlob[i] = blob;
-      dSrc[i] = src;
-      return;
+      while (i + 1 < nDecls) {
+        dProp[i] = dProp[i + 1];
+        dName[i] = dName[i + 1];
+        dBlob[i] = dBlob[i + 1];
+        dSrc[i] = dSrc[i + 1];
+        i = i + 1;
+      }
+      nDecls = nDecls - 1;
+      kDeclCount[k] = kDeclCount[k] - 1;
     }
     i = i + 1;
   }
@@ -851,10 +897,12 @@ export function keyframeDecl(k: i32, prop: i32, name: i32, off: i32): void {
   addDecl(k, prop, name, blobStore(off), -1);
 }
 
-// Gives effect e the keyframes of effect from, which is freed.
+// Gives effect e the keyframes of effect from, which has no animation and is freed.
 export function keyframesTake(e: i32, from: i32): void {
   eKfFirst[e] = eKfFirst[from];
   eKfCount[e] = eKfCount[from];
+  eNeutral[e] = eNeutral[from];
+  eKfEasing[e] = eKfEasing[from];
   effectFree(from);
   touch(e);
 }
@@ -1029,7 +1077,7 @@ export function animHold(a: i32, delta: i32): void {
   if (!animLive(a)) return;
   aHolds[a] = aHolds[a] + delta;
   if (aHolds[a] < 0) aHolds[a] = 0;
-  if (aHolds[a] == 0) logForget(a);
+  if (aHolds[a] == 0) logForget(a, -1);
   animCollect(a);
 }
 
@@ -1037,25 +1085,24 @@ export function animHeld(a: i32): boolean {
   return animLive(a) && aHolds[a] > 0;
 }
 
-// Frees animation a, with its effect, when no element's style owns it, nothing holds it, and it has no value now or
-// later: idle or finished with no pending task and no active time, replaced, or without a target. Nothing marks its
-// target, since it contributed nothing. Its effect goes with it: script reaches an effect only through an animation it
-// holds.
+// Frees animation a, with its effect, when no element's style owns it, nothing holds it or its effect, and it has no
+// value now or later: idle or finished with no pending task and no active time, without a timeline to get one from,
+// replaced, or without a target. Nothing marks its target, since it contributed nothing.
 export function animCollect(a: i32): void {
   if (!animLive(a) || aOwner[a] >= 0 || aHolds[a] > 0) return;
   let e = aEffect[a];
   if (e >= 0 && effectLive(e)) {
+    if (eHolds[e] > 0) return;
     if (eTarget[e] >= 0 && aReplace[a] != RS_REMOVED) {
-      if (aTask[a] != TASK_NONE) return;
-      let st = animPlayState(a);
-      if (st != PS_IDLE && st != PS_FINISHED) return;
+      if (aTimeline[a] >= 0) {
+        if (aTask[a] != TASK_NONE) return;
+        let st = animPlayState(a);
+        if (st != PS_IDLE && st != PS_FINISHED) return;
+      }
       effectTimingAt(e);
       if (!isNaN(tActive)) return;
     }
-    unlinkTarget(e);
-    eLive[e] = 0;
-    eTarget[e] = -1;
-    eAnim[e] = -1;
+    effectFree(e);
   }
   aEffect[a] = -1;
   aLive[a] = 0;
@@ -1157,21 +1204,28 @@ export function animEffectiveRate(a: i32): f64 {
   return aRate[a];
 }
 
-// Associates effect e (-1: none) with animation a, taking it from any animation it had (§4.5.3).
+// Associates effect e (-1: none) with animation a, taking it from any animation it had (§4.5.2). The caller updates
+// a's finished state.
 export function animSetEffect(a: i32, e: i32): void {
   let old = aEffect[a];
   if (old == e) return;
-  if (old >= 0 && effectLive(old)) {
+  aEffect[a] = -1;
+  if (old >= 0) {
     touch(old);
     eAnim[old] = -1;
+    if (eHolds[old] == 0) effectFree(old);
   }
-  if (e >= 0 && effectLive(e)) {
-    let prev = eAnim[e];
-    if (prev >= 0 && animLive(prev)) aEffect[prev] = -1;
-    eAnim[e] = a;
-    touch(e);
+  if (e < 0) return;
+  let prev = eAnim[e];
+  if (prev >= 0) {
+    aEffect[prev] = -1;
+    eAnim[e] = -1;
+    updateFinished(prev, false);
+    animCollect(prev);
   }
   aEffect[a] = e;
+  eAnim[e] = a;
+  touch(e);
 }
 
 function effectTouch(a: i32): void {
@@ -1227,12 +1281,12 @@ export function logAdd(a: i32, kind: i32): void {
   nLog = nLog + 1;
 }
 
-// Drops a's entries, since its id may become another animation's.
-function logForget(a: i32): void {
+// Drops a's entries of kind, or all of them for -1, once its id may become another animation's.
+function logForget(a: i32, kind: i32): void {
   var n = 0;
   var i = 0;
   while (i < nLog) {
-    if (logA[i] != a) {
+    if (logA[i] != a || (kind >= 0 && logK[i] != kind)) {
       logA[n] = logA[i];
       logK[n] = logK[i];
       n = n + 1;
@@ -1271,6 +1325,13 @@ function applyPendingRate(a: i32): void {
 export function animUpdateFinished(a: i32, didSeek: boolean): void {
   updateFinished(a, didSeek);
   effectTouch(a);
+}
+
+// Animation a isn't finished, or no longer: a finish the host hasn't taken never happened (§4.5.12's "finish
+// notification steps" do nothing for an animation that isn't finished when they run).
+function unfinish(a: i32): void {
+  if (aNotified[a] != 0) logForget(a, AL_FINISHED);
+  aNotified[a] = 0;
 }
 
 function updateFinished(a: i32, didSeek: boolean): void {
@@ -1313,7 +1374,7 @@ function updateFinished(a: i32, didSeek: boolean): void {
     aNotified[a] = 1;
     logAdd(a, AL_FINISHED);
   } else if (!finished) {
-    aNotified[a] = 0;
+    unfinish(a);
   }
 }
 
@@ -1448,7 +1509,7 @@ export function animCancel(a: i32): void {
     aPendingRate[a] = NAN;
   }
   aPrev[a] = NAN;
-  aNotified[a] = 0;
+  unfinish(a);
   effectTouch(a);
 }
 
@@ -1656,18 +1717,8 @@ export function effectRawDuration(e: i32): f64 {
 // §4.5.1 "Setting the timeline of an animation": t is 0 for the document timeline, -1 for none.
 export function animSetTimelineTo(a: i32, t: i32): void {
   if (aTimeline[a] == t) return;
-  let prev = animCurrentTime(a);
   aTimeline[a] = t;
-  if (t < 0) {
-    // No timeline: a playing animation keeps its current time as its hold time.
-    if (!isNaN(aStart[a])) {
-      aHold[a] = prev;
-      aStart[a] = NAN;
-    }
-  } else if (!isNaN(aHold[a]) && aTask[a] == TASK_NONE && isNaN(aStart[a]) && animPlayState(a) != PS_PAUSED) {
-    aStart[a] = timelineTime - aHold[a] / aRate[a];
-    aHold[a] = NAN;
-  }
+  if (!isNaN(aStart[a])) aHold[a] = NAN;
   animUpdateFinished(a, false);
 }
 
