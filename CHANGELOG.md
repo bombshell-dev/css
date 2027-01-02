@@ -1,5 +1,32 @@
 # @bomb.sh/css
 
+## 0.5.0
+
+### Minor Changes
+
+- dc7c36f: Adds `takeAnimationEvents()`, which returns the CSS animation and transition events fired since the last call (`animationstart`, `animationiteration`, `animationend`, `animationcancel`, `transitionrun`, `transitionstart`, `transitionend` and `transitioncancel`), for a host to dispatch
+- 5cf2b1e: Adds `StyleDocument.animations`, for a DOM to build `Element.animate()`, `getAnimations()`, `Animation` and `KeyframeEffect` on. It creates effects and animations, plays, pauses, seeks, reverses and cancels them, and lists them along with CSS's, whose keyframes and timing it reads as browsers report them. `takeChanges()` reports what settles an animation's promises and fires its events. A CSS animation is now canceled when its `@keyframes` is removed, and shows when a transition of the same property is already running
+- 14fec07: Adds support for `@starting-style`, so an element can transition in when it is added to the document or comes back from `display: none`
+  
+  ```css
+  .toast {
+  	opacity: 1;
+  	transition: opacity 150ms;
+  
+  	@starting-style {
+  		opacity: 0;
+  	}
+  }
+  ```
+
+### Patch Changes
+
+- 9db4b07: Fixes transitions and animations that skipped, restarted, or ran when they shouldn't: `currentcolor` interpolates, an ending animation starts no transition, an element below one that animates transitions as in Chromium, the last of several keyframes at one offset wins, `transition-property` takes logical names, and removed or `display: none` elements drop their transitions. `display` and `content-visibility` only transition with `allow-discrete`
+- d72e6f9: Fixes animations and transitions that kept running inside a `display: none` element. Hiding an element now cancels those of its descendants, so they no longer keep `animating` true, and showing it starts their animations over
+  
+  In a document that declares animations or transitions, `computedStyle()` and `packedStyle()` now bring the whole document up to date when something changed since the last read or update, as in browsers
+- 9db4b07: Adds `doc.tree.move(parent, child, ref)`, which moves an element within the document and keeps its animations and transitions, like `moveBefore()`. Removing and inserting one ends them, like browsers do
+
 ## 0.4.3
 
 ### Patch Changes
