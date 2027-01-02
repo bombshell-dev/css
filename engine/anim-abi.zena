@@ -7,7 +7,9 @@ import { IN_BASE, R_MOUT } from './layout.zena';
 import { fillTokens } from './tokens.zena';
 import { compileValue } from './values.zena';
 import { valMark, valReset, valKind } from './values-core.zena';
-import { parentOf, isLive, connected } from './source.zena';
+import { parentOf, isLive, connected, elementOf } from './source.zena';
+import { PSEUDOS } from './cascade-order.zena';
+import { PS_PLACEHOLDER } from './selectors.zena';
 import { easingOf } from './anim-easing.zena';
 import { timingActiveDuration, tPhase, tActive, tSimple, tIteration, tProgress, tDirected } from './anim-timing.zena';
 import { timingFunctionProp, transitionFactor, cssAnimationsForgetFreed, cssAnimationsDropGone } from './anim-css.zena';
@@ -23,7 +25,7 @@ import {
   keyframeAdd, keyframeAddDecl, keyframeCount, keyframeAt, kfOffset, animNew, animLive, animSetEffect,
   animSetTimelineTo, animPlay, animPause, animFinish, animCancel, animReverse, animPersist, animUpdateRate,
   animSetRate, animSetCurrentTime, animSetStartTime, animCurrentTime, animStartTime, animRate, animEffectiveRate,
-  animPlayState, animPending, animPendingTask, animReplaceState, animKind, animEffect, animOwner, animName,
+  animPlayState, animPending, animPendingTask, animReplaceState, animKind, animEffect, animSubject, animName,
   animIndex, animOrder, animTimeline, animRelevant, animCount, animSetTime, animRunning, animSetOverride,
   logCount, logAnim, logKind, logTime, logClear, effectRawFill, effectRawDuration, AK_SCRIPT, ST_ANIM_STATE,
   effectAnimation, effectKfEasing, kfSpecifiedOffset, kfComposite, kfEasingBlob, kfDeclCount, kfDeclProp, kfDeclName,
@@ -31,8 +33,8 @@ import {
   keyframesTake, animChanged, logAdd, AL_CANCELLED, PS_IDLE, PS_PAUSED, OV_PLAY_STATE, OV_KEYFRAMES,
   OV_EFFECT,
 } from './anim-store.zena';
-import { animRemoveReplaced, committedCount, committedProp, committedName, committedBlob } from './cascade-anim.zena';
-import { cascadeCommit, cascadeBaseValue, cascadeKeyframeValue } from './cascade.zena';
+import { animRemoveReplaced, committedCount, committedProp, committedName, committedBlob, effectSubject, pseudoPlace } from './cascade-anim.zena';
+import { cascadeCommit, cascadeBaseValue, cascadeKeyframeValue, pseudoThere } from './cascade.zena';
 import { isLogical } from './cascade-logical.zena';
 
 let ST_INPUT: i32 = 2;
@@ -105,9 +107,18 @@ export function animEffectReleaseImpl(e: i32): i32 {
   return 0;
 }
 
+// Points effect e at element node (-1: nothing), or its pseudo-element if e has one.
 export function animEffectTargetImpl(e: i32, node: i32): i32 {
   if (!effectHeld(e)) return -ST_INPUT;
-  effectSetTarget(e, node, -1);
+  effectSetTarget(e, node, effectPseudo(e));
+  animChanged(effectAnimation(e));
+  return 0;
+}
+
+// Points effect e at pseudo-element k (cascade-order.zena's PSEUDOS) of its element, or at the element itself for -1.
+export function animEffectPseudoImpl(e: i32, k: i32): i32 {
+  if (!effectHeld(e)) return -ST_INPUT;
+  effectSetTarget(e, effectTarget(e), if (k < 0) -1 else PSEUDOS[k]);
   animChanged(effectAnimation(e));
   return 0;
 }
@@ -207,8 +218,8 @@ export function animKeyframeDeclReadImpl(e: i32, k: i32, i: i32): i32 {
   var v = -1;
   if (p != P_CUSTOM && effectKfEasing(e) >= 0) {
     q = physicalOf(p, 0);
-    let el = effectTarget(e);
-    if (el >= 0) {
+    let el = effectSubject(e);
+    if (el != -1) {
       var c = cascadeKeyframeValue(e, k, q);
       // One the engine can't compute (revert) leaves the element's own.
       if (c < 0) c = cascadeBaseValue(el, q, -1);
@@ -257,8 +268,8 @@ export function animEffectComputedImpl(e: i32): i32 {
 }
 
 // Writes f64 delay, end delay, iteration start, iterations, duration (NaN: auto) at 0..32, and i32 fill (raw, 4:
-// auto), direction, composite, iteration composite, target, pseudo-element, keyframe count, owning animation (-1 for
-// none) at 40..68.
+// auto), direction, composite, iteration composite, target, pseudo-element (an index in PSEUDOS), keyframe count, owning animation
+// (-1 for none) at 40..68.
 export function animEffectReadImpl(e: i32): i32 {
   if (!effectHeld(e)) return -ST_INPUT;
   setF64(IN_BASE, effectDelay(e));
@@ -271,7 +282,7 @@ export function animEffectReadImpl(e: i32): i32 {
   setI32(IN_BASE + 48, effectComposite(e));
   setI32(IN_BASE + 52, effectIterComposite(e));
   setI32(IN_BASE + 56, effectTarget(e));
-  setI32(IN_BASE + 60, effectPseudo(e));
+  setI32(IN_BASE + 60, pseudoPlace(effectPseudo(e)));
   setI32(IN_BASE + 64, keyframeCount(e));
   setI32(IN_BASE + 68, effectAnimation(e));
   return 0;
@@ -443,7 +454,7 @@ export function animReadImpl(a: i32): i32 {
   setI32(IN_BASE + 48, animReplaceState(a));
   setI32(IN_BASE + 52, animKind(a));
   setI32(IN_BASE + 56, animEffect(a));
-  setI32(IN_BASE + 60, animOwner(a));
+  setI32(IN_BASE + 60, animSubject(a));
   setI32(IN_BASE + 64, animName(a));
   setI32(IN_BASE + 68, animIndex(a));
   setI32(IN_BASE + 72, animOrder(a));
@@ -463,6 +474,8 @@ export function animCommitImpl(a: i32): i32 {
   if (e < 0 || !effectLive(e)) return 0;
   let el = effectTarget(e);
   if (el < 0 || !isLive(el)) return 0;
+  // A pseudo-element has no style attribute.
+  if (effectPseudo(e) >= 0) return -ST_ANIM_STATE;
   cascadeCommit(el, a);
   let n = committedCount();
   let mark = valMark();
@@ -479,10 +492,10 @@ export function animCommitImpl(a: i32): i32 {
   return n;
 }
 
-// Longhand p's (custom property name atom's) computed value on element node's base style, without animations, as an
+// Longhand p's (custom property name atom's) computed value on element or pseudo-element node's base style, without animations, as an
 // R_VAL offset + 1; 0 when it has none.
 export function animBaseValueImpl(node: i32, p: i32, name: i32): i32 {
-  if (node < 0 || !isLive(node)) return -ST_INPUT;
+  if (node == -1 || !isLive(elementOf(node))) return -ST_INPUT;
   let b = cascadeBaseValue(node, p, name);
   if (b < 0) return 0;
   return blobLoad(b) + 1;
@@ -517,7 +530,7 @@ export function animListImpl(node: i32, subtree: i32): i32 {
   while (a < animCount()) {
     if (animLive(a) && animRelevant(a)) {
       let t = effectTarget(animEffect(a));
-      if (t >= 0 && connected(t) && within(t, node, subtree != 0)) {
+      if (t >= 0 && connected(t) && within(t, node, subtree != 0) && (effectPseudo(animEffect(a)) < 0 || (subtree != 0 && listed(a, node)))) {
         setI32(regPush(R_MOUT, 4), a);
         if (!animHeld(a)) animHold(a, 1);
         n = n + 1;
@@ -526,6 +539,14 @@ export function animListImpl(node: i32, subtree: i32): i32 {
     a = a + 1;
   }
   return n;
+}
+
+// Whether Chromium has animation a of a pseudo-element in the list of node's subtree. The document's has every one a
+// script made. An element's has the ones of what is generated, and a placeholder's in neither case.
+function listed(a: i32, node: i32): boolean {
+  if (node == 0 && animSubject(a) == -1) return true;
+  let e = animEffect(a);
+  return effectPseudo(e) != PS_PLACEHOLDER && pseudoThere(effectSubject(e));
 }
 
 function within(t: i32, node: i32, subtree: boolean): boolean {

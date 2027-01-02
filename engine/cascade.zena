@@ -45,8 +45,9 @@
 // before its children, so a slot is current before the elements assigned to it, which recompute when it changed.
 //
 // An element's pseudo-elements (cascade-order.zena's PSEUDOS) are computed with it, inheriting from it, when some rule
-// matches one, and an element whose pseudo-elements changed gets D_BUILD as if its own record had. pseudoId names one
-// wherever a node id is only read for its style: recOf takes either.
+// matches one, and an element whose pseudo-elements changed gets D_BUILD as if its own record had. source.zena's pseudoId
+// names one: recOf and the functions that compute a style take it in place of an element's id. One that isn't generated
+// (F_HIDDEN in peFlags) has a style, but no animations or transitions, and is as new once it is.
 import { getI32, setI32, getF64, setF64 } from './mem.zena';
 import { regBase, regLen, regPush, statusOf } from './region.zena';
 import {
@@ -64,10 +65,11 @@ import {
 import {
   NK_ELEMENT, NK_FREE, D_STYLE, D_CHILD, D_BUILD, CHG_TREE, CHG_TEXT, CHG_OVERFLOW, CHG_CUSTOM_STATE, CHG_FORM, CHG_VALUE, stateChangesOf, changedStateCount, changedStateEl, changedStateBitsOf, nodeCount,
   kindOf, parentOf, firstChild, nextSibling, dirtyOf, markDirty, clearDirty, changesOf, changedAttrCount,
-  changedAttr, changedAttrEl, freedCount, freedId, changesReset, goneCount, goneId, goneReset, takeLeft, takeMoved, takeTicked, shadowRootOf, hostOf, qOf, connected,
+  changedAttr, changedAttrEl, freedCount, freedId, changesReset, goneCount, goneId, goneReset, takeLeft, takeMoved, takeTicked, pseudoId, elementOf, pseudoIndex, shadowRootOf, hostOf, qOf, connected,
 } from './source.zena';
+import { PS_PLACEHOLDER, PS_WEBKIT_RESIZER } from './selectors.zena';
 import { HA_SLOT } from './source-atoms.zena';
-import { assignedSlot } from './match-dom.zena';
+import { assignedSlot, placeholderShown } from './match-dom.zena';
 import { nameAddrOf, nameLenOf } from './source-names.zena';
 import {
   riDeps, riStateDeps, riStateReach, riAttrReach, REACH_DESC, REACH_SIB, REACH_ALL, DEP_NTH, DEP_EDGE, DEP_EMPTY, DEP_SIBLING, DEP_HAS, DEP_TREE, DEP_TEXT,
@@ -80,19 +82,22 @@ import {
 } from './cascade-expand.zena';
 import {
   orderMatch, orderCollect, orderCandidate, orderSort, listCount, listEntry, listKey, listOrigin, listRule,
-  KEY_ANIMATION, KEY_TRANSITION, PSEUDOS, pseudoBits,
+  KEY_ANIMATION, KEY_TRANSITION, PSEUDOS, pseudoBits, pseudoOf,
 } from './cascade-order.zena';
 import {
-  animSample, animVarsStale, sampledColor, sampledParent, sampledParentReset, animMetrics, animMetricsKeep, animMetricsBack, animCommitSample, animBaseBlob, animKeyframeCustoms, animKeyframeBlob, animHides, animatedNames, animatedNameAt, animatedFar, markAnimated,
+  animSample, animVarsStale, sampledColor, sampledParent, sampledParentReset, animMetrics, animMetricsKeep, animMetricsBack, animCommitSample, animBaseBlob, animKeyframeCustoms, animKeyframeBlob, effectSubject, animHides, animatedNames, animatedNameAt, animatedFar, markAnimated, affected,
 } from './cascade-anim.zena';
 import { combineReadCurrent, computedOn } from './anim-values.zena';
 import { animatable } from './anim-types.zena';
 import {
-  cssAnimationsUpdate, cssAnimationsDrop, cssAnimationsForget, transitionsDrop, transitionsResizing, animationsCompact, transitionsUpdate,
-  transitionsInherited, displayExits, displayRuns, reachBegin, reachAdd, reachStart, cssReset,
+  cssAnimationsUpdate, cssAnimationsDrop, cssAnimationsEnd, cssAnimationsForget, transitionsDrop, transitionsResizing, animationsCompact, transitionsUpdate,
+  transitionsInherited, displayExits, displayRuns, reachBegin, reachAdd, reachStart, transitionsBegun, cssReset,
 } from './anim-css.zena';
 import { eventsReset } from './anim-events.zena';
-import { effectsOn, effectTarget, keyframeCount, keyframeAt, ownsAny, animGoneClear, animReset, timelineTime, timelineFrame, AK_CSS_ANIMATION, AK_CSS_TRANSITION } from './anim-store.zena';
+import {
+  effectsOn, effectNextOn, effectPseudo, effectAnimation, keyframeCount, keyframeAt, animPlayState, PS_RUNNING, ownsAny, animsOwned, animGoneClear, animReset, timelineTime,
+  timelineFrame, AK_CSS_ANIMATION, AK_CSS_TRANSITION,
+} from './anim-store.zena';
 import { easingReset } from './anim-easing.zena';
 import {
   containerFilter, startingSeen, startingStyle, functionContainers, containerRead, containerUnitsBegin, containerSetSize, containerSetScroll, containerForget,
@@ -129,7 +134,7 @@ import {
 } from './values-data.zena';
 import {
   KW_ABSOLUTE, KW_AUTO, KW_CONTENTS, KW_CURRENTCOLOR, KW_FIXED, KW_INLINE, KW_INLINE_BLOCK, KW_INLINE_FLEX,
-  KW_INLINE_GRID, KW_INLINE_TABLE, KW_NONE, KW_FLOW,
+  KW_INLINE_GRID, KW_INLINE_TABLE, KW_NONE, KW_NORMAL, KW_FLOW,
 } from './keywords.zena';
 import {
   systemColorsDirty, setAccent, setCurrent, clearCurrent, currentRead, setCurrentRead, setScheme, schemeDirty,
@@ -153,6 +158,8 @@ let F_HIDDEN: i32 = 32;
 let F_STARTS: i32 = 256;
 // A style read for another element restyled it, so the next update reports it even if the host clears its D_BUILD.
 let F_OWED: i32 = 512;
+// A rule in @starting-style matches a pseudo-element of it.
+let F_PSEUDO_STARTS: i32 = 1024;
 
 // Decision states.
 let S_VALUE: i32 = 1;
@@ -261,17 +268,19 @@ function ensureNodes(): void {
 
 // Pseudo-element records, PSEUDOS.length to an element that has had any (from its CN_PSEUDO), -1 for none.
 var peRec: FixedArray<i32> = new FixedArray<i32>(0, 0);
+// Its base records (ownBase and upBase, below), its own flags, whose F_HIDDEN says it isn't generated, and when it
+// entered and enters again (enteredIn and reentersIn).
+var peBase: FixedArray<i32> = new FixedArray<i32>(0, 0);
+var peUp: FixedArray<i32> = new FixedArray<i32>(0, 0);
+var peFlags: FixedArray<i32> = new FixedArray<i32>(0, 0);
+var peIn: FixedArray<i32> = new FixedArray<i32>(0, 0);
+var peAgain: FixedArray<i32> = new FixedArray<i32>(0, 0);
 var peCount: i32 = 0;
 
-// The id of element el's pseudo-element PSEUDOS[k]: below -1, so it is never a node's.
-export function pseudoId(el: i32, k: i32): i32 {
-  return (el * 8 + k) ^ -1;
-}
-
-// The element of pseudo-element id n, or node n itself.
-export function elementOf(n: i32): i32 {
-  if (n < -1) return (n ^ -1) >> 3;
-  return n;
+// Where pseudo-element id n's records are, or -1.
+function pseudoAt(n: i32): i32 {
+  let at = pseudosAt(elementOf(n));
+  return if (at < 0) -1 else at + pseudoIndex(n);
 }
 
 function pseudosAt(el: i32): i32 {
@@ -290,6 +299,8 @@ function dropPseudos(el: i32): void {
   while (at >= 0 && k < PSEUDOS.length) {
     recRelease(peRec[at + k]);
     peRec[at + k] = -1;
+    setBase(pseudoId(el, k), -1, -1);
+    peFlags[at + k] = F_HIDDEN;
     k = k + 1;
   }
 }
@@ -299,15 +310,17 @@ function forgetPseudos(): void {
   var p = 0;
   while (p < peCount) {
     peRec[p] = -1;
+    peBase[p] = -1;
+    peUp[p] = -1;
+    peFlags[p] = F_HIDDEN;
     p = p + 1;
   }
 }
 
 export function recOf(n: i32): i32 {
   if (n < -1) {
-    let at = pseudosAt(elementOf(n));
-    if (at < 0) return -1;
-    return peRec[at + ((n ^ -1) & 7)];
+    let at = pseudoAt(n);
+    return if (at < 0) -1 else peRec[at];
   }
   if (n < 0 || n * CN_SIZE >= regLen(R_CNODE)) return -1;
   return getI32(regBase(R_CNODE) + n * CN_SIZE + CN_REC);
@@ -323,6 +336,23 @@ function flagsOf(n: i32): i32 {
 
 function setFlags(n: i32, f: i32): void {
   setI32(regBase(R_CNODE) + n * CN_SIZE + CN_FLAGS, f);
+}
+
+// The flags of element n, or those of pseudo-element n alone.
+function ownFlags(n: i32): i32 {
+  return if (n < 0) peFlags[pseudoAt(n)] else flagsOf(n);
+}
+
+function addOwnFlags(n: i32, f: i32): void {
+  if (n < 0) peFlags[pseudoAt(n)] = ownFlags(n) | f;
+  else setFlags(n, flagsOf(n) | f);
+}
+
+// Adds to the flags of element n, or those of pseudo-element n and its element, which is computed again for both.
+function addFlags(n: i32, f: i32): void {
+  let el = elementOf(n);
+  setFlags(el, flagsOf(el) | f);
+  if (n < 0) addOwnFlags(n, f);
 }
 
 function metric(n: i32, f: i32): f64 {
@@ -377,10 +407,16 @@ function displaysNone(rec: i32): boolean {
   return (getI32(a) & 0xff) == V_KEYWORD && getI32(a + 4) == KW_NONE;
 }
 
-// Whether el has CSS animations or transitions, or could start some once rendered.
+// Whether el or a pseudo-element of it has CSS animations or transitions, or could start some once rendered.
 function animates(el: i32): boolean {
-  return (flagsOf(el) & F_STARTS) != 0 || recValue(recOf(el), PID_ANIMATION_NAME) >= 0 || ownsAny(el, AK_CSS_ANIMATION) ||
-    ownsAny(el, AK_CSS_TRANSITION);
+  if ((flagsOf(el) & (F_STARTS | F_PSEUDO_STARTS)) != 0 || recValue(recOf(el), PID_ANIMATION_NAME) >= 0 || animsOwned(el) >= 0) return true;
+  let at = pseudosAt(el);
+  var k = 0;
+  while (at >= 0 && k < PSEUDOS.length) {
+    if (recValue(peRec[at + k], PID_ANIMATION_NAME) >= 0) return true;
+    k = k + 1;
+  }
+  return false;
 }
 
 // The node the walk visits first below n: a host's shadow root, else its first child.
@@ -770,9 +806,6 @@ function widthPass(): void {
   }
 }
 
-// The pseudo-element being computed (a PS_* id), -1 for an element.
-var pseudoTarget: i32 = -1;
-
 // Computes element el's record (its parent's must be current) and returns it, with a reference for the caller.
 function computeElement(el: i32): i32 {
   return computeFor(el, styleParent(el));
@@ -799,6 +832,8 @@ var upBase: FixedArray<i32> = new FixedArray<i32>(0, -1);
 let AF_EFFECTS: i32 = 1;
 // The effects change more than what a descendant inherits as it is: what its own values compute to.
 let AF_REACHES: i32 = 2;
+// A transition of one of them starts in this pass.
+let AF_BEGINS: i32 = 4;
 var aiGen: FixedArray<i32> = new FixedArray<i32>(0, 0);
 var aiFlags: FixedArray<i32> = new FixedArray<i32>(0, 0);
 var aiUp: FixedArray<i32> = new FixedArray<i32>(0, -1);
@@ -812,6 +847,8 @@ var aiNow: i32 = 1;
 // only such an ancestor's effects, or those of one that enters again, make the static style another than the base style: below one whose animation rests,
 // before or after it runs or paused, what shows is all there is.
 var aiStir: FixedArray<i32> = new FixedArray<i32>(0, 0);
+// aiNow for a node that started a transition in this pass.
+var aiBegun: FixedArray<i32> = new FixedArray<i32>(0, 0);
 var aiList: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var aiListLen: i32 = 0;
 // The records to let go of after the pass, and the nodes to climb back down.
@@ -879,14 +916,18 @@ function returning(el: i32, rec: i32): boolean {
   return rec >= 0 && displaysNone(rec) && baseOf(el) >= 0 && !displaysNone(baseOf(el)) && displayRuns(el);
 }
 
-// Computes the record of el (or its pseudo-element pseudoTarget) inheriting from parent: its style without
+// Whether the element last computed was fresh, which its pseudo-elements are with it.
+var elFresh: boolean = false;
+
+// Computes the record of el, an element or pseudo-element, inheriting from parent: its style without
 // animations, then, when any could apply, with the animation origin (whose values the CSS animations and script
 // animations give at the current time), and with the transition origin (after CSS Transitions' rules compare the
 // element's previous record with the style that has the animation origin).
 function computeFor(el: i32, parent: i32): i32 {
   candACount = 0;
   candTCount = 0;
-  let fresh = pseudoTarget < 0 && isFresh(el);
+  let fresh = isFresh(el);
+  if (el >= 0) elFresh = fresh;
   let base = computePass(el, parent);
   if (P_ANIM_NAME < 0) {
     P_ANIM_NAME = PID_ANIMATION_NAME;
@@ -896,12 +937,12 @@ function computeFor(el: i32, parent: i32): i32 {
   // An element not rendered has no animations: this transition started as the one to none had ended.
   if (fresh && !displaysNone(base) && returning(el, recOf(el))) cssAnimationsDrop(el);
   // An element outside the document neither starts nor ends CSS animations and transitions.
-  let live = pseudoTarget < 0 && connected(el);
+  let live = connected(elementOf(el));
   let css = live && (recValue(base, P_ANIM_NAME) >= 0 || ownsAny(el, AK_CSS_ANIMATION));
   let trans = live && (recValue(base, P_T_DURATION) >= 0 || recValue(base, P_T_DELAY) >= 0 ||
     ownsAny(el, AK_CSS_TRANSITION));
-  if (!css && !trans && effectsOn(el) < 0) {
-    if (pseudoTarget < 0) setBase(el, -1, -1);
+  if (!css && !trans && !affected(el)) {
+    setBase(el, -1, -1);
     return base;
   }
   return animate(el, parent, base, css, trans, fresh);
@@ -920,9 +961,24 @@ function flip(el: i32): void {
   setFlags(el, flagsOf(el) ^ F_HIDDEN);
 }
 
-// Whether el has no before-change style (CSS Transitions 2 §3): it is new, was outside the document, or wasn't
-// rendered. It still has none when it enters again. What its first style started goes.
+// Whether pseudo-element s of the element last computed is fresh. It enters when it is generated.
+function pseudoFresh(s: i32): boolean {
+  let at = pseudoAt(s);
+  if (recOf(s) >= 0 && (ownFlags(s) & F_HIDDEN) == 0 && !elFresh) {
+    if (peAgain[at] != entryPass || peIn[at] != entry) return false;
+  }
+  transitionsDrop(s);
+  if (connected(elementOf(s))) {
+    peIn[at] = entry;
+    lastEntry = entry;
+  }
+  return true;
+}
+
+// Whether el, an element or pseudo-element, has no before-change style (CSS Transitions 2 §3): it is new, was outside
+// the document, or wasn't rendered. It still has none when it enters again. What its first style started goes.
 function isFresh(el: i32): boolean {
+  if (el < 0) return pseudoFresh(el);
   // In Chromium, one that matches a rule in @starting-style keeps the transitions it turned back with.
   if ((flagsOf(el) & F_STARTS) != 0 && returning(el, recOf(el))) return false;
   if (recOf(el) >= 0 && ((flagsOf(el) & F_HIDDEN) == 0 || (readBetween && !displaysNone(recOf(el))))) {
@@ -937,7 +993,7 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean, 
   let vmark = valMark();
   let cmark = cdCount();
   // The last pass doesn't see what only a transitioning property reads.
-  let reads = flagsOf(el) & F_READS_ANC;
+  let reads = ownFlags(el) & F_READS_ANC;
   if (trans) markAnimated(el, true);
   if (css) cssAnimationsUpdate(el, base, hiddenBelow(parent), trans && !fresh && displayExits(el, base, recOf(el)));
   if (trans) markAnimated(el, false);
@@ -947,19 +1003,19 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean, 
   var after = base;
   var vars = base;
   var stale = false;
-  let n1 = animSample(el, pseudoTarget, base, base, false, -1);
+  let n1 = animSample(el, base, base, false, -1);
   let blends = combineReadCurrent;
   if (n1 > 0) {
     candAFirst = cmark;
     candACount = n1;
-    shareForget(el);
+    if (el >= 0) shareForget(el);
     after = computePass(el, parent);
     if (animVarsStale()) {
       // var() in a keyframe reads custom properties as animated, which that pass computed.
       vars = after;
       accentFrom(vars);
       candAFirst = cdCount();
-      candACount = animSample(el, pseudoTarget, base, vars, false, -1);
+      candACount = animSample(el, base, vars, false, -1);
       after = computePass(el, parent);
       stale = true;
     }
@@ -970,7 +1026,7 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean, 
         // The color they animate lost to an !important one, which is what currentcolor in them is then.
         accentFrom(vars);
         candAFirst = cdCount();
-        candACount = animSample(el, pseudoTarget, base, vars, false, used);
+        candACount = animSample(el, base, vars, false, used);
         recRelease(after);
         after = computePass(el, parent);
       }
@@ -979,13 +1035,13 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean, 
   animHides();
   var inherits = false;
   if (trans) inherits = transition(el, parent, base, after, fresh);
-  else if (pseudoTarget < 0) {
+  else {
     recRetain(base);
     setBase(el, base, NOT_KEPT);
   }
   passMetrics(after);
   let first = cdCount();
-  let n2 = animSample(el, pseudoTarget, after, after, true, -1);
+  let n2 = animSample(el, after, after, true, -1);
   let current = blends || combineReadCurrent;
   let color = sampledColor();
   if (blends && color >= 0) {
@@ -993,24 +1049,25 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean, 
     accentFrom(vars);
     animMetricsBack();
     candAFirst = cdCount();
-    candACount = animSample(el, pseudoTarget, base, vars, false, color);
+    candACount = animSample(el, base, vars, false, color);
   }
   var fin = after;
   if (n2 > 0) {
     candTFirst = first;
     candTCount = n2;
-    shareForget(el);
+    if (el >= 0) shareForget(el);
     fin = computePass(el, parent);
   }
   if (current) {
     colorUsed = true;
-    setFlags(el, flagsOf(el) | F_READS_COLOR);
+    addFlags(el, F_READS_COLOR);
   }
-  if (reads != 0) setFlags(el, flagsOf(el) | reads);
+  if (reads != 0) addFlags(el, reads);
   if (inherits || n1 > 0) {
     // What an animation leaves in place once it ends can build on what el inherits.
     inheritsUsed = true;
-    setFlags(el, flagsOf(el) | F_INHERITS | (if (sampledParent) F_READS_PARENT else 0));
+    addFlags(el, F_INHERITS);
+    if (sampledParent) addOwnFlags(el, F_READS_PARENT);
   }
   candACount = 0;
   candTCount = 0;
@@ -1024,11 +1081,25 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean, 
 }
 
 function baseOf(n: i32): i32 {
+  if (n < 0) return peBase[pseudoAt(n)];
   return if (n < ownBase.length) ownBase[n] else -1;
 }
 
-// Replaces node n's base records, taking over the caller's references.
+// What el inherited in its base style, as aiUp.
+function upBaseOf(n: i32): i32 {
+  return if (n < 0) peUp[pseudoAt(n)] else upBase[n];
+}
+
+// Replaces the base records of element or pseudo-element n, taking over the caller's references.
 function setBase(n: i32, base: i32, up: i32): void {
+  if (n < 0) {
+    let at = pseudoAt(n);
+    recRelease(peBase[at]);
+    recRelease(peUp[at]);
+    peBase[at] = base;
+    peUp[at] = up;
+    return;
+  }
   if (n >= ownBase.length) {
     if (base < 0) return;
     ownBase = grownBy(ownBase, nodeCount());
@@ -1189,6 +1260,7 @@ function ancNode(x: i32, parent: i32): void {
   let counts = (now || flags != 0) && effectsOn(x) >= 0;
   let own = if (counts) animatedNames(x) else 0;
   if (own > 0 || (counts && animatedFar)) flags = flags | AF_EFFECTS | (if (animatedFar) AF_REACHES else 0);
+  if (x < aiBegun.length && aiBegun[x] == aiNow) flags = flags | AF_BEGINS;
   // Those it lists are what a transition below ends without.
   let lists = if (now) own else 0;
   let base = if (own > 0 && baseOf(x) >= 0) baseOf(x) else rec;
@@ -1240,7 +1312,7 @@ function ancNode(x: i32, parent: i32): void {
 
 // Whether longhand p of x's style rec is its parent's, inherited as it shows there.
 function comesDown(x: i32, rec: i32, parent: i32, p: i32): boolean {
-  if (!propInherited(p)) return (flagsOf(x) & F_READS_PARENT) != 0 && recSameProp(rec, recOf(parent), p);
+  if (!propInherited(p)) return (ownFlags(x) & F_READS_PARENT) != 0 && recSameProp(rec, recOf(parent), p);
   return recValue(rec, p) < 0 || recSameProp(rec, aiUp[parent], p);
 }
 
@@ -1320,7 +1392,7 @@ function transition(el: i32, parent: i32, base: i32, after: i32, fresh: boolean)
   let next = if (reach == RE_SWAPS) staticPass(el, parent, false) else base;
   let nextUp = if (reach == RE_NONE) up else aiStatic[parent];
   // Without a time a transition would stay at its start.
-  if (fresh && timelineTime == timelineTime && !hidden && (flagsOf(el) & F_STARTS) != 0 && !displaysNone(after)) {
+  if (fresh && timelineTime == timelineTime && !hidden && (ownFlags(el) & F_STARTS) != 0 && !displaysNone(after)) {
     // Its starting style stands in for the before-change style (CSS Transitions 2 §3.1). It inherits from the ancestors
     // as they show, or as they are without effects from the first longhand on that one of them animates, as in Chromium.
     let a = candAFirst;
@@ -1333,7 +1405,7 @@ function transition(el: i32, parent: i32, base: i32, after: i32, fresh: boolean)
     startingStyle(false);
     let startReach = findReach(el, parent, start, true);
     swapOut();
-    loadMetrics(el);
+    if (el >= 0) loadMetrics(el);
     candAFirst = a;
     candACount = n;
     let startNext = if (startReach == RE_SWAPS) staticPass(el, parent, true) else start;
@@ -1347,14 +1419,31 @@ function transition(el: i32, parent: i32, base: i32, after: i32, fresh: boolean)
     if (old < 0) old = before;
     var oldUp = -1;
     // Until el has a transition nothing keeps what it inherits.
-    if (!fresh) oldUp = if (baseOf(el) >= 0 && upBase[el] != NOT_KEPT) upBase[el] else pastUp(parent);
-    transitionsUpdate(el, fresh, moved, hidden, after, old, oldUp, base, up, next, nextUp);
+    if (!fresh) oldUp = if (baseOf(el) >= 0 && upBaseOf(el) != NOT_KEPT) upBaseOf(el) else pastUp(parent);
+    // An ancestor whose transition starts shows what it did before, so only its static style tells. Chromium doesn't look
+    // when all that restyles an element is its own animations, which a running one may be.
+    let starts = reach != RE_NONE && (aiFlags[parent] & AF_BEGINS) != 0 && (el < 0 || !runs(el));
+    transitionsUpdate(el, fresh, moved || starts, hidden, after, old, oldUp, base, up, next, nextUp);
   }
   if (reach == RE_SWAPS) recRelease(next);
   recRetain(base);
   recRetain(up);
   setBase(el, base, up);
+  if (el >= 0 && transitionsBegun) {
+    if (el >= aiBegun.length) aiBegun = grownBy(aiBegun, nodeCount());
+    aiBegun[el] = aiNow;
+  }
   return transitionsInherited(el, after);
+}
+
+// Whether an animation or transition of element el's is running.
+function runs(el: i32): boolean {
+  var e = effectsOn(el);
+  while (e >= 0) {
+    if (effectPseudo(e) < 0 && animPlayState(effectAnimation(e)) == PS_RUNNING) return true;
+    e = effectNextOn(e);
+  }
+  return false;
 }
 
 // Tells the transitions which longhands of rec, el's base style or its starting style (start), have a value an
@@ -1364,7 +1453,7 @@ function findReach(el: i32, parent: i32, rec: i32, start: boolean): i32 {
   if (set < 0) return RE_NONE;
   let n = aiList[set];
   var some = false;
-  var swaps = (aiFlags[parent] & AF_REACHES) != 0 || (flagsOf(el) & (F_READS_PARENT | F_READS_COLOR)) != 0;
+  var swaps = (aiFlags[parent] & AF_REACHES) != 0 || (ownFlags(el) & (F_READS_PARENT | F_READS_COLOR)) != 0;
   var k = 0;
   while (k < n) {
     let p = aiList[set + 1 + k];
@@ -1388,7 +1477,7 @@ function staticPass(el: i32, parent: i32, starting: boolean): i32 {
   let r = stylePass(el, parent);
   startingStyle(false);
   swapOut();
-  loadMetrics(el);
+  if (el >= 0) loadMetrics(el);
   candAFirst = a;
   candACount = n;
   return r;
@@ -1424,9 +1513,11 @@ function swapIn(el: i32): void {
     swI = new FixedArray<i32>(nSwap * 8, 0);
     swF = new FixedArray<f64>(nSwap * 10, 0.0);
   }
+  if (el < 0) keepPass(el);
   var i = nSwap - 1;
   while (i >= 0) {
     let n = swNode[i];
+    if (n < 0) break;
     swI[i * 4] = recOf(n);
     swI[i * 4 + 1] = flagsOf(n);
     saveMetrics(n, swI, i * 4 + 2, swF, i * 5);
@@ -1454,11 +1545,48 @@ function swapOut(): void {
   var i = 0;
   while (i < nSwap) {
     let n = swNode[i];
-    setRec(n, swI[i * 4]);
-    setFlags(n, swI[i * 4 + 1]);
-    restoreMetrics(n, swI, i * 4 + 2, swF, i * 5);
+    if (n < 0) {
+      restorePass(n);
+    } else {
+      setRec(n, swI[i * 4]);
+      setFlags(n, swI[i * 4 + 1]);
+      restoreMetrics(n, swI, i * 4 + 2, swF, i * 5);
+    }
     i = i + 1;
   }
+}
+
+// What the last pass left of a pseudo-element, which isn't in the node table: its metrics and flags.
+var kpFs: f64 = 0.0;
+var kpLhV: f64 = 0.0;
+var kpRfs: f64 = 0.0;
+var kpRlh: f64 = 0.0;
+var kpFw: f64 = 0.0;
+var kpLhK: i32 = 0;
+var kpScheme: i32 = 0;
+var kpFlags: i32 = 0;
+
+function keepPass(s: i32): void {
+  kpFlags = ownFlags(s);
+  kpFs = mFs;
+  kpLhV = mLhV;
+  kpRfs = mRfs;
+  kpRlh = mRlh;
+  kpFw = mFw;
+  kpLhK = mLhK;
+  kpScheme = curScheme;
+}
+
+function restorePass(s: i32): void {
+  peFlags[pseudoAt(s)] = kpFlags;
+  mFs = kpFs;
+  mLhV = kpLhV;
+  mRfs = kpRfs;
+  mRlh = kpRlh;
+  mFw = kpFw;
+  mLhK = kpLhK;
+  curScheme = kpScheme;
+  computeBegin(mFs, mRfs, lineHeightPx(mLhK, mLhV, mFs), mRlh);
 }
 
 function saveMetrics(n: i32, ints: FixedArray<i32>, i: i32, floats: FixedArray<f64>, f: i32): void {
@@ -1541,8 +1669,10 @@ function passMetrics(rec: i32): void {
   animMetrics(pfs, lineHeightPx(plk, plv, pfs), prfs, prlh, pfw, mFs, lineHeightPx(mLhK, mLhV, mFs), mRfs, mRlh);
 }
 
-// One cascade pass for el (or pseudoTarget), with the origins' declarations the candidates above hold.
-function computePass(el: i32, parent: i32): i32 {
+// One cascade pass for s, an element or pseudo-element, with the origins' declarations the candidates above hold.
+function computePass(s: i32, parent: i32): i32 {
+  let el = elementOf(s);
+  let pe = pseudoOf(s);
   init();
   let count = propCount();
   if (dGen.length < count) {
@@ -1560,17 +1690,17 @@ function computePass(el: i32, parent: i32): i32 {
   setElementContext(el);
   let vmark = valMark();
   let cmark = cdCount();
-  orderMatch(el, pseudoTarget);
-  containerFilter(el, pseudoTarget >= 0);
+  orderMatch(el, pe);
+  containerFilter(el, pe >= 0);
   if (startingSeen) curFlags = F_STARTS;
-  functionContainers(el, pseudoTarget >= 0);
-  orderCollect(el, pseudoTarget);
+  functionContainers(el, pe >= 0);
+  orderCollect(el, pe);
   if (candACount > 0) orderCandidate(KEY_ANIMATION, candAFirst, candACount, O_AUTHOR);
   if (candTCount > 0) orderCandidate(KEY_TRANSITION, candTFirst, candTCount, O_AUTHOR);
   orderSort();
   let read = containerRead;
   // An element with animations of its own computes in full: they read what computing leaves behind.
-  let shares = !swapping && pseudoTarget < 0 && candACount == 0 && candTCount == 0 && !read && effectsOn(el) < 0 &&
+  let shares = !swapping && pe < 0 && candACount == 0 && candTCount == 0 && !read && !affected(el) &&
     !ownsAny(el, AK_CSS_ANIMATION) && !ownsAny(el, AK_CSS_TRANSITION);
   if (shares) {
     let from = shareFind(el, parent, curParentRec);
@@ -1652,11 +1782,13 @@ function computePass(el: i32, parent: i32): i32 {
     curFlags = curFlags | F_READS_ANC;
     ancUsed = true;
   }
-  if (pseudoTarget < 0) {
+  if (pe < 0) {
     setFlags(el, if (connected(el)) curFlags else curFlags | F_DETACHED);
     storeMetrics(el);
   } else {
-    setFlags(el, flagsOf(el) | (curFlags & (F_READS_ANC | F_CURRENT | F_READS_COLOR)));
+    peFlags[pseudoAt(s)] = (ownFlags(s) & F_HIDDEN) | curFlags;
+    setFlags(el, flagsOf(el) | (curFlags & (F_READS_ANC | F_CURRENT | F_READS_COLOR)) |
+      (if ((curFlags & F_STARTS) != 0) F_PSEUDO_STARTS else 0));
   }
   // Viewport units in the element's values, or relative lengths in its @container conditions.
   if (viewportUsed || containerViewportRead) vpUsed = true;
@@ -2106,6 +2238,8 @@ function escalate(): void {
     var p = 0;
     while (p < peCount) {
       peRec[p] = recForward(peRec[p]);
+      peBase[p] = recForward(peBase[p]);
+      if (peUp[p] >= 0) peUp[p] = recForward(peUp[p]);
       p = p + 1;
     }
     recCompactFinish();
@@ -2204,6 +2338,7 @@ function markBelow(n: i32, every: boolean, entered: boolean): void {
         reentersIn[x] = entryPass;
         reads = F_READS_ANC | F_STARTS;
       }
+      if (entered && reenterPseudos(x)) reads = reads | F_PSEUDO_STARTS;
       if (every || (flagsOf(x) & reads) != 0) markDirty(x, D_STYLE);
     }
     let c = firstChild(x);
@@ -2216,6 +2351,22 @@ function markBelow(n: i32, every: boolean, entered: boolean): void {
       x = nextSibling(x);
     }
   }
+}
+
+// Has the pseudo-elements of x that entered in this frame enter again, and returns whether there are any.
+function reenterPseudos(x: i32): boolean {
+  let at = pseudosAt(x);
+  if (at < 0) return false;
+  var any = false;
+  var k = 0;
+  while (k < PSEUDOS.length) {
+    if (peRec[at + k] >= 0 && peIn[at + k] == entry) {
+      peAgain[at + k] = entryPass;
+      any = true;
+    }
+    k = k + 1;
+  }
+  return any;
 }
 
 function markReaders(n: i32): void {
@@ -2231,12 +2382,55 @@ export function cascadeContainerSize(n: i32, w: f64, h: f64): void {
   if (!containerSetSize(n, w, h)) return;
   let entered = lastEntry == entry && entryFrame == timelineFrame;
   if (ancUsed || entered) markBelow(n, false, entered);
-  if (ancUsed && hasPseudos(n)) markDirty(n, D_STYLE);
+  // Its pseudo-elements are inside it as well.
+  if ((entered && reenterPseudos(n)) || (ancUsed && hasPseudos(n))) markDirty(n, D_STYLE);
 }
 
 // The host's report of scroll container n's scroll state (cascade-container.zena's bits).
 export function cascadeContainerScroll(n: i32, bits: i32): void {
   if (containerSetScroll(n, bits)) markReaders(n);
+}
+
+// Computes pseudo-element k of el and returns its record, with a reference for the caller. Its effects apply, and its
+// animations and transitions run, only while it is generated. An effect may be what ends that, with no content, but one
+// that hides a generated one with display: none leaves it there, as in Chromium.
+function computePseudo(el: i32, k: i32): i32 {
+  let s = pseudoId(el, k);
+  let pe = PSEUDOS[k];
+  // The placeholder is there while it shows. Browsers don't animate the resizer.
+  let may = connected(el) && (flagsOf(el) & F_HIDDEN) == 0 && pe != PS_WEBKIT_RESIZER &&
+    (pe != PS_PLACEHOLDER || placeholderShown(el));
+  if (may) {
+    let made = computeFor(s, el);
+    let there = if (!displaysNone(made)) k >= 2 || hasContent(made)
+      else (ownFlags(s) & F_HIDDEN) == 0 && affected(s) && !displaysNone(baseOf(s));
+    if (there) {
+      peFlags[pseudoAt(s)] = ownFlags(s) & (F_HIDDEN ^ -1);
+      return made;
+    }
+    if (!affected(s)) {
+      hidePseudo(s);
+      return made;
+    }
+    recRelease(made);
+  }
+  hidePseudo(s);
+  candACount = 0;
+  candTCount = 0;
+  return computePass(s, el);
+}
+
+function hidePseudo(s: i32): void {
+  cssAnimationsEnd(s);
+  setBase(s, -1, -1);
+  addOwnFlags(s, F_HIDDEN);
+}
+
+function hasContent(rec: i32): boolean {
+  let v = recValue(rec, PID_CONTENT);
+  if (v < 0) return false;
+  let a = regBase(R_CREC) + recBody(rec) + v;
+  return (getI32(a) & 0xff) != V_KEYWORD || (getI32(a + 4) != KW_NONE && getI32(a + 4) != KW_NORMAL);
 }
 
 // Computes the records of el's pseudo-elements in bits, whose own record is current, and drops its others. Returns
@@ -2248,9 +2442,19 @@ function recomputePseudos(el: i32, bits: i32): boolean {
     at = peCount;
     peCount = at + PSEUDOS.length;
     peRec = grown(peRec, peCount);
+    peBase = grown(peBase, peCount);
+    peUp = grown(peUp, peCount);
+    peFlags = grown(peFlags, peCount);
+    peIn = grown(peIn, peCount);
+    peAgain = grown(peAgain, peCount);
     var i = at;
     while (i < peCount) {
       peRec[i] = -1;
+      peBase[i] = -1;
+      peUp[i] = -1;
+      peFlags[i] = F_HIDDEN;
+      peIn[i] = -1;
+      peAgain[i] = -1;
       i = i + 1;
     }
     setI32(regBase(R_CNODE) + el * CN_SIZE + CN_PSEUDO, at);
@@ -2260,10 +2464,10 @@ function recomputePseudos(el: i32, bits: i32): boolean {
   while (k < PSEUDOS.length) {
     let old = peRec[at + k];
     var made = -1;
-    if ((bits & (1 << k)) != 0) {
-      pseudoTarget = PSEUDOS[k];
-      made = computeFor(el, el);
-      pseudoTarget = -1;
+    if ((bits & (1 << k)) == 0) {
+      if (old >= 0) hidePseudo(pseudoId(el, k));
+    } else {
+      made = computePseudo(el, k);
       // The rule that sets a ::before's or ::after's content may be in an @container that doesn't apply.
       if (k < 2 && recValue(made, PID_CONTENT) < 0) {
         recRelease(made);
@@ -2634,32 +2838,43 @@ export function cascadeCommit(el: i32, a: i32): i32 {
   return onBase(el, a, -1, -1, -1);
 }
 
-// Element el's base style's value of longhand p (custom property name's), as an animation blob, -1 for none.
+// Element or pseudo-element el's base style's value of longhand p (custom property name's), as an animation blob, -1 for none.
 export function cascadeBaseValue(el: i32, p: i32, name: i32): i32 {
-  if (cascadeCompute(el) < 0) return -1;
+  if (!computable(el)) return -1;
   return onBase(el, -1, p, name, -1);
 }
 
 // What the value of longhand p in effect e's keyframe k computes to on its target, as an animation blob, -1 for none.
 export function cascadeKeyframeValue(e: i32, k: i32, p: i32): i32 {
-  let el = effectTarget(e);
+  let s = effectSubject(e);
   // First: it may move and rebuild keyframes.
-  if (cascadeCompute(el) < 0 || k >= keyframeCount(e)) return -1;
-  return onBase(el, -1, p, -1, keyframeAt(e, k));
+  if (!computable(s) || k >= keyframeCount(e)) return -1;
+  return onBase(s, -1, p, -1, keyframeAt(e, k));
+}
+
+// Brings element or pseudo-element s's style up to date; whether it has one.
+function computable(s: i32): boolean {
+  return cascadeCompute(elementOf(s)) >= 0 && recOf(s) >= 0;
+}
+
+// Whether pseudo-element s is generated, as of its last style.
+export function pseudoThere(s: i32): boolean {
+  return recOf(s) >= 0 && ((ownFlags(s) | flagsOf(elementOf(s))) & F_HIDDEN) == 0;
 }
 
 // Computes el's style without animations and hands it to the commit sampler (when a >= 0), the keyframe value reader
 // (when r >= 0) or the base value reader.
 function onBase(el: i32, a: i32, p: i32, name: i32, r: i32): i32 {
-  pseudoTarget = -1;
   candACount = 0;
   candTCount = 0;
   let vmark = valMark();
   let cmark = cdCount();
   // The flags are the record's, which stays.
-  let flags = flagsOf(el);
-  let base = computePass(el, styleParent(el));
-  setFlags(el, flags);
+  let owner = elementOf(el);
+  let flags = flagsOf(owner);
+  let own = ownFlags(el);
+  let parent = if (el < 0) owner else styleParent(el);
+  let base = computePass(el, parent);
   passMetrics(base);
   var b = -1;
   if (a >= 0) {
@@ -2671,7 +2886,7 @@ function onBase(el: i32, a: i32, p: i32, name: i32, r: i32): i32 {
     candAFirst = cdCount();
     candACount = animKeyframeCustoms(r);
     if (candACount > 0) {
-      let vars = computePass(el, styleParent(el));
+      let vars = computePass(el, parent);
       b = animKeyframeBlob(el, base, vars, r, p);
       recRelease(vars);
       candACount = 0;
@@ -2679,6 +2894,8 @@ function onBase(el: i32, a: i32, p: i32, name: i32, r: i32): i32 {
       b = animKeyframeBlob(el, base, base, r, p);
     }
   }
+  setFlags(owner, flags);
+  if (el < 0) peFlags[pseudoAt(el)] = own;
   recRelease(base);
   cdTruncate(cmark);
   valReset(vmark);

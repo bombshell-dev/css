@@ -11,18 +11,8 @@ import {
 	StyleSheetError,
 	SystemColorError,
 } from './errors.ts';
+import { PSEUDO_ELEMENTS, pseudoId, type PseudoElement } from './pseudo.ts';
 import { StoreError, Tree } from './tree-source.ts';
-
-/** The pseudo-elements the engine computes styles for, in the order of engine/cascade-order.zena's PSEUDOS. */
-const PSEUDO_ELEMENTS = [
-	'::before',
-	'::after',
-	'::placeholder',
-	'::checkmark',
-	'::picker-icon',
-	'::-webkit-resizer',
-] as const;
-export type PseudoElement = (typeof PSEUDO_ELEMENTS)[number];
 
 /** The event types, in the order of engine/anim-events.zena's EV_*. */
 const EVENT_TYPES = [
@@ -41,6 +31,8 @@ type EventType = (typeof EVENT_TYPES)[number];
 export type AnimationEventRecord = {
 	/** The element that has the animation or transition. */
 	readonly element: number;
+	/** The pseudo-element of `element` that has it, when one does: the DOM events' `pseudoElement`. */
+	readonly pseudoElement?: PseudoElement;
 	/** How long it had run, in seconds and without its delay, as the DOM events' `elapsedTime`. */
 	readonly elapsedTime: number;
 } & (
@@ -462,10 +454,12 @@ export class StyleDocument {
 			const type = EVENT_TYPES[v.getInt32(at, true)]!;
 			const element = v.getInt32(at + 4, true);
 			const name = this.#props.atom(v.getInt32(at + 8, true));
+			const pseudoElement = PSEUDO_ELEMENTS[v.getInt32(at + 12, true)];
 			const elapsedTime = v.getFloat64(at + 16, true) / 1000;
+			const target = pseudoElement ? { element, pseudoElement } : { element };
 			return type.startsWith('animation')
-				? { type, element, animationName: name, elapsedTime }
-				: { type, element, propertyName: name, elapsedTime };
+				? { type, ...target, animationName: name, elapsedTime }
+				: { type, ...target, propertyName: name, elapsedTime };
 		}) as AnimationEventRecord[];
 	}
 
@@ -506,8 +500,7 @@ export class StyleDocument {
 		};
 		if (pseudo !== undefined) {
 			const k = PSEUDO_ELEMENTS.indexOf(pseudo);
-			// engine/cascade.zena's pseudoId.
-			id = ~(element * 8 + k);
+			id = pseudoId(element, k);
 			if (k >= 0) add(x.recordOf(id));
 			if (chain.length === 0) return undefined;
 		}

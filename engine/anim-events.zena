@@ -13,11 +13,13 @@ import { setI32, setF64 } from './mem.zena';
 import { regClear, regPush } from './region.zena';
 import { R_MOUT } from './layout.zena';
 import { following } from './match-dom.zena';
-import { nodeCount } from './source.zena';
+import { nodeCount, elementOf, pseudoIndex } from './source.zena';
+import { pseudoOf } from './cascade-order.zena';
+import { PS_PLACEHOLDER } from './selectors.zena';
 import { propName } from './values.zena';
 import { timingActiveDuration, tPhase, tIteration, PH_IDLE, PH_BEFORE, PH_ACTIVE, PH_AFTER } from './anim-timing.zena';
 import {
-  animCount, animLive, animKind, animOwner, animName, animIndex, animEffect, animPending, animStartTime, animRate,
+  animCount, animLive, animKind, animOwner, animSubject, animName, animIndex, animEffect, animPending, animStartTime, animRate,
   effectTimingAt, effectLocalTime, effectDelay, effectDuration, effectIterations, effectIterStart, effectEndTime,
   timelineTime, animPlayState, PS_IDLE, AK_CSS_ANIMATION,
 } from './anim-store.zena';
@@ -39,7 +41,7 @@ var stepped: boolean = false;
 var sPhase: FixedArray<i32> = new FixedArray<i32>(16, 0);
 var sIter: FixedArray<f64> = new FixedArray<f64>(16, 0.0);
 
-// An event: its type, element, name atom (the @keyframes' or the property's), elapsed time in ms, and what sorts it:
+// An event: its type, element or pseudo-element (source.zena's pseudoId), name atom (the @keyframes' or the property's), elapsed time in ms, and what sorts it:
 // the timeline time it is scheduled for, then the animation's index in animation-name, or the transition's generation
 // and property.
 class Event {
@@ -84,6 +86,8 @@ export function eventsTrack(a: i32): void {
 }
 
 function push(a: i32, type: i32, elapsed: f64, time: f64): void {
+  // Browsers keep a placeholder's to themselves.
+  if (pseudoOf(animSubject(a)) == PS_PLACEHOLDER) return;
   if (nEvents == events.length) {
     let b = new FixedArray<Event>(nEvents * 2, NONE);
     var i = 0;
@@ -97,7 +101,7 @@ function push(a: i32, type: i32, elapsed: f64, time: f64): void {
   let kind = if (css) type else type + EV_TRANSITION;
   let name = if (css) animName(a) else propName(animName(a));
   let prop = if (css) 0 else animName(a);
-  events[nEvents] = new Event(kind, animOwner(a), name, elapsed, time, animIndex(a), prop);
+  events[nEvents] = new Event(kind, animSubject(a), name, elapsed, time, animIndex(a), prop);
   nEvents = nEvents + 1;
 }
 
@@ -233,7 +237,7 @@ export function eventsForget(node: i32): void {
   var n = 0;
   var i = 0;
   while (i < nEvents) {
-    if (events[i].node != node) {
+    if (elementOf(events[i].node) != node) {
       events[n] = events[i];
       n = n + 1;
     }
@@ -266,6 +270,13 @@ function sort(from: i32): void {
   place = new FixedArray<i32>(1, 0);
 }
 
+// Where an element (-1) and its pseudo-elements come among each other: ::before, the rest in the order of their names, and
+// ::after.
+function pseudoRank(n: i32): i32 {
+  let k = pseudoIndex(n);
+  return if (k == 1) 8 else k;
+}
+
 function before(x: Event, y: Event): boolean {
   // An unresolved time, which a paused animation's is, comes first.
   let xn = x.time != x.time;
@@ -275,14 +286,18 @@ function before(x: Event, y: Event): boolean {
   // Composite order: transitions, then animations, each by tree order.
   let xt = x.kind >= EV_TRANSITION;
   if (xt != (y.kind >= EV_TRANSITION)) return xt;
-  if (x.node != y.node) return place[x.node] < place[y.node];
+  if (x.node != y.node) {
+    let xe = elementOf(x.node);
+    let ye = elementOf(y.node);
+    return if (xe != ye) place[xe] < place[ye] else pseudoRank(x.node) < pseudoRank(y.node);
+  }
   if (x.index != y.index) return x.index < y.index;
   // Property ids are in name order.
   return x.prop < y.prop;
 }
 
-// Writes the queued events to R_MOUT, each as i32 type, element and name atom at 0, 4 and 8 and f64 elapsed time in ms
-// at 16, and clears the queue. Returns how many.
+// Writes the queued events to R_MOUT, each as i32 type, element, name atom and pseudo-element (pseudoIndex) at 0, 4, 8 and 12
+// and f64 elapsed time in ms at 16, and clears the queue. Returns how many.
 export function eventsTake(): i32 {
   if (!stepped) stepAll();
   taken = true;
@@ -291,8 +306,9 @@ export function eventsTake(): i32 {
   while (i < nEvents) {
     let p = regPush(R_MOUT, 24);
     setI32(p, events[i].kind);
-    setI32(p + 4, events[i].node);
+    setI32(p + 4, elementOf(events[i].node));
     setI32(p + 8, events[i].name);
+    setI32(p + 12, pseudoIndex(events[i].node));
     setF64(p + 16, events[i].elapsed);
     i = i + 1;
   }

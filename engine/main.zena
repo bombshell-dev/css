@@ -43,7 +43,7 @@ import {
 } from './values-color-compute.zena';
 import { fitLength } from './cascade-compute.zena';
 import {
-  animTimeImpl, animRunningImpl, animEventsImpl, animEffectNewImpl, animEffectTargetImpl, animEffectTimingImpl,
+  animTimeImpl, animRunningImpl, animEventsImpl, animEffectNewImpl, animEffectTargetImpl, animEffectPseudoImpl, animEffectTimingImpl,
   animEffectCompositeImpl, animKeyframeAddImpl, animKeyframesTakeImpl, animEffectReadImpl, animEffectComputedImpl,
   animNewImpl, animReleaseImpl, animEffectImpl, animPlayImpl, animPauseImpl, animFinishImpl, animCancelImpl,
   animReverseImpl, animPersistImpl, animUpdateRateImpl, animSetRateImpl, animSetCurrentTimeImpl, animSetStartTimeImpl,
@@ -810,6 +810,14 @@ export function animEffectNew(): i32 {
 
 export function animEffectRelease(e: i32): i32 {
   return animEffectReleaseImpl(e);
+}
+
+export function animEffectPseudo(e: i32, k: i32): i32 {
+  return try {
+    animEffectPseudoImpl(e, k)
+  } catch (e) {
+    -statusOf(e)
+  };
 }
 
 export function animEffectTarget(e: i32, node: i32): i32 {

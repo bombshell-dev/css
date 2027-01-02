@@ -30,6 +30,7 @@ export interface Exports extends StoreExports {
 	animEffectNew(): number;
 	animEffectRelease(effect: number): number;
 	animEffectTarget(effect: number, node: number): number;
+	animEffectPseudo(effect: number, pseudo: number): number;
 	animEffectTiming(effect: number): number;
 	animEffectComposite(effect: number, composite: number, iteration: number): number;
 	animEffectOverride(effect: number, bits: number): number;
@@ -47,7 +48,7 @@ export interface Exports extends StoreExports {
 	/** Keyframe -1's is the default of a CSS animation's keyframes. */
 	animKeyframeEasing(effect: number, keyframe: number): number;
 	/** A longhand's computed value without animations. */
-	animBaseValue(node: number, prop: number): number;
+	animBaseValue(subject: number, prop: number): number;
 	/** Timeline 0 is the document's, -1 none. Effect -1 is none. */
 	animNew(effect: number, timeline: number): number;
 	animRelease(animation: number): number;

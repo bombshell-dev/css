@@ -1,7 +1,7 @@
 // Sampling an element's effects into the animation and transition origins: docs/contracts.md#sampling-and-the-effect-stack.
 //
-// animSample(el, pe, rec, transitions) runs the effect stack (Web Animations 1 §5.4.? "The effect stack") of the
-// effects that target el (pe: its pseudo-element) and belong to one origin: CSS transitions' for the transition
+// animSample(s, rec, vars, transitions, color) runs the effect stack (Web Animations 1 §5.4.? "The effect stack") of
+// the effects that target s, an element or pseudo-element, and belong to one origin: CSS transitions' for the transition
 // origin, every other animation's (CSS animations first, by animation-name position, then script animations in
 // creation order) for the animation origin. Each property's underlying value is its computed value in rec, or the
 // result of the effect below it. The results are computed values, which it writes to R_CDECL as declarations for the
@@ -24,7 +24,8 @@ import { recCustomFind, recCustomValue, recBody } from './cascade-record.zena';
 import { easingAt } from './anim-easing.zena';
 import { tProgress, tIteration, tActive, PH_BEFORE } from './anim-timing.zena';
 import { physicalOf } from './cascade-logical.zena';
-import { isLive, connected } from './source.zena';
+import { isLive, connected, elementOf, pseudoId } from './source.zena';
+import { PSEUDOS, pseudoOf } from './cascade-order.zena';
 import {
   effectsOn, effectNextOn, effectLive, effectTarget, effectPseudo, effectAnimation, effectComposite, effectIterComposite,
   effectTimingAt, effectNeutralEasing, keyframeCount, keyframeAt, kfOffset, kfEasing, kfComposite, kfDeclCount, kfDeclProp, kfDeclName,
@@ -187,26 +188,38 @@ export function animatedNameAt(i: i32): i32 {
   return named[i];
 }
 
-// How el's animations other than transitions take part in the style change being computed, for each longhand their
-// keyframes name: AM_* bits, valid while markGen is markNow.
+// Whether an effect targets s, an element or pseudo-element.
+export function affected(s: i32): boolean {
+  let pe = pseudoOf(s);
+  var e = effectsOn(elementOf(s));
+  while (e >= 0) {
+    if (effectPseudo(e) == pe) return true;
+    e = effectNextOn(e);
+  }
+  return false;
+}
+
+// How the animations other than transitions of the element or pseudo-element take part in the style change being
+// computed, for each longhand their keyframes name: AM_* bits, valid while markGen is markNow.
 export let AM_OLD: i32 = 1;
 export let AM_NEW: i32 = 2;
 var marks: FixedArray<i32> = new FixedArray<i32>(0, 0);
 var markGen: FixedArray<i32> = new FixedArray<i32>(0, 0);
 var markNow: i32 = 0;
 
-// Notes the longhands el's animations name, before (old) or after its animation-* properties update them: AM_OLD and
+// Notes the longhands s's animations name, before (old) or after its animation-* properties update them: AM_OLD and
 // AM_NEW, when in effect at the current time, or for an old one, in the last style.
-export function markAnimated(el: i32, old: boolean): void {
+export function markAnimated(s: i32, old: boolean): void {
+  let pe = pseudoOf(s);
   if (old) markNow = markNow + 1;
   if (marks.length == 0) {
     marks = new FixedArray<i32>(propCount(), 0);
     markGen = new FixedArray<i32>(propCount(), 0);
   }
-  var e = effectsOn(el);
+  var e = effectsOn(elementOf(s));
   while (e >= 0) {
     let a = effectAnimation(e);
-    if (effectPseudo(e) < 0 && animLive(a) && !animTransitions(a)) {
+    if (effectPseudo(e) == pe && animLive(a) && !animTransitions(a)) {
       let on = effectBit(e) != 0;
       if (on || (old && animShown(a))) markEffect(e, if (old) AM_OLD else AM_NEW);
       // Nothing samples a replaced one again.
@@ -216,10 +229,10 @@ export function markAnimated(el: i32, old: boolean): void {
   }
   if (!old) return;
   // What a script took off el since.
-  var p = animGoneTake(el);
+  var p = animGoneTake(elementOf(s), pe);
   while (p >= 0) {
     mark(p, AM_OLD);
-    p = animGoneTake(el);
+    p = animGoneTake(elementOf(s), pe);
   }
 }
 
@@ -316,14 +329,16 @@ export function sampledColor(): i32 {
 
 // Runs the stack over style rec, with var() in keyframes reading vars, and writes the declarations; returns their
 // count. currentcolor is color (an R_VAL record) when it isn't -1, or what the effects or rec make it.
-export function animSample(el: i32, pe: i32, rec: i32, vars: i32, transitions: boolean, color: i32): i32 {
+export function animSample(s: i32, rec: i32, vars: i32, transitions: boolean, color: i32): i32 {
+  let el = elementOf(s);
+  let pe = pseudoOf(s);
   nS = 0;
-  curEl = el;
+  curEl = s;
   curRec = rec;
   varRec = vars;
   varRead = false;
   computeBegin(eFs, eRfs, eLh, eRlh);
-  combineSetContext(el, pe, rec);
+  combineSetContext(s, rec);
   combineColorsBegin();
   combineSetColor(color);
   hiding = transitions;
@@ -341,7 +356,7 @@ export function animSample(el: i32, pe: i32, rec: i32, vars: i32, transitions: b
     emit(sProp[i], sVal[i], sName[i], -1);
     i = i + 1;
   }
-  combineSetContext(-1, -1, -1);
+  combineSetContext(-1, -1);
   return nS;
 }
 
@@ -829,6 +844,20 @@ function stackKey(a: i32): i32 {
   return 0x20000000 + animOrder(a);
 }
 
+// What effect e targets: an element, a pseudo-element's id (source.zena's pseudoId), or -1 for nothing.
+export function effectSubject(e: i32): i32 {
+  let el = effectTarget(e);
+  let pe = effectPseudo(e);
+  return if (el < 0 || pe < 0) el else pseudoId(el, pseudoPlace(pe));
+}
+
+// Where PSEUDOS has pe, -1 for none.
+export function pseudoPlace(pe: i32): i32 {
+  var k = PSEUDOS.length - 1;
+  while (k >= 0 && PSEUDOS[k] != pe) k = k - 1;
+  return k;
+}
+
 // Whether effect e belongs to the effect stack of el's pseudo-element pe: any animation's, removed ones included.
 function inStack(e: i32, el: i32, pe: i32): boolean {
   if (!effectLive(e) || effectTarget(e) != el || effectPseudo(e) != pe) return false;
@@ -846,7 +875,7 @@ export function animCommitSample(el: i32, rec: i32, vars: i32, last: i32): i32 {
   varRec = vars;
   let le = animEffect(last);
   let pe = effectPseudo(le);
-  combineSetContext(el, pe, rec);
+  combineSetContext(el, rec);
   combineColorsBegin();
   let stop = stackKey(last);
   effectSetBoundaryFill(le);
@@ -877,7 +906,7 @@ export function animCommitSample(el: i32, rec: i32, vars: i32, last: i32): i32 {
   }
   effectSetBoundaryFill(-1);
   collectCommitted(le, el);
-  combineSetContext(-1, -1, -1);
+  combineSetContext(-1, -1);
   return nC;
 }
 
@@ -922,11 +951,11 @@ export function animBaseBlob(el: i32, rec: i32, p: i32, name: i32): i32 {
   nS = 0;
   curEl = el;
   curRec = rec;
-  combineSetContext(el, -1, rec);
+  combineSetContext(el, rec);
   let v = underlying(p, name);
   var b = -1;
   if (v >= 0) b = blobStore(v);
-  combineSetContext(-1, -1, -1);
+  combineSetContext(-1, -1);
   return b;
 }
 
@@ -952,10 +981,10 @@ export function animKeyframeBlob(el: i32, rec: i32, vars: i32, r: i32, p: i32): 
   curRec = rec;
   varRec = vars;
   computeBegin(eFs, eRfs, eLh, eRlh);
-  combineSetContext(el, -1, rec);
+  combineSetContext(el, rec);
   let v = keyframeValue(p, -1, r);
   var b = -1;
   if (v >= 0) b = blobStore(v);
-  combineSetContext(-1, -1, -1);
+  combineSetContext(-1, -1);
   return b;
 }

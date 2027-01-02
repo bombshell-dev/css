@@ -32,7 +32,7 @@ import {
   specificity, PS_AFTER, PS_BEFORE, PS_CHECKMARK, PS_PICKER_ICON, PS_PLACEHOLDER,
   PS_WEBKIT_RESIZER,
 } from './selectors.zena';
-import { attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen, qOf, NS_SVG } from './source.zena';
+import { attrCount, attrQ, attrNameAddr, attrNameLen, attrValueAddr, attrValueLen, qOf, pseudoIndex, NS_SVG } from './source.zena';
 import {
   entryRule, ruleFlat, ruleOn, ruleOrigin, ruleNormalFirst, ruleNormalCount, ruleImportantFirst, ruleImportantCount,
   ruleNormalKey, ruleImportantKey, ruleOrder, ruleTreeScope, ruleOwner, O_AUTHOR,
@@ -165,6 +165,11 @@ export let PSEUDOS: FixedArray<i32> = [
   PS_BEFORE, PS_AFTER, PS_PLACEHOLDER, PS_CHECKMARK, PS_PICKER_ICON, PS_WEBKIT_RESIZER,
 ];
 export var pseudoBits: i32 = 0;
+
+// Pseudo-element id n's PS_* id, -1 for a node.
+export function pseudoOf(n: i32): i32 {
+  return if (n < -1) PSEUDOS[pseudoIndex(n)] else -1;
+}
 
 function notePseudo(pe: i32, c: i32, el: i32, tree: i32, rule: i32): void {
   var i = 0;
