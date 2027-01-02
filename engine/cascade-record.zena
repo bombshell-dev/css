@@ -438,6 +438,12 @@ export function recCustomFind(id: i32, atom: i32): i32 {
   return -1;
 }
 
+// Word w of record id's presence bitmap: bit b is longhand w * 32 + b's. 0 for no record.
+export function recPresent(id: i32, w: i32): i32 {
+  if (id < 0) return 0;
+  return bodyWord(id, 16 + w * 4);
+}
+
 // Whether records a and b agree on longhand prop (both absent, or equal bytes).
 export function recSameProp(a: i32, b: i32, prop: i32): boolean {
   let va = recValue(a, prop);

@@ -15,6 +15,7 @@ import { R_VAL, R_CREC, R_CNODE, CN_SIZE, CN_REC } from './layout.zena';
 import { regBase } from './region.zena';
 import { recValue, recBody } from './cascade-record.zena';
 import { computedInitial } from './cascade-compute.zena';
+import { PID_COLOR } from './values-data.zena';
 import { propInherited } from './values.zena';
 import { parentOf, kindOf, hostOf, shadowRootOf, NK_ELEMENT } from './source.zena';
 import { assignedSlot } from './match-dom.zena';
@@ -26,7 +27,9 @@ import {
 import { M_CALC, M_SUM, M_PRODUCT } from './values-math-ops.zena';
 import { mkNum } from './values-math-simplify.zena';
 import { putColor, COLORF_LEGACY } from './values-color.zena';
-import { resolveColor, outCol, interpolate, LEGACY } from './values-color-compute.zena';
+import {
+  resolveColor, outCol, interpolate, LEGACY, currentMissing, setCurrentUsed, clearCurrent,
+} from './values-color-compute.zena';
 import { Col, copyCol, convertCarry, getC, setC, hueIndex, CS_OKLAB } from './values-color-space.zena';
 import { CS_SRGB } from './values-color.zena';
 
@@ -261,15 +264,15 @@ export function isColor(off: i32): boolean {
   let k = valKind(off);
   if (k == V_COLOR || k == V_CFN || k == V_MIX || k == V_LIGHT_DARK) return true;
   if (k != V_KEYWORD) return false;
-  return resolveColor(R_VAL, 0, off);
+  return resolveUsed(off);
 }
 
 // Two colors: premultiplied, in Oklab, but in gamma-encoded sRGB when both are legacy sRGB colors, as WPT and
 // browsers do for legacy content (Color 4 §13.3). Addition and accumulation sum the premultiplied components.
 export function combineColor(op: i32, a: i32, b: i32, t: f64): i32 {
-  if (!resolveColor(R_VAL, 0, a)) return -1;
+  if (!resolveUsed(a)) return -1;
   let A = copyCol(outCol);
-  if (!resolveColor(R_VAL, 0, b)) return -1;
+  if (!resolveUsed(b)) return -1;
   let B = copyCol(outCol);
   let legacy = (A.none & LEGACY) != 0 && (B.none & LEGACY) != 0;
   var space = CS_OKLAB;
@@ -389,6 +392,62 @@ export function combineSetContext(el: i32, pe: i32, rec: i32): void {
   ctxEl = el;
   ctxPe = pe;
   ctxRec = rec;
+}
+
+// The longhand being combined, and the value the effects sampled for color, an R_VAL record (-1: none).
+var ctxProp: i32 = -1;
+var ctxColor: i32 = -1;
+// Whether a pair combined since combineColorsBegin read currentcolor: the result changes with the color.
+export var combineReadCurrent: boolean = false;
+
+export function combineColorsBegin(): void {
+  combineReadCurrent = false;
+  ctxColor = -1;
+}
+
+export function combineSetColor(v: i32): void {
+  ctxColor = v;
+}
+
+export function combineSetProp(p: i32): void {
+  ctxProp = p;
+}
+
+// Resolves the color record at off into outCol. currentcolor is the color of the element being sampled, or its
+// parent's in `color` itself.
+function resolveUsed(off: i32): boolean {
+  if (resolveColor(R_VAL, 0, off)) return true;
+  if (!currentMissing || ctxEl < 0) return false;
+  clearCurrent();
+  let own = if (ctxProp == PID_COLOR) -1 else recValue(ctxRec, PID_COLOR);
+  if (ctxProp != PID_COLOR && ctxColor >= 0) {
+    currentAbove(ctxEl);
+    setCurrentUsed(regBase(R_VAL), ctxColor);
+  } else if (own >= 0) {
+    setCurrentUsed(regBase(R_CREC) + recBody(ctxRec), own);
+  } else {
+    currentAbove(ctxEl);
+  }
+  let ok = resolveColor(R_VAL, 0, off);
+  clearCurrent();
+  if (ok) combineReadCurrent = true;
+  return ok;
+}
+
+// Makes the color el inherits the one currentcolor stands for.
+function currentAbove(el: i32): void {
+  var n = flatParent(el);
+  while (n >= 0) {
+    let r = getI32(regBase(R_CNODE) + n * CN_SIZE + CN_REC);
+    let v = recValue(r, PID_COLOR);
+    if (v >= 0) {
+      setCurrentUsed(regBase(R_CREC) + recBody(r), v);
+      return;
+    }
+    n = flatParent(n);
+  }
+  let v = computedInitial(PID_COLOR);
+  setCurrentUsed(regBase(R_VAL), v);
 }
 
 // The element being sampled, -1 outside sampling.

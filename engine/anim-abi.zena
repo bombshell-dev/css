@@ -10,7 +10,7 @@ import { valMark, valReset, valKind, V_LIST } from './values-core.zena';
 import { parentOf, isLive } from './source.zena';
 import { easingCompile } from './anim-easing.zena';
 import { timingActiveDuration, tPhase, tActive, tSimple, tIteration, tProgress, tDirected } from './anim-timing.zena';
-import { timingFunctionProp, transitionFactor, cssAnimationsDropFreed, cssAnimationsDetach } from './anim-css.zena';
+import { timingFunctionProp, transitionFactor, cssAnimationsForgetFreed, cssAnimationsDropGone } from './anim-css.zena';
 import { eventsFrame, eventsTake } from './anim-events.zena';
 import { animatable } from './anim-types.zena';
 import { isShorthand, longhandCount, longhandAt } from './cascade-expand.zena';
@@ -44,8 +44,8 @@ function live(a: i32): boolean {
 // ---- The timeline ----
 
 export function animTimeImpl(): i32 {
-  cssAnimationsDropFreed();
-  cssAnimationsDetach();
+  cssAnimationsForgetFreed();
+  cssAnimationsDropGone();
   animSetTime(f(0));
   eventsFrame();
   animRemoveReplaced();
@@ -54,7 +54,7 @@ export function animTimeImpl(): i32 {
 
 // Writes the queued events to R_MOUT (anim-events.zena's eventsTake) and clears them; returns how many.
 export function animEventsImpl(): i32 {
-  cssAnimationsDropFreed();
+  cssAnimationsForgetFreed();
   return eventsTake();
 }
 

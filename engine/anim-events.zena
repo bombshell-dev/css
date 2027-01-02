@@ -162,15 +162,44 @@ function stepAll(): void {
 }
 
 // Queues the cancel event of CSS animation or transition a, which still has its times and owner, unless it hasn't
-// begun or has ended. In a frame that queued nothing, it may have ended since its phase was noted.
+// begun or has ended. In a frame that queued nothing, it may have ended since its phase was noted. A transition that a
+// style read started counts as begun, as in Chromium, if the host is taking events.
 export function eventsCancel(a: i32): void {
-  if (sPhase[a] == PH_IDLE) return;
-  if (!stepped && timelineTime == timelineTime && !animPending(a)) step(a);
+  var from = nEvents;
+  if (sPhase[a] == PH_IDLE) {
+    if (!stepped || animKind(a) == AK_CSS_ANIMATION) return;
+    step(a);
+  } else if (!stepped && timelineTime == timelineTime && !animPending(a)) step(a);
   if (sPhase[a] == PH_AFTER) return;
   let e = animEffect(a);
   let ad = timingActiveDuration(effectDuration(e), effectIterations(e));
   push(a, EV_CANCEL, within(effectLocalTime(e) - effectDelay(e), ad), 0.0);
   sPhase[a] = PH_IDLE;
+  while (from < nEvents) {
+    settle(from);
+    from = from + 1;
+  }
+}
+
+// Moves event i up to its place among those a restyle fires on its element: the transitions it begins only to cancel,
+// then the cancels, each in composite order.
+function settle(i: i32): void {
+  let x = events[i];
+  var j = i;
+  while (j > 0 && events[j - 1].node == x.node && precedes(x, events[j - 1])) {
+    events[j] = events[j - 1];
+    j = j - 1;
+  }
+  events[j] = x;
+}
+
+function precedes(x: Event, y: Event): boolean {
+  if (isCancel(x)) return isCancel(y) && before(x, y);
+  return x.index == y.index && y.kind >= EV_TRANSITION && (isCancel(y) || before(x, y));
+}
+
+function isCancel(x: Event): boolean {
+  return (x.kind & 3) == EV_CANCEL;
 }
 
 // Drops the events of node, whose id is freed: the host would take them for the next node to get the id.

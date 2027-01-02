@@ -186,7 +186,7 @@ describe('animation events', () => {
 		]);
 	});
 
-	it('cancels at the next frame for an element out of the document, and starts over when it is back', () => {
+	it('cancels when an element is removed, and starts over when it is back', () => {
 		const { doc, html, add, frame, take } = setup(
 			`${KEYFRAMES} .a { animation: k 100ms infinite }`,
 		);
@@ -195,15 +195,101 @@ describe('animation events', () => {
 		frame(0);
 		doc.tree.remove(a);
 		doc.update();
-		expect(take()).toEqual([]);
-		expect(frame(50)).toEqual([`animationcancel k@${a} 0`]);
+		expect(take()).toEqual([`animationcancel k@${a} 0`]);
 		expect(doc.animating).toBe(false);
 		doc.tree.insert(html, a, null);
 		frame(60);
 		expect(frame(70)).toEqual([`animationstart k@${a} 0`]);
+		// Back before the next frame, but not moved.
 		doc.tree.remove(a);
 		doc.tree.insert(html, a, null);
-		expect(frame(80)).toEqual([]);
+		expect(frame(90)).toEqual([`animationcancel k@${a} 0`]);
+		expect(frame(100)).toEqual([`animationstart k@${a} 0`]);
+		doc.tree.move(html, a, null);
+		expect(frame(110)).toEqual([]);
+		// The frame that is past its end comes before the restyle.
+		doc.tree.remove(a);
+		doc.setTime(900);
+		expect(take()).toEqual([`animationcancel k@${a} 0.01`]);
+	});
+
+	it('ends a transition for good when its element is removed', () => {
+		const { doc, html, add, classes, frame, take } = setup(
+			'.a { width: 0px; transition: width 100ms linear } .b { width: 10px }',
+		);
+		const a = add('a');
+		frame(0);
+		classes(a, 'a b');
+		frame(0);
+		frame(0);
+		frame(40);
+		doc.tree.remove(a);
+		doc.setTime(50);
+		doc.tree.insert(html, a, null);
+		doc.update();
+		expect(take()).toEqual([`transitioncancel width@${a} 0.04`]);
+		expect(doc.computedStyle(a).getPropertyValue('width')).toBe('10px');
+		expect(frame(60)).toEqual([]);
+		expect(doc.animating).toBe(false);
+	});
+
+	it.each(['own', "parent's"])('cancels for its %s display: none, in composite order', (whose) => {
+		const { doc, add, classes, frame } = setup(
+			`${KEYFRAMES} .a { opacity: 0; width: 0px; transition: width 1s, opacity 1s } .b { opacity: 1; width: 9px; animation: k 1s, j 1s } .n { display: none }`,
+		);
+		const parent = add('');
+		const a = add('a');
+		doc.tree.move(parent, a, null);
+		frame(0);
+		classes(a, 'a b');
+		frame(0);
+		frame(0);
+		frame(40);
+		if (whose === 'own') classes(a, 'a b n');
+		else classes(parent, 'n');
+		expect(frame(50)).toEqual([
+			`transitioncancel opacity@${a} 0.05`,
+			`transitioncancel width@${a} 0.05`,
+			`animationcancel k@${a} 0.05`,
+			`animationcancel j@${a} 0.05`,
+		]);
+		classes(a, 'a b');
+		classes(parent, '');
+		frame(60);
+		expect(frame(60)).toEqual([`animationstart k@${a} 0`, `animationstart j@${a} 0`]);
+	});
+
+	it("cancels in animation-name's order, whichever came first", () => {
+		const { add, classes, frame } = setup(
+			`${KEYFRAMES} .a { animation: k 1s } .b { animation: j 1s, k 1s }`,
+		);
+		const a = add('a');
+		frame(0);
+		classes(a, 'b');
+		frame(0);
+		frame(0);
+		classes(a, '');
+		expect(frame(10)).toEqual([`animationcancel j@${a} 0.01`, `animationcancel k@${a} 0.01`]);
+	});
+
+	it('runs a transition that one style read starts and the next cancels', () => {
+		const { doc, add, classes, take, frame } = setup(
+			`${KEYFRAMES} .a { width: 0px; height: 0px; transition: width 1s, height 1s 1s } .b { width: 9px; height: 9px; animation: k 1s }`,
+		);
+		const a = add('a');
+		frame(0);
+		frame(0);
+		for (const c of ['a b', '']) {
+			classes(a, c);
+			doc.computedStyle(a);
+		}
+		expect(take()).toEqual([
+			`transitionrun height@${a} 0`,
+			`transitionrun width@${a} 0`,
+			`transitionstart width@${a} 0`,
+			`transitioncancel height@${a} 0`,
+			`transitioncancel width@${a} 0`,
+		]);
 	});
 
 	it("keeps a released element's events from the next one with its id", () => {
