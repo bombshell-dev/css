@@ -23,6 +23,8 @@ export interface Exports extends StoreExports {
 	animTime(): number;
 	/** 1 when an animation is running or pending. */
 	animRunning(): number;
+	/** Moves the queued events to `results`, 24 bytes each: i32 type, element, name atom; f64 elapsed ms at 16. */
+	animEvents(): number;
 	// Web Animations (src/animations.ts). Numbers in and out are at `inbuf`: engine/anim-abi.zena has their layouts.
 	// The calls that give a value return its offset from `values` + 1, or 0 for none.
 	animEffectNew(): number;

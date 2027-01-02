@@ -138,10 +138,33 @@ CSS animations (`animation-*` and `@keyframes`) and CSS transitions (`transition
 | `setTime(ms)` | Sets the document timeline's current time in ms (`NaN` is inactive) and steps animations: pending plays and pauses commit, finished animations settle, and affected elements are marked `Style`. Call once per frame before `update()`. |
 | `time` | The time last passed to `setTime`, or `NaN` before the first call. |
 | `animating` | Whether any animation or transition is running or pending as of the last `setTime`. |
+| `takeAnimationEvents()` | Returns the events animations and transitions fired since the last call. See [Animation events](#animation-events). |
 
 A frame is `setTime(now)`, then `update()`, then rebuilding what `update()` returned. Between two `setTime` calls, time stands still so repeated reads in one frame agree. Transitions start during `update()` or `computedStyle()` when a transitioned property changes at the current time. What counts is a change of the element's style without its own animations and transitions, so an animation of its own running or ending starts none, a script's included. While an animation animates a property, a transition of it goes on without showing: as in Chromium, the animation adds to the style without the transition, and an `!important` declaration beats it. Below an ancestor that animates, transitions go as in Chromium, which departs from CSS Transitions there: one of a property the ancestor itself animates starts when the child restyles on a frame the ancestor's animation progresses in, which is usually the first one the inherited value moves in, and runs to the value without the ancestor's effects, and one of a length in `em` starts anew on each frame as the font size changes. While `animating` is `false`, the host does not need to keep calling `setTime`.
 
 An element inside a `display: none` one has no animations or transitions: the ones it has are canceled when the ancestor is hidden, and its animations start over when the ancestor is shown. That happens in `update()`, so what is hidden and shown again before it, or moved into a hidden element and back, goes on. While an ancestor's `display` transitions to `none` (`transition-behavior: allow-discrete`), its descendants keep theirs until it ends.
+
+#### Animation events
+
+`takeAnimationEvents()` returns what the host needs to dispatch the DOM's `AnimationEvent` and `TransitionEvent`:
+
+```ts
+doc.setTime(now);
+doc.update();
+for (const event of doc.takeAnimationEvents()) {
+	// { type: 'animationend', element: 4, animationName: 'fade', elapsedTime: 0.3 }
+	// { type: 'transitionend', element: 7, propertyName: 'color', elapsedTime: 0.15 }
+}
+```
+
+- `elapsedTime` is in seconds and leaves out the delay, as in the DOM.
+- Events follow CSS Animations 2 and CSS Transitions 2. Each `setTime` compares every animation's phase with the one before, so a frame that passes over several iterations fires one `animationiteration`, and one that passes over the whole animation fires `animationstart` and `animationend`. A frame's events are in order of scheduled time, then composite order, as in Firefox. Chromium goes by composite order first.
+- `animationcancel` and `transitioncancel` fire when a restyle cancels (in `update()` or `computedStyle()`), or at a `setTime` that comes before the restyle for an element that was removed. Those of one element are in composite order. Take events after `update()` to get them in the same frame. An element removed and inserted again fires its cancels, and then starts over; one moved with `tree.move` fires nothing, unless it lands in a parent that is not displayed.
+- A new animation or transition begins at the `setTime` after the restyle that made it, and fires `animationstart` or `transitionrun` then. An animation canceled before that fires nothing, and a transition fires `transitionrun`, `transitionstart` unless it has a delay, and `transitioncancel`.
+- Take events every frame. Frames between two calls count as one long frame, so their iterations merge into one `animationiteration`, and an animation that began and was canceled between them fires nothing. A host that never takes events pays nothing for them, and the first call reports the animations already running as started.
+- A script's changes through [`doc.animations`](#web-animations) fire them too. `cancel` and removing the timeline fire a cancel, and removing the effect an end.
+- Releasing an element drops its events, since its id may be reused.
+- Pseudo-elements have no animations, so every event is the element's own.
 
 ### Web Animations
 

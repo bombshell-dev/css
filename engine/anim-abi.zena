@@ -10,7 +10,8 @@ import { valMark, valReset, valKind, V_UNPARSED } from './values-core.zena';
 import { parentOf, isLive, connected } from './source.zena';
 import { easingOf } from './anim-easing.zena';
 import { timingActiveDuration, tPhase, tActive, tSimple, tIteration, tProgress, tDirected } from './anim-timing.zena';
-import { timingFunctionProp, transitionFactor } from './anim-css.zena';
+import { timingFunctionProp, transitionFactor, cssAnimationsForgetFreed, cssAnimationsDropGone } from './anim-css.zena';
+import { eventsFrame, eventsTake, eventsCancel, eventsDetach, eventsUntime } from './anim-events.zena';
 import { animatable } from './anim-types.zena';
 import { isShorthand, longhandCount, longhandAt } from './cascade-expand.zena';
 import { propCount, P_CUSTOM } from './values.zena';
@@ -47,9 +48,18 @@ function live(a: i32): boolean {
 // ---- The timeline ----
 
 export function animTimeImpl(): i32 {
+  cssAnimationsForgetFreed();
+  cssAnimationsDropGone();
   animSetTime(f(0));
+  eventsFrame();
   animRemoveReplaced();
   return 0;
+}
+
+// Writes the queued events to R_MOUT (anim-events.zena's eventsTake) and clears them; returns how many.
+export function animEventsImpl(): i32 {
+  cssAnimationsForgetFreed();
+  return eventsTake();
 }
 
 // "Remove replaced animations" on its own, for a host that has just brought style up to date: a flow-relative
@@ -278,9 +288,16 @@ export function animEffectOverrideImpl(e: i32, bits: i32): i32 {
 
 // ---- Animations ----
 
+// Effect e (-1: none) goes to another animation, which takes it from the one it has.
+function eventsGiven(e: i32): void {
+  let a = if (e >= 0) effectAnimation(e) else -1;
+  if (a >= 0) eventsDetach(a);
+}
+
 // A new idle animation of effect e (-1: none) on timeline t (0: the document's, -1: none), held for the host.
 export function animNewImpl(e: i32, t: i32): i32 {
   if (e >= 0 && !effectHeld(e)) return -ST_INPUT;
+  eventsGiven(e);
   let a = animNew(e, t, AK_SCRIPT);
   animHold(a, 1);
   return a;
@@ -312,6 +329,8 @@ export function animSetEffectImpl(a: i32, e: i32): i32 {
   if (!live(a)) return -ST_INPUT;
   if (e >= 0 && !effectHeld(e)) return -ST_INPUT;
   if (animEffect(a) == e) return 0;
+  if (e < 0) eventsDetach(a);
+  eventsGiven(e);
   animSetEffect(a, e);
   animUpdateFinished(a, false);
   animSetOverride(a, OV_EFFECT);
@@ -321,6 +340,8 @@ export function animSetEffectImpl(a: i32, e: i32): i32 {
 // Moves animation a to timeline t: 0 is the document's, -1 none.
 export function animSetTimelineImpl(a: i32, t: i32): i32 {
   if (!live(a)) return -ST_INPUT;
+  let start = animStartTime(a);
+  if (t < 0 && start == start) eventsUntime(a);
   animSetTimelineTo(a, t);
   return 0;
 }
@@ -349,6 +370,7 @@ export function animFinishImpl(a: i32): i32 {
 
 export function animCancelImpl(a: i32): i32 {
   if (!live(a)) return -ST_INPUT;
+  eventsCancel(a);
   if (animPlayState(a) != PS_IDLE) logAdd(a, AL_CANCELLED);
   animCancel(a);
   animSetOverride(a, OV_PLAY_STATE);

@@ -43,7 +43,7 @@ import {
 } from './values-color-compute.zena';
 import { fitLength } from './cascade-compute.zena';
 import {
-  animTimeImpl, animRunningImpl, animEffectNewImpl, animEffectTargetImpl, animEffectTimingImpl,
+  animTimeImpl, animRunningImpl, animEventsImpl, animEffectNewImpl, animEffectTargetImpl, animEffectTimingImpl,
   animEffectCompositeImpl, animKeyframeAddImpl, animKeyframesTakeImpl, animEffectReadImpl, animEffectComputedImpl,
   animNewImpl, animReleaseImpl, animEffectImpl, animPlayImpl, animPauseImpl, animFinishImpl, animCancelImpl,
   animReverseImpl, animPersistImpl, animUpdateRateImpl, animSetRateImpl, animSetCurrentTimeImpl, animSetStartTimeImpl,
@@ -784,6 +784,17 @@ export function animTime(): i32 {
 export function animRunning(): i32 {
   return try {
     animRunningImpl()
+  } catch (e) {
+    -statusOf(e)
+  };
+}
+
+// Writes the events queued since the last call to results() in the order they fire, as 24-byte records: i32 type
+// (src/document.ts's EVENT_TYPES order), element, and name atom at 0, 4 and 8, and f64 elapsed time in ms at 16. Returns
+// how many.
+export function animEvents(): i32 {
+  return try {
+    animEventsImpl()
   } catch (e) {
     -statusOf(e)
   };
