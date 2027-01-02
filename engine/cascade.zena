@@ -146,6 +146,8 @@ let F_READS_COLOR: i32 = 16;
 let F_INHERITS: i32 = 64;
 // It has transitions, so it is computed again when an ancestor's static style changes, shown or not yet.
 let F_TRANSITIONS: i32 = 128;
+// It isn't rendered: it or an ancestor computes to display: none. Kept current on every element with a record.
+let F_HIDDEN: i32 = 32;
 
 // Decision states.
 let S_VALUE: i32 = 1;
@@ -344,6 +346,30 @@ function styleParent(el: i32): i32 {
     if (slot >= 0) return slot;
   }
   return p;
+}
+
+// Whether what inherits from parent isn't rendered, going by parent's record.
+function hiddenBelow(parent: i32): boolean {
+  return parent >= 0 && (flagsOf(parent) & F_HIDDEN) != 0;
+}
+
+// Whether el, whose record is otherwise current, started or stopped being rendered because an ancestor did.
+function hiddenFlipped(el: i32): boolean {
+  let below = hiddenBelow(styleParent(el));
+  return below != ((flagsOf(el) & F_HIDDEN) != 0) && (below || !displaysNone(recOf(el)));
+}
+
+function displaysNone(rec: i32): boolean {
+  let v = recValue(rec, PID_DISPLAY);
+  if (v < 0) return false;
+  let a = regBase(R_CREC) + recBody(rec) + v;
+  return (getI32(a) & 0xff) == V_KEYWORD && getI32(a + 4) == KW_NONE;
+}
+
+// Whether el has CSS animations or transitions, or would have animations if it was rendered.
+function animates(el: i32): boolean {
+  return recValue(recOf(el), PID_ANIMATION_NAME) >= 0 || ownsAny(el, AK_CSS_ANIMATION) ||
+    ownsAny(el, AK_CSS_TRANSITION);
 }
 
 // The node the walk visits first below n: a host's shadow root, else its first child.
@@ -795,6 +821,7 @@ var P_T_DELAY: i32 = -1;
 function computeFor(el: i32, parent: i32): i32 {
   candACount = 0;
   candTCount = 0;
+  let wasHidden = (flagsOf(el) & F_HIDDEN) != 0;
   let base = computePass(el, parent);
   if (P_ANIM_NAME < 0) {
     P_ANIM_NAME = PID_ANIMATION_NAME;
@@ -810,14 +837,14 @@ function computeFor(el: i32, parent: i32): i32 {
     if (pseudoTarget < 0) setStatic(el, -1, -1);
     return base;
   }
-  return animate(el, parent, base, css, trans);
+  return animate(el, parent, base, css, trans, wasHidden);
 }
 
-function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean): i32 {
+function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean, wasHidden: boolean): i32 {
   let vmark = valMark();
   let cmark = cdCount();
   if (trans) markAnimated(el, true);
-  if (css) cssAnimationsUpdate(el, base);
+  if (css) cssAnimationsUpdate(el, base, hiddenBelow(parent));
   if (trans) markAnimated(el, false);
   passMetrics(base);
   var after = base;
@@ -839,7 +866,7 @@ function animate(el: i32, parent: i32, base: i32, css: boolean, trans: boolean):
     }
   }
   var inherits = false;
-  if (trans) inherits = transition(el, parent, base, after);
+  if (trans) inherits = transition(el, parent, base, after, wasHidden);
   else if (pseudoTarget < 0) keepStatic(el, base, NOT_KEPT);
   passMetrics(after);
   let first = cdCount();
@@ -970,10 +997,10 @@ function inheritedDiffers(a: i32, b: i32): boolean {
 
 // Applies CSS Transitions' rules to el, whose style without animations is base and without transitions after. Returns
 // whether one of its transitions is of an inherited property.
-function transition(el: i32, parent: i32, base: i32, after: i32): boolean {
+function transition(el: i32, parent: i32, base: i32, after: i32, wasHidden: boolean): boolean {
   let before = recOf(el);
-  // A new element, one that was outside the document, or one that wasn't shown has no before-change style.
-  let fresh = before < 0 || displayNone(before);
+  // A new element, one that was outside the document, or one that wasn't rendered has no before-change style.
+  let fresh = before < 0 || wasHidden;
   let shownUp = inheritedRecord(parent);
   let bits = swapFind(el, parent);
   var next = base;
@@ -1011,7 +1038,7 @@ function transition(el: i32, parent: i32, base: i32, after: i32): boolean {
   else old = before;
   // Until el has a transition nothing keeps what it inherits.
   if (oldUp == NOT_KEPT) oldUp = nextUp;
-  transitionsUpdate(el, fresh, before, end, old, oldUp, next, nextUp, shownUp);
+  transitionsUpdate(el, fresh, hiddenBelow(parent), before, end, old, oldUp, next, nextUp, shownUp);
   if (bits != 0) {
     swapOut();
     loadMetrics(el);
@@ -1020,15 +1047,6 @@ function transition(el: i32, parent: i32, base: i32, after: i32): boolean {
   recRelease(end);
   recRelease(shownUp);
   return transitionsInherited(el, after);
-}
-
-function displayNone(rec: i32): boolean {
-  let v = recValue(rec, PID_DISPLAY);
-  if (v < 0) return false;
-  let mark = valMark();
-  let none = isKeyword(valCopy(R_CREC, recBody(rec), v, R_VAL, 0), KW_NONE);
-  valReset(mark);
-  return none;
 }
 
 // n's style without transitions, and with its animations or not. Leaves n's metrics for it in the node table, and with
@@ -1934,6 +1952,8 @@ function recompute(el: i32): i32 {
   let fw = metric(el, CN_FW);
   let cs = schemeOf(el);
   let made = computeElement(el);
+  let hidden = hiddenBelow(styleParent(el)) || displaysNone(made);
+  setFlags(el, (flagsOf(el) & (F_HIDDEN ^ -1)) | (if (hidden) F_HIDDEN else 0));
   let moved = metricsDiffer(el, fs, lk, lv, rfs, rlh, fw, cs);
   colorMoved = made != old && (old < 0 || !recSameProp(old, made, P_COLOR));
   inheritsMoved = 0;
@@ -1968,6 +1988,8 @@ var stAnc: FixedArray<i32> = new FixedArray<i32>(64, 0);
 var stColor: FixedArray<i32> = new FixedArray<i32>(64, 0);
 // What changed above for F_INHERITS and F_TRANSITIONS: their bits.
 var stInherits: FixedArray<i32> = new FixedArray<i32>(64, 0);
+// Whether the parent started or stopped being rendered (F_HIDDEN), so its children did too.
+var stHid: FixedArray<i32> = new FixedArray<i32>(64, 0);
 // What recompute returned for each node in the pass that last recomputed it, and whether the color or an inherited
 // property its children take from it or from above changed (CN_PASS: pass << 8 | PM_* bits; those of F_INHERITS and
 // F_TRANSITIONS are their own).
@@ -2012,6 +2034,7 @@ export function cascadeUpdate(): i32 {
   stAnc[0] = 0;
   stColor[0] = if (recolor) 1 else 0;
   stInherits[0] = reinherit;
+  stHid[0] = 0;
   while (n >= 0) {
     let dirty = dirtyOf(n);
     var descend = false;
@@ -2020,6 +2043,7 @@ export function cascadeUpdate(): i32 {
     var anc = stAnc[d];
     var color = stColor[d];
     var inherits = stInherits[d];
+    var hid = 0;
     if (kindOf(n) == NK_ELEMENT) {
       var ps = stSpread[d];
       var pc = stChanged[d];
@@ -2032,9 +2056,10 @@ export function cascadeUpdate(): i32 {
       }
       if (moves && (dirty & D_STYLE) != 0) color = 1;
       let flags = flagsOf(n);
+      let flipped = recOf(n) >= 0 && hiddenFlipped(n);
       let need = all || (dirty & D_STYLE) != 0 || ps != 0 || (pc != 0 && (flags & F_READS_PARENT) != 0) ||
         (anc != 0 && (flags & F_READS_ANC) != 0) || (color != 0 && (flags & F_READS_COLOR) != 0) ||
-        (flags & inherits) != 0 || recOf(n) < 0;
+        (flags & inherits) != 0 || recOf(n) < 0 || (flipped && animates(n));
       colorMoved = false;
       inheritsMoved = 0;
       if (need) {
@@ -2042,7 +2067,10 @@ export function cascadeUpdate(): i32 {
         let r = recompute(n);
         if (r > 0) changed = 1;
         if (r == 2) spread = 1;
+      } else if (flipped) {
+        setFlags(n, flags ^ F_HIDDEN);
       }
+      if (((flagsOf(n) ^ flags) & F_HIDDEN) != 0) hid = 1;
       if (color != 0 && !recolor && recValue(recOf(n), P_COLOR) >= 0 && (flagsOf(n) & F_READS_COLOR) == 0) color = 0;
       if (color != 0 && readsCurrent(n)) markDirty(n, D_BUILD);
       if (colorMoved) color = 1;
@@ -2054,13 +2082,14 @@ export function cascadeUpdate(): i32 {
       }
       if (changed != 0) anc = 1;
       descend = all || spread != 0 || changed != 0 || (dirty & D_CHILD) != 0 || (ancUsed && anc != 0) ||
-        (colorUsed && color != 0) || (inheritsUsed && inherits != 0);
+        (colorUsed && color != 0) || (inheritsUsed && inherits != 0) || hid != 0;
     } else if (hostOf(n) >= 0) {
       // A shadow root: its top-level elements inherit from the host.
       spread = stSpread[d];
       changed = stChanged[d];
+      hid = stHid[d];
       descend = all || spread != 0 || changed != 0 || (dirty & D_CHILD) != 0 || (ancUsed && anc != 0) ||
-        (colorUsed && color != 0) || (inheritsUsed && inherits != 0);
+        (colorUsed && color != 0) || (inheritsUsed && inherits != 0) || hid != 0;
     } else {
       descend = (dirty & D_CHILD) != 0 || all || (ancUsed && anc != 0) || (colorUsed && color != 0) || (inheritsUsed && inherits != 0);
     }
@@ -2073,11 +2102,13 @@ export function cascadeUpdate(): i32 {
       stAnc = grown(stAnc, d);
       stColor = grown(stColor, d);
       stInherits = grown(stInherits, d);
+      stHid = grown(stHid, d);
       stSpread[d] = spread;
       stChanged[d] = changed;
       stAnc[d] = anc;
       stColor[d] = color;
       stInherits[d] = inherits;
+      stHid[d] = hid;
       n = c;
     } else {
       // The next node in pre-order, climbing out of finished subtrees; after a shadow tree, its host's children.
@@ -2155,10 +2186,13 @@ export function cascadeCompute(el: i32): i32 {
   var k = depth - 1;
   while (k >= 0) {
     let n = chain[k];
+    let flags = flagsOf(n);
+    let flipped = recOf(n) >= 0 && hiddenFlipped(n);
     // A disconnected element carries no dirty bits (source.zena's touch), so its record is recomputed every time.
     let need = allPending || !connected(n) || (dirtyOf(n) & D_STYLE) != 0 || spread || recOf(n) < 0 ||
       (changed && (flagsOf(n) & F_READS_PARENT) != 0) || (anc && (flagsOf(n) & F_READS_ANC) != 0) ||
-      (colorPending && (flagsOf(n) & F_READS_COLOR) != 0) || (flagsOf(n) & inheritsPending) != 0;
+      (colorPending && (flagsOf(n) & F_READS_COLOR) != 0) || (flagsOf(n) & inheritsPending) != 0 ||
+      (flipped && animates(n));
     spread = false;
     changed = false;
     if (need) {
@@ -2177,7 +2211,11 @@ export function cascadeCompute(el: i32): i32 {
       }
       if (r == 2) spread = true;
       if (!allPending) clearDirty(n, D_STYLE);
+    } else if (flipped) {
+      setFlags(n, flags ^ F_HIDDEN);
     }
+    // The next pass must reach the descendants, which started or stopped being rendered as well.
+    if (((flagsOf(n) ^ flags) & F_HIDDEN) != 0) markDirty(n, D_CHILD);
     k = k - 1;
   }
   memoClear();
